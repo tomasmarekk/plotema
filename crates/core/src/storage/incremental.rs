@@ -189,7 +189,7 @@ fn index_lines(lines: &mut HashMap<String, Arc<str>>, project: &Project) {
     }
 }
 
-pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
+pub(super) fn local_change(old: &Scene, new: &Scene) -> bool {
     // Changes to the global numbering, maps, story bible, picture track
     // or choice identities and dependencies require whole-project validation.
     if old.id != new.id
@@ -211,15 +211,53 @@ pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
     {
         return false;
     }
-    // Removing or moving a paragraph can leave beats, facts or world events
-    // dangling. A new paragraph cannot invalidate an existing anchor.
-    if anchors {
-        let kept: HashSet<_> = new.blocks.iter().map(|b| &b.id).collect();
-        if old.blocks.iter().any(|b| !kept.contains(&b.id)) {
-            return false;
-        }
-    }
     true
+}
+
+// A line may not leave its original scene while an editorial record
+// relies on that location. Unrelated records do not constrain the edit.
+fn loses_anchor(before: &Project, after: &Project) -> bool {
+    if before.storylines.is_none() && before.facts.is_none() && before.world_tracks.is_none() {
+        return false;
+    }
+    let mut missing = HashSet::new();
+    for (old, new) in before.scenes.iter().zip(&after.scenes) {
+        if old
+            .blocks
+            .iter()
+            .map(|b| &b.id)
+            .eq(new.blocks.iter().map(|b| &b.id))
+        {
+            continue;
+        }
+        let kept: HashSet<_> = new.blocks.iter().map(|b| &b.id).collect();
+        missing.extend(
+            old.blocks
+                .iter()
+                .filter(|b| !kept.contains(&b.id))
+                .map(|b| b.id.as_str()),
+        );
+    }
+    let linked = |id: Option<&str>| id.is_some_and(|id| missing.contains(id));
+    !missing.is_empty()
+        && (before
+            .storylines
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.beats)
+            .any(|b| linked(b.anchored(crate::bible::AnchorKind::Line)))
+            || before
+                .facts
+                .iter()
+                .flatten()
+                .flat_map(|f| &f.events)
+                .any(|e| linked(e.block_id.as_deref()))
+            || before
+                .world_tracks
+                .iter()
+                .flatten()
+                .flat_map(|t| &t.events)
+                .any(|e| linked(e.block_id.as_deref())))
 }
 
 impl Verified {
@@ -324,13 +362,12 @@ impl Verified {
     }
 
     pub(super) fn validate(&self, before: &Project, after: &Project) -> Result<bool> {
-        let anchors =
-            before.storylines.is_some() || before.facts.is_some() || before.world_tracks.is_some();
         if before
             .scenes
             .iter()
             .zip(&after.scenes)
-            .any(|(a, b)| !local_change(a, b, anchors))
+            .any(|(a, b)| !local_change(a, b))
+            || loses_anchor(before, after)
         {
             return Ok(false);
         }

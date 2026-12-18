@@ -32,7 +32,7 @@ struct Edit {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Paragraph {
     id: String,
     #[serde(default)]
@@ -41,6 +41,9 @@ struct Paragraph {
     kind: Kind,
     speaker: String,
     text: String,
+    #[serde(default)]
+    emphasis: Vec<emphasis::Emphasis>,
+    cue_extension: Option<String>,
 }
 
 // Restore production fields only from a prior immutable scene of this
@@ -162,11 +165,18 @@ fn rewrite(
         kind,
         speaker,
         text,
+        emphasis,
+        cue_extension,
     } in edits
     {
         valid_id(&id)?;
         if insert && originals.contains_key(id.as_str()) {
             return Err(Invalid("Expected a new paragraph ID"));
+        }
+        // Only a new paragraph owns its initial formatting. Existing and
+        // restored cues keep their server-side marks and delivery notation.
+        if (!insert || restore.is_some()) && (!emphasis.is_empty() || cue_extension.is_some()) {
+            return Err(Invalid("Formatting requires a new paragraph"));
         }
         let (mut block, changed_direction) = if restore.is_some() {
             let prior = recovered.remove(&id).ok_or(Corrupt)?;
@@ -183,9 +193,9 @@ fn rewrite(
                 kind,
                 text,
                 speaker,
-                emphasis: vec![],
+                emphasis,
                 page_break_before: false,
-                cue_extension: None,
+                cue_extension,
                 dual_with: None,
                 timing: None,
                 meta: None,

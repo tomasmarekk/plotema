@@ -864,6 +864,97 @@ fn scene_writing_preserves_production_data_and_reopens_changed_cues() {
 }
 
 #[test]
+fn paragraph_deletion_checks_the_exact_story_and_continuity_targets() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let header = &mut rows[0]["project"];
+    header["storylines"] = json!([{"id":"storm","title":"Storm","status":"draft",
+        "color":"#2266cc","summary":"","beats":[{"id":"b","sceneId":"pier","title":"Doors",
+        "status":"draft","description":"","anchor":{"kind":"line","id":"one"}}]}]);
+    header["facts"] = json!([{"id":"f","title":"Signal","initial":[],"notes":"","events":[
+        {"id":"ev","kind":"learn","characterId":"ren","blockId":"fact"}]}]);
+    header["world"] = json!({"templates":[{"id":"prop","name":"Prop","color":"#889977","fields":[]}],
+        "entries":[{"id":"key","name":"Key","templateId":"prop","aliases":"","description":"",
+            "tags":"","values":{},"assetIds":[],"links":[],"status":"draft"}]});
+    header["worldTracks"] = json!([{"id":"stage","title":"Custody","entryId":"key","initial":"lost","notes":"",
+        "states":[{"id":"lost","label":"Lost"},{"id":"found","label":"Found"}],
+        "events":[{"id":"find","blockId":"track","next":"found","note":""}]}]);
+    for id in ["fact", "track", "spare"] {
+        rows[1]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":id,"kind":"action","speaker":"","text":"The water rises."}));
+    }
+    store.import_paged(stream(&rows)).unwrap();
+    let remove = |id: &str| {
+        let mut edit = draft();
+        let mut blocks = rows[1]["blocks"].as_array().unwrap().clone();
+        blocks[0].as_object_mut().unwrap().remove("meta");
+        blocks.retain(|line| line["id"] != id);
+        edit["blocks"] = json!(blocks);
+        edit["removed"] = json!([id]);
+        edit
+    };
+    for target in ["one", "fact", "track"] {
+        assert!(store.call("saveScriptScene", remove(target)).is_err());
+    }
+    assert_eq!(export(&store), rows);
+    let saved = store.call("saveScriptScene", remove("spare")).unwrap();
+    let after = export(&store);
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(
+        after[1]["blocks"],
+        json!(&rows[1]["blocks"].as_array().unwrap()[..3])
+    );
+    for key in ["storylines", "facts", "worldTracks"] {
+        assert_eq!(after[0]["project"][key], rows[0]["project"][key]);
+    }
+    assert_eq!(after[2], rows[2]);
+}
+
+#[test]
+fn inserted_dialogue_retains_author_formatting_but_cannot_supply_production_fields() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[1]["status"] = json!("final");
+    store.import_paged(stream(&rows)).unwrap();
+    let mut edit = draft();
+    let line = edit["blocks"][0].clone();
+    let tail = json!({
+        "id":"tail","insert":true,"kind":"dialogue","speaker":"ren","text":"🌊 High tide.",
+        "emphasis":[{"start":0,"end":2,"bold":true}],"cueExtension":"(V.O.)"
+    });
+    let mut overwrite = edit.clone();
+    overwrite["blocks"][0]["emphasis"] = tail["emphasis"].clone();
+    assert!(store.call("saveScriptScene", overwrite).is_err());
+    for (field, invalid) in [
+        ("emphasis", json!([{"start":1,"end":2,"italic":true}])),
+        ("emphasis", json!([{"start":0,"end":90,"bold":true}])),
+        ("cueExtension", json!("\nINT. PIER")),
+        ("kind", json!("action")),
+        ("timing", json!({"durationMs":100})),
+        ("meta", json!({"status":"final"})),
+    ] {
+        let mut bad = tail.clone();
+        bad[field] = invalid;
+        edit["blocks"] = json!([line, bad]);
+        assert!(
+            store.call("saveScriptScene", edit.clone()).is_err(),
+            "{field}"
+        );
+    }
+    assert_eq!(export(&store), rows);
+    edit["blocks"] = json!([line, tail]);
+    let saved = store.call("saveScriptScene", edit).unwrap();
+    let fresh = &saved["scene"]["blocks"][1];
+    assert_eq!(fresh["emphasis"], tail["emphasis"]);
+    assert_eq!(fresh["cueExtension"], tail["cueExtension"]);
+    assert_eq!(fresh["meta"], json!({"status":"draft"}));
+    assert_eq!(saved["scene"]["blocks"][0], rows[1]["blocks"][0]);
+    assert_eq!(export(&store)[1], saved["scene"]);
+}
+
+#[test]
 fn incomplete_or_forged_scene_edits_cannot_drop_or_replace_paragraphs() {
     let mut store = Store::open(":memory:").unwrap();
     store.import_paged(stream(&story())).unwrap();

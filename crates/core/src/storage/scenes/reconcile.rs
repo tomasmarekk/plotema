@@ -11,7 +11,7 @@ use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
 pub(in crate::storage) fn check_edit(old: &Scene, next: &Scene) -> Result<()> {
-    if !local_change(old, next, false) {
+    if !local_change(old, next) {
         return Err(Conflict);
     }
     for (a, b) in old.choices.iter().zip(&next.choices) {

@@ -7,6 +7,7 @@ use crate::{
     Result, Store,
     model::{MAX_BYTES, Project, Scene, valid_id},
     parse,
+    references::{self, Kind, SceneSource},
     storage::{Commit, incremental::Stamp},
 };
 use serde::Deserialize;
@@ -54,6 +55,46 @@ pub(in crate::storage) struct Index {
     fields: BTreeMap<String, Key>,
 }
 
+// Bind headings, ordered scene keys and reverse links to one revision. Only
+// the selected scene survives the visitor, even for very large scripts.
+struct ReferencePages<'a> {
+    store: &'a Store,
+    index: &'a Index,
+}
+
+impl ReferencePages<'_> {
+    fn scene(&self, lookup: &mut rusqlite::Statement<'_>, row: &Row) -> Result<Scene> {
+        let bytes =
+            read_scene(lookup, &self.index.id, &row.digest, paged::SCENE)?.ok_or(Corrupt)?;
+        let scene: Scene = serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
+        if scene.id != row.entry.id {
+            return Err(Corrupt);
+        }
+        Ok(scene)
+    }
+}
+
+impl SceneSource for ReferencePages<'_> {
+    fn visit(&self, mut inspect: impl FnMut(&Scene) -> bool) -> Result<()> {
+        let mut lookup = self.store.0.prepare_cached(LOOKUP)?;
+        for row in &self.index.rows {
+            if inspect(&self.scene(&mut lookup, row)?) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn heading(&self, id: &str) -> Option<&str> {
+        let &i = self.index.positions.get(id)?;
+        Some(&self.index.rows[i].entry.title)
+    }
+
+    fn ordinal(&self, id: &str) -> Option<usize> {
+        self.index.positions.get(id).map(|pos| pos + 1)
+    }
+}
+
 fn fields(project: &Project) -> Result<BTreeMap<String, Key>> {
     let bytes = project.encoded()?;
     let values: BTreeMap<&str, &RawValue> = serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
@@ -69,6 +110,60 @@ fn normalized(value: &str) -> String {
 }
 
 impl Store {
+    pub(crate) fn reference_projection(
+        &self,
+        id: &str,
+        revision: i64,
+        head: i64,
+        kind: Kind,
+        target: &str,
+    ) -> Result<(Value, Value)> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            let document = crate::storage::scenes::unpack(&self.0, id, &blob)?;
+            let (project, _) = crate::storage::verified_snapshot(id, revision, &document)?;
+            return references::read(&project, kind, target, &project);
+        }
+        let index = self.revision_index(id, revision, head)?;
+        let source = ReferencePages {
+            store: self,
+            index: &index,
+        };
+        let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+        let mut project = reading::decode_header(id, revision, &manifest)?;
+        let position = match kind {
+            Kind::Scene => index.positions.get(target).copied(),
+            Kind::Block | Kind::Choice if revision == head => {
+                let directory = self.read_directory(id, revision, &blob)?;
+                self.paged_line_position(&directory, id, revision, &blob, target)?
+            }
+            Kind::Block | Kind::Choice => {
+                // Older revisions have no mutable line index. Never consult
+                // the current location of a moved or deleted paragraph.
+                let mut found = None;
+                source.visit(|scene| {
+                    let matched = match kind {
+                        Kind::Block => scene.blocks.iter().any(|b| b.id == target),
+                        _ => scene.choices.iter().any(|c| c.id == target),
+                    };
+                    if matched {
+                        found = index.positions.get(&scene.id).copied();
+                    }
+                    matched
+                })?;
+                found
+            }
+            _ => None,
+        };
+        if let Some(pos) = position {
+            let row = index.rows.get(pos).ok_or(Corrupt)?;
+            project
+                .scenes
+                .push(source.scene(&mut *self.0.prepare_cached(LOOKUP)?, row)?);
+        }
+        references::read(&project, kind, target, &source)
+    }
+
     fn revision_index(&self, id: &str, revision: i64, head: i64) -> Result<Arc<Index>> {
         if revision < 1 || revision > head {
             return Err(Invalid("Invalid script revision"));

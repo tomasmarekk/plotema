@@ -581,3 +581,111 @@ fn current_editor_grant_required_for_historical_records_version_metadata_and_med
         );
     }
 }
+
+#[test]
+fn paged_and_full_references_match_across_moved_lines_and_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Store::open(dir.path().join("writing.db")).unwrap();
+    let mut doc = setup(&mut db);
+    let mut reader = db.script_reader().unwrap().unwrap();
+    let expected: Vec<_> = [
+        ("scene", "port"),
+        ("scene", "open"),
+        ("block", "line"),
+        ("choice", "go"),
+        ("character", "port"),
+        ("character", "mate"),
+        ("asset", "portrait"),
+        ("asset", "guide"),
+        ("location", "harbor"),
+        ("storyline", "story"),
+        ("objective", "journal"),
+        ("stage", "launch"),
+        ("beat", "beat"),
+        ("relationship", "pair"),
+        ("turn", "turn"),
+        ("event", "sunset"),
+        ("variable", "ready"),
+        ("group", "port"),
+        ("entry", "boat"),
+        ("block", "missing"),
+        ("choice", "line"),
+    ]
+    .into_iter()
+    .map(|(kind, id)| (kind, id, read(&mut reader, kind, id)))
+    .collect();
+    let expand = |db: &mut Store, doc: &Value| {
+        db.call(
+            "expandScript",
+            json!({"id":"film","revision":doc["revision"],"project":doc,
+            "requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    };
+    expand(&mut db, &doc);
+    for (kind, id, full) in &expected {
+        let result = read(&mut reader, kind, id);
+        assert_eq!(result["head"], 2);
+        assert_eq!(result["record"], full["record"], "{kind}/{id}");
+        assert_eq!(result["context"], full["context"], "{kind}/{id}");
+    }
+    db.call(
+        "compactScript",
+        json!({"id":"film","revision":2,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+    )
+    .unwrap();
+    doc["revision"] = json!(3);
+    let line = doc["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    doc["scenes"][1]["blocks"] = json!([line]);
+    doc["scenes"][1]["title"] = json!("Horizon");
+    doc["characters"][0]["name"] = json!("Ash");
+    expand(&mut db, &doc);
+    let now = read(&mut reader, "block", "line");
+    assert_eq!(now["context"]["scene"]["id"], "open");
+    label(&now, "character", "port", "Ash");
+    label(
+        &read(&mut reader, "scene", "port"),
+        "scene",
+        "open",
+        "Horizon",
+    );
+    for (kind, id, full) in expected {
+        let prior = pinned(&mut reader, kind, id, 2);
+        assert_eq!(prior["head"], 4);
+        assert_eq!(prior["version"]["revision"], 2);
+        assert_eq!(prior["record"], full["record"], "{kind}/{id}");
+        assert_eq!(prior["context"], full["context"], "{kind}/{id}");
+    }
+}
+
+#[test]
+fn references_read_a_large_paged_script_without_collecting_other_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let header = json!({"format":"plotema-script/1","sceneCount":4,"project":{
+        "id":"film","revision":0,"updatedAt":0,"scenes":[],"title":"Night",
+        "characters":[{"id":"guide","name":"Oak","color":"#202020","description":""}]}});
+    let mut input = format!("{header}\n");
+    for n in 0..4 {
+        let mut row = scene(&format!("scene{n}"));
+        if n < 3 {
+            row["notes"] = json!("Private".repeat(450_000));
+        }
+        row["castIds"] = json!(["guide"]);
+        input.push_str(&format!("{row}\n"));
+    }
+    db.import_paged(input.as_bytes()).unwrap();
+    assert!(db.call("get", json!({"id":"film"})).is_err());
+    let last = read(&mut db, "scene", "scene3");
+    assert_eq!(last["context"]["ordinal"], 4);
+    let person = read(&mut db, "character", "guide");
+    assert_eq!(person["context"]["labels"].as_array().unwrap().len(), 4);
+    for result in [last, person] {
+        assert!(result.to_string().len() < 2048);
+        assert!(!result.to_string().contains("Private"));
+    }
+}

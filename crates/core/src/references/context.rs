@@ -19,9 +19,9 @@ const MAX_ASSETS: usize = 64;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Label<'a> {
+struct Label {
     kind: Kind,
-    target_id: &'a str,
+    target_id: String,
     title: String,
 }
 
@@ -29,8 +29,8 @@ struct Label<'a> {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Context<'a> {
     #[serde(skip)]
-    positions: HashMap<(Kind, &'a str), usize>,
-    labels: Vec<Label<'a>>,
+    positions: HashMap<Kind, HashMap<String, usize>>,
+    labels: Vec<Label>,
     assets: Vec<&'a Asset>,
     pub(super) truncated: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -40,7 +40,7 @@ pub(super) struct Context<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) scene: Option<&'a Scene>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    parent: Option<Label<'a>>,
+    parent: Option<Label>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) template: Option<&'a WorldTemplate>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -67,25 +67,48 @@ impl<'a> Context<'a> {
     pub(super) fn parent(&mut self, kind: Kind, id: &'a str, name: &str) {
         self.parent = Some(Label {
             kind,
-            target_id: id,
+            target_id: id.into(),
             title: title(name, id, &mut self.truncated),
         });
     }
 
-    pub(super) fn link(&mut self, kind: Kind, id: &'a str) {
-        if id.is_empty() || self.positions.contains_key(&(kind, id)) {
+    pub(super) fn link(&mut self, kind: Kind, id: &str) {
+        if id.is_empty() || self.index(kind, id).is_some() {
             return;
         }
         if self.labels.len() == MAX_LINKS {
             self.truncated = true;
             return;
         }
-        self.positions.insert((kind, id), self.labels.len());
+        self.positions
+            .entry(kind)
+            .or_default()
+            .insert(id.into(), self.labels.len());
         self.labels.push(Label {
             kind,
-            target_id: id,
+            target_id: id.into(),
             title: String::new(),
         });
+    }
+
+    pub(super) fn full(&self) -> bool {
+        self.labels.len() == MAX_LINKS && self.truncated
+    }
+
+    fn index(&self, kind: Kind, id: &str) -> Option<usize> {
+        self.positions.get(&kind)?.get(id).copied()
+    }
+
+    fn resolve(&mut self, kind: Kind, id: &str, text: &str) {
+        if let Some(i) = self.index(kind, id) {
+            self.labels[i].title = title(text, id, &mut self.truncated);
+        }
+    }
+
+    // A paged visitor releases the scene as soon as the callback returns.
+    pub(super) fn named(&mut self, kind: Kind, id: &str, text: &str) {
+        self.link(kind, id);
+        self.resolve(kind, id, text);
     }
 
     pub(super) fn optional(&mut self, kind: Kind, id: &'a Option<String>) {
@@ -138,26 +161,64 @@ impl<'a> Context<'a> {
         self.links(Kind::Stage, &stage.requires);
     }
 
-    pub(super) fn finish(mut self, p: &'a Project) -> Value {
+    pub(super) fn finish(
+        mut self,
+        p: &'a Project,
+        source: &impl super::SceneSource,
+    ) -> crate::Result<Value> {
         if !self.labels.is_empty() {
-            visit(p, |kind, id, text| {
-                if let Some(&i) = self.positions.get(&(kind, id)) {
-                    self.labels[i].title = title(text, id, &mut self.truncated);
+            visit(p, |kind, id, text| self.resolve(kind, id, text));
+        }
+        let mut missing = 0;
+        for label in &mut self.labels {
+            if !label.title.is_empty() {
+                continue;
+            }
+            match label.kind {
+                Kind::Scene => {
+                    if let Some(name) = source.heading(&label.target_id) {
+                        label.title = title(name, &label.target_id, &mut self.truncated);
+                    }
                 }
-            });
+                Kind::Block | Kind::Choice => missing += 1,
+                _ => {}
+            }
+        }
+        if missing > 0 {
+            source.visit(|scene| {
+                for (kind, id, text) in scene
+                    .blocks
+                    .iter()
+                    .map(|b| (Kind::Block, &b.id, &b.text))
+                    .chain(
+                        scene
+                            .choices
+                            .iter()
+                            .map(|c| (Kind::Choice, &c.id, &c.label)),
+                    )
+                {
+                    if let Some(i) = self.index(kind, id)
+                        && self.labels[i].title.is_empty()
+                    {
+                        self.resolve(kind, id, text);
+                        missing -= 1;
+                    }
+                }
+                missing == 0
+            })?;
         }
         for asset in p.assets.iter().flatten() {
-            if self.positions.contains_key(&(Kind::Asset, &asset.id)) {
+            if self.index(Kind::Asset, &asset.id).is_some() {
                 self.assets.push(asset);
             }
         }
         // Put a portrait, cover or selected cue ahead of other attachments.
         self.assets
-            .sort_unstable_by_key(|file| self.positions[&(Kind::Asset, file.id.as_str())]);
+            .sort_unstable_by_key(|file| self.positions[&Kind::Asset][&file.id]);
         if self.assets.len() > MAX_ASSETS {
             self.truncated = true;
             self.assets.truncate(MAX_ASSETS);
         }
-        json!(self)
+        Ok(json!(self))
     }
 }

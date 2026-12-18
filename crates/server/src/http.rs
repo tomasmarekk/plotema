@@ -137,9 +137,8 @@ impl Readers {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
             | "scriptCharacters" | "reviewList" => self.script.as_ref(),
-            "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
-                self.media.as_ref()
-            }
+            "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage"
+            | "referenceRead" | "referenceVersions" => self.media.as_ref(),
             _ => None,
         }
     }
@@ -614,7 +613,13 @@ mod capacity {
         let writer = Store::open(temp.path().join("workspace.sqlite3")).unwrap();
         let readers = Readers::open(&writer).unwrap();
         let catalog = readers.for_action("scriptAssets").unwrap().lock().unwrap();
-        for action in ["scriptAsset", "scriptMediaPage", "scriptLinkPage"] {
+        for action in [
+            "scriptAsset",
+            "scriptMediaPage",
+            "scriptLinkPage",
+            "referenceRead",
+            "referenceVersions",
+        ] {
             assert!(readers.for_action(action).unwrap().try_lock().is_err());
         }
         assert!(readers.for_action("scriptPage").unwrap().try_lock().is_ok());

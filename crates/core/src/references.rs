@@ -7,7 +7,7 @@ mod targets;
 use crate::{
     Error::{Invalid, NotFound},
     Result, Store,
-    model::check_id,
+    model::{Project, Scene, check_id},
     parse,
 };
 use rusqlite::OptionalExtension;
@@ -33,6 +33,26 @@ struct Read {
     target_id: String,
     revision: Option<i64>,
 }
+
+pub(crate) trait SceneSource {
+    /// Stop once no more links are needed.
+    fn visit(&self, inspect: impl FnMut(&Scene) -> bool) -> Result<()>;
+    fn heading(&self, _id: &str) -> Option<&str> {
+        None
+    }
+    fn ordinal(&self, _id: &str) -> Option<usize> {
+        None
+    }
+}
+
+impl SceneSource for Project {
+    fn visit(&self, inspect: impl FnMut(&Scene) -> bool) -> Result<()> {
+        self.scenes.iter().any(inspect);
+        Ok(())
+    }
+}
+
+pub(crate) use projection::read;
 
 impl Store {
     fn reference_head(&self, id: &str) -> Result<i64> {
@@ -80,13 +100,13 @@ impl Store {
         if number > head {
             return Err(NotFound);
         }
-        let project = self.snapshot(&id, Some(number), true)?;
+
         let mut result = json!({
             "head": head,
             "version": self.revision_info(&id,number)?,
             "target":{"kind":kind,"targetId":target_id},
         });
-        let (record, context) = projection::read(&project, kind, &target_id);
+        let (record, context) = self.reference_projection(&id, number, head, kind, &target_id)?;
         result["record"] = record;
         result["context"] = context;
         Ok(result)

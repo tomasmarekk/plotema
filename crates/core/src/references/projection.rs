@@ -1,18 +1,25 @@
 use super::{
-    Kind,
+    Kind, SceneSource,
     context::{Context, MAX_LINKS},
 };
 use crate::{
+    Error::NotFound,
+    Result,
     model::{OutlineItem, Project, Scene},
     world::Target,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-pub(super) fn read(p: &Project, kind: Kind, id: &str) -> (Value, Value) {
+pub(crate) fn read(
+    p: &Project,
+    kind: Kind,
+    id: &str,
+    source: &impl SceneSource,
+) -> Result<(Value, Value)> {
     let mut context = Context::default();
-    match record(p, kind, id, &mut context) {
-        Some(value) => {
+    match record(p, kind, id, &mut context, source) {
+        Ok(value) => {
             if matches!(
                 kind,
                 Kind::Character | Kind::Location | Kind::Storyline | Kind::Variable | Kind::Entry
@@ -52,9 +59,15 @@ pub(super) fn read(p: &Project, kind: Kind, id: &str) -> (Value, Value) {
                     }
                 }
             }
-            (value, context.finish(p))
+            if kind == Kind::Scene
+                && let Some(n) = source.ordinal(id)
+            {
+                context.ordinal = Some(n);
+            }
+            Ok((value, context.finish(p, source)?))
         }
-        None => (Value::Null, json!(Context::default())),
+        Err(NotFound) => Ok((Value::Null, json!(Context::default()))),
+        Err(error) => Err(error),
     }
 }
 
@@ -69,20 +82,26 @@ fn world_kind(kind: Target) -> Kind {
     }
 }
 
-fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Option<Value> {
+fn record<'a>(
+    p: &'a Project,
+    kind: Kind,
+    id: &str,
+    c: &mut Context<'a>,
+    source: &impl SceneSource,
+) -> Result<Value> {
     match kind {
-        Kind::Scene | Kind::Block | Kind::Choice => script(p, kind, id, c),
+        Kind::Scene | Kind::Block | Kind::Choice => script(p, kind, id, c).ok_or(NotFound),
         Kind::Group => {
-            let tree = p.outline.as_deref()?;
+            let tree = p.outline.as_deref().ok_or(NotFound)?;
             let OutlineItem::Group {
                 id,
                 kind,
                 title,
                 summary,
                 children,
-            } = outline(tree, Kind::Group, id, None, c)?
+            } = outline(tree, Kind::Group, id, None, c).ok_or(NotFound)?
             else {
-                return None;
+                return Err(NotFound);
             };
             // Never send a group's descendants or the summaries of its siblings.
             let mut rows = Vec::new();
@@ -95,12 +114,16 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                 rows.push(json!({"type":kind,"id":id}));
             }
             c.truncated |= children.len() > MAX_LINKS;
-            Some(
+            Ok(
                 json!({"type":"group","id":id,"kind":kind,"title":title,"summary":summary,"children":rows}),
             )
         }
         Kind::Character => {
-            let person = p.characters.iter().find(|row| row.id == id)?;
+            let person = p
+                .characters
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             if let Some(profile) = &person.profile {
                 c.optional(Kind::Asset, &profile.portrait);
                 c.links(
@@ -121,7 +144,7 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     );
                 }
             }
-            for scene in &p.scenes {
+            source.visit(|scene| {
                 if scene.cast_ids.iter().flatten().any(|key| key == id)
                     || scene
                         .shots
@@ -133,9 +156,10 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                             || b.meta.as_ref().and_then(|meta| meta.listener.as_deref()) == Some(id)
                     })
                 {
-                    c.link(Kind::Scene, &scene.id);
+                    c.named(Kind::Scene, &scene.id, &scene.title);
                 }
-            }
+                c.full()
+            })?;
             for event in p.events.iter().flatten() {
                 if event.character_ids.iter().any(|key| key == id) {
                     c.link(Kind::Event, &event.id);
@@ -156,10 +180,16 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Fact, &fact.id);
                 }
             }
-            Some(json!(person))
+            Ok(json!(person))
         }
         Kind::Location => {
-            let place = p.locations.as_ref()?.iter().find(|row| row.id == id)?;
+            let place = p
+                .locations
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             c.optional(Kind::Asset, &place.map_id);
             c.links(Kind::Asset, place.asset_ids.as_deref().unwrap_or_default());
             for floor in p.floors.iter().flatten().filter(|f| f.location_id == id) {
@@ -171,30 +201,38 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(world_kind(link.kind), &link.target);
                 }
             }
-            for scene in &p.scenes {
+            source.visit(|scene| {
                 if scene.location_id.as_deref() == Some(id) {
-                    c.link(Kind::Scene, &scene.id);
+                    c.named(Kind::Scene, &scene.id, &scene.title);
                 }
-            }
+                c.full()
+            })?;
             for event in p.events.iter().flatten() {
                 if event.location_id.as_deref() == Some(id) {
                     c.link(Kind::Event, &event.id);
                 }
             }
-            Some(json!(place))
+            Ok(json!(place))
         }
         Kind::Storyline => {
-            let story = p.storylines.as_ref()?.iter().find(|row| row.id == id)?;
+            let story = p
+                .storylines
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             for beat in &story.beats {
                 c.link(Kind::Beat, &beat.id);
                 c.optional(Kind::Scene, &beat.scene_id);
             }
-            for scene in &p.scenes {
+            source.visit(|scene| {
                 if scene.storyline_ids.iter().flatten().any(|key| key == id) {
-                    c.link(Kind::Scene, &scene.id);
+                    c.named(Kind::Scene, &scene.id, &scene.title);
                 }
-            }
-            Some(json!(story))
+                c.full()
+            })?;
+            Ok(json!(story))
         }
         Kind::Beat => {
             for story in p.storylines.iter().flatten() {
@@ -202,13 +240,19 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.parent(Kind::Storyline, &story.id, &story.title);
                     c.ordinal = Some(i + 1);
                     c.optional(Kind::Scene, &beat.scene_id);
-                    return Some(json!(beat));
+                    return Ok(json!(beat));
                 }
             }
-            None
+            Err(NotFound)
         }
         Kind::Objective => {
-            let objective = p.objectives.as_ref()?.iter().find(|row| row.id == id)?;
+            let objective = p
+                .objectives
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             c.optional(Kind::Character, &objective.character_id);
             c.optional(Kind::Storyline, &objective.storyline_id);
             c.optional(Kind::Location, &objective.location_id);
@@ -216,7 +260,7 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                 c.link(Kind::Stage, &stage.id);
                 c.stage(stage);
             }
-            Some(json!(objective))
+            Ok(json!(objective))
         }
         Kind::Stage => {
             for objective in p.objectives.iter().flatten() {
@@ -229,13 +273,19 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.parent(Kind::Objective, &objective.id, &objective.title);
                     c.ordinal = Some(i + 1);
                     c.stage(stage);
-                    return Some(json!(stage));
+                    return Ok(json!(stage));
                 }
             }
-            None
+            Err(NotFound)
         }
         Kind::Fact => {
-            let fact = p.facts.as_ref()?.iter().find(|f| f.id == id)?;
+            let fact = p
+                .facts
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|f| f.id == id)
+                .ok_or(NotFound)?;
             c.links(Kind::Character, &fact.initial);
             for event in &fact.events {
                 c.link(Kind::Character, &event.character_id);
@@ -244,10 +294,16 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             for event in &fact.events {
                 c.optional(Kind::Block, &event.block_id);
             }
-            Some(json!(fact))
+            Ok(json!(fact))
         }
         Kind::Element => {
-            let item = p.elements.as_ref()?.iter().find(|e| e.id == id)?;
+            let item = p
+                .elements
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|e| e.id == id)
+                .ok_or(NotFound)?;
             c.optional(Kind::Entry, &item.entry_id);
             let mut scenes = HashSet::new();
             let mut blocks = HashSet::new();
@@ -258,7 +314,10 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.truncated = true;
                     break;
                 }
-                let bytes = serde_json::to_vec(tag).ok()?.len() + 1;
+                let bytes = serde_json::to_vec(tag)
+                    .map_err(|_| crate::Error::Corrupt)?
+                    .len()
+                    + 1;
                 if bytes > remaining {
                     c.truncated = true;
                     break;
@@ -274,21 +333,28 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             c.tags = Some(tags);
             // Resolve paragraph links in this revision, even after a scene
             // split. A missing paragraph is never a scene-level need.
-            for scene in &p.scenes {
+            source.visit(|scene| {
                 if scenes.contains(&scene.id) {
-                    c.link(Kind::Scene, &scene.id);
+                    c.named(Kind::Scene, &scene.id, &scene.title);
                 }
                 for block in &scene.blocks {
                     if blocks.contains(&block.id) {
-                        c.link(Kind::Scene, &scene.id);
-                        c.link(Kind::Block, &block.id);
+                        c.named(Kind::Scene, &scene.id, &scene.title);
+                        c.named(Kind::Block, &block.id, &block.text);
                     }
                 }
-            }
-            Some(json!(item))
+                c.full()
+            })?;
+            Ok(json!(item))
         }
         Kind::Event => {
-            let event = p.events.as_ref()?.iter().find(|row| row.id == id)?;
+            let event = p
+                .events
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             c.calendar_origin = p.calendar_origin.as_deref();
             c.optional(Kind::Scene, &event.scene_id);
             c.optional(Kind::Location, &event.location_id);
@@ -297,26 +363,37 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
             for prerequisite in &event.after {
                 c.link(Kind::Event, &prerequisite.event_id);
             }
-            Some(json!(event))
+            Ok(json!(event))
         }
         Kind::Variable => {
-            let variable = p.variables.as_ref()?.iter().find(|row| row.id == id)?;
-            for scene in &p.scenes {
+            let variable = p
+                .variables
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
+            source.visit(|scene| {
                 for choice in &scene.choices {
                     if choice.logic.as_ref().is_some_and(|logic| {
                         logic.tests.iter().any(|test| test.variable == id)
                             || logic.effects.iter().any(|effect| effect.variable == id)
                     }) {
-                        c.link(Kind::Scene, &scene.id);
-                        c.link(Kind::Choice, &choice.id);
+                        c.named(Kind::Scene, &scene.id, &scene.title);
+                        c.named(Kind::Choice, &choice.id, &choice.label);
                     }
                 }
-            }
-            Some(json!(variable))
+                c.full()
+            })?;
+            Ok(json!(variable))
         }
         Kind::Entry => {
-            let world = p.world.as_ref()?;
-            let entry = world.entries.iter().find(|row| row.id == id)?;
+            let world = p.world.as_ref().ok_or(NotFound)?;
+            let entry = world
+                .entries
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             c.template = world.templates.iter().find(|t| t.id == entry.template_id);
             c.optional(Kind::Asset, &entry.cover);
             c.links(Kind::Asset, &entry.asset_ids);
@@ -339,11 +416,17 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Element, &element.id);
                 }
             }
-            Some(json!(entry))
+            Ok(json!(entry))
         }
         Kind::Asset => {
-            let file = p.assets.as_ref()?.iter().find(|row| row.id == id)?;
-            for scene in &p.scenes {
+            let file = p
+                .assets
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
+            source.visit(|scene| {
                 if scene.asset_ids.iter().flatten().any(|key| key == id)
                     || scene
                         .shots
@@ -356,9 +439,10 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                         .filter_map(|b| b.timing.as_ref())
                         .any(|t| t.audio_id.as_deref() == Some(id))
                 {
-                    c.link(Kind::Scene, &scene.id);
+                    c.named(Kind::Scene, &scene.id, &scene.title);
                 }
-            }
+                c.full()
+            })?;
             for person in &p.characters {
                 if person.profile.as_ref().is_some_and(|profile| {
                     profile.portrait.as_deref() == Some(id)
@@ -400,17 +484,23 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Entry, &track.entry_id);
                 }
             }
-            Some(json!(file))
+            Ok(json!(file))
         }
         Kind::Relationship => {
-            let pair = p.relationships.as_ref()?.iter().find(|row| row.id == id)?;
+            let pair = p
+                .relationships
+                .as_ref()
+                .ok_or(NotFound)?
+                .iter()
+                .find(|row| row.id == id)
+                .ok_or(NotFound)?;
             c.link(Kind::Character, &pair.from);
             c.link(Kind::Character, &pair.to);
             for turn in pair.turns.iter().flatten() {
                 c.link(Kind::Turn, &turn.id);
                 c.optional(Kind::Scene, &turn.scene_id);
             }
-            Some(json!(pair))
+            Ok(json!(pair))
         }
         Kind::Turn => {
             for pair in p.relationships.iter().flatten() {
@@ -426,10 +516,10 @@ fn record<'a>(p: &'a Project, kind: Kind, id: &str, c: &mut Context<'a>) -> Opti
                     c.link(Kind::Character, &pair.from);
                     c.link(Kind::Character, &pair.to);
                     c.optional(Kind::Scene, &turn.scene_id);
-                    return Some(json!(turn));
+                    return Ok(json!(turn));
                 }
             }
-            None
+            Err(NotFound)
         }
     }
 }

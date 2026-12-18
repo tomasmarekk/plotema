@@ -57,6 +57,7 @@ fn inflate(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 thread_local! {
     pub(super) static GROUP_READS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+    pub(super) static GROUP_DECODES: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
 }
 
 fn read_scene(
@@ -88,6 +89,8 @@ fn with_group<T>(
 }
 
 fn decode_scene(bytes: &[u8], key: &Key, limit: usize) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    GROUP_DECODES.with(|n| n.set(n.get() + 1));
     let data = inflate(bytes, limit)?;
     if Sha256::digest(&data).as_slice() != key {
         return Err(Corrupt);
@@ -172,6 +175,22 @@ impl Manifest {
         cache: &mut HashMap<Key, usize>,
         mut inspect: impl FnMut(&Key, &[u8]) -> Result<bool>,
     ) -> Result<()> {
+        self.visit_stored(db, id, cache, |key, stored, limit| {
+            let bytes = decode_scene(stored, key, limit)?;
+            Ok((bytes.len(), inspect(key, &bytes)?))
+        })
+    }
+
+    // A projection with its own verified compressed digest can check a
+    // backing row before decoding. The same per-scene and aggregate limits
+    // apply to reused and newly decoded groups.
+    fn visit_stored(
+        &self,
+        db: &Connection,
+        id: &str,
+        cache: &mut HashMap<Key, usize>,
+        mut inspect: impl FnMut(&Key, &[u8], usize) -> Result<(usize, bool)>,
+    ) -> Result<()> {
         let mut seen = HashSet::with_capacity(self.count);
         let mut lookup = db.prepare_cached(LOOKUP)?;
         let (prefix, suffix) = self.metadata();
@@ -190,14 +209,16 @@ impl Manifest {
                 } else {
                     remaining
                 };
-                let bytes = read_scene(&mut lookup, id, key, limit)?.ok_or(Corrupt)?;
-                if inspect(key, &bytes)? {
+                let (size, keep) =
+                    with_group(&mut lookup, id, key, |bytes| inspect(key, bytes, limit))?
+                        .ok_or(Corrupt)?;
+                if keep {
                     if cache.len() >= 2 * MAX_SCENES {
                         cache.clear();
                     }
-                    cache.insert(*key, bytes.len());
+                    cache.insert(*key, size);
                 }
-                bytes.len()
+                size
             };
             if self.paged && size > paged::SCENE {
                 return Err(Corrupt);

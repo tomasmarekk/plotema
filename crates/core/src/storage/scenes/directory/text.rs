@@ -8,6 +8,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
@@ -21,6 +22,7 @@ pub(in crate::storage) struct TextIndex {
 }
 
 struct Group {
+    stored_hash: Key,
     bytes: usize,
     scenes: Vec<Passage>,
 }
@@ -240,38 +242,56 @@ impl TextIndex {
                 let local = store.script_changes();
                 let external =
                     db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
-                if self.project != req.id
-                    || self.external != external
-                    || (self.revision == revision && self.local != local)
-                {
+                if self.project != req.id || (self.revision == revision && self.local != local) {
                     self.groups.clear();
+                }
+                let keys: HashSet<_> = manifest.keys().collect();
+                self.groups.retain(|key, _| keys.contains(key));
+                // A save on the server's writer connection changes data_version
+                // for this reader. Recheck every referenced row in this snapshot.
+                // Only identical bytes under an already verified key may skip
+                // decompression and parsing. A missing row is still corruption.
+                let mut lengths = if self.external == external {
+                    self.groups.iter().map(|(k, g)| (*k, g.bytes)).collect()
+                } else {
+                    HashMap::new()
+                };
+                let checked =
+                    manifest.visit_stored(db, &req.id, &mut lengths, |key, stored, limit| {
+                        let stored_hash: Key = Sha256::digest(stored).into();
+                        if let Some(group) = self.groups.get(key)
+                            && group.stored_hash == stored_hash
+                        {
+                            return Ok((group.bytes, true));
+                        }
+                        let bytes = super::super::decode_scene(stored, key, limit)?;
+                        let data = [b"[".as_slice(), &bytes, b"]"].concat();
+                        let mut scenes: Vec<Passage> =
+                            serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+                        if !(1..=super::GROUP_LIMIT).contains(&scenes.len()) {
+                            return Err(Corrupt);
+                        }
+                        for scene in &mut scenes {
+                            scene.prepare();
+                        }
+                        self.groups.insert(
+                            *key,
+                            Group {
+                                stored_hash,
+                                bytes: bytes.len(),
+                                scenes,
+                            },
+                        );
+                        Ok((bytes.len(), true))
+                    });
+                if let Err(error) = checked {
+                    self.groups.clear();
+                    return Err(error);
                 }
                 self.project.clone_from(&req.id);
                 self.external = external;
                 self.local = local;
                 self.revision = revision;
-                let keys: HashSet<_> = manifest.keys().collect();
-                self.groups.retain(|key, _| keys.contains(key));
-                let mut lengths = self.groups.iter().map(|(k, g)| (*k, g.bytes)).collect();
-                manifest.visit(db, &req.id, &mut lengths, |key, bytes| {
-                    let data = [b"[".as_slice(), bytes, b"]"].concat();
-                    let mut scenes: Vec<Passage> =
-                        serde_json::from_slice(&data).map_err(|_| Corrupt)?;
-                    if !(1..=super::GROUP_LIMIT).contains(&scenes.len()) {
-                        return Err(Corrupt);
-                    }
-                    for scene in &mut scenes {
-                        scene.prepare();
-                    }
-                    self.groups.insert(
-                        *key,
-                        Group {
-                            bytes: bytes.len(),
-                            scenes,
-                        },
-                    );
-                    Ok(true)
-                })?;
                 let mut order = Vec::with_capacity(directory.count());
                 for key in manifest.keys() {
                     order.extend(&self.groups.get(key).ok_or(Corrupt)?.scenes);

@@ -919,6 +919,63 @@ fn preparation_cannot_hide_damage_to_other_scenes_or_directory_pages() {
     }
 }
 
+#[test]
+fn external_saves_recheck_every_stored_group_but_only_decode_changed_scenes() {
+    use super::scenes::{GROUP_DECODES, GROUP_READS};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("separate.sqlite3");
+    let mut writer = paged_writer(&path);
+    let mut reader = Store::open(&path).unwrap();
+    let search = |reader: &mut Store| {
+        reader.call(
+            "scriptPage",
+            json!({"id":"coast","text":true,"query":"Wait","lineFilter":{"kind":"action"}}),
+        )
+    };
+    assert_eq!(search(&mut reader).unwrap()["matches"], 129);
+    write_first(&mut writer).unwrap();
+    GROUP_DECODES.set(0);
+    GROUP_READS.set(0);
+    assert_eq!(search(&mut reader).unwrap()["matches"], 128);
+    assert_eq!(GROUP_READS.get(), 129);
+    assert_eq!(GROUP_DECODES.get(), 1);
+    GROUP_READS.set(0);
+    assert_eq!(search(&mut reader).unwrap()["matches"], 128);
+    assert_eq!(GROUP_READS.get(), 0);
+
+    // An unrelated change on the same connection as the writer must not
+    // create a second source of truth for unchanged scene contents.
+    let (id,original):(Vec<u8>,Vec<u8>)=writer.0.query_row(
+        "SELECT digest,content FROM scene_versions WHERE project_id='coast' ORDER BY rowid DESC LIMIT 1",
+        [],|row|Ok((row.get(0)?,row.get(1)?))).unwrap();
+    writer
+        .0
+        .execute(
+            "UPDATE scene_versions SET content=x'00' WHERE project_id='coast' AND digest=?1",
+            [&id],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        assert!(matches!(search(&mut reader), Err(Error::Corrupt)));
+    }
+    writer
+        .0
+        .execute(
+            "UPDATE scene_versions SET content=?2 WHERE project_id='coast' AND digest=?1",
+            rusqlite::params![id, original],
+        )
+        .unwrap();
+    assert_eq!(search(&mut reader).unwrap()["matches"], 128);
+    writer
+        .0
+        .execute(
+            "DELETE FROM scene_versions WHERE project_id='coast' AND digest=?1",
+            [&id],
+        )
+        .unwrap();
+    assert!(matches!(search(&mut reader), Err(Error::Corrupt)));
+}
+
 fn start_discussion(store: &mut Store) -> crate::Result<Value> {
     store.call(
         "reviewCreate",

@@ -114,6 +114,7 @@ import {
 } from "lucide-react"
 import type { FocusTarget } from "./usePassage"
 import { SceneActivity } from "./SceneActivity"
+import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
 import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
@@ -343,6 +344,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   }
   const {
     project,
+    persisted,
     contentId,
     received,
     markSeen,
@@ -1937,6 +1939,15 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
               project={project}
               sceneId={scene.id}
               named={!!settings.user}
+              source={{
+                prefix: "b-",
+                current: scene.blocks,
+                revision: persisted.revision,
+                scene:
+                  persisted.scenes[index]?.id === scene.id
+                    ? persisted.scenes[index]
+                    : persisted.scenes.find((s) => s.id === scene.id),
+              }}
               known={reviews.latest}
               received={received}
               markSeen={markSeen}
@@ -3475,7 +3486,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
       }}
     >
       <AlternateContext.Provider value={{ open: openAlternates, counts: alternates.counts }}>
-        {contents}
+        <CursorScope enabled={!!settings.user}>{contents}</CursorScope>
       </AlternateContext.Provider>
     </WorldContext.Provider>
   )

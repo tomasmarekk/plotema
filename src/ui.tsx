@@ -17,6 +17,7 @@ import { CircleCheck, CircleDashed, CircleDot, ChevronDown } from "lucide-react"
 import { failure, useT } from "./i18n"
 import type { Emphasis, Status } from "./model"
 import { Emphasized } from "./Emphasized"
+import { SharedCursors } from "./SharedCursors"
 
 // Opening a combo box can focus its input again after the first keystroke.
 // Select the saved label on entry, never the query that just opened the list.
@@ -270,7 +271,8 @@ export function WritingArea({
       onCompositionEnd={emphasis && ((e) => e.currentTarget.parentElement?.removeAttribute("data-composing"))}
     />
   )
-  if (!emphasis) return input
+  const peers = id && <SharedCursors id={id} value={value} input={ref} />
+  if (!emphasis) return peers ? <>{input}{peers}</> : input
   return (
     <div className={emphasis.length ? "emphasis-input" : undefined}>
       {!!emphasis.length && (
@@ -279,6 +281,7 @@ export function WritingArea({
         </div>
       )}
       {input}
+      {peers}
     </div>
   )
 }

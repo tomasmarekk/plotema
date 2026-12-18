@@ -491,6 +491,7 @@ export function useWorkspace(
   }, [initial.id, flush])
   return {
     project: view.project,
+    persisted: persisted.current,
     contentId: view.identity,
     received,
     markSeen: () =>

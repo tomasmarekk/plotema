@@ -3864,3 +3864,151 @@ test("paged presence is opt-in, publishes no draft and leaves with the inspector
     await peer.close()
   }
 })
+
+test("shared paged cursors follow wrapping, hide draft offsets and never move a reader's selection", async ({
+  page, browser, signIn,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "editor")
+  await open(page)
+  const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  const updates: Record<string, unknown>[] = []
+  peer.on("request", request => {
+    if (!request.url().endsWith("/api/call") || request.method() !== "POST") return
+    const { action, payload } = request.postDataJSON()
+    if (action === "sceneActivity" && payload.update) updates.push(payload.update)
+  })
+  try {
+    await signIn(peer, "editor")
+    await open(peer)
+    const view = writer(page)
+    const editor = writer(peer)
+    for (const pane of [view, editor]) {
+      await button(pane, "In your scene").click()
+      await pane.getByText("Share my current scene", { exact: true }).click()
+      await expect(pane.getByRole("checkbox", { name: "Share my cursor" })).not.toBeChecked()
+    }
+    await editor.getByText("Share my cursor", { exact: true }).click()
+    const target = view.locator("#scene-write-start")
+    const line = editor.locator("#scene-write-start")
+    const observer = view.locator("#scene-write-end")
+    const move = (offset: number) => line.evaluate((el: HTMLTextAreaElement, at) => {
+      el.focus()
+      el.setSelectionRange(at, at)
+    }, offset)
+    await observer.evaluate((el: HTMLTextAreaElement) => {
+      el.focus()
+      el.setSelectionRange(1, 4)
+    })
+    await move(4)
+    const marker = view.locator(".sa-caret")
+    const tag = view.locator(".sa-tags")
+    await expect(tag).toHaveText("@alex")
+    await expect(marker).toBeVisible()
+    const first = (await marker.boundingBox())!
+    expect(first.x).toBeGreaterThan((await target.boundingBox())!.x)
+    await move(84)
+    await expect.poll(() => marker.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThan(first.y + 10)
+    expect(updates.at(-1)?.cursor).toEqual({ revision: 1, line: "start", offset: 84 })
+    await expect(observer).toBeFocused()
+    expect(await observer.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1,4])
+    const jump = button(view, "Alex Martin · Line 1")
+    await expect(jump).toBeVisible()
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/shared.png", animations: "disabled" })
+    await page.setViewportSize({width: 1030, height: 810})
+    await expect.poll(async () => {
+      const area = (await target.boundingBox())!
+      const mark = (await marker.boundingBox())!
+      return mark.x >= area.x && mark.x <= area.x + area.width && mark.y > area.y &&
+        mark.y + mark.height <= area.y + area.height + 1
+    }).toBe(true)
+    await jump.click()
+    await expect(target).toBeFocused()
+    const draft = "An unsaved private revision."
+    await line.fill(draft)
+    await expect(marker).toHaveCount(0)
+    await expect(tag).toHaveText("@alex")
+    expect(updates.at(-1)?.cursor).toEqual({revision: 1, line: "start"})
+    expect(JSON.stringify(updates)).not.toContain(draft)
+    await line.press("End")
+    await line.press("Enter")
+    await expect(tag).toHaveCount(0)
+    expect(updates.at(-1)).not.toHaveProperty("cursor")
+    await editor.locator("#scene-write-radio").focus()
+    await expect(marker).toBeVisible()
+    await editor.getByText("Share my current scene", { exact: true }).click()
+    await expect(tag).toHaveCount(0)
+    await editor.getByText("Share my current scene", { exact: true }).click()
+    await expect(editor.getByRole("checkbox", { name: "Share my cursor" })).not.toBeChecked()
+    await expect(line).toHaveValue(draft)
+    await editor.getByText("Share my cursor", {exact: true}).click()
+    await editor.locator("#scene-write-radio").focus()
+    const next = button(view, "Alex Martin · Line 2")
+    await next.focus()
+    await page.setViewportSize({width: 390, height: 780})
+    await expect(next).toBeVisible()
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow.png", animations: "disabled" })
+    await next.click()
+    await expect(view.locator(".sa-nearby")).toHaveCount(0)
+    await expect(view.locator("#scene-write-radio")).toBeFocused()
+    await expect(view.locator("#scene-write-radio")).toBeInViewport()
+    expect((await read(page, 1)).scene.blocks).toHaveLength(3)
+  } finally {
+    await peer.close()
+  }
+})
+
+test.describe("paged cursors across virtual rows", () => {
+  const [header, quay, deck] = script.split("\n").map(row => JSON.parse(row))
+  quay.blocks = Array.from({length: 512}, (_,i) => ({
+    id: "beat" + i, kind: "action", speaker: "", text: "Watch " + (i+1) + ". Rain rattles the window."
+  }))
+  test.use({ pagedScript: [header, quay, deck].map(row => JSON.stringify(row)).join("\n") })
+
+  test("jump to a shared offscreen paragraph and remove its marker on revocation", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const peer = await browser.newPage({ viewport: {width: 1360, height: 850} })
+    try {
+      await signIn(peer, "editor")
+      await open(peer)
+      const editor = writer(peer)
+      const start = editor.locator("#scene-write-beat0")
+      const end = editor.locator("#scene-write-beat511")
+      const draft = "An earlier, unsent line."
+      await start.fill(draft)
+      await expect(end).toHaveCount(0)
+      await button(editor, "In your scene").click()
+      await api(page, "sceneActivity", {
+        id: "salt", update: {
+          scene: "quay", tab: "other", sequence: 1,
+          cursor: {revision: 1, line: "beat511", offset: 7}
+        }
+      })
+      await editor.getByText("Share my current scene", {exact:true}).click()
+      await button(editor, "Kit Allen · Line 512").click()
+      await expect(end).toBeFocused()
+      await expect(end).toBeInViewport()
+      await expect(editor.locator(".sa-caret")).toBeInViewport()
+      await expect(editor.locator(".sa-tags")).toHaveText("@kit")
+      await grant(page, "editor", false)
+      await expect(editor.locator(".sa-tags")).toHaveCount(0)
+      await expect(editor.locator(".sa-nearby li")).toHaveCount(0)
+      await expect(end).toBeFocused()
+      await peer.keyboard.press("Control+z")
+      await expect(start).toHaveValue("Watch 1. Rain rattles the window.")
+      await button(editor, "Redo").click()
+      // Redo restores the position held just before Undo. Scroll the virtual
+      // first row back into view to inspect the restored text.
+      await expect(editor.locator(".sw-foot")).toContainText("Line 512 / 512")
+      await editor.locator(".page-scroll").evaluate(el => el.scrollTo(0, 0))
+      await expect(start).toHaveValue(draft)
+    } finally {
+      await peer.close()
+    }
+  })
+})

@@ -1789,6 +1789,10 @@ A new passage retains its paragraph types, emphasis, page breaks and line IDs. N
 
 In the paged scene editor, expand **In your scene** under **Scene details** to see other editors who chose to share that scene. Select **Share my current scene** to appear in their list. Sharing is off when you enter the editor. Closing the inspector or leaving the editor stops sharing. Collapsing the list keeps the sharing indicator visible. Sharing does not reserve a scene or publish draft text.
 
+In either editor, enable **Share my current scene** to receive cursors from writers sharing that scene. You can then enable **Share my cursor** separately. Both options start off. Turning off scene sharing also resets cursor sharing.
+
+A colored tag marks a colleague's paragraph. The caret shows their position when you are viewing the same saved text and revision. Rewriting an existing paragraph hides the exact position. New paragraphs stay private until saved. Select the line number in **In your scene**, or the writer in **Project activity**, to jump to that paragraph. Other writers moving their cursors leave your selection and scroll position alone.
+
 Open **Project activity** next to the project name in a browser workspace with named editors. The people icon counts other writers sharing a scene. Amber indicates another editor in the scene you have selected. A merge icon counts scenes updated during your saves. A newer revision number takes priority when a save is waiting for review.
 
 1. Turn on **Share my current scene** to let other project editors see your name and selected scene. Sharing starts off for each open project. It follows the scene selection, including when you switch views. It never sends keystrokes or the contents of your draft.

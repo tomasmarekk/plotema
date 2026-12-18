@@ -151,6 +151,7 @@ function People({ session, sceneId, project, go, updating }: Props & { updating:
           {(p) => {
             const name = titles.get(p.sceneId)
             const here = p.sceneId === sceneId
+            const line = session.locate(p)
             return (
               <Button
                 key={p.username}
@@ -159,7 +160,7 @@ function People({ session, sceneId, project, go, updating }: Props & { updating:
                 variant="ghost"
                 data-here={here}
                 isDisabled={updating || !name}
-                onPress={() => go(p.sceneId)}
+                onPress={() => go(p.sceneId, line?.id)}
               >
                 <Avatar size="sm" aria-hidden>
                   <Avatar.Fallback>{Array.from(p.displayName.trim())[0]}</Avatar.Fallback>
@@ -167,7 +168,7 @@ function People({ session, sceneId, project, go, updating }: Props & { updating:
                 <span>
                   <strong dir="auto">{p.displayName}</strong>
                   <small dir="ltr">@{p.username}</small>
-                  <bdi>{here ? t("saHere") : name || t("saMissing")}</bdi>
+                  <bdi>{line ? t("line") + " " + line.number : here ? t("saHere") : name || t("saMissing")}</bdi>
                 </span>
                 {name && <ArrowUpRight />}
               </Button>

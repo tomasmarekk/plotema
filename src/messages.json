@@ -2354,6 +2354,39 @@
       "ja": "共有中",
       "ko": "공유 중"
     },
+    "saCursor": {
+      "en": "Share my cursor",
+      "cs": "Sdílet můj kurzor",
+      "de": "Meinen Cursor teilen",
+      "es": "Compartir mi cursor",
+      "fr": "Partager mon curseur",
+      "pt-BR": "Compartilhar meu cursor",
+      "zh-CN": "共享我的光标",
+      "ja": "カーソルを共有",
+      "ko": "내 커서 공유"
+    },
+    "saCursorOn": {
+      "en": "Sharing cursor",
+      "cs": "Sdílíte kurzor",
+      "de": "Cursor geteilt",
+      "es": "Cursor visible",
+      "fr": "Curseur partagé",
+      "pt-BR": "Cursor visível",
+      "zh-CN": "光标共享中",
+      "ja": "カーソル共有中",
+      "ko": "커서 공유 중"
+    },
+    "saCursorPrivacy": {
+      "en": "Editors sharing this scene can see your cursor in saved text. While you rewrite a paragraph, they see only which paragraph.",
+      "cs": "Ostatní editoři sdílející tuto scénu vidí tvůj kurzor v uloženém textu. Při přepisování odstavce vidí jen to, ve kterém odstavci pracuješ.",
+      "de": "Wer diese Szene teilt, sieht deinen Cursor im gespeicherten Text. Beim Umschreiben ist nur der Absatz sichtbar.",
+      "es": "Quienes comparten esta escena ven tu cursor en el texto guardado. Al reescribir un párrafo, solo ven en qué párrafo trabajas.",
+      "fr": "Les personnes qui partagent cette scène voient votre curseur dans le texte enregistré. Pendant une réécriture, seul le paragraphe concerné est indiqué.",
+      "pt-BR": "Quem compartilha esta cena vê seu cursor no texto salvo. Ao reescrever um parágrafo, só aparece em qual parágrafo você está.",
+      "zh-CN": "共享此场景的编辑者可以看到你在已保存文本中的光标。改写段落时，对方只知道你正在编辑哪个段落。",
+      "ja": "このシーンを共有中の編集者には、保存済みのテキスト上のカーソルが表示されます。書き換え中は段落の位置だけが表示されます。",
+      "ko": "이 장면을 공유하는 편집자에게 저장된 텍스트의 커서가 표시됩니다. 문단을 수정하는 중에는 어느 문단인지에만 표시됩니다."
+    },
     "saInspector": {
       "en": "Closing Scene details stops sharing.",
       "cs": "Zavřením detailů scény sdílení ukončíte.",

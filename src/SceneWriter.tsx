@@ -57,6 +57,7 @@ import { keys } from "./shortcuts"
 import { Field, Icon, Menu, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
+import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import "./scene-writer.css"
 
@@ -83,7 +84,15 @@ const symbols = {
   transition: AlignRight,
 }
 
-export default function SceneWriter({
+export default function SceneWriter(props: Props) {
+  return (
+    <CursorScope enabled={!!props.account}>
+      <SceneEditor {...props} />
+    </CursorScope>
+  )
+}
+
+function SceneEditor({
   id,
   position: initialPosition,
   current,
@@ -690,7 +699,19 @@ export default function SceneWriter({
                       <Download />
                     </Icon>
                   </div>
-                  {account && !scene.omitted && <ScenePeers key={"peers-" + scene.id} id={id} sceneId={scene.id} />}
+                  {account && !scene.omitted && (
+                    <ScenePeers
+                      key={"peers-" + scene.id}
+                      id={id}
+                      sceneId={scene.id}
+                      source={{ prefix: "scene-write-", revision, scene: base.scene, current: blocks }}
+                      go={(line) => {
+                        if (!blocks.some((b) => b.id === line)) return
+                        if (drawer) toggle(false)
+                        go(line)
+                      }}
+                    />
+                  )}
                   {!scene.omitted && (
                     <SceneBrief
                       reservationOpen={reservationOpen}

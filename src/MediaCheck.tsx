@@ -3,7 +3,7 @@ import { Button, Input, Spinner } from "@heroui/react"
 import { AudioLines, FileCheck2, FolderOpen, Image as Picture, X } from "lucide-react"
 import { call } from "./api"
 import { AssetMedia, KindFilter } from "./AssetBrowser"
-import { mediaSize } from "./assetIndex"
+import { mediaSize, type AssetIndex } from "./assetIndex"
 import { failure, useT, type Key } from "./i18n"
 import { checkFiles, type CatalogItem, type CheckState } from "./mediaCheckModel"
 import { Popup, Icon } from "./ui"
@@ -15,6 +15,7 @@ type Props = {
   id: string
   revision: number
   local?: CatalogItem[]
+  index?: AssetIndex
   close: () => void
 }
 type Page = { rows: CatalogItem[]; total: number }
@@ -28,9 +29,12 @@ const checks = {
   mcUnknown: "mcUnknown",
 } as const satisfies Record<CheckState, Key>
 
-export default function MediaCheck({ id, revision, local, close }: Props) {
+export default function MediaCheck({ id, revision, local, index, close }: Props) {
   const t = useT()
-  const [items, show] = useState(local)
+  const [items, show] = useState<CatalogItem[] | undefined>(() => local?.map((asset) => {
+    const cue = index?.uses.get(asset.id)?.find((row) => row.ref.kind === "cue")
+    return cue ? { ...asset, cue } : asset
+  }))
   const [loading, load] = useState("")
   const [error, fail] = useState<unknown>()
   const [query, search] = useState("")
@@ -48,7 +52,7 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
       if (local) return
       const all: CatalogItem[] = []
       while (live) {
-        const { rows, total } = await call<Page>("scriptMediaPage", { id, revision, offset: all.length })
+        const { rows, total } = await call<Page>("scriptMediaPage", { id, revision, offset: all.length, withCues: true })
         if (!live) return
         all.push(...rows)
         if (all.length === total) {
@@ -103,7 +107,7 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
         if (!a.mime.startsWith(filter + "/")) return false
       } else if (filter !== "all" && match?.state !== filter) return false
       return (
-        !key || [a.name, match?.name, a.hash].some((s) => s?.normalize("NFC").toLowerCase().includes(key))
+        !key || [a.name, a.cue?.label, a.cue?.detail, match?.name, a.hash].some((s) => s?.normalize("NFC").toLowerCase().includes(key))
       )
     })
   }, [items, filter, query, report])
@@ -255,6 +259,11 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
                     >
                       {a.mime.startsWith("image/") ? <Picture size={16} /> : <AudioLines size={16} />}
                       <span>
+                        {a.cue && (
+                          <bdi className="ellipsis" title={a.cue.label + (a.cue.detail ? " · " + a.cue.detail : "")}>
+                            {a.cue.label}{a.cue.detail && " · " + a.cue.detail}
+                          </bdi>
+                        )}
                         <bdi className="ellipsis" title={a.name}>
                           {a.name}
                         </bdi>

@@ -1,6 +1,8 @@
 import type { Asset } from "./model"
 
-export type CatalogItem = Omit<Asset, "description">
+export type CatalogItem = Omit<Asset, "description"> & {
+  cue?: { label: string; detail?: string }
+}
 export type CheckState = "mcMatch" | "mcRenamed" | "mcChanged" | "mcMissing" | "mcUnknown"
 export type FileMatch = {
   state: CheckState

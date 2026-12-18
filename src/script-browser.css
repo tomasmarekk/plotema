@@ -609,14 +609,14 @@
 
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange) span,
 .pg-head:is([data-fit="less"], [data-fit="compact"]) .pg-arrange svg:last-child,
-.pg-head[data-fit="compact"] :is(.pg-cast, .pg-plan, .pg-play) span,
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-cast, .pg-plan, .pg-play) span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) .pg-arrange svg:last-child,
 .pg-head[data-fit="narrow"] small {
   display: none;
 }
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange),
-.pg-head[data-fit="compact"] :is(.pg-cast, .pg-plan, .pg-play),
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-cast, .pg-plan, .pg-play),
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button {
   min-width: 32px;
   padding-inline: 6px;

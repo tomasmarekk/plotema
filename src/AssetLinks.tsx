@@ -1,15 +1,14 @@
-import { useMemo, useState, useRef, useEffect } from "react"
+import { useMemo, useState, useRef } from "react"
 import { Button, Modal, Spinner, Input } from "@heroui/react"
 import { ArrowRight, Check, CircleAlert, FileAudio, Image, Link2, Replace, Upload, X } from "lucide-react"
 import { useT, failure, type Key } from "./i18n"
 import type { Project, Asset } from "./model"
 import { call } from "./api"
-import { localReplacement, uploadMedia, mimeTypes, mediaUrl, type AssetWave } from "./media"
-import { envelope } from "./takePlayerModel"
+import { localReplacement, uploadMedia, mimeTypes } from "./media"
 import { Icon, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
-import { AssetList, AssetMedia, KindFilter } from "./AssetBrowser"
+import { AssetList, AssetMedia, KindFilter, SampleMedia, type Meter, type Report } from "./AssetBrowser"
 import {
   linkKinds,
   refKey,
@@ -24,74 +23,6 @@ import {
 } from "./assetIndex"
 import "./assetLinks.css"
 
-type Meter = { hash: string; duration: number }
-type Report = (value: Meter) => void
-function SampleMedia({ asset, file, report }: { asset: Asset; file?: File; report?: Report }) {
-  const t = useT()
-  const [url, show] = useState("")
-  const [info, meter] = useState<AssetWave>()
-  const [missing, fail] = useState(false)
-  const [unsupported, reject] = useState(false)
-  const hash = asset.hash
-  useEffect(() => {
-    let active = true
-    let object = ""
-    const load = async () => {
-      try {
-        const source = file
-          ? URL.createObjectURL(file)
-          : await mediaUrl(hash, undefined, (data) => {
-              if (!active || !data) return
-              meter(data)
-              report?.({ hash, duration: data.durationMs })
-            })
-        if (!active) URL.revokeObjectURL(source)
-        else {
-          object = source
-          show(source)
-        }
-      } catch {
-        if (active) fail(true)
-      }
-    }
-    void load()
-    return () => {
-      active = false
-      if (object) URL.revokeObjectURL(object)
-    }
-  }, [hash, file, report])
-  if (missing) return <small>{t("mediaMissing")}</small>
-  if (!url) return <Spinner size="sm" />
-  if (isImage(asset)) return <img src={url} alt={asset.name} onError={() => fail(true)} />
-  return (
-    <div className="ar-sound">
-      {info && (
-        <>
-          <svg viewBox={"0 0 " + info.peaks.length + " 510"} preserveAspectRatio="none" aria-hidden="true">
-            <path d={envelope(info.peaks)} stroke="currentColor" strokeWidth={0.8} />
-          </svg>
-          <small>
-            {(info.durationMs / 1000).toFixed(3)} s · {info.sampleRate / 1000} kHz · {info.channels} ch
-          </small>
-        </>
-      )}
-      <audio
-        aria-label={asset.name}
-        src={url}
-        controls
-        preload="metadata"
-        hidden={unsupported}
-        onLoadedMetadata={(e) => {
-          const duration = e.currentTarget.duration
-          if (!info && Number.isFinite(duration) && duration > 0)
-            report?.({ hash, duration: Math.round(duration * 1000) })
-        }}
-        onError={() => reject(true)}
-      />
-      {unsupported && <small role="status">{t("arPlayer")}</small>}
-    </div>
-  )
-}
 function CompareFile({
   asset,
   label,

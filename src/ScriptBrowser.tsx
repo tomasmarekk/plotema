@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FolderOpen,
   FileCheck2,
+  Images,
   History as Clock,
   Download,
   Languages,
@@ -121,6 +122,7 @@ const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
+const ScriptAssets = lazy(() => import("./ScriptAssets"))
 const MediaCheck = lazy(() => import("./MediaCheck"))
 const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
@@ -152,6 +154,7 @@ export default function ScriptBrowser({
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
   const [checking, check] = useState(false)
+  const [assets, browseAssets] = useState(false)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
   const [taking, record] = useState(false)
@@ -169,7 +172,7 @@ export default function ScriptBrowser({
   const [writing, write] = useState(false)
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
-  const [characters, showCast] = useState(false)
+  const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
@@ -255,7 +258,7 @@ export default function ScriptBrowser({
     if (page.rows[next]) select(next)
     else turn(direction, direction === 1 ? 0 : page.pageSize - 1)
   }
-  function follow(target: string) {
+  function follow(target: string, focus?: string) {
     if (!page || !target) return
     remember([
       ...trail.slice(-31),
@@ -268,7 +271,7 @@ export default function ScriptBrowser({
         index,
       },
     ])
-    visit({ ...start, locate: target })
+    visit({ ...start, locate: target, focus })
   }
   function back() {
     const prior = trail.at(-1)
@@ -508,6 +511,7 @@ export default function ScriptBrowser({
         taking ||
         history ||
         checking ||
+        assets ||
         compacting ||
         studio ||
         translating ||
@@ -516,7 +520,7 @@ export default function ScriptBrowser({
         !!placing ||
         !!branch ||
         playing ||
-        characters ||
+        !!characters ||
         planning ||
         assigning ||
         exporting
@@ -529,6 +533,7 @@ export default function ScriptBrowser({
           !taking &&
           !history &&
           !checking &&
+          !assets &&
           !compacting &&
           !studio &&
           !translating &&
@@ -568,6 +573,13 @@ export default function ScriptBrowser({
               <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
                 <Clock />
               </Icon>
+            )}
+            {!issue && canBranch && (
+              <Button size="sm" variant="ghost" className="pg-assets" aria-label={t("assets")}
+                isDisabled={busy || !page} onPress={() => browseAssets(true)}>
+                <Images size={15} />
+                <span>{t("assets")}</span>
+              </Button>
             )}
             {!issue && canBranch && (
               <Icon label={t("mcCheck")} disabled={busy || !page} run={() => check(true)}>
@@ -1103,6 +1115,23 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
+          {assets && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptAssets id={id} title={page.title} revision={page.revision}
+                close={() => browseAssets(false)}
+                navigate={({ ref }) => {
+                  browseAssets(false)
+                  if (ref.kind === "character") {
+                    if (!current) visit({ ...start })
+                    showCast(ref.id)
+                    return
+                  }
+                  list(false)
+                  follow(ref.owner ?? ref.id, ref.kind === "cue" ? ref.id : undefined)
+                }}
+              />
+            </Suspense>
+          )}
           {checking && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <MediaCheck id={id} revision={page.revision} close={() => check(false)} />
@@ -1270,7 +1299,8 @@ export default function ScriptBrowser({
                 id={id}
                 revision={current.revision}
                 current={row}
-                initial={dialogue?.speaker || current.scene.blocks.find((b) => b.speaker)?.speaker}
+                initial={typeof characters === "string" ? characters :
+                  dialogue?.speaker || current.scene.blocks.find((b) => b.speaker)?.speaker}
                 dialogue={(speaker, listener) => {
                   showCast(false)
                   setThreadMode(false)

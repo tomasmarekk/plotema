@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Spinner } from "@heroui/react"
-import { AudioLines, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
+import { Button, Slider, Spinner } from "@heroui/react"
+import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
 import type { Asset } from "./model"
 import type { CatalogItem } from "./mediaCheckModel"
-import { mediaUrl } from "./media"
+import { mediaUrl, type AssetWave } from "./media"
+import { envelope } from "./takePlayerModel"
+import { formatClock } from "./timing"
 import { Menu } from "./ui"
 import { WorldSearch } from "./WorldLinks"
 import { Windowed } from "./Windowed"
@@ -15,6 +17,8 @@ import {
   linkKinds,
   type AssetFilter,
   type AssetIndex,
+  type MediaUse,
+  usesText,
 } from "./assetIndex"
 
 export function AssetMedia({ asset, className = "" }: { asset?: CatalogItem; className?: string }) {
@@ -64,7 +68,7 @@ function MediaSource({ asset, className }: { asset: CatalogItem; className: stri
   )
 }
 
-function Thumbnail({ asset }: { asset: Asset }) {
+function Thumbnail({ asset }: { asset: CatalogItem }) {
   const ref = useRef<HTMLSpanElement>(null)
   const [visible, show] = useState(false)
   useEffect(() => {
@@ -114,7 +118,7 @@ export function KindFilter<T extends string>({
     </Menu>
   )
 }
-const filters: Record<AssetFilter, Key> = {
+export const assetFilters: Record<AssetFilter, Key> = {
   all: "all",
   image: "image",
   audio: "audio",
@@ -126,9 +130,11 @@ export function AssetList({
   select,
   selected,
   index,
+  autoSelect,
 }: {
+  autoSelect?: boolean
   assets: Asset[]
-  select: (a: Asset) => void
+  select: (a: Asset, query: string) => void
   selected?: string
   index?: AssetIndex
 }) {
@@ -136,28 +142,33 @@ export function AssetList({
   const [query, search] = useState("")
   const [filter, set] = useState<AssetFilter>("all")
   const matches = filterAssets(assets, index, filter, query)
-  const reset = () => {
-    search("")
-    set("all")
+  function update(text: string, kind: AssetFilter) {
+    search(text)
+    set(kind)
+    if (autoSelect) {
+      const results = filterAssets(assets, index, kind, text)
+      const match = results.find((a) => a.id === selected) ?? results[0]
+      if (match) select(match, text)
+    }
   }
   return (
     <div className="asset-list">
-      <WorldSearch label={t(index ? "arSearch" : "filter")} value={query} update={search} />
+      <WorldSearch label={t(index ? "arSearch" : "filter")} value={query} update={(s) => update(s, filter)} />
       {index && (
         <div className="row ar-filter">
-          <KindFilter items={filters} value={filter} set={set} label={t("arFilter")} />
+          <KindFilter items={assetFilters} value={filter} set={(kind) => update(query, kind)} label={t("arFilter")} />
           <small>
             {matches.length} / {assets.length}
           </small>
         </div>
       )}
       <div className="ar-list" key={filter + "/" + query}>
-        <AssetResults matches={matches} select={select} selected={selected} index={index} />
+        <AssetResults matches={matches} select={(a) => select(a, query)} selected={selected} index={index} query={query} />
         {!matches.length && (
           <div className="ar-none">
             <small>{t("noResults")}</small>
             {(!!query || filter !== "all") && (
-              <Button size="sm" variant="tertiary" onPress={reset}>
+              <Button size="sm" variant="tertiary" onPress={() => update("", "all")}>
                 {t("ctClear")}
               </Button>
             )}
@@ -168,49 +179,199 @@ export function AssetList({
   )
 }
 
-export function AssetResults({
+export function UsageRow({ row, open }: { row: MediaUse; open?: () => void }) {
+  const t = useT()
+  const label = (
+    <span>
+      <small>
+        {t(linkKinds[row.ref.kind])}
+        {row.primary && " · " + t(row.primary)}
+        {row.ref.kind === "cue" && row.duration != null && (
+          <span className="ar-cue-time"> · {formatClock(row.offset ?? 0)} – {formatClock((row.offset ?? 0) + row.duration)}</span>
+        )}
+      </small>
+      <span className="ellipsis" dir="auto" title={row.label}>
+        {row.label}
+      </span>
+      {row.detail && (
+        <small className="ellipsis" dir="auto" title={row.detail}>
+          {row.detail}
+        </small>
+      )}
+    </span>
+  )
+  if (!open) return <div className="ar-open">{label}</div>
+  return (
+    <Button size="sm" variant="ghost" className="ar-open" onPress={open}>
+      {label}
+      <ArrowUpRight />
+    </Button>
+  )
+}
+
+export type ListedAsset = CatalogItem & { usage: number; example?: MediaUse; matchedUse: boolean }
+
+export function AssetResults<T extends Asset | ListedAsset>({
   matches,
   select,
   selected,
   index,
+  query = "",
+  paged = false,
 }: {
-  matches: Asset[]
-  select: (asset: Asset) => void
+  matches: T[]
+  select: (asset: T) => void
   selected?: string
   index?: AssetIndex
+  query?: string
+  paged?: boolean
 }) {
   const t = useT()
+  const term = query.trim().normalize("NFC").toLowerCase()
   return (
     <Windowed
       items={matches}
-      size={12}
+      size={paged ? Math.max(matches.length, 1) : 12}
       label={t("assets")}
       initialIndex={matches.findIndex((a) => a.id === selected)}
     >
-      {(a) => (
-        <Button
-          className="ar-file"
-          variant="ghost"
-          key={a.id}
-          onPress={() => select(a)}
-          aria-pressed={a.id === selected}
-        >
-          <Thumbnail asset={a} />
-          <span className="ar-file-label">
-            <strong className="ellipsis" dir="auto" title={a.name}>
-              {a.name}
-            </strong>
-            <small>
-              {a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
-            </small>
-          </span>
-          {index && (
-            <span className="ar-total" aria-label={t("usage") + " · " + (index.uses.get(a.id)?.length ?? 0)}>
-              {index.uses.get(a.id)?.length ?? 0}
+      {(a) => {
+        const uses = index?.uses.get(a.id)
+        const total = "usage" in a ? a.usage : index && (uses?.length ?? 0)
+        const example = "example" in a ? a.example :
+          (term && uses?.find((row) => usesText(row).includes(term))) || uses?.[0]
+        return (
+          <Button
+            className="ar-file"
+            variant="ghost"
+            key={a.id}
+            onPress={() => select(a)}
+            aria-pressed={a.id === selected}
+          >
+            {paged ? (
+              <span className="ar-tile" aria-hidden="true">
+                {image(a) ? <Picture size={17} /> : <AudioLines size={17} />}
+              </span>
+            ) : <Thumbnail asset={a} />}
+            <span className="ar-file-label">
+              <strong className="ellipsis" dir="auto" title={a.name}>
+                {a.name}
+              </strong>
+              {example && <small className="ar-context ellipsis" dir="auto" title={example.label}>{example.label}</small>}
+              <small>
+                {a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
+              </small>
             </span>
-          )}
-        </Button>
-      )}
+            {total !== undefined && (
+              <span className="ar-total" aria-label={t("usage") + " · " + total}>{total}</span>
+            )}
+          </Button>
+        )
+      }}
     </Windowed>
   )
+}
+
+export type Meter = { hash: string; duration: number }
+export type Report = (value: Meter) => void
+export function SampleMedia({ asset, file, report, seekable }: {
+  asset: CatalogItem
+  file?: File
+  report?: Report
+  seekable?: boolean
+}) {
+  const t = useT()
+  const audio = useRef<HTMLAudioElement>(null)
+  const [position, seek] = useState(0)
+  const [url, show] = useState("")
+  const [info, meter] = useState<AssetWave>()
+  const [missing, fail] = useState(false)
+  const [unsupported, reject] = useState(false)
+  const hash = asset.hash
+  useEffect(() => {
+    let active = true
+    let object = ""
+    const load = async () => {
+      try {
+        const source = file
+          ? URL.createObjectURL(file)
+          : await mediaUrl(hash, undefined, (data) => {
+              if (!active || !data) return
+              meter(data)
+              report?.({ hash, duration: data.durationMs })
+            })
+        if (!active) URL.revokeObjectURL(source)
+        else {
+          object = source
+          show(source)
+        }
+      } catch {
+        if (active) fail(true)
+      }
+    }
+    void load()
+    return () => {
+      active = false
+      if (object) URL.revokeObjectURL(object)
+    }
+  }, [hash, file, report])
+  if (missing) return <small>{t("mediaMissing")}</small>
+  if (!url) return <Spinner size="sm" />
+  if (image(asset)) return <img src={url} alt={asset.name} onError={() => fail(true)} />
+  const wave = info && (
+    <svg viewBox={"0 0 " + info.peaks.length + " 510"} preserveAspectRatio="none" aria-hidden="true">
+      <path d={envelope(info.peaks)} stroke="currentColor" strokeWidth={0.8} />
+    </svg>
+  )
+  return (
+    <div className="ar-sound">
+      {info && (
+        <>
+          {seekable && info.durationMs > 0 ? (
+            <Slider className="ar-wave" aria-label={t("tmAudioPosition")} minValue={0} maxValue={info.durationMs}
+              step={1} value={Math.min(position, info.durationMs)}
+              onChange={(v) => {
+                const player = audio.current
+                if (!player) return
+                // Keep the visual cursor usable even in webviews without an
+                // audio backend. They can still show the verified PCM peaks.
+                seek(Number(v))
+                if (!unsupported) player.currentTime = Number(v) / 1000
+              }}>
+              <Slider.Track>
+                {wave}
+                <Slider.Thumb aria-valuetext={formatClock(position)} />
+              </Slider.Track>
+            </Slider>
+          ) : wave}
+          {seekable && <output className="ar-clock">{formatClock(position)} / {formatClock(info.durationMs)}</output>}
+          <small>
+            {(info.durationMs / 1000).toFixed(3)} s · {info.sampleRate / 1000} kHz · {info.channels} ch
+          </small>
+        </>
+      )}
+      <audio
+        ref={audio}
+        aria-label={asset.name}
+        onTimeUpdate={seekable && !unsupported ? (e) => seek(Math.round(e.currentTarget.currentTime * 1000)) : undefined}
+        src={url}
+        controls
+        preload="metadata"
+        hidden={unsupported}
+        onLoadedMetadata={(e) => {
+          const duration = e.currentTarget.duration
+          if (!info && Number.isFinite(duration) && duration > 0)
+            report?.({ hash, duration: Math.round(duration * 1000) })
+        }}
+        onError={() => reject(true)}
+      />
+      {unsupported && <small role="status">{t("arPlayer")}</small>}
+    </div>
+  )
+}
+
+export function AssetPreview({ asset }: { asset: CatalogItem }) {
+  return image(asset)
+    ? <AssetMedia asset={asset} />
+    : <SampleMedia key={asset.id + "/" + asset.hash} asset={asset} seekable />
 }

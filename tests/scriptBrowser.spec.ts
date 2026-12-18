@@ -1238,3 +1238,163 @@ test("restore an oversized version from the full editor after the script shrinks
   expect(rows[0]).toMatchObject({ operation: "restore", sourceRevision: 2 })
   expect(await command("list", {})).toMatchObject([{ id, paged: true, revision: 5 }])
 })
+
+test("find media by its uses, inspect late cues and jump to their exact lines without loading the script", async ({
+  page, signIn, browserName,
+}) => {
+  await signIn(page, "editor")
+  const { origin } = new URL(page.url())
+  async function command(action: string, payload: object) {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status(), action).toBe(200)
+    return response.json()
+  }
+  const wav = Buffer.alloc(16044)
+  wav.write("RIFF")
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write("WAVEfmt ", 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(8000, 24)
+  wav.writeUInt32LE(16000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write("data", 36)
+  wav.writeUInt32LE(wav.length - 44, 40)
+  for (let i = 0; i < 8000; i++) {
+    const level = Math.sin(i / 8000 * Math.PI) * (0.25 + 0.6 * Math.abs(Math.sin(i / 220)))
+    wav.writeInt16LE(Math.round(24000 * Math.sin(i / 4) * level), 44 + 2 * i)
+  }
+  const audio = await command("putAsset", { mime: "audio/wav", base64: wav.toString("base64") })
+  const image = await command("putAsset", {
+    mime: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  })
+  const seed = script()
+  seed.assets = [
+    { ...audio, id: "take", name: "take_813.wav", description: "Radio check · alternate read" },
+    ...Array.from({ length: 42 }, (_, i) => ({ ...image, name: "Study " + i + ".png", id: "pic" + i, description: "" })),
+  ]
+  seed.characters.push({
+    id: "lead", name: "Rosa", description: "Station chief", color: "#84cebe",
+    profile: { portrait: "pic41", assetIds: ["pic41"] },
+  })
+  for (const scene of seed.scenes) scene.blocks[2].timing = { audioId: "take", durationMs: 980 }
+  seed.scenes[86].blocks[2].text = "The café is on fire!"
+  const saved = await save(page, seed)
+  await command("expandScript", { id: saved.id, revision: 1 })
+  const actions: string[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) actions.push(req.postDataJSON().action)
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  await button(panel(page), "Assets").click()
+  const modal = page.getByRole("dialog", { name: "Assets", exact: true })
+  const library = modal.locator(".media-index")
+  const info = modal.locator(".media-info")
+  const query = library.getByRole("textbox")
+  const files = library.locator(".ar-file")
+  const usage = info.locator(".ar-open")
+  await expect(files).toHaveCount(40)
+  await expect(files.first()).toContainText("Dan")
+  await expect(info.getByRole("heading")).toContainText("97")
+  await expect(usage).toHaveCount(40)
+  await expect(modal.locator(".ar-sound")).toContainText("8 kHz")
+  const slider = modal.getByRole("slider", { name: "Audio position" })
+  await expect(slider).toHaveValue("0")
+  const player = modal.locator("audio")
+  await expect.poll(() => player.evaluate((el) => !!el.error || el.readyState > 0)).toBe(true)
+  const missingDecoder = await player.evaluate((el) => !!el.error)
+  if (missingDecoder) {
+    // The Windows WebKit port has no media backend. It must still provide
+    // accurate time inspection and a visible playback error.
+    expect([browserName, process.platform]).toEqual(["webkit", "win32"])
+    await expect(player).toBeHidden()
+    await expect(modal.getByText("Playback unavailable on this device")).toBeVisible()
+  }
+  await slider.press("End")
+  await expect(modal.locator(".ar-clock")).toHaveText("00:01.000 / 00:01.000")
+  if (!missingDecoder) await expect.poll(() => player.evaluate((el) => el.currentTime)).toBeCloseTo(1)
+  await slider.press("Home")
+  await expect(modal.locator(".ar-clock")).toHaveText("00:00.000 / 00:01.000")
+  if (!missingDecoder) await expect.poll(() => player.evaluate((el) => el.currentTime)).toBe(0)
+  async function checkRecording(root: ReturnType<typeof panel>) {
+    await button(root, "Check external files").click()
+    const files = page.getByRole("dialog", { name: "Check external files", exact: true })
+    await files.getByRole("textbox", { name: "Filter" }).fill("Fog Bank")
+    const row = files.locator(".mc-item")
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText("Dan")
+    await expect(row).toContainText("Can you hear me on channel 1?")
+    await expect(row).toContainText("take_813.wav")
+    const choose = page.waitForEvent("filechooser")
+    await button(files, "Choose files").click()
+    await (await choose).setFiles({ name: "test.wav", mimeType: "audio/wav", buffer: wav })
+    await expect(files.locator(".mc-total")).toContainText("Matched assets · 1 / 43")
+    await expect(row.first()).toContainText("Different name")
+    await capture(page, "audio-check")
+    await button(files, "Close").click()
+  }
+  await capture(page, "catalog")
+  await info.locator(".sk-page button").last().click()
+  await expect(usage.first()).toContainText("channel 41?")
+  await button(library, "Next page of matches").click()
+  await expect(files).toHaveCount(3)
+  await query.fill("Rosa")
+  await expect(files).toHaveCount(1)
+  await expect(files).toContainText("Study 41")
+  await expect(usage).toHaveCount(1)
+  await expect(usage).toContainText("Rosa")
+  await expect(modal.locator(".media-preview img")).toHaveJSProperty("naturalWidth", 1)
+  await capture(page, "portrait")
+  expect(actions).not.toContain("scriptMediaPage")
+  await checkRecording(modal)
+  await expect(query).toHaveValue("Rosa")
+  await usage.click()
+  await expect(modal).toBeHidden()
+  const cast = page.getByRole("dialog", { name: "Characters", exact: true })
+  await expect(cast).toContainText("Station chief")
+  await button(cast.locator("header"), "Close").click()
+  await button(panel(page), "Assets").click()
+  await query.fill("CAFE\u0301")
+  await expect(files).toHaveCount(1)
+  await expect(files).toContainText("Signal Hill")
+  await expect(usage).toHaveCount(1)
+  await expect(usage).toContainText("The café is on fire!")
+  await capture(page, "catalog-hit")
+  await page.setViewportSize({ width: 390, height: 740 })
+  await files.click()
+  await expect(usage).toBeInViewport()
+  await capture(page, "asset-mobile")
+  await usage.click()
+  await expect(panel(page).locator('[data-current-line="true"]')).toContainText("The café is on fire!")
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await button(panel(page), "Back").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("channel 1?")
+  expect(actions).toContain("scriptAssets")
+  expect(actions.filter((s) => s === "scriptMediaPage")).toHaveLength(1)
+  expect(actions).not.toContain("get")
+  expect(actions).not.toContain("save")
+  const compact = "Switch to full editor"
+  await button(panel(page), compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await page.locator(".workbench-bar").getByRole("tab", { name: "Assets", exact: true }).click()
+  const full = page.locator(".media-workbench")
+  await full.locator(".media-index input").fill("CAFE\u0301")
+  await expect(full.locator(".ar-file")).toHaveCount(1)
+  await expect(full.locator(".ar-file")).toContainText("Signal Hill")
+  await expect(full.locator(".ar-total")).toHaveText("97")
+  await expect(full.locator(".ar-open")).toHaveCount(1)
+  await full.locator(".ar-file").click()
+  await expect(full.locator(".ar-open")).toHaveCount(1)
+  await expect(full.locator(".ar-open")).toContainText("The café is on fire!")
+  await expect(full.locator(".ar-clock")).toHaveText("00:00.000 / 00:01.000")
+  await checkRecording(full)
+  expect(actions.filter((s) => s === "scriptMediaPage")).toHaveLength(1)
+  expect(actions).not.toContain("putAsset")
+  expect(await command("list", {})).toMatchObject([{ id: saved.id, revision: 3 }])
+})

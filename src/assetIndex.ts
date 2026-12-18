@@ -28,8 +28,9 @@ export const isImage = (a: Pick<Asset, "mime">) => a.mime.startsWith("image/")
 export const compatible = (a: Asset, b: Asset) => a.id !== b.id && isImage(a) === isImage(b)
 export const mediaSize = (n: number) =>
   n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : (n / 1024).toFixed(1) + " KiB"
+const normalized = (s: string) => s.normalize("NFC").toLowerCase()
 export const usesText = (use: MediaUse) =>
-  [use.label, use.detail, use.ref.id, use.ref.owner].filter(Boolean).join(" ").toLowerCase()
+  normalized([use.label, use.detail, use.ref.id, use.ref.owner].filter(Boolean).join(" "))
 
 // A character's portrait and gallery can share one image. A repeating cue
 // or storyboard panel, however, is always individually addressable.
@@ -129,7 +130,7 @@ export function filterAssets(
   filter: AssetFilter,
   query: string,
 ) {
-  const term = query.trim().toLowerCase()
+  const term = normalized(query.trim())
   return assets.filter((a) => {
     const uses = index?.uses.get(a.id) ?? []
     if (filter === "image" && !isImage(a)) return false
@@ -138,7 +139,7 @@ export function filterAssets(
     if (filter in linkKinds && !uses.some((row) => row.ref.kind === filter)) return false
     return (
       !term ||
-      [a.name, a.description, a.mime, a.id, a.hash].some((v) => v.toLowerCase().includes(term)) ||
+      [a.name, a.description, a.mime, a.id, a.hash].some((v) => normalized(v).includes(term)) ||
       uses.some((row) => usesText(row).includes(term))
     )
   })

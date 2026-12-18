@@ -1,12 +1,11 @@
 import { useVisibleRecord } from "./useNavigation"
-import { useWorld } from "./WorldLinks"
+import { useWorld, WorldSearch } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
 import { detachPlanAsset } from "./floorModel"
 import { unlinkAudio } from "./timing"
 import { useMemo, useState, type ReactNode } from "react"
 import { Button, Input } from "@heroui/react"
 import {
-  ArrowUpRight,
   AudioLines,
   Image as ImageIcon,
   FileCheck2,
@@ -22,10 +21,10 @@ import { type Asset, type Project } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
 import { mimeTypes, uploadMedia } from "./media"
-import { AssetMedia, AssetList } from "./AssetBrowser"
+import { AssetMedia, AssetList, AssetPreview, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
-import { assetIndex, linkKinds, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
+import { assetIndex, usesText, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
 export { AssetMedia } from "./AssetBrowser"
 import "./assets.css"
 
@@ -223,7 +222,8 @@ export function AssetLibrary({
   const t = useT()
   const { open: visit, continuity } = useWorld()
   const [checking, check] = useState(false)
-  const [active, pick] = useState(initial ?? ""),
+  const [usageQuery, filterUses] = useState("")
+  const [active, activate] = useState(initial ?? ""),
     [visible, expand] = useState(40),
     [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace">()
   const assets = project.assets ?? [],
@@ -234,6 +234,15 @@ export function AssetLibrary({
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)
   const index = useMemo(() => assetIndex(project), [project])
   const links = a ? (index.uses.get(a.id) ?? []) : []
+  const text = usageQuery.trim().normalize("NFC").toLowerCase()
+  const matching = text ? links.filter((row) => usesText(row).includes(text)) : links
+  function pick(id: string, query = "") {
+    activate(id)
+    expand(40)
+    const uses = index.uses.get(id)
+    const key = query.trim().normalize("NFC").toLowerCase()
+    filterUses(key && uses && uses.length > 1 && uses.some((row) => usesText(row).includes(key)) ? query : "")
+  }
   function navigate({ ref, context, primary }: MediaUse) {
     const { id, owner } = ref
     switch (ref.kind) {
@@ -273,10 +282,8 @@ export function AssetLibrary({
         <AssetList
           index={index}
           assets={assets}
-          select={(a) => {
-            pick(a.id)
-            expand(40)
-          }}
+          autoSelect
+          select={(a, query) => pick(a.id, query)}
           selected={a?.id}
         />
       </aside>
@@ -301,7 +308,7 @@ export function AssetLibrary({
               </small>
             </div>
             <div className="media-preview">
-              <AssetMedia asset={a} />
+              <AssetPreview asset={a} />
             </div>
           </div>
           <aside className="media-info">
@@ -342,34 +349,19 @@ export function AssetLibrary({
             <h3>
               {t("usage")} · {links.length}
             </h3>
-            {links.slice(0, visible).map((row) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="ar-open"
-                key={refKey(row.ref)}
-                onPress={() => navigate(row)}
-              >
-                <span>
-                  <small>
-                    {t(linkKinds[row.ref.kind])}
-                    {row.primary && " · " + t(row.primary)}
-                  </small>
-                  <span className="ellipsis" dir="auto" title={row.label}>
-                    {row.label}
-                  </span>
-                  {row.detail && (
-                    <small className="ellipsis" dir="auto" title={row.detail}>
-                      {row.detail}
-                    </small>
-                  )}
-                </span>
-                <ArrowUpRight />
-              </Button>
+            {(links.length > 1 || usageQuery) && (
+              <WorldSearch label={t("arFind")} value={usageQuery} update={(value) => {
+                filterUses(value)
+                expand(40)
+              }} />
+            )}
+            {text && !matching.length && <small>{t("noResults")}</small>}
+            {matching.slice(0, visible).map((row) => (
+              <UsageRow key={refKey(row.ref)} row={row} open={() => navigate(row)} />
             ))}
-            {links.length > visible && (
+            {matching.length > visible && (
               <Button size="sm" variant="tertiary" onPress={() => expand(visible + 40)}>
-                +{links.length - visible}
+                +{matching.length - visible}
               </Button>
             )}
             <small>SHA-256</small>
@@ -385,7 +377,6 @@ export function AssetLibrary({
               finish={(p, id) => {
                 change(p)
                 pick(id)
-                expand(40)
                 open(undefined)
               }}
             />
@@ -424,7 +415,7 @@ export function AssetLibrary({
           )}
         </>
       )}
-      {checking && <MediaCheck id={project.id} revision={project.revision} local={assets} close={() => check(false)} />}
+      {checking && <MediaCheck id={project.id} revision={project.revision} local={assets} index={index} close={() => check(false)} />}
       {dialog === "upload" && (
         <UploadDialog
           project={project}

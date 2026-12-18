@@ -672,6 +672,7 @@
 !src/Script.tsx
 !src/ScriptArcs.tsx
 !src/ScriptAssignments.tsx
+!src/ScriptAssets.tsx
 !src/ScriptBrowser.tsx
 !src/ScriptCapture.tsx
 !src/ScriptCast.tsx
@@ -1027,6 +1028,7 @@
 !src/screenplayExchange.css
 !src/screenplaySetup.css
 !src/screenplaySetup.ts
+!src/script-assets.css
 !src/script-browser.css
 !src/script-recording.css
 !src/script-translations.css

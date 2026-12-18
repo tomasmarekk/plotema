@@ -75,11 +75,11 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
       )
 }
 
-// A format switch has a durable receipt. Only repeat this request when its
+// Format changes and restores have a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
-export async function switchScript<T>(
-  action: "expandScript" | "compactScript",
-  payload: { id: string; revision: number; requestId: string; project?: import("./model").Project },
+export async function commitScriptRevision<T>(
+  action: "expandScript" | "compactScript" | "restoreScriptRevision",
+  payload: { id: string; revision: number; requestId: string; fromRevision?: number; project?: import("./model").Project },
 ) {
   const username = actor
   try {

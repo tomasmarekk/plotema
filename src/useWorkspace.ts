@@ -9,7 +9,7 @@ import {
   workspaceChange,
   type SaveReceipt,
 } from "./workspaceChange"
-import { call, desktop, switchScript } from "./api"
+import { call, desktop, commitScriptRevision } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
 import { example, exampleId } from "./example"
@@ -268,7 +268,7 @@ export function useWorkspace(
     clearTimeout(timer.current)
     applying.current = true
     setState("saving")
-    const request = switchScript<Summary>("expandScript", {
+    const request = commitScriptRevision<Summary>("expandScript", {
       requestId,
       id: snapshot.id,
       revision: snapshot.revision,

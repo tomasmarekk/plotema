@@ -4674,7 +4674,21 @@ fn script_revision_comparison_and_restore_stream_oversized_translations_without_
     assert_eq!(snapshot["targets"]["inn"], "The inn");
     assert!(!snapshot.to_string().contains("A storm begins."));
     let restore = json!({"id":"harbor","revision":2,"fromRevision":1});
-    let result = db.call("restoreScriptRevision", restore.clone()).unwrap();
+    let mut recoverable = restore.clone();
+    recoverable["requestId"] = json!("942677b2-63b4-49b9-b2b6-bd2236e69945");
+    let result = db
+        .call("restoreScriptRevision", recoverable.clone())
+        .unwrap();
+    assert_eq!(
+        db.call("restoreScriptRevision", recoverable.clone())
+            .unwrap(),
+        result
+    );
+    recoverable["fromRevision"] = json!(2);
+    assert!(matches!(
+        db.call("restoreScriptRevision", recoverable),
+        Err(Error::Conflict)
+    ));
     assert_eq!(result["revision"], 3);
     assert_eq!(result["paged"], true);
     assert_eq!(export(&db)[1..], original[1..]);

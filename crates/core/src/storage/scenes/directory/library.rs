@@ -295,19 +295,18 @@ impl Store {
 
     // A disconnected client can safely submit the same frozen draft again.
     // The receipt is committed with the revision and never stores draft text.
-    pub(crate) fn change_script_format(
+    pub(crate) fn commit_script_revision(
         &self,
         action: &str,
         mut payload: Value,
         caller: Caller<'_>,
     ) -> Result<Value> {
-        let expanding = action == "expandScript";
-        let apply = |payload| {
-            if expanding {
-                self.expand_script(payload, caller)
-            } else {
-                self.compact_script(payload, caller)
-            }
+        let paged_result = action != "compactScript";
+        let apply = |payload| match action {
+            "expandScript" => self.expand_script(payload, caller),
+            "compactScript" => self.compact_script(payload, caller),
+            "restoreScriptRevision" => self.restore_script_revision(payload, caller),
+            _ => Err(Invalid("Unknown revision action")),
         };
         let Some(token) = payload
             .as_object_mut()
@@ -354,10 +353,10 @@ impl Store {
             let head = self
                 .load_head(&id, revision, Commit::Save)?
                 .ok_or(NotFound)?;
-            if expanding != paged::is_paged(&head.blob) {
+            if paged_result != paged::is_paged(&head.blob) {
                 return Err(Conflict);
             }
-            if expanding {
+            if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
                 return Ok(summary(&project, true));
             }

@@ -394,7 +394,9 @@ impl Store {
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),
-            "expandScript" | "compactScript" => self.change_script_format(action, payload, caller),
+            "expandScript" | "compactScript" | "restoreScriptRevision" => {
+                self.commit_script_revision(action, payload, caller)
+            }
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptChoiceContext" => self.script_choice_context(payload),
@@ -405,7 +407,6 @@ impl Store {
             "checkScriptSceneSave" => self.check_script_scene_save(payload, caller),
             "placeScriptScene" => self.place_script_scene(payload, caller),
             "saveScenes" => self.save_scenes(parse(payload)?, caller),
-            "restoreScriptRevision" => self.restore_script_revision(payload, caller),
             "restoreScriptText" => self.restore_script_text(payload, caller),
             "saveParagraph" => self.save_paragraph(payload, caller),
             "saveScriptTranslations" => self.save_script_translations(payload, caller),

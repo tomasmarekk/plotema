@@ -28,7 +28,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react"
-import { call, desktop, latestScene, prepareScriptEdit, switchScript, type TeamUser } from "./api"
+import { call, desktop, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
@@ -96,6 +96,7 @@ type Place = {
   status?: Status
   offset: number
   locate?: string
+  fallbackToStart?: boolean
   index?: number
 }
 type Content = import("./draftJournal").SceneContent
@@ -150,6 +151,7 @@ export default function ScriptBrowser({
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
+  const restoring = useRef<{ revision: number; fromRevision: number; requestId: string } | null>(null)
   const [checking, check] = useState(false)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
@@ -317,7 +319,10 @@ export default function ScriptBrowser({
             setPage(next)
           })
           .catch((error) => {
-            if (active) fail(error)
+            if (!active) return
+            if (locate && place.fallbackToStart && error?.code === "not_found") {
+              visit({ ...start })
+            } else fail(error)
           })
       },
       query && !offset && place.index === undefined ? 160 : 0,
@@ -1077,13 +1082,16 @@ export default function ScriptBrowser({
                 project={{ ...entry, revision: page.revision, title: page.title, scenes: [], characters: [] }}
                 close={() => showHistory(false)}
                 restorePaged={async (fromRevision) => {
-                  await call("restoreScriptRevision", { id, revision: page.revision, fromRevision })
+                  if (restoring.current?.revision !== page.revision || restoring.current.fromRevision !== fromRevision) {
+                    restoring.current = { revision: page.revision, fromRevision, requestId: crypto.randomUUID() }
+                  }
+                  await commitScriptRevision("restoreScriptRevision", { id, ...restoring.current })
                   if (!mounted.current) return
                   showHistory(false)
                   revision.current = undefined
                   committed.current = undefined
                   remember([])
-                  visit({ ...start })
+                  visit({ ...start, locate: current?.scene.id, fallbackToStart: true })
                 }}
                 restorePagedText={async (base, lineId, fromRevision, locale, sceneId) => {
                   const target = await call<Page>("scriptPage", { id, revision: base, locate: sceneId })
@@ -1109,7 +1117,7 @@ export default function ScriptBrowser({
               entry={{ ...entry, revision: page.revision, title: page.title }}
               close={() => compact(false)}
               submit={async (requestId) => {
-                const project = await switchScript<Project>("compactScript", { id, revision: page.revision, requestId })
+                const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner")
               }}
             />

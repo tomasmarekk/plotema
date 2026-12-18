@@ -347,7 +347,7 @@ struct Restore {
 impl Store {
     // Restoring changes the head, never the project identity or the old
     // snapshot. Copy immutable scene keys rather than the validation view.
-    pub(crate) fn restore_script_revision(
+    pub(super) fn restore_script_revision(
         &self,
         payload: Value,
         caller: crate::Caller<'_>,

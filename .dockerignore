@@ -223,6 +223,7 @@
 !crates/core/src/storage/scenes/directory/follow.rs
 !crates/core/src/storage/scenes/directory/library.rs
 !crates/core/src/storage/scenes/directory/media.rs
+!crates/core/src/storage/scenes/directory/media/links.rs
 !crates/core/src/storage/scenes/directory/metadata.rs
 !crates/core/src/storage/scenes/directory/paragraph.rs
 !crates/core/src/storage/scenes/directory/playback.rs

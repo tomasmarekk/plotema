@@ -1,10 +1,13 @@
 //! Project media only. Build a reverse index from one authenticated paged
 //! revision. Never consult studio originals or send whole scenes to the client.
+mod links;
+
 use super::{Directory, PAGE, library::summary, metadata::MetadataChange};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
+    asset_links::Kind,
     model::{Project, Scene, check_name, valid_id},
     parse,
     storage::decode,
@@ -23,6 +26,7 @@ struct Request {
     query: String,
     filter: Option<String>,
     asset_id: Option<String>,
+    exclude_id: Option<String>,
     #[serde(default)]
     offset: usize,
 }
@@ -40,7 +44,7 @@ fn excerpt(value: &str, limit: usize) -> String {
 
 #[derive(Default)]
 struct Usage {
-    kind: &'static str,
+    kind: Kind,
     id: String,
     owner: Option<Arc<str>>,
     context: Option<Arc<str>>,
@@ -54,7 +58,7 @@ struct Usage {
 }
 
 impl Usage {
-    fn record(kind: &'static str, id: &str, label: &str, detail: Option<&str>) -> Self {
+    fn record(kind: Kind, id: &str, label: &str, detail: Option<&str>) -> Self {
         Self {
             kind,
             id: id.into(),
@@ -120,6 +124,7 @@ impl Usage {
 pub(super) struct Index {
     // IDs, not content hashes. Two records can point at the same file.
     uses: HashMap<String, Vec<Arc<Usage>>>,
+    records: Vec<Arc<Usage>>,
     search_bytes: usize,
 }
 
@@ -145,8 +150,8 @@ impl Index {
         // The cover can also be a gallery member. Count it once.
         if let Some(key) = cover {
             let primary = match row.kind {
-                "character" => "cmPortrait",
-                "entry" => "arCover",
+                Kind::Character => "cmPortrait",
+                Kind::Entry => "arCover",
                 _ => "arMap",
             };
             self.add(
@@ -158,6 +163,7 @@ impl Index {
             );
         }
         let row = Arc::new(row);
+        self.records.push(row.clone());
         for id in ids.unwrap_or_default() {
             if Some(id.as_str()) != cover {
                 self.add(id, row.clone());
@@ -167,19 +173,23 @@ impl Index {
 
     fn header(&mut self, project: &Project) {
         for c in &project.characters {
-            if let Some(profile) = &c.profile {
-                self.gallery(
-                    Usage::record("character", &c.id, &c.name, profile.role.as_deref()),
-                    profile.asset_ids.as_deref(),
-                    profile.portrait.as_deref(),
-                );
-            }
+            let profile = c.profile.as_ref();
+            self.gallery(
+                Usage::record(
+                    Kind::Character,
+                    &c.id,
+                    &c.name,
+                    profile.and_then(|p| p.role.as_deref()),
+                ),
+                profile.and_then(|p| p.asset_ids.as_deref()),
+                profile.and_then(|p| p.portrait.as_deref()),
+            );
         }
         let mut places = HashMap::new();
         for place in project.locations.iter().flatten() {
             places.insert(&place.id, &place.name);
             self.gallery(
-                Usage::record("location", &place.id, &place.name, None),
+                Usage::record(Kind::Location, &place.id, &place.name, None),
                 place.asset_ids.as_deref(),
                 place.map_id.as_deref(),
             );
@@ -192,7 +202,7 @@ impl Index {
                     Arc::new(Usage {
                         context: Some(floor.location_id.as_str().into()),
                         ..Usage::record(
-                            "floor",
+                            Kind::Floor,
                             &floor.id,
                             &format!("{name} · {}", floor.name),
                             None,
@@ -212,7 +222,7 @@ impl Index {
                 entries.insert(&entry.id, entry.name.as_str());
                 self.gallery(
                     Usage::record(
-                        "entry",
+                        Kind::Entry,
                         &entry.id,
                         &entry.name,
                         templates.get(&entry.template_id).copied(),
@@ -230,7 +240,7 @@ impl Index {
                                 owner: Some(track.id.as_str().into()),
                                 context: Some(track.entry_id.as_str().into()),
                                 ..Usage::record(
-                                    "state",
+                                    Kind::State,
                                     &state.id,
                                     &format!("{} · {}", track.title, state.label),
                                     entries.get(&track.entry_id).copied(),
@@ -248,15 +258,15 @@ impl Index {
             .production_number
             .as_ref()
             .map_or_else(|| format!("{:02}", position + 1), |n| format!("#{n}"));
-        if let Some(ids) = scene.asset_ids.as_deref() {
+        {
             let heading = if scene.heading.is_empty() {
                 number.clone()
             } else {
                 format!("{number} · {}", scene.heading)
             };
             self.gallery(
-                Usage::record("scene", &scene.id, &scene.title, Some(&heading)),
-                Some(ids),
+                Usage::record(Kind::Scene, &scene.id, &scene.title, Some(&heading)),
+                scene.asset_ids.as_deref(),
                 None,
             );
         }
@@ -273,7 +283,7 @@ impl Index {
             self.add(
                 &id,
                 Arc::new(Usage {
-                    kind: "cue",
+                    kind: Kind::Cue,
                     id: b.id,
                     owner: Some(owner.clone()),
                     scene_title: Some(title.clone()),
@@ -297,7 +307,7 @@ impl Index {
                     self.add(
                         &id,
                         Arc::new(Usage {
-                            kind: "panel",
+                            kind: Kind::Panel,
                             id: panel.id,
                             owner: Some(owner.clone()),
                             context: Some(context.clone()),
@@ -312,7 +322,11 @@ impl Index {
     }
 
     pub(super) fn first_cue(&self, id: &str) -> Option<Value> {
-        let cue = self.uses.get(id)?.iter().find(|row| row.kind == "cue")?;
+        let cue = self
+            .uses
+            .get(id)?
+            .iter()
+            .find(|row| row.kind == Kind::Cue)?;
         Some(json!({"label":cue.label(),"detail":excerpt(&cue.detail,160)}))
     }
 
@@ -340,14 +354,24 @@ impl Index {
                 "description":excerpt(&asset.description,2048)}),
             );
         }
+        let exclude = input
+            .exclude_id
+            .as_ref()
+            .map(|id| assets.iter().find(|a| &a.id == id).ok_or(NotFound))
+            .transpose()?;
         for asset in assets {
+            if exclude.is_some_and(|a| {
+                a.id == asset.id || a.mime.starts_with("image/") != asset.mime.starts_with("image/")
+            }) {
+                continue;
+            }
             let uses = self.uses.get(&asset.id).map_or(&[][..], Vec::as_slice);
             let include = match filter {
                 "all" => true,
                 "image" => asset.mime.starts_with("image/"),
                 "audio" => asset.mime.starts_with("audio/"),
                 "unused" => uses.is_empty(),
-                kind => uses.iter().any(|u| u.kind == kind),
+                kind => uses.iter().any(|u| u.kind.name() == kind),
             };
             if !include {
                 continue;
@@ -372,7 +396,7 @@ impl Index {
             }
             if matches >= input.offset && rows.len() < PAGE {
                 let sample = hit
-                    .or_else(|| uses.iter().find(|u| u.kind == filter))
+                    .or_else(|| uses.iter().find(|u| u.kind.name() == filter))
                     .or_else(|| uses.first());
                 rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,"bytes":asset.bytes,"hash":asset.hash,
                     "usage":uses.len(),"example":sample.map(|u|u.row(&query)),"matchedUse":hit.is_some()}));
@@ -473,7 +497,7 @@ impl Store {
                         | "panel"
                 )
             })
-            || input.asset_id.is_some() && input.filter.is_some()
+            || input.asset_id.is_some() && (input.filter.is_some() || input.exclude_id.is_some())
         {
             return Err(Invalid("Invalid asset filter"));
         }

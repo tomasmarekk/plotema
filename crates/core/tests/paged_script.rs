@@ -5217,3 +5217,98 @@ fn edit_one_asset_preserves_aliases_cues_and_history_and_retries_only_the_same_c
         before[0]["project"]["assets"]
     );
 }
+
+#[test]
+fn paged_links_check_every_reservation_before_publishing_a_mixed_selection() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Writer", Role::Editor),
+        ("Reader", Role::Reviewer),
+        ("Outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run =
+        |i, action: &str, payload| store.managed_call(&accounts[i], &accounts, action, payload);
+    let mut photo=run(0,"putAsset",json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    photo["name"] = json!("Map.png");
+    photo["id"] = json!("map");
+    photo["description"] = json!("");
+    let mut project = regular_story();
+    project["assets"] = json!([photo]);
+    run(0, "createPagedScript", json!({"project":project})).unwrap();
+    let access = run(0, "projectAccess", json!({"id":"harbor"})).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"harbor","owner":"Admin","version":access["version"],"members":[
+        {"username":"Reader","access":"reviewer"},{"username":"Writer","access":"editor"}]}),
+    )
+    .unwrap();
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"harbor","sceneId":"inn","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let preview = json!({"id":"harbor","revision":1,"assetId":"map","replace":false});
+    let change = json!({"id":"harbor","revision":1,"assetId":"map","expected":3,
+        "requestId":"ed3b13ff-aa02-46cc-9a7f-d28f2991c5fb",
+        "selection":{"groups":[{"checked":true,"filter":{}}]}});
+    for who in [2, 3] {
+        assert!(matches!(
+            run(who, "scriptLinkPage", preview.clone()),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            run(who, "saveScriptLinks", change.clone()),
+            Err(Error::Forbidden)
+        ));
+    }
+    assert_eq!(
+        run(0, "saveScriptLinks", change.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let untouched = run(0, "scriptLinkPage", preview).unwrap();
+    assert_eq!(untouched["total"], 3);
+    let saved = run(1, "saveScriptLinks", change.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(run(1, "saveScriptLinks", change.clone()).unwrap(), saved);
+    assert!(matches!(
+        run(0, "saveScriptLinks", change),
+        Err(Error::Conflict)
+    ));
+    let linked = run(
+        1,
+        "scriptAssets",
+        json!({"id":"harbor","revision":2,"assetId":"map"}),
+    )
+    .unwrap();
+    assert_eq!(linked["matches"], 3);
+    let undo = json!({"id":"harbor","revision":2,"fromRevision":1});
+    assert_eq!(
+        run(0, "restoreScriptRevision", undo.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(
+        run(1, "restoreScriptRevision", undo).unwrap()["revision"],
+        3
+    );
+    let linked = run(
+        0,
+        "scriptAssets",
+        json!({"id":"harbor","revision":3,"assetId":"map"}),
+    )
+    .unwrap();
+    assert_eq!(linked["matches"], 0);
+}

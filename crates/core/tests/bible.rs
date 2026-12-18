@@ -616,11 +616,9 @@ fn asset_ids_are_distinct_from_hashes_and_images_are_required_for_maps_and_portr
     }
 }
 
-#[test]
-fn paged_media_matches_every_link_kind_in_the_full_workbench() {
-    let mut store = Store::open(":memory:").unwrap();
+fn media_fixture(store: &mut Store) -> Value {
     let mut p = library();
-    let picture = upload(&mut store);
+    let picture = upload(store);
     let sound = store
         .call(
             "putAsset",
@@ -637,6 +635,13 @@ fn paged_media_matches_every_link_kind_in_the_full_workbench() {
             asset[key] = file[key].clone();
         }
     }
+    p
+}
+
+#[test]
+fn paged_media_matches_every_link_kind_in_the_full_workbench() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = media_fixture(&mut store);
     store
         .call("createPagedScript", json!({"project":p}))
         .unwrap();
@@ -693,4 +698,133 @@ fn paged_media_matches_every_link_kind_in_the_full_workbench() {
     assert_eq!(audio[1]["offset"], 317);
     assert_eq!(audio[1]["duration"], 1050);
     assert!(rows("voice").is_empty());
+}
+
+#[test]
+fn paged_links_match_full_drafts_and_resolve_filters_with_exceptions_across_revisions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = media_fixture(&mut store);
+    p["characters"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("profile");
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let preview = json!({"id":"p","revision":1,"assetId":"photo","replace":true,"target":"final",
+        "selection":{"groups":[{"checked":true,"filter":{}}],
+        "picks":[{"row":{"kind":"state","owner":"stage","id":"lost"},"checked":false,"at":1}]}});
+    let view = store.call("scriptLinkPage", preview.clone()).unwrap();
+    assert_eq!(view["total"], 8);
+    assert_eq!(view["selected"], 7);
+    assert_eq!(view["merging"], 2);
+    assert_eq!(view["plans"], true);
+    let links: Vec<_> = view["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["selected"] == true)
+        .map(|v| v["ref"].clone())
+        .collect();
+    let first = store
+        .call(
+            "assetLinks",
+            json!({"project":p,"source":"photo","target":"final","links":links}),
+        )
+        .unwrap();
+    let mut save = json!({"id":"p","revision":1,"assetId":"photo","target":"final","selection":preview["selection"],"expected":7,"requestId":"b93ce87b-2d28-4a2d-b90b-71d716ab05d9"});
+    for (field, v) in [
+        ("expected", json!(6)),
+        ("target", json!("voice")),
+        ("target", json!("photo")),
+        ("target", json!("missing")),
+    ] {
+        let mut bad = save.clone();
+        bad[field] = v;
+        assert!(store.call("saveScriptLinks", bad).is_err());
+    }
+    let committed = store.call("saveScriptLinks", save.clone()).unwrap();
+    assert_eq!(committed["revision"], 2);
+    assert_eq!(
+        store.call("saveScriptLinks", save.clone()).unwrap(),
+        committed
+    );
+    save["expected"] = json!(8);
+    assert!(store.call("saveScriptLinks", save).is_err());
+    assert!(store.call("scriptLinkPage", preview).is_err());
+    let selected = json!({"groups":[{"checked":true,"filter":{"kind":"cue","query":"THE BELL"}},
+        {"checked":false,"filter":{"query":"call"}}]});
+    let queue = store
+        .call(
+            "scriptLinkPage",
+            json!({"id":"p","revision":2,"assetId":"sound","replace":true,
+        "selection":selected,"only":true}),
+        )
+        .unwrap();
+    assert_eq!(queue["matches"], 1);
+    assert_eq!(queue["rows"][0]["ref"]["id"], "reply");
+    assert_eq!(queue["maxStart"], 317);
+    assert_eq!(queue["maxEnd"], 1367);
+    let mut audio = json!({"id":"p","revision":2,"assetId":"sound","target":"voice","selection":selected,"expected":1});
+    let mut forged = audio.clone();
+    forged["selection"] = json!({"picks":[{"row":{"kind":"cue","owner":"wrong","id":"reply"},"checked":true,"at":0}]});
+    assert!(store.call("saveScriptLinks", forged).is_err());
+    audio["requestId"] = json!("a97ec8b8-1304-4643-8205-dc8fcf0d47a4");
+    assert_eq!(
+        store.call("saveScriptLinks", audio.clone()).unwrap()["revision"],
+        3
+    );
+    let second = store
+        .call(
+            "assetLinks",
+            json!({"project":first,"source":"sound","target":"voice",
+        "links":[{"kind":"cue","owner":"s","id":"reply"}]}),
+        )
+        .unwrap();
+
+    let select_all = json!({"groups":[{"filter":{},"checked":true}]});
+    let choices = store
+        .call(
+            "scriptLinkPage",
+            json!({"id":"p","revision":3,"assetId":"sound","replace":false,
+        "selection":select_all}),
+        )
+        .unwrap();
+    assert_eq!(choices["selected"], 5);
+    let links: Vec<_> = choices["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["ref"].clone())
+        .collect();
+    let mut expected = store
+        .call(
+            "assetLinks",
+            json!({"project":second,"target":"sound","links":links}),
+        )
+        .unwrap();
+    assert_eq!(
+        store
+            .call(
+                "saveScriptLinks",
+                json!({"id":"p","revision":3,"assetId":"sound","selection":select_all,
+        "expected":5})
+            )
+            .unwrap()["revision"],
+        4
+    );
+    assert!(store.call("saveScriptLinks", audio).is_err());
+    let none = store
+        .call(
+            "scriptLinkPage",
+            json!({"id":"p","revision":4,"assetId":"sound","replace":false}),
+        )
+        .unwrap();
+    assert_eq!(none["total"], 0);
+    let result = store
+        .call("compactScript", json!({"id":"p","revision":4}))
+        .unwrap();
+    expected["revision"] = json!(5);
+    expected["updatedAt"] = result["updatedAt"].clone();
+    assert_eq!(result, expected);
 }

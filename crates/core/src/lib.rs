@@ -281,6 +281,7 @@ impl Store {
             | "saveScriptChoice"
             | "saveScriptCharacter"
             | "saveScriptAsset"
+            | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
             | "saveScriptStoryline"
@@ -395,9 +396,11 @@ impl Store {
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),
-            "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" => {
-                self.commit_script_revision(action, payload, caller)
-            }
+            "expandScript"
+            | "compactScript"
+            | "restoreScriptRevision"
+            | "saveScriptAsset"
+            | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptChoiceContext" => self.script_choice_context(payload),
@@ -521,6 +524,7 @@ impl Store {
             "scriptMediaPage" => self.script_media_page(payload),
             "scriptAssets" => self.script_assets(payload),
             "scriptAsset" => self.script_asset(payload),
+            "scriptLinkPage" => self.script_link_page(payload),
             "scriptRevisionPage" => self.script_revision_page(payload),
             "scriptRevisionScene" => self.script_revision_scene(payload),
             "scriptLineSnapshot" => self.script_line_snapshot(payload),

@@ -1,15 +1,20 @@
 //! Apply an explicit selection of media uses to a draft. The caller saves
 //! the reviewed result with the regular revision and undo machinery.
-use crate::{Error::Invalid, Result, model::Project};
-use serde::Deserialize;
+use crate::{
+    Error::Invalid,
+    Result,
+    model::{Project, Scene},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-#[derive(Clone, Copy, Deserialize, Hash, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize, Hash, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-enum Kind {
+pub(crate) enum Kind {
     Character,
     Location,
+    #[default]
     Scene,
     Entry,
     Floor,
@@ -18,12 +23,27 @@ enum Kind {
     Panel,
 }
 
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Character => "character",
+            Self::Scene => "scene",
+            Self::Location => "location",
+            Self::Floor => "floor",
+            Self::Entry => "entry",
+            Self::State => "state",
+            Self::Cue => "cue",
+            Self::Panel => "panel",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Link {
-    kind: Kind,
-    id: String,
-    owner: Option<String>,
+pub(crate) struct Link {
+    pub kind: Kind,
+    pub id: String,
+    pub owner: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +53,22 @@ pub(super) struct Request {
     source: Option<String>,
     target: String,
     links: Vec<Link>,
+}
+
+pub(crate) type Key<'a> = (Kind, &'a str, Option<&'a str>);
+
+impl Link {
+    pub fn key(&self) -> Key<'_> {
+        (self.kind, &self.id, self.owner.as_deref())
+    }
+
+    pub fn scene_id(&self) -> Option<&str> {
+        match self.kind {
+            Kind::Scene => Some(&self.id),
+            Kind::Panel | Kind::Cue => self.owner.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 struct Edit<'a> {
@@ -109,84 +145,129 @@ pub(super) fn apply(request: Request) -> Result<Value> {
         links,
     } = request;
     project.validate()?;
-    let assets = project.assets.as_deref().unwrap_or_default();
-    let media_type = |id: &str| {
-        assets
+    let mut batch = Batch::new(&project, source.as_deref(), &target, &links)?;
+    batch.header(&mut project)?;
+    for scene in &mut project.scenes {
+        batch.scene(scene)?;
+    }
+    batch.finish()?;
+    project.validate()?;
+    Ok(json!(project))
+}
+
+// Consume exactly the same set of references for a full draft or a
+// sequence of complete scenes loaded individually from a paged manifest.
+pub(crate) struct Batch<'a> {
+    edit: Edit<'a>,
+    indices: HashMap<Key<'a>, usize>,
+    pending: Vec<bool>,
+}
+
+impl<'a> Batch<'a> {
+    pub fn new(
+        project: &Project,
+        source: Option<&'a str>,
+        target: &'a str,
+        links: &'a [Link],
+    ) -> Result<Self> {
+        let assets = project.assets.as_deref().unwrap_or_default();
+        let media_type = |id: &str| {
+            assets
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.mime.starts_with("image/"))
+                .ok_or(Invalid("Unknown asset"))
+        };
+        let image = media_type(target)?;
+        if let Some(old) = source
+            && (old == target || media_type(old)? != image)
+        {
+            return Err(Invalid("Choose a different file of the same media type"));
+        }
+        let indices: HashMap<_, _> = links
             .iter()
-            .find(|a| a.id == id)
-            .map(|a| a.mime.starts_with("image/"))
-            .ok_or(Invalid("Unknown asset"))
-    };
-    let image = media_type(&target)?;
-    if let Some(old) = &source
-        && (old == &target || media_type(old)? != image)
-    {
-        return Err(Invalid("Choose a different file of the same media type"));
-    }
-    let mut pending: HashSet<_> = links
-        .iter()
-        .map(|r| (r.kind, r.id.as_str(), r.owner.as_deref()))
-        .collect();
-    if pending.is_empty() || pending.len() != links.len() {
-        return Err(Invalid("Select distinct media uses"));
-    }
-    let edit = Edit {
-        source: source.as_deref(),
-        target: &target,
-    };
-    for c in &mut project.characters {
-        if pending.remove(&(Kind::Character, c.id.as_str(), None)) {
-            let p = c.profile.get_or_insert_default();
-            edit.record(&mut p.asset_ids, &mut p.portrait)?;
+            .enumerate()
+            .map(|(i, r)| (r.key(), i))
+            .collect();
+        if indices.is_empty() || indices.len() != links.len() {
+            return Err(Invalid("Select distinct media uses"));
         }
+
+        Ok(Self {
+            edit: Edit { source, target },
+            indices,
+            pending: vec![true; links.len()],
+        })
     }
-    for l in project.locations.iter_mut().flatten() {
-        if pending.remove(&(Kind::Location, l.id.as_str(), None)) {
-            edit.record(&mut l.asset_ids, &mut l.map_id)?;
+
+    fn take(&mut self, key: Key<'_>) -> bool {
+        self.indices
+            .get(&key)
+            .is_some_and(|&index| std::mem::take(&mut self.pending[index]))
+    }
+
+    pub fn header(&mut self, project: &mut Project) -> Result<()> {
+        for c in &mut project.characters {
+            if self.take((Kind::Character, c.id.as_str(), None)) {
+                let p = c.profile.get_or_insert_default();
+                self.edit.record(&mut p.asset_ids, &mut p.portrait)?;
+            }
         }
-    }
-    for f in project.floors.iter_mut().flatten() {
-        if pending.remove(&(Kind::Floor, f.id.as_str(), None)) {
-            edit.slot(&mut f.asset_id)?;
+        for l in project.locations.iter_mut().flatten() {
+            if self.take((Kind::Location, l.id.as_str(), None)) {
+                self.edit.record(&mut l.asset_ids, &mut l.map_id)?;
+            }
         }
-    }
-    if let Some(world) = &mut project.world {
-        for e in &mut world.entries {
-            if pending.remove(&(Kind::Entry, e.id.as_str(), None)) {
-                edit.gallery(&mut e.asset_ids)?;
-                if e.cover.is_some() && e.cover.as_deref() == edit.source {
-                    e.cover = Some(target.clone());
+        for f in project.floors.iter_mut().flatten() {
+            if self.take((Kind::Floor, f.id.as_str(), None)) {
+                self.edit.slot(&mut f.asset_id)?;
+            }
+        }
+        if let Some(world) = &mut project.world {
+            for e in &mut world.entries {
+                if self.take((Kind::Entry, e.id.as_str(), None)) {
+                    self.edit.gallery(&mut e.asset_ids)?;
+                    if e.cover.is_some() && e.cover.as_deref() == self.edit.source {
+                        e.cover = Some(self.edit.target.to_owned());
+                    }
                 }
             }
         }
-    }
-    for track in project.world_tracks.iter_mut().flatten() {
-        for state in &mut track.states {
-            if pending.remove(&(Kind::State, state.id.as_str(), Some(track.id.as_str()))) {
-                edit.slot(&mut state.asset_id)?;
+        for track in project.world_tracks.iter_mut().flatten() {
+            for state in &mut track.states {
+                if self.take((Kind::State, state.id.as_str(), Some(track.id.as_str()))) {
+                    self.edit.slot(&mut state.asset_id)?;
+                }
             }
         }
+
+        Ok(())
     }
-    for scene in &mut project.scenes {
+
+    pub fn scene(&mut self, scene: &mut Scene) -> Result<()> {
         let parent = Some(scene.id.as_str());
-        if pending.remove(&(Kind::Scene, scene.id.as_str(), None)) {
-            edit.gallery(scene.asset_ids.get_or_insert_default())?;
+        if self.take((Kind::Scene, scene.id.as_str(), None)) {
+            self.edit.gallery(scene.asset_ids.get_or_insert_default())?;
         }
         for b in &mut scene.blocks {
-            if pending.remove(&(Kind::Cue, b.id.as_str(), parent)) {
+            if self.take((Kind::Cue, b.id.as_str(), parent)) {
                 let timing = b.timing.as_mut().ok_or(Invalid("Missing timing"))?;
-                edit.slot(&mut timing.audio_id)?;
+                self.edit.slot(&mut timing.audio_id)?;
             }
         }
         for panel in scene.shots.iter_mut().flat_map(|s| &mut s.panels) {
-            if pending.remove(&(Kind::Panel, panel.id.as_str(), parent)) {
-                edit.slot(&mut panel.image_id)?;
+            if self.take((Kind::Panel, panel.id.as_str(), parent)) {
+                self.edit.slot(&mut panel.image_id)?;
             }
         }
+
+        Ok(())
     }
-    if !pending.is_empty() {
-        return Err(Invalid("Unknown media use"));
+
+    pub fn finish(self) -> Result<()> {
+        if self.pending.contains(&true) {
+            return Err(Invalid("Unknown media use"));
+        }
+        Ok(())
     }
-    project.validate()?;
-    Ok(json!(project))
 }

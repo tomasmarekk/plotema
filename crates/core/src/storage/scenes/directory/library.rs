@@ -307,6 +307,7 @@ impl Store {
             "compactScript" => self.compact_script(payload, caller),
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
             "saveScriptAsset" => self.save_script_asset(payload, caller),
+            "saveScriptLinks" => self.save_script_links(payload, caller),
             _ => Err(Invalid("Unknown revision action")),
         };
         let Some(token) = payload
@@ -351,7 +352,7 @@ impl Store {
             }
             // The media editor keeps the unchanged script open and can undo
             // exactly its own edit. Never let a retry adopt a colleague's head.
-            if action == "saveScriptAsset" && revision != committed {
+            if matches!(action, "saveScriptAsset" | "saveScriptLinks") && revision != committed {
                 return Err(Conflict);
             }
             // A colleague may have edited the script since the acknowledgement

@@ -684,6 +684,7 @@
 !src/ScriptRecording.tsx
 !src/ScriptPlayback.tsx
 !src/ScriptRelationships.tsx
+!src/ScriptReferences.tsx
 !src/ScriptRoster.tsx
 !src/ScriptStoryForm.tsx
 !src/ScriptStorylines.tsx

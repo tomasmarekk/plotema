@@ -30,9 +30,11 @@ type Props = {
   scene: Scene
   focus: Target
   labels: ReferenceLabel[]
-  project: Project
-  change: (next: Project, key?: string) => void
-  lineHistory: (id: string) => void
+  project?: Project
+  cast?: ReadonlyMap<string, { name: string; color: string }>
+  editDraft?: (field: Wording, text: string) => void
+  change?: (next: Project, key?: string) => void
+  lineHistory?: (id: string) => void
   readOnly: boolean
   open: (target: Target) => void
 }
@@ -136,16 +138,18 @@ export function ReferenceScene({
   project,
   change,
   lineHistory,
+  editDraft,
+  cast,
   readOnly,
   open,
 }: Props) {
   const t = useT()
   const prefix = useId()
-  const alternates = useAlternateLinks(!readOnly)
+  const alternates = useAlternateLinks(!readOnly && !!project)
   const root = useRef<HTMLDivElement>(null)
-  const source = readOnly ? labels : project
+  const source = readOnly || !project ? labels : project
   const names = useMemo(() => referenceSceneNames(source), [source])
-  const current = readOnly ? scene : project.scenes.find((s) => s.id === scene.id)
+  const current = readOnly || !project ? scene : project.scenes.find((s) => s.id === scene.id)
   const dual = useMemo(() => dualLayout(current?.blocks ?? []), [current?.blocks])
   const blockIndex =
     focus.kind === "block" ? (current?.blocks.findIndex((b) => b.id === focus.targetId) ?? -1) : -1
@@ -168,7 +172,7 @@ export function ReferenceScene({
 
   if (!current) return null
   function wording(field: Wording, label: string, value: string, hint: string, emphasis?: Emphasis[]) {
-    if (readOnly) {
+    if (readOnly || (editDraft && typeof field !== "string" && field.kind === "choice")) {
       if (!value && typeof field !== "string" && field.kind === "block")
         return <small>{t("emptyBlock")}</small>
       return (
@@ -185,6 +189,8 @@ export function ReferenceScene({
         emphasis={emphasis}
         value={value}
         change={(text) => {
+          if (editDraft) return editDraft(field, text)
+          if (!project || !change) return
           const edit = editReference(project, scene.id, field, text)
           if (edit) change(edit.next, edit.key)
         }}
@@ -274,7 +280,7 @@ export function ReferenceScene({
           key={"blocks/" + jump + "/" + Math.floor(blockIndex / blockLimit)}
         >
           {(b, i) => {
-            const speaker = names.cast.get(b.speaker)
+            const speaker = cast?.get(b.speaker) ?? names.cast.get(b.speaker)
             const listener = b.meta?.listener && names.cast.get(b.meta.listener)
             const label = t(b.kind) + " " + (i + 1)
             const target = { kind: "block" as const, targetId: b.id }
@@ -339,7 +345,7 @@ export function ReferenceScene({
                   alternates={alternates}
                   label={label}
                   text={b.text}
-                  history={readOnly ? undefined : () => lineHistory(b.id)}
+                  history={readOnly || !lineHistory ? undefined : () => lineHistory(b.id)}
                   jump={i === blockIndex ? undefined : () => open(target)}
                 />
               </div>
@@ -392,7 +398,7 @@ export function ReferenceScene({
                       alternates={alternates}
                       label={label}
                       text={choice.label}
-                      history={readOnly ? undefined : () => lineHistory(choice.id)}
+                      history={readOnly || !lineHistory ? undefined : () => lineHistory(choice.id)}
                       jump={choiceIndex === i ? undefined : () => open(target)}
                     />
                   </div>

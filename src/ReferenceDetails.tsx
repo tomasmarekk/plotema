@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 import { Button } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Image as ImageIcon } from "lucide-react"
-import { AssetMedia } from "./Assets"
+import { AssetMedia, AssetPreview } from "./AssetBrowser"
+import "./assets.css"
 import { Windowed } from "./Windowed"
 import { valueOfField, lineValueLabel } from "./lineFields"
 import { Portrait } from "./CastPortrait"
@@ -14,7 +15,7 @@ import { valueLabel } from "./stateModel"
 import { worldValue } from "./worldModel"
 import { WritingArea } from "./ui"
 import { useT, type Key } from "./i18n"
-import type { Character, Project } from "./model"
+import type { Asset, Character, Project } from "./model"
 import { address, type Target } from "./navigation"
 import { referenceNames, type Details, type ReferenceContext } from "./referenceModel"
 
@@ -23,8 +24,18 @@ type Props = {
   context: ReferenceContext
   readOnly: boolean
   open: (target: Target) => void
-  project: Project
-  change: (next: Project, key?: string) => void
+  project?: Project
+  change?: (next: Project, key?: string) => void
+}
+
+function ReferenceMedia({ asset }: { asset: Asset }) {
+  return asset.mime.startsWith("audio/") ? (
+    <div className="media-preview ref-media">
+      <AssetPreview asset={asset} />
+    </div>
+  ) : (
+    <AssetMedia asset={asset} className="ref-media" />
+  )
 }
 
 function Fact({ label, children }: { label: string; children?: ReactNode }) {
@@ -51,7 +62,7 @@ function Person({ person: c, context, readOnly, project, change, open }: { perso
     if (!value && (readOnly || !always)) return null
     return (
       <Fact label={t(label)}>
-        {readOnly ? (
+        {readOnly || !project || !change ? (
           value
         ) : (
           <WritingArea
@@ -166,7 +177,7 @@ export function ReferenceDetails(props: Props) {
             {audio && (
               <>
                 <h3>{audio.name}</h3>
-                <AssetMedia asset={audio} className="ref-media" />
+                <ReferenceMedia asset={audio} />
               </>
             )}
             {line && (
@@ -220,7 +231,7 @@ export function ReferenceDetails(props: Props) {
       case "asset":
         return (
           <>
-            <AssetMedia asset={d.record} className="ref-media" />
+            <ReferenceMedia asset={d.record} />
             <small>
               {d.record.mime} · {d.record.bytes.toLocaleString()} B
             </small>
@@ -495,7 +506,7 @@ export function ReferenceDetails(props: Props) {
   return (
     <div className="ref-details">
       {ctx.parent &&
-        (ctx.parent.kind === "group" && !props.readOnly && !props.project.outline
+        (ctx.parent.kind === "group" && !props.readOnly && !props.project?.outline
           ? fact("parentGroup", ctx.parent.title)
           : button(ctx.parent, ctx.parent.title, t(referenceNames[ctx.parent.kind])))}
       {image && (

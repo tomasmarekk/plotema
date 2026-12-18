@@ -38,6 +38,7 @@ import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import { rememberScene, sceneHistory, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
+import { closeReference, emptyReferences, openReference, tabKey } from "./referenceModel"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation } from "./ScriptThreads"
 import { reviewFilterFor, threadSearchFor } from "./reviewPlace"
@@ -143,6 +144,8 @@ export default function ScriptBrowser({
   const t = useT()
   const id = entry.id
   const [undo, rememberUndo] = useState(initialVisit?.undo)
+  const [references, setReferences] = useState(initialVisit?.references?.state ?? emptyReferences)
+  const referenceScroll = useRef(initialVisit?.references?.scrolls ?? new Map<string, number>())
   const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
   const [place, setPlace] = useState<Place>(() => {
     const writingPlace = entry.paged && !readOnly
@@ -1277,7 +1280,7 @@ export default function ScriptBrowser({
                   position: positionInScript,
                   navigation,
                   reviews: reviewPlace,
-                  references: initialVisit?.references,
+                  references: { state: references, scrolls: referenceScroll.current },
                   undo,
                 })
               }}
@@ -1551,12 +1554,29 @@ export default function ScriptBrowser({
               focus={focus}
               initialPlace={writingPlace}
               initialUndo={sceneHistory(undo, current.scene.id)}
+              references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
               resume={resume}
-              close={(receipt, target, refresh, position, stack, fromRevision) => {
+              close={(receipt, target, refresh, position, stack, fromRevision, destination) => {
                 if (stack) rememberUndo((prior) => rememberScene(prior, stack, fromRevision))
                 else if (receipt || refresh) rememberUndo(undefined)
-                restoreCommand.current = true
+                restoreCommand.current = !destination
                 write(false)
+                if (destination) {
+                  if (receipt) updated?.(current.revision, receipt)
+                  if (destination.swap) {
+                    const key = tabKey(destination.swap)
+                    const prior = receipt?.scene ?? current.scene
+                    setReferences((state) => openReference(closeReference(state, key), {
+                      kind: "scene", targetId: prior.id, title: prior.title,
+                    }))
+                  }
+                  depart()
+                  revision.current = undefined
+                  const {sceneId, blockId} = destination
+                  visit({ ...start, locate: sceneId, writingPlace: {sceneId, blockId, start: 0, end: 0, direction: "none"} })
+                  autoWrite.current = true
+                  return
+                }
                 if (refresh) {
                   revision.current = undefined
                   visit({ ...start, locate: current.scene.id, focus: target })

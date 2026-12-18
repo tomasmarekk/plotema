@@ -19,6 +19,7 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  Columns2,
   Download,
   MessageSquare,
   PanelRight,
@@ -74,7 +75,13 @@ import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
+import { openReference, type ReferenceTab } from "./referenceModel"
+import type { Wording } from "./referenceSceneModel"
+import type { ScriptReferences } from "./ScriptReferences"
 import "./scene-writer.css"
+
+const ReferencePicker = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ReferencePicker })))
+const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ScriptReferencePane })))
 
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
@@ -82,7 +89,9 @@ const ScriptCast = lazy(() => import("./ScriptCast"))
 type Receipt = SavedParagraph & Content
 type SentScene = { scene: Scene; cut: boolean; attempt: { editor: string; number: number } }
 type Person = Pick<Character, "id" | "name" | "color">
+type Destination = { sceneId: string; blockId: string; swap?: ReferenceTab }
 type Props = {
+  references?: ScriptReferences
   id: string
   position: number
   current: Content
@@ -102,6 +111,7 @@ type Props = {
     place?: ScriptPlace,
     stack?: WritingHistory,
     fromRevision?: number,
+    destination?: Destination,
   ) => void
 }
 const symbols = {
@@ -120,6 +130,7 @@ export default function SceneWriter(props: Props) {
 }
 
 function SceneEditor({
+  references,
   id,
   position: initialPosition,
   initialPlace,
@@ -169,7 +180,18 @@ function SceneEditor({
   const [drawer, toggle] = useState<boolean | undefined>(() => (window.innerWidth <= 860 ? false : undefined))
   const inspector = useRef<HTMLElement>(null)
   const [reserving, reservationOpen] = useState(false)
-  const details = reserving || (drawer ?? docked)
+  const [choosing, choose] = useState(false)
+  const split = !!references?.state.shown && !reserving
+  const details = reserving || (!split && (drawer ?? docked))
+  const center = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    void center.current?.getBoundingClientRect()
+  }, [split, details])
+  function toggleReferences() {
+    if (!references || reserving) return
+    if (!references.state.tabs.length) choose(true)
+    else references.set((s) => ({...s, shown: !s.shown}))
+  }
   useLayoutEffect(() => {
     const narrow = window.matchMedia("(max-width: 860px)")
     // Keep the desktop preference separate from a temporary overlay. A writer
@@ -198,7 +220,7 @@ function SceneEditor({
   const [reviewing, checkReview] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
   const [assigning, assign] = useState(false)
-  const [creating, create] = useState<{ name: string; line: string }>()
+  const [creating, create] = useState<{ name?: string; line: string; initial?: string }>()
   const [cast, setCast] = useState<Map<string, Character>>()
   const [castError, report] = useState<unknown>()
   const [attempt, retry] = useState(0)
@@ -257,7 +279,7 @@ function SceneEditor({
       reload(true)
       fail(error)
     },
-    paused: locked || saving || !!uncertain || assigning || reserving || !!creating || !!picking || !!notice?.held,
+    paused: locked || saving || !!uncertain || assigning || reserving || !!creating || choosing || !!picking || !!notice?.held,
     receive(change) {
       const next: Content = {
         position: change.position,
@@ -634,7 +656,32 @@ function SceneEditor({
       wait(false)
     }
   }
-  async function exit(keep = false) {
+  function editReference(field: Wording, text: string) {
+    if (typeof field === "string") {
+      const value = field === "heading" ? text.replace(/[\r\n]+/g, " ") : text
+      edit({ ...scene, [field]: value }, active, field)
+    } else if (field.kind === "block") {
+      const i = blocks.findIndex((b) => b.id === field.targetId)
+      if (i >= 0) handlers.text(i, text)
+    }
+  }
+
+  function mainView(tab: ReferenceTab, swap: boolean, target?: Scene) {
+    if (tab.revision || locked || saving || uncertain || reserving) return
+    if (tab.kind === "character") {
+      create({ initial: tab.targetId, line: active })
+      return
+    }
+    if (!target || target.omitted) return
+    const blockId = tab.kind === "block" ? tab.targetId : ""
+    if (target.id === sceneId) {
+      if (blockId) go(blockId)
+      return
+    }
+    if (!dirty) void exit(false, { sceneId: target.id, blockId, swap: swap ? tab : undefined })
+  }
+
+  async function exit(keep = false, destination?: Destination) {
     if (closing) return
     if (journal) {
       leaving(true)
@@ -651,7 +698,7 @@ function SceneEditor({
     const stack = !dirty && !refresh && (history.past.length || history.next.length)
       ? { id, revision, history, sources } : undefined
     const from = continuous.current === revision ? current.revision : undefined
-    close(saved, active, refresh, place.current, stack, from)
+    close(saved, active, refresh, place.current, stack, from, destination)
   }
   function dismiss() {
     if (
@@ -659,6 +706,7 @@ function SceneEditor({
       picking ||
       closing ||
       creating ||
+      choosing ||
       assigning ||
       reserving ||
       reviewing ||
@@ -677,7 +725,9 @@ function SceneEditor({
     toolbarKeys.handle(e)
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
     const key = e.key.toLowerCase()
-    if (key === "s") {
+    if (references && !e.shiftKey && (key === "\\" || e.code === "Backslash")) {
+      if (!e.repeat) toggleReferences()
+    } else if (key === "s") {
       if (!e.repeat) void submit()
     } else if (key === "z" || key === "y") undo(key === "y" || e.shiftKey)
     else return
@@ -710,7 +760,7 @@ function SceneEditor({
       className="scene-writer-layer"
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={saving || !!picking || !!creating || assigning || reserving}
+      isKeyboardDismissDisabled={saving || choosing || !!picking || !!creating || assigning || reserving}
       onOpenChange={(open) => {
         if (!open) dismiss()
       }}
@@ -769,19 +819,30 @@ function SceneEditor({
                   {keys.save}
                 </Kbd>
               </Button>
+              {references && (
+                <Button variant="ghost" size="sm" isIconOnly
+                  aria-label={t("refToggle")} aria-pressed={split} isDisabled={reserving}
+                  onPress={toggleReferences}>
+                  <Columns2 size={17} />
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
                 isIconOnly
                 aria-label={t("inspector")}
                 aria-pressed={details}
-                onPress={() => (drawer === undefined ? dock(!docked) : toggle(!drawer))}
+                onPress={() => {
+                  if (split) references?.set((s) => ({...s, shown: false}))
+                  if (drawer === undefined) dock(split || !docked)
+                  else toggle(split || !drawer)
+                }}
               >
                 <PanelRight size={17} />
               </Button>
             </header>
             <div className="sw-main">
-              <div className="sw-center">
+              <div className="sw-center" ref={center}>
                 <Toolbar className="row sw-tools st-bar" aria-label={t("stBar")} aria-keyshortcuts="Alt+F10">
                   {line && (
                     <Menu
@@ -958,6 +1019,15 @@ function SceneEditor({
                   </footer>
                 )}
               </div>
+              {split && references && (
+                <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                  <ScriptReferencePane
+                    references={references} account={account} id={id} revision={revision}
+                    draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
+                    canLeave={!dirty && !saving} canEdit={!saving && !uncertain}
+                  />
+                </Suspense>
+              )}
               {details && (
                 <aside ref={inspector}>
                   <div className="row">
@@ -1013,20 +1083,29 @@ function SceneEditor({
                           const target = lines[(lines.indexOf(active) + 1) % lines.length]
                           const name = person?.name || base.speakers[speaker] || speaker
                           return (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              key={speaker}
-                              className="sw-role"
-                              aria-label={name + " · " + t("lines") + " " + lines.length}
-                              aria-pressed={line?.speaker === speaker}
-                              onPress={() => go(target)}
-                            >
-                              <i style={{ background: person?.color }} />
-                              <span className="ellipsis">{name}</span>
-                              <span className="spacer" />
-                              {lines.length}
-                            </Button>
+                            <div className="sw-voice" key={speaker}>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="sw-role"
+                                aria-label={name + " · " + t("lines") + " " + lines.length}
+                                aria-pressed={line?.speaker === speaker}
+                                onPress={() => go(target)}
+                              >
+                                <i style={{ background: person?.color }} />
+                                <span className="ellipsis">{name}</span>
+                                <span className="spacer" />
+                                {lines.length}
+                              </Button>
+                              {references && (
+                                <Icon label={t("refAlongside") + " · " + name}
+                                  run={() => references.set((s) => openReference(s, {
+                                    kind: "character", targetId: speaker, title: name,
+                                  }))}>
+                                  <Columns2 />
+                                </Icon>
+                              )}
+                            </div>
                           )
                         })}
                       </div>
@@ -1076,24 +1155,39 @@ function SceneEditor({
               />
             </Suspense>
           )}
+          {choosing && references && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ReferencePicker id={id} revision={revision} close={() => choose(false)}
+                choose={(tab) => references.set((s) => openReference(s, tab))} />
+            </Suspense>
+          )}
           {creating && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptCast
                 id={id}
                 revision={revision}
+                initial={creating.initial}
                 create={creating.name}
                 unsentEdits={unsentEdits}
-                close={(refresh) => {
+                close={(refresh, target) => {
+                  if (target) references?.set((s) => openReference(s, {
+                    kind: "scene", targetId: target.scene.id, title: target.scene.title,
+                  }))
                   create(undefined)
                   if (refresh) reload(true)
                   go(creating.line)
                 }}
                 saved={(r) => {
-                  const next = { ...base, id, revision: r.revision, updatedAt: r.updatedAt }
+                  const speakers = { ...base.speakers, [r.character.id]: r.character.name }
+                  const next = { ...base, id, speakers, revision: r.revision, updatedAt: r.updatedAt }
                   setBase(next)
                   acknowledge(next)
                   setCast((old) => new Map(old).set(r.character.id, r.character))
                   create(undefined)
+                  if (creating.initial) {
+                    go(creating.line)
+                    return
+                  }
                   const at = blocks.findIndex((b) => b.id === creating.line)
                   if (at >= 0) replace(at, { ...blocks[at], speaker: r.character.id })
                   go(creating.line)

@@ -24,7 +24,8 @@ import {
 import { call } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { byline, operations, type Revision } from "./historyModel"
-import type { Project } from "./model"
+import type { Project, Scene } from "./model"
+import type { Wording } from "./referenceSceneModel"
 import { address, type Target } from "./navigation"
 import {
   closeReference,
@@ -33,6 +34,7 @@ import {
   referenceNames,
   tabKey,
   type ReferenceState,
+  type ReferenceData,
   type ReferenceTab,
   type SavedReference,
   type Details,
@@ -41,16 +43,35 @@ import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { ReferenceDetails } from "./ReferenceDetails"
 import { ReferenceScene } from "./ReferenceScene"
 
-type Props = {
-  project: Project
-  change: (next: Project, key?: string) => void
-  lineHistory: (id: string) => void
+type Source =
+  | {
+      project: Project
+      change: (next: Project, key?: string) => void
+      lineHistory: (id: string) => void
+      paged?: never
+    }
+  | {
+      project?: never
+      change?: never
+      lineHistory?: never
+      paged: {
+        id: string
+        revision: number
+        draft: Scene
+        cast?: ReadonlyMap<string, { name: string; color: string }>
+        edit: (field: Wording, text: string) => void
+        canLeave: boolean
+        canEdit: boolean
+      }
+    }
+
+type Props = Source & {
   active: ReferenceTab
   state: ReferenceState
   set: Dispatch<SetStateAction<ReferenceState>>
   open: (tab: ReferenceTab) => void
   choose: () => void
-  mainView: (tab: ReferenceTab, swap: boolean) => void
+  mainView: (tab: ReferenceTab, swap: boolean, scene?: Scene) => void
   current?: Target
   stacked: boolean
   forceStack: boolean
@@ -73,7 +94,11 @@ function Versions({ id, close, pick }: { id: string; close: () => void; pick: (r
     let active = true
     warn(undefined)
     wait(true)
-    call<Page>("referenceVersions", { id, checkpointsOnly: filter, before: request.before })
+    call<Page>("referenceVersions", {
+      id,
+      checkpointsOnly: filter,
+      before: request.before,
+    })
       .then((result) => {
         if (active)
           set((last) =>
@@ -138,11 +163,18 @@ function Versions({ id, close, pick }: { id: string; close: () => void; pick: (r
   )
 }
 
-function useSavedReference(id: string, active: ReferenceTab) {
-  const { kind, targetId, revision } = active
+function useSavedReference(id: string, active: ReferenceTab, head?: number) {
+  const { kind, targetId } = active
+  // A paged tab follows the writer's accepted base. Pin every request to
+  // that base so a collaborator's later save cannot leak into this draft.
+  const revision = active.revision ?? head
   const [attempt, retry] = useState(0)
-  const key = id + "/" + tabKey(active) + "/" + attempt
-  const [result, set] = useState<{ key: string; data?: SavedReference; error?: unknown }>()
+  const key = id + "/" + tabKey(active) + "/" + revision + "/" + attempt
+  const [result, set] = useState<{
+    key: string
+    data?: SavedReference
+    error?: unknown
+  }>()
   useEffect(() => {
     if (!revision) {
       set(undefined)
@@ -160,12 +192,33 @@ function useSavedReference(id: string, active: ReferenceTab) {
       current = false
     }
   }, [key, id, kind, targetId, revision])
-  return { result: result?.key === key ? result : undefined, reload: () => retry((n) => n + 1) }
+  return {
+    result: result?.key === key ? result : undefined,
+    reload: () => retry((n) => n + 1),
+  }
+}
+
+// Keep the editable scene mounted across a save. Server metadata may arrive
+// later, but wording and paragraph positions always belong to the draft.
+function draftReference(
+  draft: Scene,
+  active: ReferenceTab,
+  saved?: SavedReference,
+): ReferenceData | undefined {
+  const { kind, targetId } = active
+  const context = saved?.context ?? { labels: [], assets: [], truncated: false }
+  if (kind === "scene" && targetId === draft.id) return { record: draft, context }
+  if (kind !== "block" && kind !== "choice") return saved
+  const rows = kind === "block" ? draft.blocks : draft.choices
+  const i = rows.findIndex((r) => r.id === targetId)
+  if (i < 0) return saved?.context.scene?.id === draft.id ? { record: null, context } : saved
+  return { record: rows[i], context: { ...context, scene: draft, ordinal: i + 1 } }
 }
 
 export function References(props: Props) {
   const {
     project,
+    paged,
     active,
     state,
     set,
@@ -186,16 +239,29 @@ export function References(props: Props) {
   const key = tabKey(active)
   const strip = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
-  const { result, reload } = useSavedReference(project.id, active)
+  const id = paged ? paged.id : project.id
+  const { result, reload } = useSavedReference(id, active, paged?.revision)
   const historical = !!active.revision
   const live = useMemo(
-    () => (!historical ? liveReference(project, active) : undefined),
+    () => (!historical && project ? liveReference(project, active) : undefined),
     [project, active, historical],
   )
-  const data = live ?? result?.data
-  const version = result?.data?.version
+  const data =
+    paged && !historical ? draftReference(paged.draft, active, result?.data) : (live ?? result?.data)
+  const version = historical ? result?.data?.version : undefined
   const detail = data?.record ? ({ kind: active.kind, record: data.record } as Details) : undefined
-  const scene = detail?.kind === "scene" ? detail.record : data?.context.scene
+  const stored = detail?.kind === "scene" ? detail.record : data?.context.scene
+  const draft = paged && !historical && paged.draft.id === stored?.id ? paged.draft : undefined
+  const scene = draft ?? stored
+  const canNavigate =
+    !paged ||
+    (active.kind === "character"
+      ? paged.canEdit
+      : !!scene &&
+        !scene.omitted &&
+        (draft
+          ? active.kind === "block" && draft.blocks.some((b) => b.id === active.targetId)
+          : paged.canLeave))
   const title = scene?.title || (detail && recordTitle(detail.record)) || active.title
   const tabTitle =
     scene && active.kind !== "scene" && data?.context.ordinal
@@ -203,15 +269,30 @@ export function References(props: Props) {
       : title
   const label = t(referenceNames[active.kind])
   const actions = [
-    { id: "main", label: t("refMain"), icon: <ArrowUpLeft />, disabled: historical || !detail },
+    {
+      id: "main",
+      label: t("refMain"),
+      icon: <ArrowUpLeft />,
+      disabled: historical || !detail || !canNavigate,
+    },
     {
       id: "swap",
       label: t("refSwap"),
       icon: <ArrowLeftRight />,
-      disabled: historical || !detail || !current || address(current) === address(active),
+      disabled:
+        historical ||
+        !detail ||
+        !canNavigate ||
+        (!!paged && (!scene || !!draft)) ||
+        !current ||
+        address(current) === address(active),
     },
     { id: "versions", label: t("refVersions"), icon: <History /> },
-    { id: "others", label: t("refCloseOthers"), disabled: state.tabs.length < 2 },
+    {
+      id: "others",
+      label: t("refCloseOthers"),
+      disabled: state.tabs.length < 2,
+    },
     { id: "hide", label: t("refHide"), icon: <PanelRightClose /> },
   ]
   function related(target: Target) {
@@ -315,10 +396,18 @@ export function References(props: Props) {
           </Button>
         ) : (
           <>
-            <Icon label={t("refMain")} disabled={actions[0].disabled} run={() => mainView(active, false)}>
+            <Icon
+              label={t("refMain")}
+              disabled={actions[0].disabled}
+              run={() => mainView(active, false, scene)}
+            >
               <ArrowUpLeft />
             </Icon>
-            <Icon label={t("refSwap")} disabled={actions[1].disabled} run={() => mainView(active, true)}>
+            <Icon
+              label={t("refSwap")}
+              disabled={actions[1].disabled}
+              run={() => mainView(active, true, scene)}
+            >
               <ArrowLeftRight />
             </Icon>
           </>
@@ -333,7 +422,7 @@ export function References(props: Props) {
           items={actions}
           label={t("more") + " · " + t("refPane")}
           select={(id) => {
-            if (id === "main" || id === "swap") mainView(active, id === "swap")
+            if (id === "main" || id === "swap") mainView(active, id === "swap", scene)
             if (id === "hide") hide()
             if (id === "versions") showVersions(true)
             if (id === "others") set((prev) => ({ ...prev, tabs: [active] }))
@@ -390,7 +479,9 @@ export function References(props: Props) {
                 labels={data.context.labels}
                 change={props.change}
                 lineHistory={props.lineHistory}
-                readOnly={historical}
+                readOnly={historical || (!!paged && !draft)}
+                editDraft={draft ? paged?.edit : undefined}
+                cast={draft ? paged?.cast : undefined}
                 open={related}
               />
             )}
@@ -399,7 +490,7 @@ export function References(props: Props) {
               context={data.context}
               project={project}
               change={props.change}
-              readOnly={historical}
+              readOnly={historical || !!paged}
               open={related}
             />
           </>
@@ -407,7 +498,7 @@ export function References(props: Props) {
       </div>
       {versions && (
         <Versions
-          id={project.id}
+          id={id}
           close={() => showVersions(false)}
           pick={(v) => {
             showVersions(false)

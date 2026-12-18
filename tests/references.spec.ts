@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
+import { wave } from "./wave"
 import type { Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
@@ -295,4 +296,137 @@ test("opening a delayed reference keeps the manuscript and dock at their final w
   await probe.dispose()
   expect(observed).toContain(loading[0])
   expect(observed.filter((width) => width !== before[0] && width !== loading[0])).toEqual([])
+})
+
+const pagedWriter = (p: Page) => p.getByRole("dialog", { name: "Edit scene", exact: true })
+async function writeInPages(page: Page) {
+  const expand = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await button(page, "Edit scene").click()
+  await expect(pagedWriter(page)).toBeVisible()
+}
+
+async function pickReference(page: Page, mode: string, query: string, title: string) {
+  const chooser = page.getByRole("dialog", { name: "Add a reference" })
+  await chooser.getByRole("tab", { name: mode, exact: true }).click()
+  await chooser.getByRole("searchbox").fill(query)
+  await chooser.locator(".sw-ref-results button").filter({hasText: title}).first().click()
+  await expect(chooser).toHaveCount(0)
+  await expect(heading(page)).toHaveText(title)
+}
+
+test("paged references follow drafts, preserve old wording and swap without losing the saved scene", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await enter(page, example())
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const first = writer.locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  const other = writer.locator("#scene-write-" + project.scenes[4].blocks[0].id)
+  await expect(heading(page)).toHaveText("The Reef")
+  await first.fill("The lens flickers.")
+  await expect(button(side(page), "Swap views")).toBeDisabled()
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "Scenes", "Night Watch", "The Night Watch")
+  await expect(refLine(page, 0)).toHaveValue("The lens flickers.")
+  await refLine(page, 0).fill("The lens slows down.")
+  await expect(first).toHaveValue("The lens slows down.")
+  await button(writer, "Undo").click()
+  await expect(first).toHaveValue("The lens flickers.")
+  await refLine(page, 0).press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await expect(refLine(page, 0)).toBeFocused()
+  await revision(page, 2)
+  await expect(side(page)).toContainText("Fog swallows")
+  await expect(side(page).getByRole("textbox")).toHaveCount(0)
+  await tab(page, "The Reef").click()
+  await button(side(page), "Swap views").click()
+  await expect(other).toHaveValue(project.scenes[4].blocks[0].text)
+  await expect(heading(page)).toHaveText("The Night Watch")
+  await expect(side(page)).toContainText("The lens flickers.")
+  await button(side(page), "Stack vertically").click()
+  await expect(page.locator(".sw-reference")).toHaveAttribute("data-stack", "true")
+  await button(side(page), "Side by side").click()
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(page.locator(".sw-reference")).toHaveAttribute("data-stack", "true")
+  for (const node of [writer.locator(".sw-head"), writer.locator(".sw-main"), side(page)]) {
+    expect(await node.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(writer, "Read script").click()
+  const compact = "Switch to full editor"
+  await button(page, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await expect(refLine(page, 0)).toHaveValue("The lens flickers.")
+  await tab(page, "The Night Watch · Revision 2").click()
+  await expect(side(page)).toContainText("Fog swallows")
+})
+
+test("paged references search text, profiles and media while preserving an unsaved draft", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const doc = example()
+  const audio = await invoke<object>(page, "putAsset", { mime: "audio/wav", base64: wave() })
+  doc.assets = [
+    { ...audio, id: "guide", name: "Station guide", description: "Pickup from booth B" } as NonNullable<
+      Project["assets"]
+    >[number],
+  ]
+  doc.scenes[0].blocks[2].timing = { audioId: "guide" }
+  const project = await enter(page, doc)
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const line = writer.locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  await line.fill("The wick goes out.")
+  await line.press("Control+Backslash")
+  await pickReference(page, "Characters", "Eli", "Eli Ward")
+  await button(side(page), "Open in main view").click()
+  const cast = page.locator(".sk-catalog")
+  await cast.getByLabel("Name", { exact: true }).fill("Elias Ward")
+  await button(cast, "Save").click()
+  await expect(heading(page)).toHaveText("Elias Ward")
+  await expect(line).toHaveValue("The wick goes out.")
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "Script text", "wrong side of the reef", "The Reef")
+  await expect(side(page).locator('[data-highlight="true"]')).toContainText("wrong side")
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "Assets", "Station", "Station guide")
+  await expect(side(page)).toContainText("Pickup from booth B")
+  await expect(side(page)).toContainText("3.000 s · 8 kHz · 1 ch")
+  await expect(side(page).locator(".ar-wave svg path")).toHaveAttribute("d", /.+/)
+  const player = side(page).locator("audio")
+  await expect
+    .poll(() => player.evaluate((node: HTMLAudioElement) => node.hidden || node.duration === 3))
+    .toBe(true)
+  if (await player.isHidden()) await expect(side(page)).toContainText("Playback unavailable on this device")
+  else await expect.poll(() => player.evaluate((node: HTMLAudioElement) => node.duration)).toBe(3)
+  await side(page).getByRole("slider").press("End")
+  await expect(side(page).locator(".ar-clock")).toContainText("00:03.000 / 00:03.000")
+  await line.press("Control+Backslash")
+  await expect(side(page)).toHaveCount(0)
+  await line.press("Control+Backslash")
+  await expect(heading(page)).toHaveText("Station guide")
+  await line.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await button(writer, "Read script").click()
+  const saved = await invoke<{ scene: Project["scenes"][number]; speakers: Record<string, string> }>(
+    page,
+    "scriptScene",
+    {
+      id: project.id,
+      revision: 4,
+      position: 0,
+      sceneId: project.scenes[0].id,
+    },
+  )
+  expect(saved.scene.blocks[0].text).toBe("The wick goes out.")
+  expect(saved.speakers.eli).toBe("Elias Ward")
+  expect(saved.scene.blocks[2].timing?.audioId).toBe("guide")
 })

@@ -167,6 +167,17 @@ In **Projects** select a project labeled **Paged script** to start reading. Use 
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
 - For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
 
+#### Translate a scene or work through an entire script
+
+1. Open a scene and choose **Translate scene** beside the scene navigation arrows. Select a language from the suggestions or enter a language tag such as `fr-CA` or `zh-Hant`. Suggestions include languages already used in this scene.
+2. Write beside the original text. Each row shows the line ID, with speaker, listener and direction where available. Choice labels follow the scene paragraphs. Use the page arrows to continue through the scene. Edits stay in the form across pages.
+3. Editing a translation sets it to **Draft**. Choose **In review** or **Final** on the row. Final text must retain arguments such as `{name}` and keep unnumbered format codes such as `%s` and `%d` in order. To revert one change, use its undo arrow.
+4. **Save changes** submits all changed rows in this scene and language as one revision. Save or discard the changes before switching languages. If another writer changed the same scene, use **Copy changes** to keep your work, reopen the latest scene and compare the wording before reapplying edits.
+
+For a project-wide pass, choose **Unfinished** under **Translation status**, then **Find across script**. This includes missing, draft and in-review strings. The reader searches the original and translated wording and highlights matches in either language. Select a result and choose **Translate scene** to open the page containing that string. The scene editor includes the surrounding lines for context. After saving, the reader refreshes the queue.
+
+You can also enter the language under **Script text → Paragraph filters**. Choose **Choices** to review just the branch labels, or combine dialogue filters with a language to check recorded lines by speaker. The scene status above the results is independent of the translation status. Reviewers can search and read translated excerpts. Saving requires editing access.
+
 #### Read one character's dialogue or review a recording queue
 
 Open **Script text → Paragraph filters** (the sliders button beside the scene status). You can leave the search box empty. Choose a paragraph type, or narrow dialogue by **Speaker**, **Listener** and **Recording**. **Show results** lists up to 40 paragraphs per page in script order. Omitted scenes are excluded. The search field matches the source text within that selection. **Clear filters** keeps the search text and scene status.

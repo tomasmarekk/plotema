@@ -217,6 +217,8 @@ export default function ScriptBrowser({
   const [listOnly, list] = useState(() => threadMode && !initialVisit?.write && matchMedia("(max-width: 760px)").matches)
   const sidebar = useRef<HTMLElement>(null)
   const header = useRef<HTMLElement>(null)
+  const editScene = useRef<HTMLButtonElement>(null)
+  const restoreCommand = useRef(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -313,6 +315,7 @@ export default function ScriptBrowser({
   function move(forward: boolean) {
     const next = forward ? ahead : back
     if (!next || busy || !page) return
+    restoreCommand.current = document.activeElement === editScene.current
     remember(next.steps)
     list(false)
     setThreadMode(false)
@@ -420,6 +423,19 @@ export default function ScriptBrowser({
 
   const current =
     content && content.revision === page?.revision && content.scene.id === row?.id ? content : undefined
+  // Reloading the saved page temporarily disables the command that opened
+  // the writer. Restore its focus once the reader is ready, unless the
+  // author has already moved to a different control during the request.
+  useLayoutEffect(() => {
+    if (!restoreCommand.current || writing || !page) return
+    if (row && !current && !issue) return
+    restoreCommand.current = false
+    const command = editScene.current
+    const active = document.activeElement
+    if (command && (active === document.body || active === command.closest('[role="dialog"]'))) {
+      command.focus({ preventScroll: true })
+    }
+  }, [writing, page, row, current, issue])
   useEffect(() => {
     if (entry.paged && editing && current) prepareScriptEdit(id, current.revision)
   }, [entry.paged, editing, current, id])
@@ -803,6 +819,7 @@ export default function ScriptBrowser({
             {!issue && entry.paged && !readOnly && (
               <Button
                 size="sm"
+                ref={editScene}
                 aria-label={t("pgWrite")}
                 isDisabled={busy || !current || !!row?.omitted || listOnly}
                 onPress={() => write(true)}
@@ -1538,6 +1555,7 @@ export default function ScriptBrowser({
               close={(receipt, target, refresh, position, stack, fromRevision) => {
                 if (stack) rememberUndo((prior) => rememberScene(prior, stack, fromRevision))
                 else if (receipt || refresh) rememberUndo(undefined)
+                restoreCommand.current = true
                 write(false)
                 if (refresh) {
                   revision.current = undefined

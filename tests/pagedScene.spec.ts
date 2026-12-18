@@ -2478,6 +2478,186 @@ test.describe("paged cast", () => {
   })
 })
 
+test.describe("paged cast directory", () => {
+  const [header, quay, deck] = script.split("\n").map((line) => JSON.parse(line))
+  const characters = [
+    ...header.project.characters,
+    ...Array.from({ length: 86 }, (_, n) => ({
+      id: "artist" + n,
+      name: "Performer " + n,
+      color: "#229944",
+      description: "Unrelated biography. ".repeat(250),
+      profile: n === 83 ? { actor: "Léa West", aliases: "Bluebell", role: "Captain" } : undefined,
+    })),
+  ]
+  quay.castIds = ["artist81"]
+  test.use({
+    pagedScript: [{ ...header, project: { ...header.project, characters } }, quay, deck]
+      .map((value) => JSON.stringify(value))
+      .join("\n"),
+  })
+
+  test.describe("keyboard navigation", () => {
+    const focus = {
+      ...quay,
+      blocks: quay.blocks.map((b: { speaker: string }) => (b.speaker ? { ...b, speaker: "artist33" } : b)),
+    }
+    test.use({
+      pagedScript: [{ ...header, project: { ...header.project, characters } }, focus, deck]
+        .map((value) => JSON.stringify(value))
+        .join("\n"),
+    })
+    test("reveal a speaker below the fold and accept a pending search with Enter", async ({ page, signIn }) => {
+      await signIn(page, "admin")
+      await button(page, "Salt Line").click()
+      await button(page, "Characters").click()
+      const panel = page.locator(".sk-catalog")
+      const active = panel.locator(".sk-list [data-current=true]")
+      await expect(active).toContainText("Performer 33")
+      await expect(active).toBeInViewport({ ratio: 0.99 })
+      const search = panel.getByRole("searchbox")
+      const name = panel.getByLabel("Name", { exact: true })
+      const list = panel.locator(".sk-list")
+      const holdSearch = async (term: string) => {
+        let release!: () => void
+        const pending = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const sent = page.waitForRequest((req) => {
+          if (!req.url().endsWith("/api/call")) return false
+          const { action, payload } = req.postDataJSON()
+          return action === "scriptCharacters" && payload.view?.query === term
+        })
+        await page.route("**/api/call", async (route) => {
+          if (route.request().postDataJSON().payload?.view?.query !== term) return route.fallback()
+          await pending
+          await route.continue()
+        })
+        await search.fill(term)
+        const request = await sent
+        await search.press("Enter")
+        return async () => {
+          release()
+          const response = await request.response()
+          expect(response?.ok()).toBe(true)
+          await response?.finished()
+        }
+      }
+      const match = await holdSearch("bluebell")
+      await match()
+      await expect(name).toHaveValue("Performer 83")
+      const delayed = await holdSearch("Performer 70")
+      await search.fill("Performer 71")
+      await expect(list).toContainText("Performer 71")
+      await delayed()
+      await expect(list).toContainText("Performer 71")
+      await expect(name).toHaveValue("Performer 83")
+    })
+  })
+
+  test("find roles on other pages without downloading other biographies or losing the active draft", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const views: string[] = []
+    const sizes: number[] = []
+    page.on("response", async (r) => {
+      if (!r.url().endsWith("/api/call")) return
+      const { action, payload } = r.request().postDataJSON()
+      if (action !== "scriptCharacters") return
+      views.push(payload.view?.kind ?? "full")
+      sizes.push((await r.body()).length)
+    })
+    await button(page, "Salt Line").click()
+    await button(page, "Characters").click()
+    const panel = page.locator(".sk-catalog")
+    const search = panel.getByRole("searchbox", { name: "Find a character" })
+    const list = panel.locator(".sk-list")
+    const filter = async (name: string) => {
+      await button(panel, "Filter characters").click()
+      await page.getByRole("menuitem", { name, exact: true }).click()
+    }
+    await expect(list.getByRole("option")).toHaveCount(40)
+    await filter("In this scene")
+    await expect(list).toContainText("Performer 81")
+    await expect(list).not.toContainText("Performer 82")
+    await filter("No actor assigned")
+    await expect(panel.locator(".sk-filter small")).toHaveText("87")
+    await filter("No portrait")
+    await expect(panel.locator(".sk-filter small")).toHaveText("88")
+    await search.fill("lea bluebell")
+    await expect(list.getByRole("option")).toHaveCount(1)
+    await expect(list).toContainText("Performer 83")
+    const name = panel.getByLabel("Name", { exact: true })
+    await name.fill("Performer 76")
+    await expect(panel.getByText(/already uses this name/)).toBeVisible()
+    await list.getByRole("option").click()
+    const discard = page.getByRole("dialog", { name: "Unsaved changes" })
+    await button(discard, "Cancel").click()
+    await expect(name).toHaveValue("Performer 76")
+    await list.getByRole("option").click()
+    await button(discard, "Discard").click()
+    await expect(name).toHaveValue("Performer 83")
+    await panel.getByLabel("Story role").fill("Relief skipper")
+    await button(panel, "Save").click()
+    await expect(list).toContainText("Relief skipper")
+    await panel.getByRole("tab", { name: "Relationships" }).click()
+    const combo = panel.getByRole("combobox", { name: "Connections" })
+    await combo.fill("Performer 72")
+    await page.getByRole("option", { name: /Performer 72/ }).click()
+    await expect(panel.locator(".sr-pair")).toContainText("Performer 72")
+    expect(views).toEqual(expect.arrayContaining(["name", "page", "profile"]))
+    expect(views).not.toContain("full")
+    expect(Math.max(...sizes)).toBeLessThan(12_000)
+  })
+
+  test("reuse an existing project portrait by library search and by file hash", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const upload = async (panel: ReturnType<Page["locator"]>, name: string) => {
+      await button(panel, "Add files").click()
+      const add = page.getByRole("dialog", { name: "Add files" })
+      await add.getByLabel("Choose file").setInputFiles({
+        name,
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      })
+      await button(add, "Add · 1").click()
+      await expect(panel.locator(".asset-entry")).toContainText("keeper.png")
+    }
+    await button(page, "Salt Line").click()
+    await button(page, "Characters").click()
+    const panel = page.locator(".sk-catalog")
+    const tab = panel.getByRole("tab", { name: "Assets" })
+    await tab.click()
+    await upload(panel, "keeper.png")
+    await button(panel, "Save").click()
+    await expect(panel.locator(".sk-identity")).toContainText("Revision 2")
+    await panel.locator(".sk-list").getByText("Mara", { exact: true }).click()
+    await expect(panel.locator(".sk-identity")).toContainText("Mara")
+    await tab.click()
+    await button(panel, "Choose from library").click()
+    const library = page.getByRole("dialog", { name: "Choose from library" })
+    await library.getByRole("searchbox").fill("keeper")
+    await library.getByRole("button", { name: /keeper.png/ }).click()
+    await expect(panel.locator(".asset-entry")).toContainText("keeper.png")
+    await button(panel, "Save").click()
+    await expect(panel.locator(".sk-identity")).toContainText("Revision 3")
+    await panel.locator(".sk-list").getByText("Performer 4", { exact: true }).click()
+    await expect(panel.locator(".sk-identity")).toContainText("Performer 4")
+    await tab.click()
+    await upload(panel, "renamed.png")
+    await button(panel, "Save").click()
+    await expect(panel.locator(".sk-identity")).toContainText("Revision 4")
+    const roster = await api(page, "scriptCharacters", { id: "salt", revision: 4 })
+    expect(roster.assets).toHaveLength(1)
+    for (const i of [0, 1, 6]) expect(roster.characters[i].profile.portrait).toBe(roster.assets[0].id)
+  })
+})
+
 test.describe("paged cast navigation", () => {
   const [header, quay] = script.split("\n").map((line) => JSON.parse(line))
   const people = Array.from({ length: 86 }, (_, i) => ({

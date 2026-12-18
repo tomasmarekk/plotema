@@ -987,6 +987,7 @@
 !src/reader/main.tsx
 !src/reader/offline.ts
 !src/reader/reader.css
+!src/readerTrail.ts
 !src/reading.css
 !src/reading.ts
 !src/reconnect.css
@@ -1295,6 +1296,7 @@
 !tests/projectTemplates.spec.ts
 !tests/projectTemplates.test.mjs
 !tests/reactiveDialogue.spec.ts
+!tests/readerTrail.test.mjs
 !tests/reading.test.mjs
 !tests/reconnect.test.mjs
 !tests/recording.spec.ts

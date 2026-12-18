@@ -721,3 +721,156 @@ fn cursor_and_byte_budget_work_for_multiple_lines_and_page_version_rejects_later
     assert!(limited.to_string().len() < 1024 * 1024);
     check(&mut store, "alternatePage", next, "alternateConflict");
 }
+
+fn scoped(mut request: Value, scene: &str, position: usize) -> Value {
+    request["scope"] = json!({"sceneId":scene,"position":position});
+    request
+}
+
+#[test]
+fn scoped_alternates_change_only_the_pinned_scene_and_preserve_the_old_wording() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("writing.sqlite");
+    let mut store = Store::open(&file).unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"] = json!([{"id":"other","kind":"action","speaker":"","text":"Dawn."}]);
+    p["scenes"][0]["blocks"][2]["emphasis"] = json!([{"start":6,"end":10,"bold":true}]);
+    let saved = store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    assert_eq!(saved["revision"], 1);
+    let at = |request| scoped(request, "port", 0);
+    let first = store
+        .call("alternateSave", at(input("words", "We're gone.", false)))
+        .unwrap();
+    let choice = store
+        .call("alternateSave", at(input("go", "Leave", true)))
+        .unwrap();
+    let second = store
+        .call(
+            "alternateSave",
+            scoped(input("other", "Dusk.", false), "sea", 1),
+        )
+        .unwrap();
+    assert_eq!(first["baseText"], "We're late.");
+    let before = page(&mut store, "words");
+    check(
+        &mut store,
+        "alternateSave",
+        at(input("other", "Wrong.", false)),
+        "invalid",
+    );
+    check(
+        &mut store,
+        "alternateApply",
+        at(batch(1, &[&first, &second])),
+        "invalid",
+    );
+    assert_eq!(page(&mut store, "words"), before);
+    check(
+        &mut store,
+        "alternateApply",
+        scoped(batch(1, &[&first]), "port", 1),
+        "not_found",
+    );
+    let mut forged = at(batch(1, &[&first]));
+    forged["scope"]["scene"] = p["scenes"][1].clone();
+    check(&mut store, "alternateApply", forged, "invalid");
+    let changed = store
+        .call("alternateApply", at(batch(1, &[&first, &choice])))
+        .unwrap();
+    assert_eq!(changed["revision"], 2);
+    assert_eq!(changed["position"], 0);
+    assert!(changed.get("scenes").is_none());
+    let line = &changed["scene"]["blocks"][2];
+    assert_eq!(line["text"], "We're gone.");
+    assert_eq!(line["timing"]["durationMs"], 1520);
+    assert_eq!(line["meta"]["voice"], "pickup");
+    assert_eq!(line["meta"]["translations"]["fr"]["status"], "review");
+    let branch = &changed["scene"]["choices"][0];
+    assert_eq!(branch["target"], "sea");
+    assert_eq!(branch["label"], "Leave");
+    assert_eq!(branch["translations"]["fr"]["status"], "review");
+    drop(store);
+    let mut store = Store::open(&file).unwrap();
+    check(
+        &mut store,
+        "alternateApply",
+        at(batch(1, &[&first])),
+        "conflict",
+    );
+    let old = page(&mut store, "words")
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["text"] == "We're late.")
+        .unwrap()
+        .clone();
+    assert_eq!(old["shared"], false);
+    assert_eq!(old["emphasis"], p["scenes"][0]["blocks"][2]["emphasis"]);
+    let restored = store.call("alternateApply", at(batch(2, &[&old]))).unwrap();
+    assert_eq!(restored["scene"]["blocks"][2]["emphasis"], old["emphasis"]);
+    let other = store
+        .call(
+            "scriptScene",
+            json!({"id":"film","revision":3,"sceneId":"sea","position":1}),
+        )
+        .unwrap();
+    assert_eq!(other["scene"], p["scenes"][1]);
+    let events = store
+        .call(
+            "lineHistory",
+            json!({"id":"film","revision":3,"lineId":"words"}),
+        )
+        .unwrap();
+    assert_eq!(events["entries"][1]["line"]["text"], "We're gone.");
+}
+
+#[test]
+fn scoped_adoption_rechecks_visibility_and_membership_and_retains_a_private_copy() {
+    let mut store = Store::open(":memory:").unwrap();
+    let users = users();
+    let [_, writer, reader, editor] = &users;
+    store.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &users, action, payload)
+    };
+    call(writer, "createPagedScript", json!({"project":project()})).unwrap();
+    let grant = |version, access| {
+        json!({"id":"film","version":version,"owner":"writer","members":[
+            {"username":"reader","access":"reviewer"},{"username":"editor","access":access}
+        ]})
+    };
+    call(writer, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let at = |req| scoped(req, "port", 0);
+    let public = call(writer, "alternateSave", at(input("go", "Leave", true))).unwrap();
+    let private = call(writer, "alternateSave", input("words", "Not yet.", false)).unwrap();
+    let choose = |item: &Value| at(batch(1, &[item]));
+    assert!(call(reader, "alternateApply", choose(&public)).is_err());
+    assert!(call(editor, "alternateApply", choose(&private)).is_err());
+    let updated = call(writer, "alternateSave", update(&public, "Run", true)).unwrap();
+    assert!(call(editor, "alternateApply", choose(&public)).is_err());
+    let receipt = call(editor, "alternateApply", choose(&updated)).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(receipt["scene"]["choices"][0]["label"], "Run");
+    let changes = call(editor, "alternatePage", id()).unwrap();
+    let old = changes["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["owned"] == true)
+        .unwrap();
+    assert_eq!(old["author"]["username"], "editor");
+    assert_eq!(old["text"], "Sail");
+    assert_eq!(old["shared"], false);
+    assert_eq!(
+        call(writer, "alternatePage", id()).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    call(writer, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert!(call(editor, "alternateApply", at(batch(2, &[old]))).is_err());
+    assert_eq!(call(writer, "history", id()).unwrap()[0]["revision"], 2);
+}

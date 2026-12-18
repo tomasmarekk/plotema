@@ -393,6 +393,60 @@ struct SceneRequest {
     scene_id: String,
 }
 
+// Paged wording operations may refer to a scene, never supply its content.
+// Verify the ordinal and the immutable ID again under the write transaction.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SceneScope {
+    position: usize,
+    scene_id: String,
+}
+
+impl SceneScope {
+    fn request(&self, id: &str, revision: i64) -> SceneRequest {
+        SceneRequest {
+            id: id.into(),
+            revision,
+            position: self.position,
+            scene_id: self.scene_id.clone(),
+        }
+    }
+
+    pub(crate) fn read(&self, store: &Store, id: &str, revision: i64) -> Result<Scene> {
+        let scene = store.at_scene(self.request(id, revision), |scene, _| scene.clone())?;
+        if scene.omitted {
+            return Err(Invalid("Cannot edit an omitted scene"));
+        }
+        Ok(scene)
+    }
+
+    pub(crate) fn apply(
+        &self,
+        store: &Store,
+        id: &str,
+        revision: i64,
+        caller: Caller<'_>,
+        update: impl FnOnce(&mut Scene) -> Result<()>,
+    ) -> Result<Value> {
+        let mut scene = self.read(store, id, revision)?;
+        update(&mut scene)?;
+        let saved = store.save_scenes(
+            SceneSave {
+                id: id.into(),
+                revision,
+                scenes: vec![scene],
+                reconcile: false,
+            },
+            caller,
+        )?;
+        let revision = saved["revision"].as_i64().ok_or(Corrupt)?;
+        let mut receipt = store.at_scene(self.request(id, revision), result)?;
+        receipt["id"] = json!(id);
+        receipt["position"] = json!(self.position);
+        Ok(receipt)
+    }
+}
+
 fn fold(text: &str) -> String {
     text.trim().nfc().collect::<String>().to_lowercase()
 }

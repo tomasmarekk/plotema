@@ -5,12 +5,12 @@ use super::{
 use crate::{
     emphasis::{Emphasis, remap},
     merge::approvals::invalidate_words,
-    model::{Kind, Project, Status},
+    model::{Kind, Scene, Status},
 };
 use std::collections::HashMap;
 
 impl Library<'_> {
-    pub(super) fn apply(&self, project: &mut Project, picks: Vec<Pick>) -> Result<()> {
+    pub(super) fn apply(&self, scenes: &mut [Scene], picks: Vec<Pick>) -> Result<()> {
         if picks.is_empty() {
             return Err(Invalid("Select at least one alternative"));
         }
@@ -27,7 +27,7 @@ impl Library<'_> {
 
         // Match across all scenes once by stable ID. A failed quota check,
         // incompatible kind or a missing target rolls back retained rows too.
-        for scene in &mut project.scenes {
+        for scene in scenes {
             let mut cue_changed = false;
             for line in &mut scene.blocks {
                 let mut invalidate = cue_changed && line.kind == Kind::Dialogue;

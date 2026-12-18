@@ -10,7 +10,7 @@ use crate::{
     Result, Store,
     model::check_id,
     parse,
-    storage::Commit,
+    storage::{Commit, scenes::directory::SceneScope},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -87,6 +87,7 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Save {
     revision: i64,
+    scope: Option<SceneScope>,
     line_id: String,
     alt_id: Option<String>,
     version: Option<i64>,
@@ -106,6 +107,7 @@ struct Pick {
 #[serde(deny_unknown_fields)]
 struct Apply {
     revision: i64,
+    scope: Option<SceneScope>,
     picks: Vec<Pick>,
 }
 
@@ -169,10 +171,19 @@ impl Store {
             "alternatePrefer" => library.prefer(parse(payload)?),
             "alternateDelete" => library.delete(parse(payload)?),
             "alternateApply" => {
-                let Apply { revision, picks } = parse(payload)?;
+                let Apply {
+                    revision,
+                    picks,
+                    scope,
+                } = parse(payload)?;
                 library.check_head(revision)?;
+                if let Some(scope) = scope {
+                    return scope.apply(self, &id, revision, caller, |scene| {
+                        library.apply(std::slice::from_mut(scene), picks)
+                    });
+                }
                 let mut project = self.snapshot(&id, None, true)?;
-                library.apply(&mut project, picks)?;
+                library.apply(&mut project.scenes, picks)?;
                 project.validate()?;
                 self.write(project, Commit::Save, caller)
             }

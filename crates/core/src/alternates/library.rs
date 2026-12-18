@@ -5,7 +5,7 @@ use super::{
 use crate::{
     emphasis::{Emphasis, remap},
     history,
-    model::{Kind, Project},
+    model::{Kind, Scene},
 };
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -22,14 +22,12 @@ pub(super) fn kind(value: Kind) -> &'static str {
     }
 }
 
-fn source<'a>(project: &'a Project, line: &str) -> Result<(&'static str, &'a str)> {
-    for scene in &project.scenes {
-        if let Some(b) = scene.blocks.iter().find(|b| b.id == line) {
-            return Ok((kind(b.kind), &b.text));
-        }
-        if let Some(c) = scene.choices.iter().find(|c| c.id == line) {
-            return Ok(("choices", &c.label));
-        }
+fn source<'a>(scene: &'a Scene, line: &str) -> Result<(&'static str, &'a str)> {
+    if let Some(b) = scene.blocks.iter().find(|b| b.id == line) {
+        return Ok((kind(b.kind), &b.text));
+    }
+    if let Some(c) = scene.choices.iter().find(|c| c.id == line) {
+        return Ok(("choices", &c.label));
     }
     Err(Invalid("Unknown source line"))
 }
@@ -208,6 +206,7 @@ impl Library<'_> {
 
     pub(super) fn save(&self, store: &Store, input: Save) -> Result<Value> {
         let Save {
+            scope,
             line_id,
             alt_id,
             version,
@@ -225,11 +224,19 @@ impl Library<'_> {
         }
         let key = match (alt_id, version) {
             (None, None) => {
-                let project = store.snapshot(self.id, None, true)?;
-                let (kind, base) = source(&project, &line_id)?;
+                let scene = match scope {
+                    Some(scope) => scope.read(store, self.id, self.head)?,
+                    None => {
+                        crate::storage::scenes::LineReader::new(store, self.id, &line_id)
+                            .find(self.head)?
+                            .ok_or(Invalid("Unknown source line"))?
+                            .scene
+                    }
+                };
+                let (kind, base) = source(&scene, &line_id)?;
                 self.insert(&line_id, kind, base, &text, &note, shared)?
             }
-            (Some(alt_id), Some(version)) => {
+            (Some(alt_id), Some(version)) if scope.is_none() => {
                 let pick = Pick { alt_id, version };
                 let row = self.owned(&pick)?;
                 if row.line != line_id {

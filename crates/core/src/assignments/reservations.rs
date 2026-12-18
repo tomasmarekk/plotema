@@ -63,6 +63,13 @@ fn now(db: &Connection) -> Result<i64> {
     )?)
 }
 
+fn writer(caller: Caller<'_>) -> Option<&str> {
+    match caller {
+        Caller::Managed(a) | Caller::Named(a) => Some(a.username.as_str()),
+        _ => None,
+    }
+}
+
 struct Lease {
     token: i64,
     holder: String,
@@ -210,6 +217,23 @@ impl Store {
         Ok(result)
     }
 
+    // Reject an explicit paged edit before verifying the entire script on a
+    // cold connection. protect_scenes remains authoritative at publication.
+    pub(crate) fn check_scene_writer(
+        &self,
+        id: &str,
+        scene: &str,
+        caller: Caller<'_>,
+    ) -> Result<()> {
+        if let Some(lease) = current(&self.0, id, scene)?
+            && writer(caller) != Some(lease.holder.as_str())
+            && lease.expires > now(&self.0)?
+        {
+            return Err(SceneReserved);
+        }
+        Ok(())
+    }
+
     // Only the verified, affected scenes occur in both sides of sparse saves.
     // Full saves and restores additionally cover removals and omissions.
     pub(crate) fn protect_scenes(
@@ -219,10 +243,7 @@ impl Store {
         mode: Commit,
         caller: Caller<'_>,
     ) -> Result<()> {
-        let user = match caller {
-            Caller::Managed(a) | Caller::Named(a) => Some(a.username.as_str()),
-            _ => None,
-        };
+        let user = writer(caller);
         let time = now(&self.0)?;
         let mut query = self.0.prepare_cached(
             "SELECT scene_id,token,holder FROM scene_reservations

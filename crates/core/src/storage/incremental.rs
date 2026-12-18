@@ -562,6 +562,12 @@ impl Store {
         edit: Edit<'_>,
     ) -> Result<Attempt> {
         let db = &self.0;
+        if paged::is_paged(&head.blob)
+            && let Some(scene) = changes.keys().next()
+        {
+            // Paged scripts accept exactly one scene per edit.
+            self.check_scene_writer(id, scene, caller)?;
+        }
         let mut base = if matches!(edit, Edit::Choice { .. }) {
             self.verified_paged(id, revision, head)?
         } else if let Some(base) = self.verified_base(id, revision, head)? {

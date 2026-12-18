@@ -1261,6 +1261,64 @@ fn paged_reservations_check_the_live_editor_and_end_on_revocation() {
 }
 
 #[test]
+fn a_cold_paged_edit_checks_ownership_before_validating_other_scenes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("script");
+    let people = team();
+    let mut owner = Store::open(&path).unwrap();
+    paged_book(&mut owner);
+    owner
+        .workspace_call(Some(&people[1]), UPDATE_HOLD, reserve("s96", 1))
+        .unwrap();
+
+    // A damaged first scene makes a full verification observable without
+    // depending on hardware speed. The requested last scene is intact.
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT min(rowid) FROM scene_versions)",
+            [],
+        ).unwrap(),
+        1
+    );
+    let mut cold = Store::open(&path).unwrap();
+    for (action, edit) in [
+        (
+            "saveParagraph",
+            json!({"id":"p","revision":1,"sceneId":"s96","position":95,
+            "lineId":"line96","text":"All aboard."}),
+        ),
+        (
+            "saveScriptScene",
+            json!({"id":"p","revision":1,"sceneId":"s96","position":95,
+            "title":"Last train","heading":"","synopsis":"","notes":"","removed":[],
+            "blocks":[{"id":"line96","kind":"dialogue","speaker":"porter","text":"All aboard."}]}),
+        ),
+        (
+            "saveScriptChoice",
+            json!({"id":"p","revision":1,"sceneId":"s96","position":95,
+            "change":{"kind":"add","index":0,"fields":{"label":"Return","target":"one","condition":"","effect":""}}}),
+        ),
+    ] {
+        assert_eq!(
+            cold.workspace_call(Some(&people[2]), action, edit.clone())
+                .unwrap_err()
+                .code(),
+            "sceneReserved",
+            "{action}"
+        );
+        assert!(
+            matches!(
+                cold.workspace_call(Some(&people[1]), action, edit),
+                Err(plotema_core::Error::Corrupt)
+            ),
+            "{action}"
+        );
+    }
+    assert_eq!(cold.call("list", json!({})).unwrap()[0]["revision"], 1);
+}
+
+#[test]
 fn reservation_expiry_and_backup_never_restore_a_live_claim() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("live");

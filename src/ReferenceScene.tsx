@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ChevronDown,
   Copy,
   Ellipsis,
   FileText,
@@ -18,7 +19,7 @@ import {
   NotebookPen,
 } from "lucide-react"
 import { useT } from "./i18n"
-import { number, type Emphasis, type LineMeta, type Project, type Scene } from "./model"
+import { number, type Character, type Emphasis, type LineMeta, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { editReference, referenceSceneNames, type LineEdit, type ReferenceLabel, type Wording } from "./referenceSceneModel"
 import { useReferenceLines, type ParagraphTools } from "./ReferenceLines"
@@ -32,7 +33,8 @@ type Props = {
   focus: Target
   labels: ReferenceLabel[]
   project?: Project
-  cast?: ReadonlyMap<string, { name: string; color: string }>
+  cast?: ReadonlyMap<string, Character>
+  speakerSource?: import("./useSpeakerSearch").SpeakerSource
   restructure?: (edit: LineEdit) => void
   editDraft?: (field: Wording, text: string) => void
   change?: (next: Project, key?: string) => void
@@ -147,6 +149,7 @@ export function ReferenceScene({
   editDraft,
   restructure,
   cast,
+  speakerSource,
   readOnly,
   open,
 }: Props) {
@@ -163,8 +166,18 @@ export function ReferenceScene({
   const choiceIndex =
     focus.kind === "choice" ? (current?.choices.findIndex((c) => c.id === focus.targetId) ?? -1) : -1
   const jump = focus.kind + "/" + focus.targetId
+  const characters = readOnly ? undefined : project?.characters
+  const labelsForCast = characters ? undefined : names.cast
+  const roster = useMemo(() => {
+    if (characters) return new Map(characters.map((c) => [c.id, c]))
+    const result = new Map(cast)
+    for (const [id, label] of labelsForCast ?? []) {
+      if (!result.has(id)) result.set(id, { id, name: label.name, color: label.color ?? "", description: "" })
+    }
+    return result
+  }, [cast, characters, labelsForCast])
   const lines = useReferenceLines(
-    current ?? scene, project, cast ?? names.cast, dual, prefix, blockIndex, readOnly ? undefined : restructure,
+    current ?? scene, project, roster, dual, prefix, blockIndex, readOnly ? undefined : restructure, speakerSource,
   )
 
   // Reveal the pinned paragraph without taking focus from the main editor.
@@ -204,7 +217,7 @@ export function ReferenceScene({
           const edit = editReference(project, scene.id, field, text)
           if (edit) change(edit.next, edit.key)
         }}
-        focus={typeof field !== "string" && field.kind === "block" ? () => lines.focus(field.targetId, index!) : undefined}
+        focus={typeof field !== "string" && index !== undefined ? () => lines.focus(field.targetId, index) : undefined}
         keys={
           index !== undefined ? (e) => lines.keys(e, index) :
           field === "heading"
@@ -284,6 +297,7 @@ export function ReferenceScene({
           <div className="rsheet-heading">{wording("heading", t("heading"), heading, t("heading"))}</div>
         )}
         {lines.warning}
+        {lines.speakers}
         {!blocks.length && (
           restructure && !readOnly
             ? <Button size="sm" variant="secondary" onPress={lines.add}>{t("paragraph")}</Button>
@@ -296,7 +310,8 @@ export function ReferenceScene({
           cursor={lines.cursor}
         >
           {(b, i) => {
-            const speaker = cast?.get(b.speaker) ?? names.cast.get(b.speaker)
+            const speaker = roster.get(b.speaker)
+            const type = lines.type(i)
             const listener = b.meta?.listener && names.cast.get(b.meta.listener)
             const label = t(b.kind) + " " + (i + 1)
             const target = { kind: "block" as const, targetId: b.id }
@@ -310,7 +325,12 @@ export function ReferenceScene({
                 data-highlight={i === blockIndex}
               >
                 <span className="rsheet-ordinal" {...alternates?.marker(b.id)}>
-                  {number(i)}
+                  {type ? (
+                    <Menu {...type} label={t("block") + " · " + label} style="rsheet-kind">
+                      <span>{number(i)}</span>
+                      <ChevronDown size={13} />
+                    </Menu>
+                  ) : number(i)}
                 </span>
                 <div className="rsheet-body">
                   {b.pageBreakBefore && <div className="rsheet-print">{t("spManual")}</div>}

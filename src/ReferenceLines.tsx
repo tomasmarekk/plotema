@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react"
+import { ArrowDown, ArrowUp, Plus, Trash2, UserRound } from "lucide-react"
 import { anchoredNames } from "./beatAnchors"
 import type { DualLayout } from "./dualDialogue"
 import { useT } from "./i18n"
 import { factBlockUses } from "./knowledgeModel"
-import type { Block, Project, Scene } from "./model"
-import { editLine, lineAllowed, type LineCommand, type LineEdit } from "./referenceSceneModel"
+import type { Block, Character, Kind, Project, Scene } from "./model"
+import { assignCue, changeKind, editLine, fixedParagraph, lineAllowed, type LineCommand, type LineEdit } from "./referenceSceneModel"
+import { SpeakerPicker } from "./SpeakerPicker"
+import type { SpeakerSource } from "./useSpeakerSearch"
+import { paragraphKinds } from "./writingKeys"
 import { ParagraphRemoval } from "./ParagraphRemoval"
 import { type Item, Popup } from "./ui"
 import { trackBlockUses } from "./worldTrackModel"
@@ -15,16 +18,18 @@ export type ParagraphTools = { items: Item[]; select: (action: string) => void }
 export function useReferenceLines(
   scene: Scene,
   project: Project | undefined,
-  cast: ReadonlyMap<string, unknown>,
+  cast: ReadonlyMap<string, Character>,
   layout: DualLayout,
   prefix: string,
   initial: number,
   apply?: (edit: LineEdit) => void,
+  source?: SpeakerSource,
 ) {
   const t = useT()
   const { blocks } = scene
   const [{ index }, reveal] = useState({ index: initial })
   const [cut, confirm] = useState<{ block: Block; index: number; beats: string[]; knowledge: number; tracks: number }>()
+  const [picker, pick] = useState<{ index: number; anchor: HTMLTextAreaElement; block: Block; offset: number }>()
   const previous = useRef(blocks)
   const pending = useRef<{ id: string; offset?: number; afterMenu?: boolean } | undefined>(undefined)
   const focused = useRef({ id: "", at: -1 })
@@ -91,15 +96,66 @@ export function useReferenceLines(
     apply(edit)
   }
 
+  function convert(i: number, kind: Kind, menu = false) {
+    const next = changeKind(scene, layout, cast, i, kind)
+    if (!apply || !next) return
+    go(next.active, next.blocks, undefined, menu)
+    apply(next)
+  }
+
+  function type(i: number): ParagraphTools | undefined {
+    if (!apply || fixedParagraph(scene, layout, i)) return
+    return {
+      items: paragraphKinds.map((id) => ({ id, label: t(id), disabled: id === blocks[i].kind })),
+      select: (kind) => convert(i, kind as Kind, true),
+    }
+  }
+
+  function choose(i: number, menu = false) {
+    const block = blocks[i]
+    if (block.kind !== "dialogue" || layout.paired[i] || block.dualWith) return
+    const anchor = document.getElementById(field(block.id))
+    if (!(anchor instanceof HTMLTextAreaElement)) return
+    const open = () => {
+      if (!anchor.isConnected || previous.current !== blocks) return
+      anchor.focus({ preventScroll: true })
+      pick({ index: i, anchor, block, offset: anchor.selectionStart })
+    }
+    // Establish the textarea as the return target after the dropdown
+    // releases its own focus scope, even on an immediate Escape.
+    if (menu) requestAnimationFrame(open)
+    else open()
+  }
+
+  // A concurrent save or navigation must not apply a stale speaker choice
+  // to the paragraph that happens to occupy the same ordinal.
+  const current = picker && apply && picker.block === blocks[picker.index] ? picker : undefined
+  useLayoutEffect(() => {
+    if (picker && !current) pick(undefined)
+  }, [picker, current])
+
+  function finish(speaker?: string, person?: Character) {
+    pick(undefined)
+    if (!current || !apply) return
+    const next = speaker === undefined ? undefined : assignCue(scene, layout, current.index, speaker, person)
+    go(current.block.id, next?.blocks ?? blocks, current.offset, true)
+    if (next) apply(next)
+  }
+
   function keys(e: KeyboardEvent<HTMLTextAreaElement>, i: number) {
     if (!apply || e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 ||
-        e.shiftKey || e.ctrlKey || e.metaKey) return
+        e.shiftKey) return
     const { selectionStart: start, selectionEnd: end } = e.currentTarget
     const b = blocks[i]
+    const modifier = e.ctrlKey || e.metaKey
+    if (e.altKey && modifier) return
     if (e.altKey) {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return
       run(i, e.key === "ArrowUp" ? "up" : "down")
-    } else if (e.key === "Enter") run(i, { start, end })
+    } else if (b.kind === "dialogue" && (e.key === "F2" || (modifier && e.key === "2"))) choose(i)
+    else if (modifier && /^[1-4]$/.test(e.key)) convert(i, paragraphKinds[Number(e.key) - 1])
+    else if (modifier) return
+    else if (e.key === "Enter") run(i, { start, end })
     else if (e.key === "Backspace" && !b.text && blocks.length > 1) run(i, "delete")
     else if (e.key === "ArrowUp" && !end && i > 0) go(blocks[i - 1].id, blocks)
     else if (e.key === "ArrowDown" && start === b.text.length && blocks[i + 1]) go(blocks[i + 1].id, blocks, 0)
@@ -113,12 +169,16 @@ export function useReferenceLines(
     const allowed = (action: LineCommand) => lineAllowed(layout, blocks.length, i, action)
     return {
       items: [
+        ...(blocks[i].kind === "dialogue" && !layout.paired[i] && !blocks[i].dualWith
+          ? [{ id: "speaker", label: t("speaker"), icon: <UserRound />, shortcut: "F2" }]
+          : []),
         { id: "add", label: t("paragraph"), icon: <Plus />, disabled: !allowed("add") },
         { id: "up", label: t("up"), icon: <ArrowUp />, disabled: !allowed("up") },
         { id: "down", label: t("down"), icon: <ArrowDown />, disabled: !allowed("down") },
         { id: "delete", label: t("delete"), icon: <Trash2 />, danger: true, disabled: !allowed("delete") },
       ],
       select: (action) => {
+        if (action === "speaker") choose(i, true)
         if (action === "add" || action === "up" || action === "down" || action === "delete") run(i, action, true)
       },
     }
@@ -126,6 +186,19 @@ export function useReferenceLines(
 
   return {
     tools,
+    type,
+    speakers: current && (
+      <SpeakerPicker
+        pending
+        scene={scene}
+        cast={cast}
+        index={current.index}
+        anchor={current.anchor}
+        source={source}
+        choose={finish}
+        cancel={() => finish()}
+      />
+    ),
     keys,
     focus: (id: string, at: number) => { focused.current = { id, at } },
     cursor: { index, select: (first: Block) => reveal({ index: blocks.indexOf(first) }) },

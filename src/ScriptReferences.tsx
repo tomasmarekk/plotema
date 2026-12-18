@@ -11,7 +11,7 @@ import {
 } from "lucide-react"
 import { call } from "./api"
 import { failure, useT } from "./i18n"
-import type { Scene } from "./model"
+import type { Character, Scene } from "./model"
 import { Resize } from "./Panels"
 import { References } from "./References"
 import {
@@ -283,7 +283,7 @@ export function ScriptReferencePane({
   id: string
   revision: number
   draft: Scene
-  cast?: ReadonlyMap<string, { name: string; color: string }>
+  cast?: ReadonlyMap<string, Character>
   edit: (field: Wording, text: string) => void
   alongside: Alongside
   canLeave: boolean

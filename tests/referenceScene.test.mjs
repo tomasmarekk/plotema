@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { makeBlock, makeChoice, makeProject, makeScene } from "../src/model.ts"
 import { dualLayout } from "../src/dualDialogue.ts"
 import { patchScene } from "../src/patchScene.ts"
-import { editLine, editReference, referenceSceneNames } from "../src/referenceSceneModel.ts"
+import { assignCue, changeKind, editLine, editReference, referenceSceneNames } from "../src/referenceSceneModel.ts"
 import { acknowledgeSave, localEdit, workspaceChange } from "../src/workspaceChange.ts"
 
 const line = { kind: "block", targetId: "spoken" }
@@ -227,4 +227,28 @@ test("paragraph commands cannot separate simultaneous dialogue", () => {
   assert.deepEqual(run(2, { start: 3, end: 3 }).blocks.slice(1, 3), [left, right])
   assert.equal(run(2, { start: 2, end: 2 }), undefined)
   assert.equal(run(1, { start: 5, end: 5 }), undefined)
+})
+
+test("recasting a continuation carries its direction and keeps protected paragraph types", () => {
+  const scene = makeScene("On deck")
+  const direction = makeBlock("parenthetical", "whispering", "ren")
+  const cue = { ...makeBlock("dialogue", "Hold on.", "ren"), cueExtension: "(V.O.)" }
+  const timed = { ...makeBlock("action", "The horn sounds."), timing: { durationMs: 1800 } }
+  scene.blocks = [direction, cue, timed, makeBlock()]
+  const layout = dualLayout(scene.blocks)
+  const cast = new Map([["ren", {}], ["jo", {}]])
+  const edit = assignCue(scene, layout, 1, "jo")
+  assert.deepEqual(edit.blocks.map((b) => b.speaker), ["jo", "jo", "", ""])
+  assert.equal(edit.blocks[1].cueExtension, "(V.O.)")
+  assert.equal(scene.blocks[0].speaker, "ren")
+  assert.equal(assignCue(scene, layout, 2, "jo"), undefined)
+  assert.equal(changeKind(scene, layout, cast, 2, "dialogue"), undefined)
+  assert.equal(changeKind(scene, layout, cast, 1, "action"), undefined)
+  assert.equal(changeKind(scene, layout, cast, 3, "dialogue").blocks[3].speaker, "jo")
+  const pair = { ...makeBlock("dialogue", "Ready!", "jo"), dualWith: cue.id }
+  scene.blocks = [cue, pair]
+  const dual = dualLayout(scene.blocks)
+  assert.equal(assignCue(scene, dual, 0, "jo"), undefined)
+  assert.equal(assignCue(scene, dual, 1, "ren"), undefined)
+  assert.equal(changeKind(scene, dual, cast, 1, "action"), undefined)
 })

@@ -1111,3 +1111,61 @@ for (const mode of ["full", "paged"]) {
     }
   })
 }
+
+for (const mode of ["full", "paged"]) {
+  test(mode + " casts a new dialogue by alias outside the current scenes and preserves the cue through undo and swap", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const seed = example()
+    for (let i = 0; i < 1250; i++) {
+      seed.characters.push({
+        id: "guest" + i, name: "Porter " + i, description: "", color: "#9866cc",
+        profile: { aliases: i === 1249 ? "Evening shift" : "Crew " + i },
+      })
+    }
+    const project = await enter(page, seed)
+    await alongside(page, "#5")
+    if (mode === "paged") await writeInPages(page)
+    await referenceAction(page, 0, "Add paragraph")
+    const cue = refLine(page, 1)
+    await expect(cue).toBeFocused()
+    await cue.fill("The ship is here.")
+    const row = side(page).locator(".rsheet-line").nth(1)
+    await button(row, "Paragraph type · Action 2").click()
+    await page.getByRole("menuitem", { name: "Dialogue", exact: true }).click()
+    await expect(row).toHaveAttribute("data-kind", "dialogue")
+    await expect(cue).toBeFocused()
+    await cue.press("F2")
+    const search = page.getByLabel("Find a speaker by name, alias or ID")
+    await search.fill("Evening shift")
+    await search.press("Enter")
+    await expect(row.locator(".rsheet-actor")).toHaveText("Porter 1249")
+    await expect(cue).toBeFocused()
+    await cue.press("Control+z")
+    await expect(row.locator(".rsheet-actor")).not.toHaveText("Porter 1249")
+    await cue.press("Control+Shift+z")
+    await expect(row.locator(".rsheet-actor")).toHaveText("Porter 1249")
+    await referenceAction(page, 1, "Choose speaker F2")
+    await expect(search).toBeFocused()
+    await search.press("Escape")
+    await expect(cue).toBeFocused()
+    await cue.press("Control+1")
+    await expect(row).toHaveAttribute("data-kind", "action")
+    await cue.press("Control+z")
+    await expect(row.locator(".rsheet-actor")).toHaveText("Porter 1249")
+    const id = await row.getAttribute("data-line-id")
+    await cue.press("Control+s")
+    if (mode === "paged") {
+      await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+      const read = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+        id: project.id, sceneId: project.scenes[4].id, revision: 3, position: 4,
+      })
+      expect(read.scene.blocks[1]).toMatchObject({ id, speaker: "guest1249", text: "The ship is here." })
+    } else {
+      await expect.poll(async () => (await invoke(page, "get", { id: project.id })).scenes[4].blocks[1].speaker)
+        .toBe("guest1249")
+    }
+    await button(side(page), "Swap views").click()
+    await expect(page.locator(mode === "full" ? "#b-" + id : "#scene-write-" + id)).toHaveValue("The ship is here.")
+    await expect(page.locator(".manuscript").getByText("Porter 1249", { exact: true }).first()).toBeVisible()
+  })
+}

@@ -1,5 +1,5 @@
-import { makeBlock, type Block, type Project, type Scene } from "./model.ts"
-import type { DualLayout } from "./dualDialogue.ts"
+import { makeBlock, type Block, type Character, type Kind, type Project, type Scene } from "./model.ts"
+import { recastLine, type DualLayout } from "./dualDialogue.ts"
 import { clip } from "./emphasis.ts"
 import { speakerAfter } from "./speakerModel.ts"
 import type { TargetKind } from "./navigation"
@@ -57,7 +57,33 @@ export function editReference(project: Project, sceneId: string, field: Wording,
   return { next: { ...project, scenes }, key: prefix + field.kind + "/" + field.targetId }
 }
 
-export type LineEdit = { blocks: Block[]; active: string; offset?: number }
+export type LineEdit = { blocks: Block[]; active: string; offset?: number; person?: Character }
+
+export function fixedParagraph(scene: Scene, layout: DualLayout, i: number) {
+  const b = scene.blocks[i]
+  return !b || !!(b.timing || b.cueExtension || b.dualWith || layout.paired[i])
+}
+
+export function changeKind(
+  scene: Scene, layout: DualLayout, cast: ReadonlyMap<string, unknown>, i: number, kind: Kind,
+): LineEdit | undefined {
+  const b = scene.blocks[i]
+  if (fixedParagraph(scene, layout, i) || b.kind === kind) return
+  const blocks = scene.blocks.slice()
+  const speaker = kind === "dialogue" ? b.speaker || speakerAfter(scene, i - 1, cast) : ""
+  blocks[i] = { ...b, kind, speaker }
+  return { blocks, active: b.id }
+}
+
+export function assignCue(
+  scene: Scene, layout: DualLayout, i: number, speaker: string, person?: Character,
+): LineEdit | undefined {
+  const b = scene.blocks[i]
+  if (b?.kind !== "dialogue" || b.speaker === speaker || b.dualWith || layout.paired[i]) return
+  const blocks = recastLine(scene.blocks, b.id, speaker)
+  return { blocks, active: b.id, person }
+}
+
 export type LineCommand = "add" | "up" | "down" | "delete" | { start: number; end: number }
 
 // Moving either half of a simultaneous speech would invalidate the pair.

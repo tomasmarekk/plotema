@@ -24,7 +24,7 @@ import {
 import { call } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { byline, operations, type Revision } from "./historyModel"
-import type { Project, Scene } from "./model"
+import type { Character, Project, Scene } from "./model"
 import { companionBase, ownsReference, type Alongside, type MainView } from "./scenePair"
 import type { LineEdit, Wording } from "./referenceSceneModel"
 import { address, type Target } from "./navigation"
@@ -61,7 +61,7 @@ type Source =
         id: string
         revision: number
         draft: Scene
-        cast?: ReadonlyMap<string, { name: string; color: string }>
+        cast?: ReadonlyMap<string, Character>
         edit: (field: Wording, text: string) => void
         alongside: Alongside
         canLeave: boolean
@@ -515,7 +515,8 @@ export function References(props: Props) {
                 editDraft={draft ? paged?.edit : editable ? editOther : undefined}
                 restructure={scene.omitted || historical || (paged && (!paged.canEdit || (!draft && !editable)))
                   ? undefined : restructure}
-                cast={draft ? paged?.cast : undefined}
+                cast={historical ? undefined : paged?.cast}
+                speakerSource={paged && !historical ? { id, revision: paged.revision } : undefined}
                 open={related}
               />
             )}

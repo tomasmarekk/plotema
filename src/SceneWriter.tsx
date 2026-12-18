@@ -86,7 +86,7 @@ import {
 } from "./scenePair"
 import { localChanges, type Rejoined, type SentScene } from "./interruptedWriting"
 import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
-import { editLine, type LineEdit, type Wording } from "./referenceSceneModel"
+import { changeKind, editLine, fixedParagraph, type LineEdit, type Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import "./scene-writer.css"
 
@@ -556,14 +556,11 @@ function SceneEditor({
     edit({ ...scene, blocks: next })
   }
   function fixed(i: number) {
-    const b = blocks[i]
-    return !!(b.timing || b.cueExtension || b.dualWith || layout.paired[i])
+    return fixedParagraph(scene, layout, i)
   }
   function convert(i: number, kind: Kind) {
-    const b = blocks[i]
-    if (fixed(i) || b.kind === kind) return
-    const speaker = kind === "dialogue" ? b.speaker || (cast ? speakerAfter(scene, i - 1, cast) : "") : ""
-    replace(i, { ...b, kind, speaker })
+    const next = changeKind(scene, layout, cast ?? new Map(), i, kind)
+    if (next) replace(i, next.blocks[i])
   }
   function key(e: KeyboardEvent<HTMLTextAreaElement>, i: number) {
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || e.shiftKey) return
@@ -858,6 +855,8 @@ function SceneEditor({
       if (h.frame.scene.id !== source.id || !sameDraft(h.frame.scene, source)) return h
       return change(h, { scene: { ...h.frame.scene, blocks: next.blocks }, active: next.active })
     }
+    const person = next.person
+    if (person) setCast((old) => new Map(old).set(person.id, person))
     if (source.id === sceneId) write(apply)
     else updateOther(origin, apply)
   }

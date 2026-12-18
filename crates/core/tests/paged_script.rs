@@ -5376,3 +5376,95 @@ fn writing_position_tracks_a_moved_paragraph_across_pages_and_falls_back_after_r
         }
     }
 }
+
+#[test]
+fn deleted_paragraphs_restore_production_data_from_the_same_scene_only() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("writing.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut rows = story();
+    rows[1]["blocks"][0]["timing"] = json!({"durationMs":1800});
+    rows[1]["blocks"][0]["cueExtension"] = json!("(V.O.)");
+    rows[1]["blocks"][0]["meta"]["status"] = json!("final");
+    store.import_paged(stream(&rows)).unwrap();
+    let cut = |revision| {
+        let mut edit = draft();
+        edit["revision"] = json!(revision);
+        edit["blocks"] = json!([]);
+        edit["removed"] = json!(["one"]);
+        edit
+    };
+    store.call("saveScriptScene", cut(1)).unwrap();
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    let mut redo = draft();
+    redo["revision"] = json!(2);
+    redo["blocks"][0]["insert"] = json!(true);
+    redo["blocks"][0]["restore"] = json!({"revision":1,"position":0});
+    for (field, value) in [
+        ("insert", json!(false)),
+        ("restore", json!({"revision":1,"position":1})),
+        ("restore", json!({"revision":1,"position":999999})),
+        ("restore", json!({"revision":2,"position":0})),
+        ("restore", json!({"revision":0,"position":0})),
+        (
+            "restore",
+            json!({"revision":1,"position":0,"project":"elsewhere"}),
+        ),
+        ("id", json!("two")),
+        ("id", json!("unknown")),
+        ("kind", json!("action")),
+        ("timing", json!({"durationMs":100})),
+        ("meta", json!({"voice":"recorded"})),
+    ] {
+        let mut bad = redo.clone();
+        bad["blocks"][0][field] = value;
+        assert!(
+            matches!(store.call("saveScriptScene", bad), Err(Error::Invalid(_))),
+            "{field}"
+        );
+    }
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+    let saved = store.call("saveScriptScene", redo.clone()).unwrap();
+    assert_eq!(saved["scene"]["blocks"], rows[1]["blocks"]);
+    assert_eq!(export(&store)[2], rows[2]);
+    redo["revision"] = json!(3);
+    assert!(store.call("saveScriptScene", redo.clone()).is_err());
+    store.call("saveScriptScene", cut(3)).unwrap();
+    redo["revision"] = json!(4);
+    redo["blocks"][0]["text"] = json!("Wait there.");
+    let changed = store.call("saveScriptScene", redo).unwrap();
+    let restored = &changed["scene"]["blocks"][0];
+    assert_eq!(restored["meta"]["status"], "review");
+    assert_eq!(restored["meta"]["voice"], "pickup");
+    assert_eq!(restored["meta"]["translations"]["it"]["status"], "review");
+    assert_eq!(restored["timing"], rows[1]["blocks"][0]["timing"]);
+    assert_eq!(restored["cueExtension"], "(V.O.)");
+}
+
+#[test]
+fn paged_undo_can_source_a_deleted_cue_from_the_full_editor() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut first = store
+        .call("save", json!({"project":regular_story()}))
+        .unwrap();
+    let original = first["scenes"][0]["blocks"].take();
+    first["scenes"][0]["blocks"] = json!([]);
+    store.call("save", json!({"project":first})).unwrap();
+    store
+        .call("expandScript", json!({"id":"harbor","revision":2}))
+        .unwrap();
+    let mut undo = draft();
+    undo["revision"] = json!(3);
+    undo["blocks"][0]["insert"] = json!(true);
+    undo["blocks"][0]["restore"] = json!({"revision":1,"position":0});
+    let mut wrong = undo.clone();
+    wrong["blocks"][0]["restore"]["position"] = json!(1);
+    assert!(matches!(
+        store.call("saveScriptScene", wrong),
+        Err(Error::Invalid(_))
+    ));
+    let saved = store.call("saveScriptScene", undo).unwrap();
+    assert_eq!(saved["scene"]["blocks"], original);
+    assert_eq!(saved["revision"], 4);
+}

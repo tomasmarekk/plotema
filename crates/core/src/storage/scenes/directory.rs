@@ -721,6 +721,20 @@ impl Store {
         group: usize,
         member: usize,
     ) -> Result<Scene> {
+        let scene = self.read_member_at(&req.id, manifest, group, member)?;
+        if scene.id != req.scene_id {
+            return Err(Corrupt);
+        }
+        Ok(scene)
+    }
+
+    fn read_member_at(
+        &self,
+        id: &str,
+        manifest: &Manifest,
+        group: usize,
+        member: usize,
+    ) -> Result<Scene> {
         let db = &self.0;
         let key = manifest.keys().nth(group).ok_or(Corrupt)?;
         let mut lookup = db.prepare_cached(LOOKUP)?;
@@ -729,16 +743,12 @@ impl Store {
         } else {
             MAX_BYTES
         };
-        let bytes = read_scene(&mut lookup, &req.id, key, limit)?.ok_or(Corrupt)?;
+        let bytes = read_scene(&mut lookup, id, key, limit)?.ok_or(Corrupt)?;
         let scenes = decode_group(&bytes)?;
         if manifest.paged && scenes.len() != 1 {
             return Err(Corrupt);
         }
-        let scene = scenes.into_iter().nth(member).ok_or(Corrupt)?;
-        if scene.id != req.scene_id {
-            return Err(Corrupt);
-        }
-        Ok(scene)
+        scenes.into_iter().nth(member).ok_or(Corrupt)
     }
 
     // A paged note can follow saves elsewhere, but the entire referenced

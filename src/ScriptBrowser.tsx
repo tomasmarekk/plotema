@@ -35,7 +35,7 @@ import { sceneLabel, type Choice, type Project, type Scene, type Status } from "
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
-import { rememberScene, sceneHistory, type ScriptEntry, type WritingVisit } from "./writingHistory"
+import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
 import { closeReference, emptyReferences, openReference, tabKey } from "./referenceModel"
@@ -1553,25 +1553,19 @@ export default function ScriptBrowser({
               current={current}
               focus={focus}
               initialPlace={writingPlace}
-              initialUndo={sceneHistory(undo, current.scene.id)}
-              historyFor={(sceneId) => sceneHistory(undo, sceneId)}
+              initialTimeline={undo}
               references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
               resume={resume}
-              close={(receipt, target, refresh, position, stack, fromRevision, destination, otherStack) => {
-                if (stack || otherStack) rememberUndo((prior) => {
-                  const first = stack ? rememberScene(prior, stack, fromRevision) : prior
-                  return otherStack ? rememberScene(first, otherStack, stack?.revision ?? fromRevision) : first
-                })
-                else if (receipt || refresh) rememberUndo(undefined)
+              close={({ receipt, target, refresh, position, undo, destination, visible }) => {
+                rememberUndo(undo)
                 restoreCommand.current = !destination
                 write(false)
                 if (destination) {
                   if (receipt) updated?.(current.revision, receipt)
                   if (destination.swap) {
                     const key = tabKey(destination.swap)
-                    const prior = receipt?.scene ?? current.scene
                     setReferences((state) => openReference(closeReference(state, key), {
-                      kind: "scene", targetId: prior.id, title: prior.title,
+                      kind: "scene", targetId: visible.id, title: visible.title,
                     }))
                   }
                   depart()
@@ -1581,9 +1575,13 @@ export default function ScriptBrowser({
                   autoWrite.current = true
                   return
                 }
-                if (refresh) {
+                // An in-place swap can leave the reader, last save and
+                // visible manuscript pointing to different scenes.
+                if (refresh || (receipt?.scene.id ?? current.scene.id) !== visible.id) {
+                  if (receipt) updated?.(current.revision, receipt)
+                  if (visible.id !== current.scene.id) depart()
                   revision.current = undefined
-                  visit({ ...start, locate: current.scene.id, focus: target })
+                  visit({ ...start, locate: visible.id, focus: target })
                 } else if (receipt) saved(current.revision, receipt, receipt.speakers, target)
                 rememberWriting(position)
               }}

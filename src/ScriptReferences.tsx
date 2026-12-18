@@ -21,7 +21,7 @@ import {
   type ReferenceState,
   type ReferenceTab,
 } from "./referenceModel"
-import type { Alongside } from "./scenePair"
+import type { Alongside, MainView } from "./scenePair"
 import type { Wording } from "./referenceSceneModel"
 import { Pager } from "./ScriptRoster"
 import { Popup } from "./ui"
@@ -289,7 +289,7 @@ export function ScriptReferencePane({
   canLeave: boolean
   canEdit: boolean
   choose: () => void
-  mainView: (tab: ReferenceTab, swap: boolean, scene?: Scene) => void
+  mainView: MainView
 }) {
   const t = useT()
   const { state, set, scrolls } = references

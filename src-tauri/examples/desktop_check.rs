@@ -470,10 +470,20 @@ fn check_paged_reference(window: &WebviewWindow) {
         window,
         "document.querySelector('.sw-reference .rsheet-line')?.textContent.includes('Watch 1, signal 0.')",
     );
-    assert!(evaluate(
+    let swap = ".sw-reference button[aria-label='Swap views']";
+    click(window, swap);
+    wait(
         window,
-        "document.querySelector('.sw-reference button[aria-label=\"Swap views\"]')?.disabled"
-    ));
+        "document.querySelector('.sw-head strong')?.textContent === 'Night watch 1'",
+    );
+    click(window, swap);
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.scene-writer textarea[aria-label=\"Action 2\"]')?.value === {}",
+            json!(LOCAL)
+        ),
+    );
     click(window, ".sw-reference .ref-current");
     click(window, ".ref-versions button");
     wait(
@@ -1100,6 +1110,16 @@ fn recover_scene(window: &WebviewWindow, stage: &str) {
                     json!(LOCAL)
                 )
             ));
+            click(window, ".sw-reference button[aria-label='Swap views']");
+            wait(window, &format!("{TEXT}?.value === {}", json!(LOCAL)));
+            wait(
+                window,
+                &format!(
+                    "document.querySelector('.sw-reference .rsheet-line textarea')?.value === {}",
+                    json!(RECOVERED)
+                ),
+            );
+            fs::write(".pair-swapped", []).unwrap();
         }
         thread::park();
         return;
@@ -1530,6 +1550,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
                 })
                 .count()
                 < needed
+                || (stage == "scene-pair-interrupt" && !dir.path().join(".pair-swapped").exists())
             {
                 assert!(
                     child.try_wait().unwrap().is_none(),

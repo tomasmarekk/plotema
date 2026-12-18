@@ -25,7 +25,7 @@ import { call } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { byline, operations, type Revision } from "./historyModel"
 import type { Project, Scene } from "./model"
-import { companionBase, ownsReference, type Alongside } from "./scenePair"
+import { companionBase, ownsReference, type Alongside, type MainView } from "./scenePair"
 import type { Wording } from "./referenceSceneModel"
 import { address, type Target } from "./navigation"
 import {
@@ -73,7 +73,7 @@ type Props = Source & {
   set: Dispatch<SetStateAction<ReferenceState>>
   open: (tab: ReferenceTab) => void
   choose: () => void
-  mainView: (tab: ReferenceTab, swap: boolean, scene?: Scene) => void
+  mainView: MainView
   current?: Target
   stacked: boolean
   forceStack: boolean
@@ -296,7 +296,7 @@ export function References(props: Props) {
       disabled:
         historical ||
         !detail ||
-        !canNavigate ||
+        !(canNavigate || (paged?.canEdit && editable)) ||
         (!!paged && (!scene || !!draft)) ||
         !current ||
         address(current) === address(active),
@@ -351,6 +351,10 @@ export function References(props: Props) {
       style={{ flexBasis: size }}
       data-historical={historical}
       data-companion={editable ? scene?.id : undefined}
+      onFocusCapture={(event) => {
+        if (editable && origin && !companion && event.target.closest("textarea, input"))
+          paged?.alongside.focus(origin)
+      }}
     >
       <div className="ref-strip row" ref={strip}>
         <Tabs
@@ -421,7 +425,7 @@ export function References(props: Props) {
             <Icon
               label={t("refSwap")}
               disabled={actions[1].disabled}
-              run={() => mainView(active, true, scene)}
+              run={() => mainView(active, true, scene, origin)}
             >
               <ArrowLeftRight />
             </Icon>
@@ -437,7 +441,7 @@ export function References(props: Props) {
           items={actions}
           label={t("more") + " · " + t("refPane")}
           select={(id) => {
-            if (id === "main" || id === "swap") mainView(active, id === "swap", scene)
+            if (id === "main" || id === "swap") mainView(active, id === "swap", scene, origin)
             if (id === "hide") hide()
             if (id === "versions") showVersions(true)
             if (id === "others") set((prev) => ({ ...prev, tabs: [active] }))

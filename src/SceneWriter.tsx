@@ -68,7 +68,7 @@ import {
   type Difference,
 } from "./sceneDraft"
 import { keys } from "./shortcuts"
-import { afterSceneSave, reopenHistory, type WritingHistory } from "./writingHistory"
+import { afterSceneSave, rememberScene, reopenHistory, sceneHistory, type WritingTimeline } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
@@ -83,7 +83,7 @@ import {
   type Companion,
   type PositionedScene,
 } from "./scenePair"
-import { openReference, tabKey, type ReferenceTab } from "./referenceModel"
+import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import type { Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import "./scene-writer.css"
@@ -118,19 +118,17 @@ type Props = {
   denied?: () => void
   focus?: string
   initialPlace?: ScriptPlace
-  initialUndo?: WritingHistory
-  historyFor?: (sceneId: string) => WritingHistory | undefined
+  initialTimeline?: WritingTimeline
   resume?: boolean
-  close: (
-    receipt?: Receipt,
-    focus?: string,
-    refresh?: boolean,
-    place?: ScriptPlace,
-    stack?: WritingHistory,
-    fromRevision?: number,
-    destination?: Destination,
-    otherStack?: WritingHistory,
-  ) => void
+  close: (visit: {
+    receipt?: Receipt
+    target: string
+    refresh: boolean
+    position?: ScriptPlace
+    undo?: WritingTimeline
+    destination?: Destination
+    visible: Scene
+  }) => void
 }
 const symbols = {
   action: AlignLeft,
@@ -152,8 +150,7 @@ function SceneEditor({
   id,
   position: initialPosition,
   initialPlace,
-  initialUndo,
-  historyFor,
+  initialTimeline,
   resume,
   current,
   focus,
@@ -166,7 +163,8 @@ function SceneEditor({
 }: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
-  const continuous = useRef<number | undefined>(current.revision)
+  const [timeline, retain] = useState(initialTimeline)
+  const [initialUndo] = useState(() => sceneHistory(initialTimeline, current.scene.id))
   const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
@@ -185,7 +183,7 @@ function SceneEditor({
         : new Map(),
   )
   const [journalProblem, warn] = useState(false)
-  const [journal] = useState(() =>
+  const [firstJournal] = useState(() =>
     desktop
       ? draftJournal((request) => invoke("draft_recovery", { request }), warn, 150, resumed?.row.token)
       : undefined,
@@ -193,9 +191,9 @@ function SceneEditor({
   const [companion, setCompanion] = useState<Companion>()
   const [pairConflict, reconcilePair] = useState<PairConflict>()
   const [otherFocused, focusOther] = useState(false)
-  const [otherEditor] = useState(uid)
+  const [secondEditor] = useState(uid)
   const [otherProblem, warnOther] = useState(false)
-  const [otherJournal] = useState(() =>
+  const [secondJournal] = useState(() =>
     desktop ? draftJournal((request) => invoke("draft_recovery", { request }), warnOther) : undefined,
   )
   const [closing, leaving] = useState(false)
@@ -231,7 +229,14 @@ function SceneEditor({
   }, [])
   const [saving, wait] = useState(false)
   const [savingPair, pairPending] = useState(false)
-  const [editor] = useState(uid)
+  const [firstEditor] = useState(uid)
+  // Recovery tokens and idempotent write attempts follow the manuscript.
+  // Swapping the panes must never clear a draft or start a new journal.
+  const [flipped, flip] = useState(false)
+  const journal = flipped ? secondJournal : firstJournal
+  const otherJournal = flipped ? firstJournal : secondJournal
+  const editor = flipped ? secondEditor : firstEditor
+  const otherEditor = flipped ? firstEditor : secondEditor
   const sequence = useRef(0)
   const [uncertain, unconfirmed] = useState<SentScene>()
   const [notSaved, missed] = useState(false)
@@ -398,10 +403,10 @@ function SceneEditor({
   }
 
   // A recovered or merged draft can have speakers absent from the stored scene.
-  function cueRequest(revision: number, position: number, draft?: Scene) {
+  function cueRequest(revision: number, position: number, draft?: Scene, stack = history) {
     const ids = new Set(cast?.keys())
     for (const block of draft?.blocks ?? []) if (block.speaker) ids.add(block.speaker)
-    for (const frames of [history.past, history.next]) {
+    for (const frames of [stack.past, stack.next]) {
       for (const frame of frames) {
         for (const block of frame.scene.blocks) if (block.speaker) ids.add(block.speaker)
       }
@@ -409,7 +414,7 @@ function SceneEditor({
     return {
       id,
       revision,
-      view: { kind: "cues", scene: { sceneId, position }, include: Array.from(ids) },
+      view: { kind: "cues", scene: { sceneId: draft?.id ?? sceneId, position }, include: Array.from(ids) },
     }
   }
   const [roster, updateRoster] = useState(() =>
@@ -654,8 +659,10 @@ function SceneEditor({
       if (receipt.reconciledFrom) return
       return { ...latest, base: { ...latest.base, revision: receipt.revision, updatedAt: receipt.updatedAt } }
     })
-    continuous.current = continuous.current === base.revision &&
-      receipt.revision === base.revision + 1 && !receipt.reconciledFrom ? receipt.revision : undefined
+    // Only an uninterrupted local write can advance the untouched scenes.
+    retain((prior) => prior?.revision === base.revision &&
+      receipt.revision === base.revision + 1 && !receipt.reconciledFrom
+      ? { ...prior, revision: receipt.revision } : undefined)
     setBase({ ...primary, position: primary.position ?? position })
     acknowledge(primary)
     notify(undefined)
@@ -780,17 +787,40 @@ function SceneEditor({
     }
   }
 
+  // Keep the existing shared history budget even when several different
+  // references take turns in the second pane during one writing session.
+  function rememberOther(prior?: WritingTimeline) {
+    if (!companion || otherEdited || companion.base.revision !== revision) return prior
+    return rememberScene(prior, { id, revision, history: companion.history, sources: companion.sources }, revision)
+  }
+
+  function openCompanion(origin: PositionedScene): Companion {
+    const prior = sceneHistory(timeline, origin.scene.id)
+    return {
+      base: origin,
+      history: reopenHistory(prior, id, revision, origin.scene),
+      sources: prior?.revision === origin.revision ? prior.sources : undefined,
+    }
+  }
+
+  // A reopened reference can have undo steps before its first keystroke.
+  function focusReference(origin: PositionedScene) {
+    if (locked || saving || uncertain || otherEdited || origin.revision !== revision) return
+    const incoming = openCompanion(origin)
+    if (incoming.history.past.length || incoming.history.next.length) {
+      retain(rememberOther)
+      setCompanion(incoming)
+    }
+  }
+
   function editOther(origin: PositionedScene | undefined, field: Wording, text: string) {
     if (locked || (origin && origin.revision !== revision)) return
+    if (origin && companion && origin.scene.id !== companion.base.scene.id && !saving && !uncertain)
+      retain(rememberOther)
     setCompanion((previous) => {
       const existing = previous && (!origin || previous.base.scene.id === origin.scene.id)
       if (!existing && (!origin || changedCompanion(previous) || saving || uncertain)) return previous
-      const prior = !existing && origin ? historyFor?.(origin.scene.id) : undefined
-      const draft = existing ? previous : origin && {
-        base: origin,
-        history: reopenHistory(prior, id, revision, origin.scene),
-        sources: prior?.revision === origin.revision ? prior.sources : undefined,
-      }
+      const draft = existing ? previous : origin && openCompanion(origin)
       if (!draft) return previous
       return { ...draft, history: writeAlongside(draft.history, field, text) }
     })
@@ -800,7 +830,7 @@ function SceneEditor({
     references.set((s) => openReference(s, { kind: "scene", targetId: alongside.id, title: alongside.title }))
   }
 
-  function mainView(tab: ReferenceTab, swap: boolean, target?: Scene) {
+  function mainView(tab: ReferenceTab, swap: boolean, target?: Scene, origin?: PositionedScene) {
     if (tab.revision || locked || saving || uncertain || reserving) return
     if (tab.kind === "character") {
       create({ initial: tab.targetId, line: active })
@@ -812,7 +842,30 @@ function SceneEditor({
       if (blockId) go(blockId)
       return
     }
-    if (!dirty) void exit(false, { sceneId: target.id, blockId, swap: swap ? tab : undefined })
+    if (!dirty) return void exit(false, { sceneId: target.id, blockId, swap: swap ? tab : undefined })
+    if (!swap || !references || notice?.held || !ownsReference(target, tab)) return
+    const incoming = companion?.base.scene.id === target.id
+      ? companion
+      : !otherEdited && origin?.scene.id === target.id && openCompanion(origin)
+    if (!incoming || incoming.base.revision !== revision) return
+    const { frame } = incoming.history
+    const lineId = blockId || frame.active
+    const selection = incoming.place
+    caret.current = { id: lineId }
+    cueSelection.current = selection?.blockId === lineId ? { ...selection, id: lineId } : undefined
+    focusOther(false)
+    follow(false)
+    notify(undefined)
+    if (incoming !== companion) retain(rememberOther)
+    flip(!flipped)
+    setCompanion({ base: { ...base, position }, history: { ...history, group: undefined }, sources, place: place.current })
+    setBase(incoming.base)
+    write({ ...incoming.history, group: undefined, frame: { ...frame, active: lineId } })
+    rememberSources(incoming.sources ?? new Map())
+    updateRoster(cueRequest(revision, incoming.base.position, frame.scene, incoming.history))
+    references.set((s) => openReference(closeReference(s, tabKey(tab)), {
+      kind: "scene", targetId: scene.id, title: scene.title,
+    }))
   }
 
   async function exit(keep = false, destination?: Destination) {
@@ -837,12 +890,14 @@ function SceneEditor({
         return
       }
     }
-    const stack = !dirty && !refresh && (history.past.length || history.next.length)
-      ? { id, revision, history, sources } : undefined
-    const from = continuous.current === revision ? current.revision : undefined
-    const otherStack = !dirty && !refresh && companion && companion.base.revision === revision
-      ? { id, revision, history: companion.history, sources: companion.sources } : undefined
-    close(saved, active, refresh, place.current, stack, from, destination, otherStack)
+    let undo = timeline?.revision === revision ? timeline : undefined
+    if (refresh || (dirty && saved)) undo = undefined
+    else if (!dirty) {
+      if (history.past.length || history.next.length)
+        undo = rememberScene(undo, { id, revision, history, sources }, revision)
+      undo = rememberOther(undo)
+    }
+    close({ receipt: saved, target: active, refresh, position: place.current, undo, destination, visible: base.scene })
   }
   function dismiss() {
     if (
@@ -1192,9 +1247,9 @@ function SceneEditor({
                     draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
                     alongside={{
                       draft: alongside, dirty: otherEdited || saving || !!uncertain,
-                      paused: (saving || !!uncertain) && !savingPair, edit: editOther,
+                      paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther,
                     }}
-                    canLeave={!dirty && !saving} canEdit={!saving && !uncertain}
+                    canLeave={!dirty && !saving} canEdit={!saving && !uncertain && !notice?.held}
                   />
                 </Suspense>
               )}

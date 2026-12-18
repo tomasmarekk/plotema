@@ -1,16 +1,19 @@
 import type { SceneContent } from "./draftJournal.ts"
 import type { Scene } from "./model.ts"
+import type { ScriptPlace } from "./scriptPlace.ts"
 import type { Wording } from "./referenceSceneModel.ts"
 import type { ReferenceTab, SavedReference } from "./referenceModel.ts"
 import { change, compareDraft, sameDraft, type History, type ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
 
 export type PositionedScene = SceneContent & { position: number }
-export type Companion = { base: PositionedScene; history: History; sources?: ParagraphSources }
+export type Companion = { base: PositionedScene; history: History; sources?: ParagraphSources; place?: ScriptPlace }
+export type MainView = (tab: ReferenceTab, swap: boolean, scene?: Scene, origin?: PositionedScene) => void
 export type Alongside = {
   draft?: Scene
   dirty: boolean
   paused: boolean
+  focus: (base: PositionedScene) => void
   edit: (base: PositionedScene | undefined, field: Wording, text: string) => void
 }
 

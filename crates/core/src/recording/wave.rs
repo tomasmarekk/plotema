@@ -18,6 +18,8 @@ const GUID_TAIL: [u8; 12] = [0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x7
 #[serde(rename_all = "camelCase")]
 pub(super) struct Audio {
     pub(super) hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) clean_hash: Option<String>,
     pub(super) bytes: usize,
     pub(super) sample_rate: u32,
     pub(super) channels: u16,
@@ -221,6 +223,7 @@ pub(super) fn analyze(input: &[u8]) -> Result<Audio> {
     let duration_ms = wave.ms(wave.frames).max(1);
     Ok(Audio {
         hash,
+        clean_hash: None,
         bytes: input.len(),
         sample_rate: wave.rate,
         channels: wave.channels,

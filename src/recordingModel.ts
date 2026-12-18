@@ -46,6 +46,7 @@ export type SessionSummary = {
 }
 export type TakeAudio = {
   hash: string
+  cleanHash?: string
   bytes: number
   sampleRate: number
   channels: number
@@ -102,6 +103,7 @@ export function recordingIndex(project: Project) {
   const bySpeaker = new Map<string, Source[]>()
   const incoming = new Map<string, Set<string>>()
   const characters = new Map(project.characters.map((c) => [c.id, c]))
+  const clips = new Map(project.assets?.map((asset) => [asset.id, asset.hash]))
   const locales = new Map<string, string>()
   project.scenes.forEach((scene, sceneIndex) => {
     for (const choice of scene.choices) {
@@ -126,7 +128,7 @@ export function recordingIndex(project: Project) {
       for (const tag of Object.keys(block.meta?.translations ?? {})) locales.set(tag.toLowerCase(), tag)
     })
   })
-  return { blocks, bySpeaker, characters, locales, incoming, revision: project.revision }
+  return { blocks, bySpeaker, characters, clips, locales, incoming, revision: project.revision }
 }
 export type RecordingIndex = ReturnType<typeof recordingIndex>
 export function wording(b: Block, locale: string) {
@@ -221,15 +223,21 @@ export type VoiceUpdate = {
   line: Source
   before: "pending" | "recorded" | "pickup"
   after: "recorded" | "pickup"
+  needsLink: boolean
 }
 
 // Each line has one voice status. A requested pickup supersedes any selected
 // takes, while a changed variant makes the entire line ineligible.
 export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpdate[] {
   if (session.plan.locale || session.currentRevision !== index.revision) return []
-  const groups = new Map<string, { valid: boolean; complete: boolean; pickup: boolean }>()
+  const groups = new Map<string, { valid: boolean; complete: boolean; pickup: boolean; clips: TakeAudio[] }>()
   for (const [i, read] of session.plan.reads.entries()) {
-    const group = groups.get(read.lineId) ?? { valid: true, complete: true, pickup: false }
+    const group = groups.get(read.lineId) ?? {
+      valid: true,
+      complete: true,
+      pickup: false,
+      clips: [] as TakeAudio[],
+    }
     const log = session.logs[read.readId]
     const row = session.packet.reads[i]
     const block = index.blocks.get(read.lineId)?.block
@@ -243,6 +251,8 @@ export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpda
       group.valid = false
     group.complete &&= !!log?.chosen
     group.pickup ||= !!log?.pickup
+    const selected = log?.takes?.find((take) => take.takeId === log.chosen)
+    if (selected?.audio) group.clips.push(selected.audio)
     groups.set(read.lineId, group)
   }
   const eligible: VoiceUpdate[] = []
@@ -251,7 +261,14 @@ export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpda
     const line = index.blocks.get(id)!
     const before = line.block.meta?.voice ?? "pending"
     const after = group.pickup ? "pickup" : "recorded"
-    if (before !== after) eligible.push({ line, before, after })
+    const linked = index.clips.get(line.block.timing?.audioId ?? "")
+    // Older takes lack a clean digest. Rust checks the original bytes on apply.
+    const needsLink =
+      after === "recorded" &&
+      !!linked &&
+      group.clips.length > 0 &&
+      group.clips.every((clip) => !!clip.cleanHash && clip.hash !== linked && clip.cleanHash !== linked)
+    if (before !== after) eligible.push({ line, before, after, needsLink })
   }
   return eligible
 }

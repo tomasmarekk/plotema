@@ -61,7 +61,10 @@ fn decode(base64: String) -> Result<(Vec<u8>, wave::Audio)> {
     let data = STANDARD
         .decode(base64)
         .map_err(|_| Invalid("Invalid base64 recording"))?;
-    let audio = wave::analyze(&data)?;
+    let mut audio = wave::analyze(&data)?;
+    // Project media strips metadata. Cache its digest at ingest so confirming
+    // a session does not have to read every original recording again.
+    audio.clean_hash = Some(crate::assets::hash_of(&wave::clean(&data)?));
     Ok((data, audio))
 }
 
@@ -92,6 +95,27 @@ fn original(db: &Connection, id: &str, key: &str, take_id: &str) -> Result<(Vec<
 pub(super) fn clean(db: &Connection, id: &str, key: &str, take_id: &str) -> Result<Vec<u8>> {
     let (data, _) = original(db, id, key, take_id)?;
     wave::clean(&data)
+}
+
+pub(super) fn matches_linked(
+    db: &Connection,
+    id: &str,
+    key: &str,
+    linked: &str,
+    choices: Vec<(&str, &wave::Audio)>,
+) -> Result<bool> {
+    for (take, audio) in choices {
+        if audio.hash == linked || audio.clean_hash.as_deref() == Some(linked) {
+            return Ok(true);
+        }
+        // Older sessions only stored the digest of the original WAV.
+        if audio.clean_hash.is_none()
+            && crate::assets::hash_of(&clean(db, id, key, take)?) == linked
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub(super) fn get(

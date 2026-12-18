@@ -98,18 +98,30 @@ test("deliver a translated branch, revise the source and replace its studio take
       version: add.summary.version,
       action: "choose",
     })
-    const approved = await invoke(page, "recordingApply", {
+    if (second) {
+      await page.reload()
+      await button(page, project.title).click()
+      await tab(page, "Recording").click()
+      await button(page, "Second pass · Keeper").click()
+      await button(page.locator(".recording-workspace"), "More actions").click()
+      await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
+      const status = page.getByRole("dialog", { name: "Update dialogue status" })
+      await expect(status).toContainText("Link a chosen take")
+      await expect(button(status, "Apply changes")).toBeDisabled()
+      await page.keyboard.press("Escape")
+    }
+    const linked = await invoke(page, "recordingAudioLink", {
       ...key,
       version: chosen.summary.version,
       revision: p.revision,
-      lineIds: [line.id],
-    })
-    return invoke(page, "recordingAudioLink", {
-      ...key,
-      version: chosen.summary.version,
-      revision: approved.revision,
       readIds: [readId],
       fit: true,
+    })
+    return invoke(page, "recordingApply", {
+      ...key,
+      version: chosen.summary.version,
+      revision: linked.revision,
+      lineIds: [line.id],
     })
   }
   const first = await record(await invoke(page, "save", { project }))

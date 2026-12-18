@@ -122,7 +122,7 @@ fn signature(mime: &str, data: &[u8]) -> bool {
     }
 }
 
-fn hash_of(data: &[u8]) -> String {
+pub(super) fn hash_of(data: &[u8]) -> String {
     let mut hash = String::with_capacity(64);
     for byte in Sha256::digest(data) {
         write!(&mut hash, "{byte:02x}").expect("writing to a string cannot fail");

@@ -2046,7 +2046,9 @@ In **Build**, turn on **Include audio references** and choose a **Dialogue audio
 - **Require every line** blocks playback tests and export until every spoken line has a linked clip and is marked **Recorded**. Follow a finding to the line in the script. For a rewritten line, review the pickup in **Recording**, link the replacement take and check the report again.
 - **All linked clips** includes clips awaiting confirmation or a pickup. Older settings with `"audio": true` and no `audioPolicy` keep this behavior. The settings values for the three modes are `recorded`, `complete` and `linked`, respectively.
 
-This check uses the source dialogue's recording status and clip link. Listen to the takes to verify the performance and wording. Translations share these audio references. Allowing a translation to fall back to the source text leaves the recording requirement in effect.
+For a pickup, use **Link to script** before **Update dialogue status**. If the line already has a clip and the session has selected WAVs, the studio checks that the linked clip matches one of those takes. It accepts both the original WAV and the copy with metadata removed. Other eligible lines can still be confirmed while a replacement is pending.
+
+The build checks the source dialogue's recording status and clip link. Manual status edits outside the studio do not compare audio. Listen to the takes to verify the performance and wording. Translations share these audio references. Allowing a translation to fall back to the source text leaves the recording requirement in effect.
 
 ### Sending an offline playtest
 

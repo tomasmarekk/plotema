@@ -96,6 +96,34 @@ fn link_uses_chosen_clean_media_preserving_other_timing_and_workflow() {
 }
 
 #[test]
+fn confirming_a_pickup_requires_the_linked_clip_to_match_a_chosen_take() {
+    let mut store = setup("");
+    let mut old = recording();
+    old[80] ^= 1;
+    let upload = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":STANDARD.encode(&old)}),
+        )
+        .unwrap();
+    let mut project = store.call("get", json!({"id":"p"})).unwrap();
+    project["assets"] = json!([{"id":"old","name":"Old.wav","hash":upload["hash"],"mime":"audio/wav","bytes":old.len(),"description":""}]);
+    project["scenes"][0]["blocks"][0]["timing"]["audioId"] = json!("old");
+    project["scenes"][0]["blocks"][0]["meta"]["voice"] = json!("pickup");
+    let saved = store.call("save", json!({"project":project})).unwrap();
+    let apply = |revision| json!({"id":"p","sessionId":SESSION,"revision":revision,"version":5,"lineIds":["b"]});
+    assert!(store.call("recordingApply", apply(2)).is_err());
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), saved);
+    let linked = store.call("recordingAudioLink", request(2, true)).unwrap();
+    assert_ne!(linked["scenes"][0]["blocks"][0]["timing"]["audioId"], "old");
+    let confirmed = store.call("recordingApply", apply(3)).unwrap();
+    assert_eq!(
+        confirmed["scenes"][0]["blocks"][0]["meta"]["voice"],
+        "recorded"
+    );
+}
+
+#[test]
 fn stale_versions_conflicting_variants_and_translations_cannot_replace_the_source() {
     let mut store = setup("");
     let mut duplicate = request(1, true);

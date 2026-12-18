@@ -26,7 +26,8 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
   const t = useT()
   const g = useGridLabels()
   const rows = useMemo(() => voiceUpdates(session, index), [session, index])
-  const all = () => new Set(rows.map(({ line }) => line.id))
+  const available = rows.filter((row) => !row.needsLink)
+  const all = () => new Set(available.map(({ line }) => line.id))
   const [picked, select] = useState(all)
   const [busy, wait] = useState(false)
   const [stale, invalidate] = useState(false)
@@ -58,8 +59,9 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
         <div className="rec-updates" inert={busy || stale}>
           <div className="row spread">
             <Checkbox
-              isSelected={picked.size === rows.length}
-              isIndeterminate={picked.size > 0 && picked.size < rows.length}
+              isDisabled={!available.length}
+              isSelected={available.length > 0 && picked.size === available.length}
+              isIndeterminate={picked.size > 0 && picked.size < available.length}
               onChange={(v) => select(v ? all() : new Set())}
             >
               <Checkbox.Content>
@@ -74,9 +76,10 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
             </small>
           </div>
           <Windowed label={t("recApply")} items={rows} size={12}>
-            {({ line, before, after }) => (
+            {({ line, before, after, needsLink }) => (
               <Checkbox
                 key={line.id}
+                isDisabled={needsLink}
                 aria-label={line.block.text}
                 isSelected={picked.has(line.id)}
                 onChange={(v) => {
@@ -101,6 +104,7 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
                       <strong data-voice={after}>{t(after)}</strong>
                     </span>
                     <span dir="auto">{line.block.text}</span>
+                    {needsLink && <small>{t("recLinkFirst")}</small>}
                   </Label>
                 </Checkbox.Content>
               </Checkbox>

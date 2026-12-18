@@ -157,6 +157,23 @@ test("status follows all variants of the source line and an explicit pickup take
   assert.deepEqual(proposed(), [])
 })
 
+test("a linked clip can match the original or cleaned audio of any chosen variant", () => {
+  const { session, index, a, reads } = decisions()
+  a.block.meta = { voice: "pickup" }
+  a.block.timing = { audioId: "linked" }
+  const clip = (takeId, hash, cleanHash) => ({ takeId, audio: { hash, cleanHash } })
+  session.logs[reads[0].readId].takes = [clip("take-1", "first", "clean-1"), clip("other", "old", "old")]
+  session.logs[reads[1].readId].takes = [clip("take-1", "second", "clean-2")]
+  for (const hash of ["old", "first", "second", "clean-1", "clean-2"]) {
+    index.clips.set("linked", hash)
+    assert.equal(voiceUpdates(session, index).find((r) => r.line.id === a.id).needsLink, hash === "old")
+  }
+  index.clips.set("linked", "old")
+  a.block.meta.voice = "recorded"
+  session.logs[reads[0].readId].pickup = "Retake"
+  assert.equal(voiceUpdates(session, index).find((r) => r.line.id === a.id).needsLink, false)
+})
+
 test("translated, stale, reassigned or missing lines cannot supply source recording status", () => {
   const { session, index, a, b } = decisions()
   assert.equal(voiceUpdates(session, index).length, 2)

@@ -517,6 +517,7 @@ impl Session {
             words: &'a str,
             pickup: bool,
             all_chosen: bool,
+            recordings: Vec<(&'a str, &'a wave::Audio)>,
         }
         let Issue {
             speaker,
@@ -555,6 +556,7 @@ impl Session {
                 words: &row.text,
                 pickup: false,
                 all_chosen: true,
+                recordings: Vec::new(),
             });
             if outcome.words != row.text {
                 return Err(Corrupt);
@@ -562,10 +564,22 @@ impl Session {
             let log = logs.get(&read.read_id);
             outcome.pickup |= log.is_some_and(|l| !l.pickup.is_empty());
             outcome.all_chosen &= log.is_some_and(|l| !l.chosen.is_empty());
+            if let Some(log) = log
+                && let Some(take) = log.takes.iter().find(|take| take.take_id == log.chosen)
+                && let Some(audio) = take.audio.as_deref()
+            {
+                outcome.recordings.push((&take.take_id, audio));
+            }
         }
         if requested.len() != outcomes.len() {
             return Err(Invalid("A selected line is outside the recording session"));
         }
+        let assets: HashMap<_, _> = head
+            .assets
+            .iter()
+            .flatten()
+            .map(|a| (a.id.as_str(), a.hash.as_str()))
+            .collect();
         for block in head.scenes.iter_mut().flat_map(|scene| &mut scene.blocks) {
             let Some(outcome) = outcomes.remove(block.id.as_str()) else {
                 continue;
@@ -581,6 +595,24 @@ impl Session {
             let voice = if outcome.pickup {
                 Voice::Pickup
             } else if outcome.all_chosen {
+                // Status-only sessions and lines awaiting a first link remain
+                // valid. Never confirm an older clip against replacement WAVs.
+                if let Some(id) = block.timing.as_ref().and_then(|t| t.audio_id.as_deref())
+                    && !outcome.recordings.is_empty()
+                {
+                    let linked = *assets.get(id).ok_or(Corrupt)?;
+                    if !audio::matches_linked(
+                        &store.0,
+                        &head.id,
+                        &self.summary.session_id,
+                        linked,
+                        outcome.recordings,
+                    )? {
+                        return Err(Invalid(
+                            "Link a chosen take before confirming the recording",
+                        ));
+                    }
+                }
                 Voice::Recorded
             } else {
                 return Err(Invalid(

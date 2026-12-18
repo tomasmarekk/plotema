@@ -84,7 +84,7 @@ pub(super) fn rebind(
     Ok(blob)
 }
 
-fn summary(project: &Project, paged: bool) -> Value {
+pub(super) fn summary(project: &Project, paged: bool) -> Value {
     json!({"id":project.id,"title":project.title,"updatedAt":project.updated_at,"revision":project.revision,"paged":paged})
 }
 
@@ -306,6 +306,7 @@ impl Store {
             "expandScript" => self.expand_script(payload, caller),
             "compactScript" => self.compact_script(payload, caller),
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
+            "saveScriptAsset" => self.save_script_asset(payload, caller),
             _ => Err(Invalid("Unknown revision action")),
         };
         let Some(token) = payload
@@ -346,6 +347,11 @@ impl Store {
             .optional()?;
         if let Some((actor, stored, committed, revision)) = saved {
             if actor != principal || stored != digest || revision < committed {
+                return Err(Conflict);
+            }
+            // The media editor keeps the unchanged script open and can undo
+            // exactly its own edit. Never let a retry adopt a colleague's head.
+            if action == "saveScriptAsset" && revision != committed {
                 return Err(Conflict);
             }
             // A colleague may have edited the script since the acknowledgement

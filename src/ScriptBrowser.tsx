@@ -1117,7 +1117,14 @@ export default function ScriptBrowser({
           )}
           {assets && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-              <ScriptAssets id={id} title={page.title} revision={page.revision}
+              <ScriptAssets id={id} title={page.title} revision={page.revision} unsentEdits={unsentEdits}
+                saved={(next) => {
+                  // Only the asset metadata changed. Keep the current script
+                  // selection and refresh the scene against the new revision.
+                  committed.current = undefined
+                  revision.current = next
+                  setPage({ ...page, revision: next })
+                }}
                 close={() => browseAssets(false)}
                 navigate={({ ref }) => {
                   browseAssets(false)

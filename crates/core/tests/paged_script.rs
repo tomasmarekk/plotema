@@ -4267,6 +4267,16 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     .unwrap();
     let third = json!({"id":"harbor","revision":3});
     for who in [2, 3] {
+        for action in ["scriptAsset", "saveScriptAsset"] {
+            assert!(matches!(
+                run(
+                    who,
+                    action,
+                    json!({"id":"harbor","revision":3,"assetId":"guess"})
+                ),
+                Err(Error::Forbidden)
+            ));
+        }
         assert!(matches!(
             run(who, "scriptAssets", json!({"id":"harbor","revision":3})),
             Err(Error::Forbidden)
@@ -5112,4 +5122,98 @@ fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_rev
         )
         .unwrap();
     assert_eq!(updated["matches"], 0);
+}
+
+#[test]
+fn edit_one_asset_preserves_aliases_cues_and_history_and_retries_only_the_same_change() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("media.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut project = regular_story();
+    let mut asset = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgQAAABXQVZF"}),
+        )
+        .unwrap();
+    let original = "A long description 🌅".repeat(220);
+    asset["name"] = json!("First.wav");
+    asset["description"] = json!(original);
+    asset["id"] = json!("oneFile");
+    let mut alias = asset.clone();
+    alias["id"] = json!("anotherFile");
+    project["assets"] = json!([asset, alias]);
+    project["scenes"][0]["blocks"][0]["timing"] =
+        json!({"audioId":"oneFile","durationMs":1230,"offsetMs":11});
+    store
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let before = export(&store);
+    let read = |r| json!({"id":"harbor","revision":r,"assetId":"oneFile"});
+    assert_eq!(
+        store.call("scriptAsset", read(1)).unwrap()["description"],
+        original
+    );
+    let mut edit = read(1);
+    edit["requestId"] = json!("388fbea9-6104-4120-ad1b-3653ebaa3cd4");
+    edit["name"] = json!("Second.wav");
+    edit["description"] = json!("Revised note");
+    let mut invalid = edit.clone();
+    invalid["hash"] = asset["hash"].clone();
+    assert!(store.call("saveScriptAsset", invalid).is_err());
+    let mut invalid = edit.clone();
+    invalid["name"] = json!(" ");
+    assert!(store.call("saveScriptAsset", invalid).is_err());
+    let saved = store.call("saveScriptAsset", edit.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(store.call("saveScriptAsset", edit.clone()).unwrap(), saved);
+    let mut competing = edit.clone();
+    competing["name"] = json!("Third.wav");
+    assert!(matches!(
+        store.call("saveScriptAsset", competing.clone()),
+        Err(Error::Conflict)
+    ));
+    competing.as_object_mut().unwrap().remove("requestId");
+    assert!(matches!(
+        store.call("saveScriptAsset", competing),
+        Err(Error::Conflict)
+    ));
+    let updated = export(&store);
+    assert_eq!(updated[1..], before[1..]);
+    let mut expected = asset.clone();
+    expected["name"] = edit["name"].clone();
+    expected["description"] = edit["description"].clone();
+    assert_eq!(updated[0]["project"]["assets"], json!([expected, alias]));
+    let hits = store
+        .call(
+            "scriptAssets",
+            json!({"id":"harbor","revision":2,"query":"Revised note"}),
+        )
+        .unwrap();
+    assert_eq!(hits["matches"], 1);
+    assert_eq!(hits["rows"][0]["usage"], 1);
+    let mut same = edit.clone();
+    same.as_object_mut().unwrap().remove("requestId");
+    same["revision"] = json!(2);
+    assert_eq!(store.call("saveScriptAsset", same).unwrap()["revision"], 2);
+    store
+        .call(
+            "restoreScriptRevision",
+            json!({"id":"harbor","revision":2,"fromRevision":1}),
+        )
+        .unwrap();
+    assert!(matches!(
+        store.call("saveScriptAsset", edit),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(
+        store.call("scriptAsset", read(3)).unwrap()["description"],
+        original
+    );
+    assert_eq!(
+        export(&store)[0]["project"]["assets"],
+        before[0]["project"]["assets"]
+    );
 }

@@ -91,6 +91,10 @@
   gap: 4px;
   color: var(--secondary-text);
 }
+.pg-media-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .pg-media-description {
   max-height: 18%;
   overflow: auto;
@@ -100,9 +104,15 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.pg-media-dialog .media-stage > .row {
+  flex-wrap: nowrap;
+}
 .pg-media-dialog .media-stage .row > strong {
   min-width: 0;
-  flex: 1 1 140px;
+  flex: 0 1 auto;
+}
+.pg-media-dialog .media-stage > .row > small {
+  white-space: nowrap;
 }
 .pg-media-dialog .media-stage button.pg-media-back {
   display: none;
@@ -143,6 +153,7 @@
   }
   .pg-media-dialog .media-workbench[data-detail="false"] > :not(.media-index),
   .pg-media-dialog .media-workbench[data-detail="true"] > .media-index,
+  .pg-media-dialog .media-stage > .row > small,
   .pg-media-bar > small,
   .pg-media-bar button span {
     display: none;

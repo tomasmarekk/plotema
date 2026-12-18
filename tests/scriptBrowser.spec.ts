@@ -1398,3 +1398,100 @@ test("find media by its uses, inspect late cues and jump to their exact lines wi
   expect(actions).not.toContain("putAsset")
   expect(await command("list", {})).toMatchObject([{ id: saved.id, revision: 3 }])
 })
+
+test("edit media details in place, recover a lost reply and reject a stale save", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { origin } = new URL(page.url())
+  async function command(action: string, payload: object) {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status(), action).toBe(200)
+    return response.json()
+  }
+  const image = await command("putAsset", {
+    mime: "image/png", base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  })
+  const seed = script()
+  const description = "Lighting at the edge of frame. ".repeat(120) + "Keep this ending."
+  seed.assets = [
+    { ...image, id: "original", name: "Study.png", description },
+    { ...image, id: "other", name: "Alias.png", description: "" },
+  ]
+  seed.scenes[86].assetIds = ["original"]
+  const { id } = await command("createPagedScript", { project: seed })
+  const sent: string[] = []
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "saveScriptAsset") {
+      sent.push(payload.requestId)
+      if (sent.length === 1) {
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        expect((await response.json()).revision).toBe(2)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  await button(panel(page), "Follow the signal").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("channel 87?")
+  await button(panel(page), "Assets").click()
+  const modal = page.getByRole("dialog", { name: "Assets", exact: true })
+  const bar = modal.locator(".pg-media-bar")
+  const files = modal.locator(".media-index")
+  await files.getByRole("textbox").fill("Study.png")
+  await expect(files.locator(".ar-file")).toHaveCount(1)
+  await button(modal, "Edit · Study.png").click()
+  const dialog = (name: string) => page.getByRole("dialog", { name, exact: true })
+  const details = dialog("Inspector")
+  const name = details.getByRole("textbox", { name: "Name" })
+  const note = details.getByRole("textbox", { name: "Description" })
+  await expect(note).toHaveValue(description)
+  await name.fill("Evening.png")
+  await button(details, "Cancel").click()
+  const confirm = page.locator(".modal__dialog").last()
+  await button(confirm, "Cancel").click()
+  await expect(name).toHaveValue("Evening.png")
+  await note.fill(description + " Sunset.")
+  await capture(page, "edit-asset")
+  await button(details, "Save").click()
+  await expect(bar).toContainText("Revision 2")
+  await expect(files.locator(".ar-file")).toHaveCount(0)
+  await expect(modal.locator(".media-stage")).toContainText("Evening.png")
+  await expect(modal.locator(".ar-open")).toContainText("Signal Hill")
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toBe(sent[0])
+  expect(sent[0]).toMatch(/^[0-9a-f-]{36}$/)
+  const readAsset = (revision: number) => command("scriptAsset", { id, revision, assetId: "original" })
+  expect(await readAsset(2)).toEqual({ name: "Evening.png", description: description + " Sunset." })
+  await button(modal, "Undo").click()
+  await button(dialog("Undo"), "Undo").click()
+  await expect(bar).toContainText("Revision 3")
+  await expect(files.locator(".ar-file")).toHaveCount(1)
+  expect(await readAsset(3)).toEqual({ name: "Study.png", description })
+  await button(modal, "Redo").click()
+  await button(dialog("Redo"), "Redo").click()
+  await expect(bar).toContainText("Revision 4")
+  await button(modal, "Close").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("channel 87?")
+  await expect(panel(page).locator(".pg-head")).toContainText("Revision 4")
+  await button(panel(page), "Assets").click()
+  await button(modal, "Edit · Evening.png").click()
+  await expect(name).toHaveValue("Evening.png")
+  await name.fill("Late change.png")
+  await command("saveScriptAsset", { id, revision: 4, assetId: "original", name: "Team.png", description })
+  await button(details, "Save").click()
+  await expect(details.getByRole("alert")).toBeVisible()
+  await expect(name).toHaveValue("Late change.png")
+  expect(await readAsset(5)).toEqual({ name: "Team.png", description })
+  expect(await command("scriptAsset", { id, revision: 5, assetId: "other" })).toEqual({ name: "Alias.png", description: "" })
+  expect(actions).not.toContain("get")
+  expect(actions).not.toContain("save")
+  expect(actions).not.toContain("putAsset")
+})

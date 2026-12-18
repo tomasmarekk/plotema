@@ -75,11 +75,13 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
       )
 }
 
-// Format changes and restores have a durable receipt. Only repeat this request when its
+// Format changes, restores and asset edits have a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "expandScript" | "compactScript" | "restoreScriptRevision",
-  payload: { id: string; revision: number; requestId: string; fromRevision?: number; project?: import("./model").Project },
+  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset",
+  payload: { id: string; revision: number; requestId: string } & (
+    { fromRevision?: number; project?: import("./model").Project } | { assetId: string; name: string; description: string }
+  ),
 ) {
   const username = actor
   try {

@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { ArrowLeft, FileCheck2, Images, X } from "lucide-react"
-import { call } from "./api"
+import { ArrowLeft, FileCheck2, Images, Pencil, Redo2, Undo2, X } from "lucide-react"
+import { call, commitScriptRevision } from "./api"
+import { uid } from "./model"
 import { failure, useT } from "./i18n"
 import { AssetPreview, AssetResults, KindFilter, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
 import { mediaSize, refKey, type AssetFilter, type MediaUse } from "./assetIndex"
 import MediaCheck from "./MediaCheck"
 import { Pager } from "./ScriptRoster"
-import { Icon } from "./ui"
+import { Field, Icon, Popup } from "./ui"
 import { WorldSearch } from "./WorldLinks"
 import "./assets.css"
 import "./assetLinks.css"
@@ -16,6 +17,8 @@ import "./script-assets.css"
 type Pin = { id: string; revision: number }
 type Props = Pin & {
   title: string
+  saved: (revision: number) => void
+  unsentEdits?: import("./sceneDraft").UnsentEdits
   close: () => void
   navigate: (usage: MediaUse) => void
 }
@@ -80,20 +83,118 @@ function Usage({
   )
 }
 
-export default function ScriptAssets({ id, title, revision, close, navigate }: Props) {
+type Details = { name: string; description: string }
+type Change = { asset: ListedAsset; before: Details; redo: boolean }
+type Draft = Pick<Props, "unsentEdits"> & Pin & {
+  asset: ListedAsset
+  reverse?: Change
+  cancel: () => void
+  saved: (change: Change, revision: number) => void
+}
+
+function EditAsset({ id, revision, asset, reverse, cancel, saved, unsentEdits }: Draft) {
+  const t = useT()
+  const [base, receive] = useState<Details>()
+  const [draft, set] = useState<Details>()
+  const [error, fail] = useState<unknown>()
+  const [dropping, ask] = useState(false)
+  const [busy, wait] = useState(false)
+  const [requestId, identify] = useState(uid)
+  const assetId = asset.id
+  useEffect(() => {
+    let live = true
+    call<Details>("scriptAsset", { id, revision, assetId })
+      .then((data) => {
+        if (!live) return
+        receive(data)
+        set(reverse?.before ?? data)
+      })
+      .catch((e) => { if (live) fail(e) })
+    return () => { live = false }
+  }, [id, revision, assetId, reverse])
+  const dirty = draft && base && (draft.name !== base.name || draft.description !== base.description)
+  useLayoutEffect(() => {
+    if (!unsentEdits || !dirty || reverse) return
+    const previous = unsentEdits.current
+    unsentEdits.current = () => {
+      const prior = previous?.()
+      return JSON.stringify({
+        ...(prior ? { scene: JSON.parse(prior) } : {}),
+        asset: { id, revision, assetId, ...draft },
+      }, null, 2)
+    }
+    return () => { unsentEdits.current = previous }
+  }, [id, revision, assetId, dirty, draft, reverse, unsentEdits])
+
+  function update(patch: Partial<Details>) {
+    if (!busy && draft) {
+      identify(uid())
+      set({ ...draft, ...patch })
+    }
+  }
+  async function submit() {
+    if (!draft || !base || !dirty || busy) return
+    const after = { ...draft, name: reverse || draft.name === base.name ? draft.name : draft.name.trim() }
+    if (after.name === base.name && after.description === base.description) return cancel()
+    wait(true)
+    try {
+      const receipt = await commitScriptRevision<{ revision: number }>("saveScriptAsset", {
+        id, revision, assetId, requestId, ...after,
+      })
+      saved({ asset: { ...asset, name: after.name }, before: base, redo: reverse ? !reverse.redo : false }, receipt.revision)
+    } finally {
+      wait(false)
+    }
+  }
+  const action = reverse && t(reverse.redo ? "redo" : "undo")
+  return (
+    <Popup title={action ?? t("details")} button={action}
+      close={() => {
+        if (dropping || busy) return
+        if (dirty && !reverse) ask(true)
+        else cancel()
+      }}
+      disabled={!dirty || !draft?.name.trim()} submit={submit}>
+      {error ? <p role="alert">{failure(t, error)}</p> : !draft ? <Spinner aria-label={t("loading")} /> :
+        reverse ? (
+          <>
+            <strong dir="auto">{draft.name}</strong>
+            <p className="pg-media-note" dir="auto">{draft.description}</p>
+          </>
+        ) : (
+          <>
+            <Field label={t("name")} focus value={draft.name} change={(name) => update({ name })} />
+            <Field label={t("description")} multi value={draft.description} change={(description) => update({ description })} />
+          </>
+        )}
+      {dropping && (
+        <Popup title={t("unsaved")} danger button={t("recDrop")} close={() => ask(false)} submit={cancel}>
+          <strong dir="auto">{draft?.name || asset.name}</strong>
+        </Popup>
+      )}
+    </Popup>
+  )
+}
+
+export default function ScriptAssets({ id, title, revision, close, navigate, saved, unsentEdits }: Props) {
   const t = useT()
   const [selection, select] = useState<Selection & { filter: AssetFilter }>({ ...start, filter: "all" })
   const [active, pick] = useState("")
   const [checking, check] = useState(false)
+  const [editing, edit] = useState<"details" | "reverse">()
+  const [last, remember] = useState<Change>()
   const { page, error } = usePage<ListedAsset>({ id, revision, ...selection })
-  const asset = page?.rows.find((a) => a.id === active) ?? page?.rows[0]
+  // A rename can remove the selected item from the current search. Keep
+  // its detail and undo action until the author changes the selection.
+  const retained = last?.asset.id === active ? last.asset : undefined
+  const asset = page?.rows.find((a) => a.id === active) ?? retained ?? page?.rows[0]
   const update = (patch: Partial<typeof selection>) => {
     select({ ...selection, offset: 0, ...patch })
     pick("")
   }
   return (
-    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={checking}
-      onOpenChange={(v) => { if (!v && !checking) close() }}>
+    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={checking || !!editing}
+      onOpenChange={(v) => { if (!v && !checking && !editing) close() }}>
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="pg-media-dialog" aria-label={t("assets")}>
           <header className="pg-media-bar row">
@@ -145,6 +246,12 @@ export default function ScriptAssets({ id, title, revision, close, navigate }: P
                       <ArrowLeft />{t("back")}
                     </Button>
                     <strong className="ellipsis" dir="auto" title={asset.name}>{asset.name}</strong>
+                    <Icon label={t("edit") + " · " + asset.name} run={() => edit("details")}><Pencil /></Icon>
+                    {last && last.asset.id === asset.id && (
+                      <Icon label={t(last.redo ? "redo" : "undo")} run={() => edit("reverse")}>
+                        {last.redo ? <Redo2 /> : <Undo2 />}
+                      </Icon>
+                    )}
                     <span className="spacer" />
                     <small>{asset.mime} · {mediaSize(asset.bytes)}</small>
                   </div>
@@ -155,6 +262,16 @@ export default function ScriptAssets({ id, title, revision, close, navigate }: P
               </>
             ) : <div className="media-empty"><Images size={32} /><strong>{t("assets")}</strong></div>}
           </section>
+          {editing && asset && (
+            <EditAsset id={id} revision={revision} asset={asset} unsentEdits={unsentEdits}
+              reverse={editing === "reverse" ? last : undefined} cancel={() => edit(undefined)}
+              saved={(change, next) => {
+                remember(change)
+                pick(change.asset.id)
+                edit(undefined)
+                saved(next)
+              }} />
+          )}
           {checking && <MediaCheck id={id} revision={revision} close={() => check(false)} />}
         </Modal.Dialog>
       </Modal.Container>

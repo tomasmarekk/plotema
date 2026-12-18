@@ -1,10 +1,13 @@
 //! Project media only. Build a reverse index from one authenticated paged
 //! revision. Never consult studio originals or send whole scenes to the client.
-use super::{Directory, PAGE};
+use super::{Directory, PAGE, library::summary, metadata::MetadataChange};
 use crate::{
+    Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{Project, Scene, valid_id},
+    model::{Project, Scene, check_name, valid_id},
+    parse,
+    storage::decode,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -381,6 +384,75 @@ impl Index {
 }
 
 impl Store {
+    // A usage page carries only a short excerpt. An editor needs the full
+    // description for exactly one record, even when two files share bytes.
+    pub(crate) fn script_asset(&self, payload: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct Read {
+            id: String,
+            revision: i64,
+            asset_id: String,
+        }
+        let Read {
+            id,
+            revision,
+            asset_id,
+        } = parse(payload)?;
+        valid_id(&asset_id)?;
+        let (_, _, project) = self.read_script_metadata(&id, revision)?;
+        let asset = project
+            .assets
+            .iter()
+            .flatten()
+            .find(|a| a.id == asset_id)
+            .ok_or(NotFound)?;
+        Ok(json!({"name":asset.name,"description":asset.description}))
+    }
+
+    pub(super) fn save_script_asset(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        struct Edit {
+            id: String,
+            revision: i64,
+            asset_id: String,
+            name: String,
+            description: String,
+        }
+        let Edit {
+            id,
+            revision,
+            asset_id,
+            name,
+            description,
+        } = parse(payload)?;
+        valid_id(&asset_id)?;
+        check_name(&name)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
+        let mut next = decode(&id, revision, &data)?;
+        let asset = next
+            .assets
+            .iter_mut()
+            .flatten()
+            .find(|a| a.id == asset_id)
+            .ok_or(NotFound)?;
+        asset.name = name;
+        asset.description = description;
+        let saved = self.publish_metadata_change(
+            MetadataChange {
+                head,
+                directory,
+                previous,
+                data,
+                next,
+            },
+            caller,
+            None,
+        )?;
+        Ok(summary(&saved, true))
+    }
+
     pub(crate) fn script_assets(&self, payload: Value) -> Result<Value> {
         let input: Request = crate::parse(payload)?;
         if input.query.len() > 1024

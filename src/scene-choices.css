@@ -17,7 +17,7 @@
 }
 .sw-choice {
   display: grid;
-  grid-template-columns: minmax(2ch, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(2ch, max-content) minmax(0, 1fr) auto;
   gap: 12px;
   padding-block: 8px;
 }

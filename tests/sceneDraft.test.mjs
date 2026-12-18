@@ -2,7 +2,7 @@ import { test } from "node:test"
 import { localChanges, restoreWriting } from "../src/interruptedWriting.ts"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
-import { acceptWording, companionBase, changedCompanion, ownsReference, writeAlongside } from "../src/scenePair.ts"
+import { acceptWording, adoptWording, companionBase, changedCompanion, ownsReference, writeAlongside } from "../src/scenePair.ts"
 import {
   begin,
   change,
@@ -463,4 +463,21 @@ test("following remote paragraphs preserves choice text in both directions of lo
   assert.equal(travel(withRedo, true).frame.scene.blocks[0].text, "on deck")
   latest.choices[0].label = "Stay on deck"
   assert.equal(followDraft(base, history, latest), undefined)
+})
+
+test("adopting a scene groups source changes and keeps translation-only restores out of undo", () => {
+  const base = scene()
+  const draft = structuredClone(base)
+  draft.blocks[0].text = "without turning"
+  draft.blocks[1].text = "Can you hear me?"
+  const saved = adoptWording(begin(base, base.blocks[1].id), draft)
+  assert.equal(saved.frame.active, base.blocks[1].id)
+  assert.equal(saved.past.length, 1)
+  assert.deepEqual(travel(saved, false).frame.scene, base)
+  const restored = structuredClone(draft)
+  restored.blocks[1].meta.translations.de.text = "Hallo?"
+  const next = adoptWording(saved, restored)
+  assert.equal(next.past.length, 1)
+  assert.equal(next.frame.scene, restored)
+  assert.equal(travel(travel(next, false), true).frame.scene, restored)
 })

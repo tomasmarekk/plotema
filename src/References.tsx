@@ -263,6 +263,7 @@ export function References(props: Props) {
     ? companionBase(result?.data, paged.revision, active) : undefined,
     [result?.data, paged?.revision, paged?.alongside.dirty, active, !!draft, !!companion],
   )
+  const tools = !historical && paged?.canEdit && !scene?.omitted ? paged.alongside.tools : undefined
   const editable = !!(origin || companion) && !paged?.alongside.paused
   const editOther = (field: Wording, text: string) => {
     // When the revision advances, keep the mounted field live even before
@@ -511,7 +512,11 @@ export function References(props: Props) {
                 project={project}
                 labels={data.context.labels}
                 change={props.change}
-                lineHistory={props.lineHistory}
+                lineHistory={tools ? (id) => tools.open("history", id, scene.id, origin) : props.lineHistory}
+                alternateLinks={tools && {
+                  counts: tools.counts,
+                  open: (id) => tools.open("alternates", id, scene.id, origin),
+                }}
                 readOnly={historical || (!!paged && !draft && !editable)}
                 editDraft={draft ? paged?.edit : editable ? editOther : undefined}
                 restructure={scene.omitted || historical || (paged && (!paged.canEdit || (!draft && !editable)))

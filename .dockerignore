@@ -668,6 +668,7 @@
 !src/SceneChoices.tsx
 !src/scene-choices.css
 !src/SceneFollow.tsx
+!src/SceneLineTools.tsx
 !src/SceneReservation.tsx
 !src/SceneReviews.tsx
 !src/SceneLookup.tsx

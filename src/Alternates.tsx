@@ -17,13 +17,14 @@ import {
   type AlternatePick,
 } from "./alternateModel"
 import { comparisonSheet, includesAlternate } from "./alternateReport"
-import type { Project } from "./model"
+import type { LineSource } from "./historyModel"
 import "./alternates.css"
 
 type Props = {
-  project: Project
+  project: LineSource
   lineId: string
-  apply: (revision: number, picks: AlternatePick[]) => Promise<Project>
+  scope?: { sceneId: string; position: number }
+  apply: (revision: number, picks: AlternatePick[]) => Promise<unknown>
   guard: RefObject<((finish: () => void) => boolean) | null>
   close: () => void
   refresh: () => void
@@ -33,11 +34,11 @@ type Props = {
 
 const versionOf = ({ altId, version }: Alternate): AlternatePick => ({ altId, version })
 
-export function Alternates({ project, lineId, apply, guard, close, refresh, shared, jump }: Props) {
+export function Alternates({ project, lineId, apply, guard, close, refresh, shared, jump, scope }: Props) {
   const t = useT(),
     language = useContext(Language)
   const { id, revision } = project
-  const library = useAlternateLibrary(project, lineId)
+  const library = useAlternateLibrary(project, lineId, scope?.position)
   const { all, index, filter, options, rows, line, busy, perform, error, reload } = library
   const [inspected, inspect] = useState("")
   const [picked, stage] = useState(new Map<string, Alternate>())
@@ -119,7 +120,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
         text,
         note,
         shared,
-        ...(edit.item && versionOf(edit.item)),
+        ...(edit.item ? versionOf(edit.item) : { scope }),
       })
       forget(item)
       inspect(item.altId)
@@ -269,6 +270,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
               <div className="alt-layout">
                 <LineBrowser
                   {...library}
+                  scoped={!!scope}
                   open={(target) => run(() => open(target))}
                   selected={line?.id}
                   add={() =>
@@ -288,7 +290,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
                       draft={edit?.value.text}
                       jump={() =>
                         run(() => {
-                          if (line.scene) jump(line.scene.id, line.kind === "choices" ? "" : line.id)
+                          if (line.scene) jump(line.scene.id, !scope && line.kind === "choices" ? "" : line.id)
                         })
                       }
                     />

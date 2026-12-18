@@ -5,18 +5,17 @@ import { keys } from "./shortcuts"
 import { useT } from "./i18n"
 import "./alternate-links.css"
 
-export const AlternateContext = createContext<
-  | {
-      open: (id: string) => void
-      counts: ReadonlyMap<string, number>
-    }
-  | undefined
->(undefined)
+export type AlternateLinks = {
+  open: (id: string) => void
+  counts: ReadonlyMap<string, number>
+}
+export const AlternateContext = createContext<AlternateLinks | undefined>(undefined)
 
 // Keep the manuscript's existing menus. A sparse count lookup and an
 // attribute on the ordinal are enough even for long, unpaginated scenes.
-export function useAlternateLinks(live = true) {
-  const links = useContext(AlternateContext)
+export function useAlternateLinks(live = true, provided?: AlternateLinks) {
+  const context = useContext(AlternateContext)
+  const links = provided ?? context
   const t = useT()
   if (!live || !links) return
   return {

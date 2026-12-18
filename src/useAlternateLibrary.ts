@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { call } from "./api"
 import { useT } from "./i18n"
-import type { Project } from "./model"
+import type { LineSource } from "./historyModel"
 import {
   filterLines,
   lineIndex,
@@ -12,7 +12,7 @@ import {
   type FetchPage,
 } from "./alternateModel"
 
-export function useAlternateLibrary(project: Project, initial: string) {
+export function useAlternateLibrary(project: LineSource, initial: string, position?: number) {
   const t = useT()
   const { id, revision } = project
   const [index, setIndex] = useState<AlternateIndex>()
@@ -25,7 +25,7 @@ export function useAlternateLibrary(project: Project, initial: string) {
   const [busy, wait] = useState(false)
   const serial = useRef(0)
   const locked = useRef(false)
-  const all = useMemo(() => lineIndex(project, index?.lines ?? [], t), [project, index])
+  const all = useMemo(() => lineIndex(project, index?.lines ?? [], t, position), [project, index, position, t])
   const line = all.get(focus) ?? all.get(initial) ?? all.values().next().value
   const anchor = line?.id ?? ""
   const fetchPage = useCallback<FetchPage>((options) => call("alternatePage", { id, ...options }), [id])

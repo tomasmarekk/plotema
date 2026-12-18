@@ -39,7 +39,8 @@ import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
 import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
-import { SceneChoices } from "./SceneChoices"
+import { SceneChoices, SceneLineMenu } from "./SceneChoices"
+import { useAlternateCounts } from "./useAlternateCounts"
 import { SceneUpdates } from "./SceneUpdates"
 import { WriteTogether, type WritingTarget } from "./WriteTogether"
 import {
@@ -79,6 +80,9 @@ import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import {
   acceptWording,
+  adoptWording,
+  type LineRequest,
+  type LineTool,
   changedCompanion,
   ownsReference,
   writeAlongside,
@@ -95,6 +99,7 @@ const ReferencePicker = lazy(() => import("./ScriptReferences").then((m) => ({ d
 const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ScriptReferencePane })))
 
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
+const SceneLineTools = lazy(() => import("./SceneLineTools"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
@@ -240,7 +245,10 @@ function SceneEditor({
   const [uncertain, unconfirmed] = useState<SentScene | undefined>(rejoined?.uncertain)
   const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
-  const [confirm, ask] = useState<"cut" | "exit">()
+  const [confirm, ask] = useState<"cut" | "exit" | "line">()
+  const [lineTool, inspectLine] = useState<LineRequest>()
+  const [choiceJump, jumpChoice] = useState<{ id: string }>()
+  const alternates = useAlternateCounts(id)
   const [placements, showPlacements] = useState<CutImpact>()
   const [issue, fail] = useState<unknown>()
   const [remote, compare] = useState<Content | undefined>(
@@ -318,7 +326,7 @@ function SceneEditor({
   }, [blocks, base, companion, otherEdited])
   const impact = useMemo(() => draftImpact(base.scene, blocks, scene.choices), [base, blocks, scene.choices])
   const locked =
-    closing || !!confirm || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
+    closing || !!confirm || !!lineTool || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
   useEffect(() => {
@@ -328,7 +336,7 @@ function SceneEditor({
       .then((impact) => { if (live) showPlacements(impact) })
       .catch((error) => {
         if (!live) return
-        ask(undefined)
+        cancelPrompt()
         reportSceneError(error)
       })
     return () => { live = false }
@@ -602,6 +610,7 @@ function SceneEditor({
   // Keep the handler identity stable. Typing should only update the line
   // that changed, even when the scene contains hundreds of other textareas.
   const handlers = {
+    tools: openLine,
     field(k: "title" | "synopsis" | "notes", value: string) {
       edit({ ...scene, [k]: value }, active, k)
     },
@@ -786,6 +795,7 @@ function SceneEditor({
       })
       accept(sent, receipt)
     } catch (error) {
+      inspectLine(undefined)
       const code = (error as Failure)?.code
       if (!desktop && (error instanceof Error || !code || code === "storage")) {
         await resolveSave(sent)
@@ -806,6 +816,54 @@ function SceneEditor({
     } finally {
       wait(false)
     }
+  }
+  function openLine(kind: LineTool, lineId: string, owner = sceneId, origin?: PositionedScene) {
+    if (locked || saving || uncertain || notice?.held || scene.omitted) return
+    const source = companion?.base.scene.id === owner ? companion.base : origin
+    const index = owner === sceneId ? position : source?.revision === revision ? source.position : undefined
+    if (index === undefined) return
+    inspectLine({ kind, lineId, sceneId: owner, position: index })
+    if (dirty) ask("line")
+  }
+  function cancelPrompt() {
+    ask(undefined)
+    inspectLine(undefined)
+  }
+  function lineSaved(origin: PositionedScene, receipt: PositionedScene & SavedParagraph) {
+    if (receipt.id !== id || receipt.scene.id !== origin.scene.id || receipt.position !== origin.position ||
+      origin.revision !== revision || receipt.revision !== revision + 1) {
+      reload(true)
+      throw { code: "conflict" }
+    }
+    const version = { revision: receipt.revision, updatedAt: receipt.updatedAt }
+    const main = receipt.scene.id === sceneId
+    const primary = main ? receipt : { ...base, id, position, ...version }
+    if (main) {
+      write((h) => adoptWording(h, receipt.scene))
+      setCompanion((c) => c && { ...c, base: { ...c.base, ...version } })
+    } else {
+      const current = companion?.base.scene.id === origin.scene.id ? companion : openCompanion(origin)
+      if (current !== companion) retain(rememberOther)
+      setCompanion({ ...current, base: receipt, history: adoptWording(current.history, receipt.scene) })
+    }
+    retain((prior) => prior?.revision === revision ? { ...prior, revision: receipt.revision } : undefined)
+    setBase(primary)
+    acknowledge(primary)
+    fail(undefined)
+    notify(undefined)
+    reload(false)
+  }
+  function jumpToLine(target: Scene, lineId: string) {
+    inspectLine(undefined)
+    if (target.id === sceneId) {
+      if (scene.choices.some((c) => c.id === lineId)) jumpChoice({ id: lineId })
+      else go(lineId)
+      return
+    }
+    const choice = target.choices.some((c) => c.id === lineId)
+    references?.set((s) => openReference(s, {
+      kind: choice ? "choice" : "block", targetId: lineId, title: target.title,
+    }))
   }
   function editReference(field: Wording, text: string) {
     if (typeof field === "string") {
@@ -959,7 +1017,8 @@ function SceneEditor({
       together
     )
       return
-    if (confirm) ask(undefined)
+    if (confirm) cancelPrompt()
+    else if (lineTool) return
     else if (pairConflict) reconcilePair(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -973,6 +1032,10 @@ function SceneEditor({
     const key = e.key.toLowerCase()
     if (references && !e.shiftKey && (key === "\\" || e.code === "Backslash")) {
       if (!e.repeat) toggleReferences()
+    } else if (e.shiftKey && key === "l") {
+      const row = (e.target as Element).closest<HTMLElement>(".sw-center [data-alt-id]")
+      if (!row?.dataset.altId) return
+      if (!e.repeat) openLine("alternates", row.dataset.altId)
     } else if (key === "s") {
       if (!e.repeat) void submit()
     } else if (key === "z" || key === "y") undo(key === "y" || e.shiftKey)
@@ -1225,6 +1288,7 @@ function SceneEditor({
                             block={b}
                             index={i}
                             selected={active === b.id}
+                            count={alternates.counts.get(b.id)}
                             actions={actions}
                             ready={!!cast}
                             person={cast?.get(b.speaker)}
@@ -1241,6 +1305,7 @@ function SceneEditor({
                     </div>
                     {!!scene.choices.length && (
                       <SceneChoices key={scene.id}
+                        tools={openLine} counts={alternates.counts} jumpTo={choiceJump}
                         id={id} revision={revision} position={position} scene={scene} base={base.scene}
                         change={(targetId, text) => editReference({ kind: "choice", targetId }, text)}
                         open={references && ((target) => references.set((s) => openReference(s, {
@@ -1302,6 +1367,7 @@ function SceneEditor({
                     references={references} account={account} id={id} revision={revision}
                     draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
                     alongside={{
+                      tools: { counts: alternates.counts, open: openLine },
                       draft: alongside, dirty: otherEdited || saving || !!uncertain,
                       original: (id) => id === sceneId ? base.scene : id === alongside?.id ? companion?.base.scene : undefined,
                       paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther, restructure,
@@ -1515,7 +1581,7 @@ function SceneEditor({
               isDismissable={false}
               isKeyboardDismissDisabled={closing}
               onOpenChange={(open) => {
-                if (!open) ask(undefined)
+                if (!open) cancelPrompt()
               }}
             >
               <Modal.Container
@@ -1536,6 +1602,7 @@ function SceneEditor({
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
                         <>
+                          {confirm === "line" && <strong>{t(lineTool?.kind === "history" ? "revLine" : "altTitle")}</strong>}
                           {edited && <p>{scene.title}</p>}
                           {otherEdited && <p>{alongside?.title}</p>}
                         </>
@@ -1543,13 +1610,14 @@ function SceneEditor({
                     )}
                   </Modal.Body>
                   <Modal.Footer className="flex-wrap">
-                    <Button isDisabled={closing} variant="secondary" onPress={() => ask(undefined)}>
+                    <Button isDisabled={closing} variant="secondary" onPress={cancelPrompt}>
                       {t("wcKeep")}
                     </Button>
                     <Button
-                      variant="danger-soft"
-                      isDisabled={closing || (confirm === "cut" && !placements)}
-                      onPress={() => (confirm === "exit" ? void exit() : void submit(true))}
+                      variant={confirm === "line" ? "primary" : "danger-soft"}
+                      isDisabled={closing || (confirm === "cut" && !placements) ||
+                        (confirm === "line" && !scene.title.trim())}
+                      onPress={() => (confirm === "exit" ? void exit() : void submit(confirm === "cut"))}
                     >
                       {t(confirm === "exit" ? "recDrop" : "accessSave")}
                     </Button>
@@ -1563,6 +1631,15 @@ function SceneEditor({
                 </Modal.Dialog>
               </Modal.Container>
             </Modal.Backdrop>
+          )}
+          {lineTool && !dirty && !saving && !confirm && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <SceneLineTools
+                id={id} revision={revision} request={lineTool} shared={!desktop && !account}
+                close={() => inspectLine(undefined)} refresh={alternates.refresh}
+                saved={lineSaved} jump={jumpToLine}
+              />
+            </Suspense>
           )}
           {together && (
             <WriteTogether
@@ -1679,6 +1756,7 @@ const Details = memo(function Details({
 })
 
 type Actions = {
+  tools: (kind: LineTool, lineId: string) => void
   field: (k: "title" | "synopsis" | "notes", value: string) => void
   key: (e: KeyboardEvent<HTMLTextAreaElement>, index: number) => void
   select: (index: number) => void
@@ -1689,6 +1767,7 @@ const Paragraph = memo(function Paragraph({
   block: b,
   index,
   selected,
+  count,
   actions,
   person,
   fallback,
@@ -1697,6 +1776,7 @@ const Paragraph = memo(function Paragraph({
   block: Block
   index: number
   selected: boolean
+  count?: number
   actions: { current: Actions }
   person?: Character
   fallback?: string
@@ -1705,8 +1785,8 @@ const Paragraph = memo(function Paragraph({
   const t = useT()
   const cue = useRef<HTMLButtonElement>(null)
   return (
-    <div className={"paragraph " + b.kind} data-selected={selected}>
-      <span className="sw-index" aria-hidden="true">
+    <div className={"paragraph " + b.kind} data-selected={selected} data-alt-id={b.id}>
+      <span className="sw-index" aria-hidden="true" data-alt-count={count}>
         {index + 1}
       </span>
       {b.kind === "dialogue" && (
@@ -1735,6 +1815,12 @@ const Paragraph = memo(function Paragraph({
         change={(text) => actions.current.text(index, text)}
         keys={(e) => actions.current.key(e, index)}
       />
+      {selected && (
+        <SceneLineMenu
+          label={t(b.kind) + " " + (index + 1)}
+          open={(kind) => actions.current.tools(kind, b.id)}
+        />
+      )}
     </div>
   )
 })

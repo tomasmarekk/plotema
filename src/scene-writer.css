@@ -615,3 +615,32 @@
 .sw-pair svg {
   flex: none;
 }
+
+.sw-center button.sw-line-actions {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--secondary-text);
+}
+.sw-center .paragraph > button.sw-line-actions {
+  position: absolute;
+  top: 4px;
+  left: calc(100% + 14px);
+}
+.sw-center :is(.sw-index, .sw-choice-number)[data-alt-count] {
+  color: var(--accent-line);
+  font-weight: 600;
+}
+.sw-center :is(.sw-index, .sw-choice-number)[data-alt-count]::after {
+  content: "•";
+  margin-left: 2px;
+}
+@container writer (max-width: 740px) {
+  .sw-center .manuscript {
+    padding-right: 40px;
+  }
+  .sw-center .paragraph > button.sw-line-actions {
+    left: calc(100% + 10px);
+  }
+}

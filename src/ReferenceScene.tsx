@@ -24,7 +24,7 @@ import type { Target } from "./navigation"
 import { editReference, referenceSceneNames, type LineEdit, type ReferenceLabel, type Wording } from "./referenceSceneModel"
 import { useReferenceLines, type ParagraphTools } from "./ReferenceLines"
 import { Menu, StatusIcon, WritingArea } from "./ui"
-import { useAlternateLinks } from "./AlternateLinks"
+import { useAlternateLinks, type AlternateLinks } from "./AlternateLinks"
 import { Windowed } from "./Windowed"
 import { choiceReviews } from "./sceneDraft"
 import "./reference-scene.css"
@@ -40,6 +40,7 @@ type Props = {
   restructure?: (edit: LineEdit) => void
   editDraft?: (field: Wording, text: string) => void
   change?: (next: Project, key?: string) => void
+  alternateLinks?: AlternateLinks
   lineHistory?: (id: string) => void
   readOnly: boolean
   open: (target: Target) => void
@@ -150,6 +151,7 @@ export function ReferenceScene({
   project,
   change,
   lineHistory,
+  alternateLinks,
   editDraft,
   restructure,
   cast,
@@ -159,7 +161,7 @@ export function ReferenceScene({
 }: Props) {
   const t = useT()
   const prefix = useId()
-  const alternates = useAlternateLinks(!readOnly && !!project)
+  const alternates = useAlternateLinks(!readOnly && !!(project || alternateLinks), alternateLinks)
   const root = useRef<HTMLDivElement>(null)
   const source = readOnly || !project ? labels : project
   const names = useMemo(() => referenceSceneNames(source), [source])
@@ -238,7 +240,15 @@ export function ReferenceScene({
   const place = locationId && (names.locations.get(locationId) ?? t("location"))
   const details = !!(synopsis || notes || !readOnly)
   return (
-    <div className="rsheet" ref={root}>
+    <div className="rsheet" ref={root} onKeyDownCapture={(e) => {
+      if (!alternateLinks || !alternates || e.nativeEvent.isComposing || e.altKey ||
+        !(e.ctrlKey || e.metaKey) || !e.shiftKey || e.key.toLowerCase() !== "l") return
+      const id = (e.target as Element).closest<HTMLElement>("[data-alt-id]")?.dataset.altId
+      if (!id) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) alternateLinks.open(id)
+    }}>
       <div className="rsheet-paper" data-long={Math.max(blocks.length, choices.length) >= 1000}>
         <div className="rsheet-meta">
           {current.productionNumber && <strong>#{current.productionNumber}</strong>}

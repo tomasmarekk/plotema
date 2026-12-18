@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { ArrowUpRight, GitFork, Languages, RefreshCw } from "lucide-react"
+import { ArrowUpRight, Ellipsis, GitFork, History, Languages, Layers2, RefreshCw } from "lucide-react"
 import { call } from "./api"
 import { useT } from "./i18n"
 import { number, type Scene } from "./model"
+import type { LineTool } from "./scenePair"
 import { choiceReviews } from "./sceneDraft"
-import { WritingArea } from "./ui"
+import { Menu, WritingArea } from "./ui"
 import { Windowed } from "./Windowed"
 import "./scene-choices.css"
 
@@ -16,13 +17,33 @@ type Props = {
   position: number
   scene: Scene
   base: Scene
+  counts: ReadonlyMap<string, number>
+  tools: (kind: LineTool, lineId: string) => void
+  jumpTo?: { id: string }
   change: (choiceId: string, label: string) => void
   open?: (target: Destination) => void
 }
 
+export function SceneLineMenu({ label, open }: { label: string; open: (kind: LineTool) => void }) {
+  const t = useT()
+  return (
+    <Menu
+      style="tool sw-line-actions"
+      label={t("refLineTools") + " · " + label}
+      items={[
+        { id: "alternates", label: t("altTitle"), icon: <Layers2 /> },
+        { id: "history", label: t("revLine"), icon: <History /> },
+      ]}
+      select={(action) => open(action === "history" ? "history" : "alternates")}
+    >
+      <Ellipsis />
+    </Menu>
+  )
+}
+
 const size = 16
 
-export function SceneChoices({ id, revision, position, scene, base, change, open }: Props) {
+export function SceneChoices({ id, revision, position, scene, base, change, open, tools, counts, jumpTo }: Props) {
   const t = useT()
   const [offset, select] = useState(0)
   const [retry, refresh] = useState(0)
@@ -32,6 +53,27 @@ export function SceneChoices({ id, revision, position, scene, base, change, open
   const start = Math.min(offset, Math.floor((choices.length - 1) / size) * size)
   const key = [revision, position, sceneId, start, retry].join("/")
   const ready = response?.key === key ? response : undefined
+
+  useLayoutEffect(() => {
+    if (!jumpTo) return
+    const index = choices.findIndex((c) => c.id === jumpTo.id)
+    if (index < 0) return
+    select(Math.floor(index / size) * size)
+    // Wait for both the destination page and the dialog's focus restoration.
+    const events = new AbortController()
+    const cancel = () => events.abort()
+    const options = { capture: true, signal: events.signal }
+    window.addEventListener("pointerdown", cancel, options)
+    window.addEventListener("keydown", cancel, options)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (events.signal.aborted) return
+      events.abort()
+      const field = document.getElementById("scene-choice-" + jumpTo.id)
+      field?.focus()
+      field?.scrollIntoView({ block: "nearest" })
+    }))
+    return cancel
+  }, [jumpTo])
 
   // Keep the text editable during the read. Never attach a late
   // destination to a different page, scene or revision.
@@ -65,8 +107,8 @@ export function SceneChoices({ id, revision, position, scene, base, change, open
           const target = ready?.targets?.[i - start]
           const review = choiceReviews(choice, base.choices[i])
           return (
-            <div className="sw-choice" key={choice.id} data-choice-id={choice.id}>
-              <span className="sw-choice-number">{number(i)}</span>
+            <div className="sw-choice" key={choice.id} data-choice-id={choice.id} data-alt-id={choice.id}>
+              <span className="sw-choice-number" data-alt-count={counts.get(choice.id)}>{number(i)}</span>
               <div>
                 <WritingArea
                   id={"scene-choice-" + choice.id}
@@ -87,6 +129,7 @@ export function SceneChoices({ id, revision, position, scene, base, change, open
                   {review > 0 && <span><Languages size={14} /> {t("rtReview")} · {review}</span>}
                 </div>
               </div>
+              <SceneLineMenu label={t("choiceLabel") + " " + (i + 1)} open={(kind) => tools(kind, choice.id)} />
             </div>
           )
         }}

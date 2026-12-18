@@ -9,7 +9,13 @@ import { reword } from "./emphasis.ts"
 export type PositionedScene = SceneContent & { position: number }
 export type Companion = { base: PositionedScene; history: History; sources?: ParagraphSources; place?: ScriptPlace }
 export type MainView = (tab: ReferenceTab, swap: boolean, scene?: Scene, origin?: PositionedScene) => void
+export type LineTool = "history" | "alternates"
+export type LineRequest = { kind: LineTool; lineId: string; sceneId: string; position: number }
 export type Alongside = {
+  tools?: {
+    counts: ReadonlyMap<string, number>
+    open: (kind: LineTool, lineId: string, sceneId: string, origin?: PositionedScene) => void
+  }
   draft?: Scene
   original: (sceneId: string) => Scene | undefined
   dirty: boolean
@@ -79,4 +85,13 @@ export function acceptWording(history: History, sent: Scene, saved: Scene): Hist
 
 export function changedCompanion(other?: Companion) {
   return !!other && !sameDraft(other.base.scene, other.history.frame.scene)
+}
+
+// A wording transaction can affect several paragraphs and choices at once.
+// Translation-only restores refresh the scene without adding an empty undo.
+export function adoptWording(history: History, scene: Scene): History {
+  const frame = { ...history.frame, scene }
+  return sameDraft(history.frame.scene, scene)
+    ? { ...history, frame, group: undefined }
+    : change(history, frame)
 }

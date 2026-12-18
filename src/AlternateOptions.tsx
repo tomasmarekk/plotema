@@ -116,6 +116,7 @@ export function AddLine({
 }
 const filters: AltFilter[] = ["all", "altPreferred", "altMine", "altTeam", "altMissing"]
 export function LineBrowser({
+  scoped,
   query,
   search,
   filter,
@@ -128,6 +129,7 @@ export function LineBrowser({
 }: {
   query: string
   search: (s: string) => void
+  scoped: boolean
   filter: AltFilter
   narrow: (f: AltFilter) => void
   rows: Line[]
@@ -145,7 +147,7 @@ export function LineBrowser({
         </TextField>
         <div className="alt-filter">
           <Menu
-            items={filters.map((id) => ({ id, label: t(id) }))}
+            items={filters.filter((id) => !scoped || id !== "altMissing").map((id) => ({ id, label: t(id) }))}
             label={t("filter")}
             select={(s) => {
               if (!busy) narrow(s as AltFilter)

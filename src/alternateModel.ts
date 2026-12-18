@@ -1,4 +1,5 @@
-import type { Emphasis, Kind, Project, Scene } from "./model"
+import type { Emphasis, Kind, Scene } from "./model"
+import type { LineSource } from "./historyModel"
 import type { Revision } from "./historyModel"
 import type { Key, Translate } from "./i18n"
 import { reword } from "./emphasis.ts"
@@ -62,7 +63,7 @@ export function lineNumber(row: Line) {
     : ""
 }
 
-export function lineIndex(project: Project, summaries: AlternateSummary[], t: Translate) {
+export function lineIndex(project: LineSource, summaries: AlternateSummary[], t: Translate, position?: number) {
   const names = new Map(project.characters.map((c) => [c.id, c.name]))
   const counts = new Map<string, AlternateSummary>()
   for (const s of summaries) {
@@ -81,7 +82,8 @@ export function lineIndex(project: Project, summaries: AlternateSummary[], t: Tr
     )
   }
   const lines = new Map<string, Line>()
-  for (const [sceneIndex, scene] of project.scenes.entries()) {
+  for (const [index, scene] of project.scenes.entries()) {
+    const sceneIndex = position ?? index
     for (const [position, b] of scene.blocks.entries())
       lines.set(b.id, {
         id: b.id,
@@ -106,6 +108,8 @@ export function lineIndex(project: Project, summaries: AlternateSummary[], t: Tr
         summary: counts.get(c.id),
       })
   }
+  // In a single-scene view, a proposal outside this window is not a deleted line.
+  if (position !== undefined) return lines
   for (const s of counts.values()) {
     if (!lines.has(s.lineId))
       lines.set(s.lineId, {

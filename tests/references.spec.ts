@@ -1523,3 +1523,172 @@ test("a tall choice keeps the moving end of a selection in view across repeated 
     }
   }
 })
+
+test("paged alternates in the second scene apply a recorded line and a choice in one revision", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const scene = seed.scenes[4]
+  const line = scene.blocks[0]
+  line.meta = { voice: "recorded", translations: { it: { status: "final", text: "Lei chiama." } } }
+  scene.choices[0].translations = { fr: { status: "final", text: "Rester." } }
+  const { id } = await enter(page, seed)
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const original = refLine(page, 0)
+  await original.focus()
+  await side(page).locator(".rsheet-line .rsheet-tools").first().click()
+  await page.getByRole("menuitem", { name: "Line alternates", exact: true }).click()
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  const choose = async (text: string) => {
+    await button(shelf, "New alternate").click()
+    await shelf.getByRole("textbox", { name: "Alternate wording" }).fill(text)
+    await button(shelf, "Save alternate").click()
+    await button(shelf.locator(".alt-options article").filter({ hasText: text }), "Choose for review").click()
+  }
+  await expect(shelf.locator(".alt-line[aria-pressed=true]")).toContainText(line.text)
+  await choose("The beam is pointing inland.")
+  await button(shelf, "Add a line").click()
+  const picker = page.getByRole("dialog", { name: "Add a line" })
+  await picker.getByRole("textbox").fill(scene.choices[0].id)
+  await picker.locator(".alt-line").filter({ hasText: scene.choices[0].label }).click()
+  await choose("Send a flare.")
+  await button(shelf, "Review changes · 2").click()
+  await expect(shelf.locator(".alt-review article").first()).toContainText("Recorded → Pickup")
+  await expect(shelf.locator(".alt-review article").last()).toContainText("fr → In review")
+  await button(shelf, "Apply to script · 2").click()
+  await expect(shelf).toHaveCount(0)
+  await expect(original).toHaveValue("The beam is pointing inland.")
+  const label = side(page).locator(".rsheet-choice textarea").first()
+  await expect(label).toHaveValue("Send a flare.")
+  const read = async (revision: number) => (await invoke<{ scene: Project["scenes"][number] }>(
+    page, "scriptScene", { id, sceneId: scene.id, position: 4, revision },
+  )).scene
+  const saved = await read(3)
+  expect(saved.blocks[0].meta?.voice).toBe("pickup")
+  expect(saved.choices[0].translations?.fr.status).toBe("review")
+  await label.press("Control+z")
+  await expect(label).toHaveValue(scene.choices[0].label)
+  await expect(original).toHaveValue(line.text)
+  await label.press("Control+y")
+  await expect(label).toHaveValue("Send a flare.")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await original.press("Control+Shift+L")
+  await expect(shelf.locator(".alt-options article").filter({ hasText: line.text })).toBeVisible()
+  await button(shelf, "Close").click()
+  await button(writer, "Read script").click()
+  await button(page, "Edit scene").click()
+  await expect(original).toHaveValue("The beam is pointing inland.")
+})
+
+test("paged line history saves both drafts only on confirmation and restores either pane in place", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await enter(page, example())
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const main = writer.locator("#scene-write-" + project.scenes[0].blocks[2].id)
+  const other = side(page).locator(".rsheet-choice textarea").first()
+  const original = project.scenes[4].choices[0].label
+  const prompt = page.getByRole("dialog", { name: "Unsaved changes" })
+  const history = page.getByRole("dialog", { name: "Line history", exact: true })
+  const calls: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) calls.push(r.postDataJSON().action)
+  })
+  const openHistory = async () => {
+    await side(page).locator(".rsheet-choice .rsheet-tools").first().click()
+    await page.getByRole("menuitem", { name: "Line history", exact: true }).click()
+  }
+  await main.fill("Is anybody listening?")
+  await other.fill("Return while the tide is low.")
+  await openHistory()
+  await expect(prompt).toContainText(project.scenes[0].title)
+  await expect(prompt).toContainText(project.scenes[4].title)
+  await button(prompt, "Keep editing").click()
+  await expect(main).toHaveValue("Is anybody listening?")
+  await expect(other).toHaveValue("Return while the tide is low.")
+  expect(calls).not.toContain("saveScriptScene")
+  await openHistory()
+  await button(prompt, "Save changes").click()
+  await expect(history.locator(".rev-texts")).toContainText(original)
+  await button(history, "Restore wording").click()
+  await expect(history).toHaveCount(0)
+  await expect(other).toHaveValue(original)
+  await expect(main).toHaveValue("Is anybody listening?")
+  await main.focus()
+  const options = writer.locator(".paragraph[data-selected=true] .sw-line-actions")
+  await page.setViewportSize({ width: 390, height: 820 })
+  await expect.poll(() => options.evaluate((node) => {
+    const pane = node.closest(".page-scroll")!
+    const rect = node.getBoundingClientRect()
+    return pane.scrollWidth === pane.clientWidth && rect.right <= pane.getBoundingClientRect().right
+  })).toBe(true)
+  await page.setViewportSize({ width: 1480, height: 940 })
+  await options.click()
+  await page.getByRole("menuitem", { name: "Line history", exact: true }).click()
+  await expect(history.locator(".rev-texts")).toContainText(project.scenes[0].blocks[2].text)
+  await button(history, "Restore wording").click()
+  await expect(main).toHaveValue(project.scenes[0].blocks[2].text)
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await other.press("Control+z")
+  await expect(other).toHaveValue("Return while the tide is low.")
+  await main.press("Control+z")
+  await expect(main).toHaveValue("Is anybody listening?")
+  await main.press("Control+y")
+  await other.press("Control+y")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect(calls.filter((a) => a === "saveScriptScene")).toHaveLength(1)
+  expect(calls.filter((a) => a === "restoreScriptText")).toHaveLength(2)
+  expect(calls).not.toContain("get")
+  expect(calls).not.toContain("openProject")
+  await button(writer, "Read script").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 5")
+})
+
+test("paged alternates keep existing proposals in their own scene and jump to a later page of choices", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const primary = seed.scenes[0]
+  for (let i = 2; i < 33; i++) primary.choices.push({
+    id: "route" + i, label: "Route " + i, target: seed.scenes[1].id, condition: "", effect: "",
+  })
+  const { id } = await enter(page, seed)
+  const phrase = "A quiet signal."
+  for (const [lineId, text] of [
+    [primary.blocks[0].id, phrase],
+    [primary.choices[32].id, "Deliver the message."],
+    [seed.scenes[4].blocks[0].id, "In the other scene."],
+  ]) await invoke(page, "alternateSave", { id, revision: 1, lineId, text, note: "", shared: false })
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const first = writer.locator("#scene-write-" + primary.blocks[0].id)
+  await expect(writer.locator(".sw-index").first()).toHaveAttribute("data-alt-count", "1")
+  await first.press("Control+Shift+L")
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  await expect(shelf.locator(".alt-options article")).toContainText(phrase)
+  await expect(shelf.locator(".alt-line")).toHaveCount(2)
+  await shelf.locator(".alt-line").filter({ hasText: "Route 32" }).click()
+  await button(shelf, "Open in script").click()
+  const label = writer.locator("#scene-choice-route32")
+  await expect(label).toBeFocused()
+  await writer.locator(".sw-choice .sw-line-actions").click()
+  await page.getByRole("menuitem", { name: "Line alternates", exact: true }).click()
+  await expect(shelf.locator(".alt-options article")).toContainText("Deliver the message.")
+  await button(shelf, "Choose for review").click()
+  await button(shelf, "Review changes · 1").click()
+  await button(shelf, "Apply to script · 1").click()
+  await expect(label).toHaveValue("Deliver the message.")
+  await expect(first).toHaveValue(primary.blocks[0].text)
+  await expect(writer.locator(".sw-choice-number")).toHaveAttribute("data-alt-count", "2")
+  await label.press("Control+z")
+  await expect(label).toHaveValue("Route 32")
+  await label.press("Control+y")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+})

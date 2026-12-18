@@ -298,3 +298,17 @@ test("repeated and backward cursors are rejected before exposing the out-of-orde
     assert.equal(calls, 2)
   }
 })
+
+test("a paged scene keeps its ordinal and excludes proposals outside its scope", () => {
+  const { characters, scenes } = project()
+  const counts = [summary("echo"), summary("call"), summary("stay", { kind: "choices" })]
+  const last = lineIndex({ characters, scenes: [scenes[1]] }, counts, t, 12520)
+  assert.deepEqual([...last.keys()], ["echo"])
+  assert.equal(last.get("echo").sceneIndex, 12520)
+  assert.equal(last.get("echo").summary.lineId, "echo")
+  const first = lineIndex({ characters, scenes: [scenes[0]] }, counts, t, 0)
+  assert.equal(first.has("echo"), false)
+  assert.equal(first.get("call").cue, "Zoë")
+  assert.equal(first.get("stay").sceneIndex, 0)
+  assert.equal(first.get("stay").summary.kind, "choices")
+})

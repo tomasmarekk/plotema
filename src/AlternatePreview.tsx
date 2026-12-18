@@ -8,13 +8,13 @@ import { Wording } from "./MergeComparison"
 import { Emphasized } from "./Emphasized"
 import { RestoreImpact } from "./LineChange"
 import { byline } from "./historyModel"
-import type { Project } from "./model"
+import type { LineSource } from "./historyModel"
 import { lineNumber, applyProblem, alternateEmphasis, type Line, type Alternate } from "./alternateModel"
 import "./merge.css"
 import "./history.css"
 
 type Pair = { line: Line; alt: Alternate }
-type View = { project: Project; line: Line; alt?: Alternate; draft?: string }
+type View = { project: LineSource; line: Line; alt?: Alternate; draft?: string }
 
 function Comparison({ project, line, alt, draft, scene = false }: View & { scene?: boolean }) {
   const t = useT()
@@ -170,7 +170,7 @@ export function AlternateReview({
   apply,
   busy,
 }: {
-  project: Project
+  project: LineSource
   pairs: Pair[]
   remove: (alt: Alternate) => void
   back: () => void

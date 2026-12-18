@@ -4162,3 +4162,196 @@ fn final_translations_require_matching_tokens_and_printf_argument_order() {
     batch["changes"][0]["text"] = json!("Bonjour {name} — %s × %d");
     db.call("saveScriptTranslations", batch).unwrap();
 }
+
+fn regular_story() -> Value {
+    let rows = story();
+    let mut project = rows[0]["project"].clone();
+    project["scenes"] = json!(rows[1..]);
+    project
+}
+
+#[test]
+fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
+    let tmp = tempdir().unwrap();
+    let path = tmp.path().join("project.db");
+    let mut store = Store::open(&path).unwrap();
+    store.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Writer", Role::Editor),
+        ("Reader", Role::Reviewer),
+        ("Other", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run =
+        |i, action: &str, payload| store.managed_call(&accounts[i], &accounts, action, payload);
+    let saved = run(0, "save", json!({"project":regular_story()})).unwrap();
+    let id = json!({"id":"harbor"});
+    let first = json!({"id":"harbor","revision":1});
+    let acl = run(0, "projectAccess", id.clone()).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"harbor","owner":"Admin","version":acl["version"],"members":[
+        {"username":"Reader","access":"reviewer"},{"username":"Writer","access":"editor"}]}),
+    )
+    .unwrap();
+    let rights = run(0, "projectAccess", id.clone()).unwrap();
+    let mut note = comment();
+    note["anchor"].as_object_mut().unwrap().remove("position");
+    run(2, "reviewCreate", note).unwrap();
+    run(
+        0,
+        "checkpointCreate",
+        json!({"id":"harbor","revision":1,"name":"Table read","note":"First cut","color":"mint"}),
+    )
+    .unwrap();
+    run(0,"assignScenes",json!({"id":"harbor","revision":1,"edit":{"scenes":[{"id":"pier","version":0}],"writer":"@Writer","brief":"Check tides"}})).unwrap();
+    let brief = |revision: i64| json!({"id":"harbor","revision":revision,"sceneId":"pier"});
+    let job = run(1, "sceneBrief", brief(1)).unwrap();
+    assert_eq!(job["assignment"]["brief"], "Check tides");
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"harbor","sceneId":"pier","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    for who in [2, 3] {
+        assert!(matches!(
+            run(who, "expandScript", first.clone()),
+            Err(Error::Forbidden)
+        ));
+    }
+    let mut draft = saved.clone();
+    draft["scenes"][0]["blocks"][0]["text"] = json!("Keep watch.");
+    let update = json!({"id":"harbor","revision":1,"project":draft});
+    assert_eq!(
+        run(0, "expandScript", update.clone()).unwrap_err().code(),
+        "sceneReserved"
+    );
+    assert_eq!(run(1, "get", id.clone()).unwrap(), saved);
+    let result = run(1, "expandScript", update.clone()).unwrap();
+    assert_eq!(result["id"], "harbor");
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["paged"], true);
+    assert!(matches!(
+        run(1, "expandScript", update),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        run(1, "save", json!({"project":saved})),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(run(0, "projectAccess", id.clone()).unwrap(), rights);
+    assert_eq!(run(1, "get", first).unwrap(), saved);
+    assert_eq!(run(1, "sceneBrief", brief(2)).unwrap(), job);
+    let thread = run(2, "reviewList", json!({"id":"harbor","sceneId":"pier"})).unwrap();
+    assert_eq!(thread["threads"][0]["events"][0]["authorId"], "Reader");
+    let mut line = edit();
+    line["revision"] = json!(2);
+    line["text"] = json!("Listen for the bell.");
+    assert_eq!(
+        run(0, "saveParagraph", line.clone()).unwrap_err().code(),
+        "sceneReserved"
+    );
+    run(1, "saveParagraph", line).unwrap();
+    let info = run(
+        1,
+        "scriptCopyInfo",
+        json!({"id":"harbor","revision":3,"sameProject":true}),
+    )
+    .unwrap();
+    let third = json!({"id":"harbor","revision":3});
+    for who in [2, 3] {
+        assert!(matches!(
+            run(who, "compactScript", third.clone()),
+            Err(Error::Forbidden)
+        ));
+    }
+    let result = run(1, "compactScript", third).unwrap();
+    assert_eq!(result["revision"], 4);
+    let full = run(1, "get", id.clone()).unwrap();
+    assert_eq!(info["bytes"], serde_json::to_vec(&full).unwrap().len());
+    assert_eq!(result, full);
+    assert_eq!(
+        full["scenes"][0]["blocks"][0]["text"],
+        "Listen for the bell."
+    );
+    assert_eq!(run(1, "sceneBrief", brief(4)).unwrap(), job);
+    assert_eq!(run(0, "projectAccess", id.clone()).unwrap(), rights);
+    let history = run(1, "history", id.clone()).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 4);
+    assert!(history[3].to_string().contains("Table read"));
+    let events = run(
+        1,
+        "lineHistory",
+        json!({"id":"harbor","revision":4,"lineId":"one"}),
+    )
+    .unwrap();
+    assert_eq!(events["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        run(0, "list", json!({})).unwrap().as_array().unwrap().len(),
+        1
+    );
+    drop(store);
+    let file = tmp.path().join("backup");
+    let report = backup::create(&path, &file).unwrap();
+    assert_eq!(report.revisions, 4);
+    let copy = tmp.path().join("restored.db");
+    backup::restore(&file, &copy, Some(&report.sha256), true).unwrap();
+    let mut reopened = Store::open(copy).unwrap();
+    assert_eq!(
+        reopened
+            .managed_call(&accounts[1], &accounts, "get", id)
+            .unwrap(),
+        full
+    );
+}
+
+#[test]
+fn format_change_preserves_the_edit_that_crosses_the_full_save_limit() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut draft = store
+        .call("save", json!({"project":regular_story()}))
+        .unwrap();
+    for n in 0..3 {
+        let mut row = draft["scenes"][1].clone();
+        row["id"] = json!(format!("extra{n}"));
+        row["blocks"][0]["id"] = json!(format!("act{n}"));
+        row["notes"] = json!("a".repeat(2_900_000));
+        draft["scenes"].as_array_mut().unwrap().push(row);
+    }
+    let id = json!({"id":"harbor","revision":1});
+    assert!(matches!(
+        store.call("save", json!({"project":draft})),
+        Err(Error::Invalid(_))
+    ));
+    let mut bad = id.clone();
+    bad["project"] = draft.clone();
+    bad["project"]["id"] = json!("wrong");
+    assert!(matches!(
+        store.call("expandScript", bad),
+        Err(Error::Conflict)
+    ));
+    let mut request = id.clone();
+    request["project"] = draft.clone();
+    let result = store.call("expandScript", request).unwrap();
+    assert_eq!(result["revision"], 2);
+    assert_eq!(export(&store)[1..], draft["scenes"].as_array().unwrap()[..]);
+    assert!(matches!(
+        store.call("compactScript", json!({"id":"harbor","revision":2})),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+    assert_eq!(
+        store.call("get", id).unwrap()["scenes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}

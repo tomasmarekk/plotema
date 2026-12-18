@@ -1,5 +1,5 @@
-//! A library copy starts a new revision history from the current script.
-//! The source project, reviews, assignments and membership never move.
+//! Storage changes append a revision to the same project. Only an explicit
+//! library copy gets a new identity and an independent revision history.
 use super::{Directory, Header, TABLE, binding, publish, upsert};
 use crate::{
     Caller,
@@ -26,6 +26,8 @@ struct Preview {
     revision: i64,
     #[serde(default)]
     background: bool,
+    #[serde(default, rename = "sameProject")]
+    same_project: bool,
 }
 
 #[derive(Deserialize)]
@@ -131,8 +133,8 @@ impl Plan {
         }
     }
 
-    // The title in the preview is empty. Its escaped UTF-8 payload will be
-    // added to both byte counts by the client and recomputed on submission.
+    // In-place changes include the actual title and next revision. For copies
+    // the client adds the escaped UTF-8 bytes of the proposed title.
     fn preview(&self) -> Result<Value> {
         let metadata = self.target.encoded()?.len();
         Ok(json!({"scenes":self.count(),"entries":self.entries,
@@ -153,16 +155,7 @@ impl Plan {
             Records::Regular(rows) => rows,
             Records::Paged {
                 source, manifest, ..
-            } => {
-                let mut query = db.prepare_cached(LOOKUP)?;
-                let mut rows = Vec::with_capacity(manifest.count);
-                for key in manifest.keys() {
-                    let bytes =
-                        read_scene(&mut query, &source, key, paged::SCENE)?.ok_or(Corrupt)?;
-                    rows.push(serde_json::from_slice(&bytes).map_err(|_| Corrupt)?);
-                }
-                rows
-            }
+            } => read_rows(db, &source, &manifest)?,
         };
         self.target.validate()?;
         self.target.revision = 0;
@@ -171,24 +164,49 @@ impl Plan {
     }
 }
 
+fn read_rows(db: &Connection, source: &str, manifest: &Manifest) -> Result<Vec<Scene>> {
+    let mut query = db.prepare_cached(LOOKUP)?;
+    let mut rows = Vec::with_capacity(manifest.count);
+    for key in manifest.keys() {
+        let bytes = read_scene(&mut query, source, key, paged::SCENE)?.ok_or(Corrupt)?;
+        rows.push(serde_json::from_slice(&bytes).map_err(|_| Corrupt)?);
+    }
+    Ok(rows)
+}
+
 impl Store {
     pub(crate) fn script_copy_info(&self, payload: Value) -> Result<Value> {
         let Preview {
             id,
             revision,
             background,
+            same_project,
         } = parse(payload)?;
-        match self.plan_copy(&id, revision, background)? {
+        match self.plan_format(&id, revision, background, same_project)? {
             Some(plan) => plan.preview(),
             None => Ok(json!({"pending":true})),
         }
     }
 
-    fn plan_copy(&self, id: &str, revision: i64, background: bool) -> Result<Option<Plan>> {
+    fn plan_format(
+        &self,
+        id: &str,
+        revision: i64,
+        background: bool,
+        same_project: bool,
+    ) -> Result<Option<Plan>> {
         valid_id(id)?;
         let head = self
             .load_head(id, revision, Commit::Save)?
             .ok_or(NotFound)?;
+        let prepare = |project: &mut Project| {
+            if !same_project {
+                project.id = Uuid::new_v4().to_string();
+                project.title.clear();
+                project.revision = 0;
+            }
+            self.advance(project)
+        };
         let (mut target, records, entries, scene_bytes, largest) = if paged::is_paged(&head.blob) {
             if background
                 && self.prepare_paged_check(id.to_owned(), revision, &head, paged::PREPARE_BYTES)?
@@ -221,16 +239,10 @@ impl Store {
             if project.updated_at != head.updated_at {
                 return Err(Corrupt);
             }
-            project.id = Uuid::new_v4().to_string();
-            project.title.clear();
-            project.revision = 0;
-            self.advance(&mut project)?;
+            prepare(&mut project)?;
             return Ok(Some(Plan::regular(project)?));
         };
-        target.id = Uuid::new_v4().to_string();
-        target.title.clear();
-        target.revision = 0;
-        self.advance(&mut target)?;
+        prepare(&mut target)?;
         Ok(Some(Plan {
             target,
             records,
@@ -248,7 +260,9 @@ impl Store {
             paged,
         } = parse(payload)?;
         check_name(&title)?;
-        let mut plan = self.plan_copy(&id, revision, false)?.ok_or(Corrupt)?;
+        let mut plan = self
+            .plan_format(&id, revision, false, false)?
+            .ok_or(Corrupt)?;
         plan.target.title = title;
         if self.load_head(&plan.target.id, 0, Commit::Save)?.is_some() {
             return Err(Conflict);
@@ -258,7 +272,7 @@ impl Store {
             let saved = self.persist(project, Commit::Save, caller, None)?;
             return Ok(summary(&saved, false));
         }
-        self.store_paged(plan, caller)
+        self.store_paged(plan, caller, None)
     }
 
     pub(crate) fn create_paged_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
@@ -276,10 +290,109 @@ impl Store {
             return Err(Conflict);
         }
         self.advance(&mut project)?;
-        self.store_paged(Plan::regular(project)?, caller)
+        self.store_paged(Plan::regular(project)?, caller, None)
     }
 
-    fn store_paged(&self, plan: Plan, caller: Caller<'_>) -> Result<Value> {
+    // The edit that reached a full-document limit belongs in this revision.
+    // Compare against the actual head, never a client-provided base. Passing
+    // the previous project also preserves reservation and line-history checks.
+    pub(crate) fn expand_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Expand {
+            id: String,
+            revision: i64,
+            project: Option<Project>,
+        }
+        let Expand {
+            id,
+            revision,
+            project,
+        } = parse(payload)?;
+        valid_id(&id)?;
+        let head = self
+            .load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        if paged::is_paged(&head.blob) {
+            return Err(Conflict);
+        }
+        let current = self.unpack_head(&id, &head)?;
+        let (previous, _) = verified_snapshot(&id, revision, &current.document)?;
+        if previous.updated_at != head.updated_at {
+            return Err(Corrupt);
+        }
+        let mut next = match project {
+            Some(mut draft) => {
+                if draft.id != id || draft.revision != revision {
+                    return Err(Conflict);
+                }
+                draft.validate_paged()?;
+                crate::merge::approvals::on_save(&previous, &mut draft);
+                draft
+            }
+            None => decode(&id, revision, &current.document.data)?,
+        };
+        self.advance(&mut next)?;
+        let plan = Plan::regular(next)?;
+        if plan.scene_bytes > paged::SOURCE {
+            let mut source = 0;
+            let Records::Regular(rows) = &plan.records else {
+                return Err(Corrupt);
+            };
+            for row in rows {
+                source += paged::source_size(row)?;
+                if source > paged::SOURCE {
+                    return Err(Invalid("Scene data without translations exceeds 128 MiB"));
+                }
+            }
+        }
+        self.store_paged(plan, caller, Some(&previous))
+    }
+
+    // A script can return to the full editor when its verified content fits.
+    // Bound the read before materializing any translated scenes.
+    pub(crate) fn compact_script(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Compact {
+            id: String,
+            revision: i64,
+        }
+        let Compact { id, revision } = parse(payload)?;
+        valid_id(&id)?;
+        let head = self
+            .load_head(&id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        if !paged::is_paged(&head.blob) {
+            return Err(Conflict);
+        }
+        let (directory, mut project, _) = metadata(&self.0, &id, revision, &head)?;
+        let Directory::Shared { manifest, .. } = directory else {
+            return Err(Corrupt);
+        };
+        let (size, entries) = self.verified_paged(&id, revision, &head)?.dimensions();
+        if manifest.count > MAX_SCENES || entries > MAX_LINES || size > MAX_BYTES {
+            return Err(Invalid("The script exceeds the full editor limits"));
+        }
+        project.scenes = read_rows(&self.0, &id, &manifest)?;
+        self.require_media(&project, caller)?;
+        let previous = decode(&id, revision, &project.encoded()?)?;
+        self.advance(&mut project)?;
+        project.validate()?;
+        let data = project.encoded()?;
+        let bytes = scenes::pack(&self.0, &project, &data, &Default::default())?;
+        self.publish_head(&project, Commit::Save)?;
+        // The new revision has exactly the same scenes as its predecessor.
+        self.record_revision(&project, Some(&previous), Commit::Save, caller, &bytes)?;
+        Ok(json!(project))
+    }
+
+    fn store_paged(
+        &self,
+        plan: Plan,
+        caller: Caller<'_>,
+        previous: Option<&Project>,
+    ) -> Result<Value> {
         let encoded = plan.target.encoded()?;
         if encoded.len() > paged::METADATA {
             return Err(Invalid("Paged script metadata exceeds 32 MiB"));
@@ -296,7 +409,6 @@ impl Store {
         let dest = &project.id;
         match plan.records {
             Records::Regular(rows) => {
-                // The full editor has a stricter project, source and count budget.
                 let mut body = paged::start_manifest(&encoded, rows.len())?;
                 scenes::create_table(db)?;
                 let mut query = db.prepare_cached(LOOKUP)?;
@@ -312,7 +424,7 @@ impl Store {
                 project.scenes = rows;
                 project.validate_paged()?;
                 publish(db, &project, &blob, &vec![1; project.scenes.len()])?;
-                self.record_revision(&project, None, Commit::Save, caller, &blob)?;
+                self.record_revision(&project, previous, Commit::Save, caller, &blob)?;
             }
             Records::Paged {
                 source: id,

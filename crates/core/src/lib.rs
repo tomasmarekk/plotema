@@ -281,6 +281,8 @@ impl Store {
             | "saveScriptArc"
             | "saveScriptRelationship"
             | "saveScriptStoryline"
+            | "expandScript"
+            | "compactScript"
             | "copyScript"
             | "createPagedScript"
             | "mergeApply"
@@ -390,6 +392,8 @@ impl Store {
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),
+            "expandScript" => self.expand_script(payload, caller),
+            "compactScript" => self.compact_script(payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptChoiceContext" => self.script_choice_context(payload),

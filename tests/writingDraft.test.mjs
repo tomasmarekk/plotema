@@ -145,3 +145,80 @@ test("missing or mismatched gaps and genuine overlaps preserve the complete loca
     assert.deepEqual(steps, [])
   }
 })
+
+test("a full history can be undone and replayed across changing remote prefixes, suffixes and Unicode", () => {
+  const h = new LocalGestures()
+  const left = ["X", "🌊", "先", "first", "z"]
+  const right = ["night", "👩🏽‍🚀", "œ", "é", "e\u0301", ""]
+  const middle = ["A", "Z", "ß", "abc", "😀", ""]
+  const local = ["Wait.", "Go.", "🧑‍🎨", "船", "e\u0301", "Stay here.", ""]
+  let l = 0,
+    r = 0,
+    m = 0
+  const states = [["", ""]]
+  const phrase = (i) =>
+    left[l] + " [" + states[i][0] + "] " + middle[m] + " [" + states[i][1] + "] " + right[r]
+  const remote = (i, n) => {
+    l = (n + 1) % left.length
+    h.receive(phrase(i))
+    m = (n * 5) % middle.length
+    h.receive(phrase(i))
+    r = (n + 3) % right.length
+    h.receive(phrase(i))
+  }
+  for (let i = 0; i < 80; i++) {
+    const row = states[i].slice()
+    row[i % 2] = local[i % local.length]
+    states.push(row)
+    h.record(phrase(i), phrase(i + 1), "insertReplacementText", i)
+    remote(i + 1, i)
+  }
+  let index = 80
+  for (const target of [40, 65, 0, 80]) {
+    const redo = target > index
+    while (index !== target) {
+      remote(index, index * 3)
+      const next = index + (redo ? 1 : -1)
+      assert.equal(h.preview(phrase(index), redo), phrase(next))
+      assert.equal(h.travel(phrase(index), redo), phrase(next))
+      index = next
+    }
+    if (index === 0 || index === 80) assert.equal(h.preview(phrase(index), redo), undefined)
+  }
+})
+
+test("an overlapping remote replacement keeps only newer independent gestures", () => {
+  const h = new LocalGestures()
+  h.record("A red boat", "A blue boat", "replace", 0)
+  h.record("A blue boat", "A blue boat!", "insertText", 1)
+  h.receive("A green boat!")
+  assert.equal(h.travel("A green boat!", false), "A green boat")
+  assert.equal(h.travel("A green boat", false), undefined)
+  assert.equal(h.travel("A green boat", true), "A green boat!")
+})
+
+test("a peer restoring a local deletion cannot cause the same word to be inserted twice", () => {
+  const h = new LocalGestures()
+  h.record("A blue boat", "A boat", "deleteContentBackward", 0)
+  h.receive("A blue boat")
+  assert.equal(h.travel("A blue boat", false), undefined)
+})
+
+test("typing after a caret jump is a separate step even inside one burst", () => {
+  const h = new LocalGestures()
+  h.record("Wait", "Wait!", "insertText", 0)
+  h.record("Wait!", "…Wait!", "insertText", 50)
+  h.receive("…Go!")
+  assert.equal(h.travel("…Go!", false), "Go!")
+  assert.equal(h.travel("Go!", false), "Go")
+  assert.equal(h.travel("Go", true), "Go!")
+  assert.equal(h.travel("Go!", true), "…Go!")
+})
+test("contiguous backspaces undo together and redo preserves surrounding text", () => {
+  const h = new LocalGestures()
+  h.record("Ship 123.", "Ship 12.", "deleteContentBackward", 0)
+  h.record("Ship 12.", "Ship 1.", "deleteContentBackward", 100)
+  h.receive("Vessel 1.")
+  assert.equal(h.travel("Vessel 1.", false), "Vessel 123.")
+  assert.equal(h.travel("Vessel 123.", true), "Vessel 1.")
+})

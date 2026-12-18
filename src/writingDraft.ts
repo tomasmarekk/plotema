@@ -129,66 +129,96 @@ export function receiveWording(
   return merged === undefined ? { local, shared: next, conflict: original } : { local: merged, shared: next }
 }
 
-// Save only local gestures. Compute the inverse against the current wording
-// on demand. An undo that would touch a peer's replacement stops at that edit.
-type Gesture = { from: string; to: string }
+function applyPatch(text: string, { start, end, text: value }: Patch) {
+  return text.slice(0, start) + value + text.slice(end)
+}
+
+function shift(patch: Patch, by: number): Patch {
+  return by ? { ...patch, start: patch.start + by, end: patch.end + by } : patch
+}
+
+const delta = (patch: Patch) => patch.text.length - (patch.end - patch.start)
+
+// Each stack holds inverse edits. Its last item addresses the current text,
+// the next one addresses the result of that undo, and so on. Translate the
+// remote change into each earlier coordinate space in a single pass.
+function rebase(stack: Patch[], remote: Patch) {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const undo = stack[i]
+    if (undo.start === remote.start && undo.end === remote.end && undo.text === remote.text) {
+      // Someone else already made exactly this correction.
+      return stack.slice(i + 1)
+    }
+    if (remote.end <= undo.start) stack[i] = shift(undo, delta(remote))
+    else if (undo.end <= remote.start) remote = shift(remote, delta(undo))
+    else return stack.slice(i + 1)
+  }
+  return stack
+}
+
+// Keep one current copy. A remote update needs a single Unicode comparison,
+// independent of the number of gestures available for undo or redo.
 export class LocalGestures {
-  private past: Gesture[] = []
-  private future: Gesture[] = []
+  private past: Patch[] = []
+  private future: Patch[] = []
+  private head?: string
   private last?: { kind: string; time: number }
 
   record(before: string, after: string, kind: string, now: number) {
     if (before === after) return
+    if (this.head !== before) this.receive(before)
     const current = this.past.at(-1)
+    const inverse = difference(after, before)
     if (
       current &&
-      current.from === before &&
+      // A quick caret jump starts another gesture, even within 900ms.
+      inverse.start <= current.end &&
+      inverse.start + inverse.text.length >= current.start &&
       this.last?.kind === kind &&
       now - this.last.time < 900 &&
       (kind === "insertText" || kind === "insertCompositionText" || kind.startsWith("deleteContent"))
     ) {
-      current.from = after
-      if (after === current.to) this.past.pop()
-    } else {
-      this.past.push({ from: after, to: before })
-      if (this.past.length > 80) this.past.shift()
-    }
-    this.last = { kind, time: now }
+      before = applyPatch(before, current)
+      this.past.pop()
+      if (after !== before) this.past.push(difference(after, before))
+    } else this.past.push(inverse)
+    if (this.past.length > 80) this.past.shift()
+    this.last = after === before ? undefined : { kind, time: now }
+    this.head = after
     this.future = []
   }
 
-  // Rebase after each remote gesture so edits on both sides of a word
-  // do not collapse into a single replacement covering the word itself.
   receive(text: string) {
-    const move = (stack: Gesture[]) => {
-      let after = text
-      for (let i = stack.length - 1; i >= 0; i--) {
-        const action = stack[i]
-        const before = combineWording(action.from, action.to, after)
-        if (before === undefined || before === after) return stack.slice(i + 1)
-        stack[i] = { from: after, to: before }
-        after = before
-      }
-      return stack
+    if (text === this.head) return
+    if (this.head !== undefined && (this.past.length || this.future.length)) {
+      const remote = difference(this.head, text)
+      this.past = rebase(this.past, remote)
+      this.future = rebase(this.future, remote)
     }
-    this.past = move(this.past)
-    this.future = move(this.future)
+    this.head = text
     this.last = undefined
   }
 
   preview(text: string, redo: boolean) {
     const action = (redo ? this.future : this.past).at(-1)
-    if (!action) return
-    const result = combineWording(action.from, action.to, text)
-    return result === text ? undefined : result
+    if (!action || this.head === undefined) return
+    if (this.head === text) return applyPatch(text, action)
+    const moved = rebase([action], difference(this.head, text)).at(-1)
+    if (moved) return applyPatch(text, moved)
   }
 
   travel(text: string, redo: boolean) {
-    const next = this.preview(text, redo)
-    if (next === undefined) return
+    this.receive(text)
     const [src, dst] = redo ? [this.future, this.past] : [this.past, this.future]
-    src.pop()
-    dst.push({ from: next, to: text })
+    const change = src.pop()
+    if (!change) return
+    const next = applyPatch(text, change)
+    dst.push({
+      start: change.start,
+      end: change.start + change.text.length,
+      text: text.slice(change.start, change.end),
+    })
+    this.head = next
     this.last = undefined
     return next
   }

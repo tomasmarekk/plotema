@@ -49,3 +49,34 @@ export function combineWording(comparison: WordingComparison, choices: Map<numbe
   const result = open.length ? undefined : parts.map((p) => (typeof p === "string" ? p : p.text)).join("")
   return { parts, open, changes, result }
 }
+
+// A newer shared version can add, remove or regroup differences before the
+// reviewed phrase. Bind explicit choices to the original offset and all three
+// readings, never to a row number or just the words of a repeated phrase.
+export function carryChoices(
+  previous: WordingComparison,
+  choices: Map<number, WordingSide>,
+  next: WordingComparison,
+) {
+  function anchors(comparison: WordingComparison) {
+    let offset = 0
+    const keys: string[] = []
+    for (const part of comparison.parts) {
+      if (typeof part === "string") offset += part.length
+      else {
+        keys.push(JSON.stringify([offset, part.base, part.local, part.latest]))
+        offset += part.base.length
+      }
+    }
+    return keys
+  }
+  const retained = new Map<number, WordingSide>()
+  if (!choices.size || previous.coarse || next.coarse) return retained
+  const positions = new Map(anchors(next).map((key, index) => [key, index]))
+  const old = anchors(previous)
+  for (const [index, side] of choices) {
+    const target = positions.get(old[index])
+    if (target !== undefined) retained.set(target, side)
+  }
+  return retained
+}

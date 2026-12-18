@@ -6,6 +6,7 @@ import { failure, useT } from "./i18n"
 import { Icon, Popup } from "./ui"
 import {
   alternatives,
+  carryChoices,
   combineWording,
   type Wording,
   type WordingComparison,
@@ -17,6 +18,12 @@ type Props = {
   projectId: string
   input: Wording
   incomingDraft?: boolean
+  session?: {
+    changed: boolean
+    blocked: boolean
+    refresh: () => void
+    tooLong: (text: string) => boolean
+  }
   replace: boolean
   apply: (text: string) => void
   close: () => void
@@ -33,21 +40,38 @@ function visible(text: string) {
   })
 }
 
-export function CombineWording({ projectId, input, replace, apply, close, incomingDraft }: Props) {
+export function CombineWording({ projectId, input, replace, apply, close, incomingDraft, session }: Props) {
   const t = useT()
-  const [comparison, load] = useState<WordingComparison>()
+  const [loaded, load] = useState<{ input: Wording; comparison: WordingComparison }>()
   const [error, fail] = useState<unknown>()
   const [current, select] = useState(0)
   const [decisions, set] = useState(new Map<number, WordingSide>())
   const preview = useRef<HTMLDivElement>(null)
   const { base, local, latest } = input
+  const inSession = !!session
+  const sameInput =
+    loaded?.input.base === base && loaded.input.local === local && loaded.input.latest === latest
+  const comparison = sameInput ? loaded.comparison : undefined
+  const prior = useRef<{ comparison: WordingComparison; decisions: Map<number, WordingSide> } | undefined>(
+    undefined,
+  )
+  useLayoutEffect(() => {
+    if (comparison) prior.current = { comparison, decisions }
+  }, [comparison, decisions])
   useEffect(() => {
     let live = true
+    fail(undefined)
     call<WordingComparison>("mergeWording", { id: projectId, base, local, latest }).then(
       (result) => {
         if (!live) return
-        select(combineWording(result, new Map()).open[0] ?? 0)
-        load(result)
+        const old = prior.current
+        const keep =
+          inSession && old
+            ? carryChoices(old.comparison, old.decisions, result)
+            : new Map<number, WordingSide>()
+        set(keep)
+        select(combineWording(result, keep).open[0] ?? 0)
+        load({ input: { base, local, latest }, comparison: result })
       },
       (err) => {
         if (live) fail(err)
@@ -56,11 +80,13 @@ export function CombineWording({ projectId, input, replace, apply, close, incomi
     return () => {
       live = false
     }
-  }, [projectId, base, local, latest])
+  }, [projectId, base, local, latest, inSession])
 
   const review = useMemo(() => comparison && combineWording(comparison, decisions), [comparison, decisions])
   const active = review?.changes[current]
   const result = review?.result
+  const tooLong = result !== undefined && session?.tooLong(result)
+  const blocked = session?.changed || session?.blocked || tooLong
   useLayoutEffect(() => {
     const box = preview.current
     const mark = box?.querySelector('[aria-current="true"]')
@@ -74,23 +100,35 @@ export function CombineWording({ projectId, input, replace, apply, close, incomi
     <Popup
       wide
       title={t("mwCombine")}
-      button={t(replace ? "mwReplace" : "mwUse")}
-      disabled={result === undefined}
+      button={t(session ? "wtShareResult" : replace ? "mwReplace" : "mwUse")}
+      disabled={result === undefined || blocked}
       close={close}
       submit={() => {
-        if (result !== undefined) apply(result)
+        if (!blocked && result !== undefined) apply(result)
       }}
     >
+      {session?.changed && (
+        <div className="mw-toolbar mw-update">
+          <p role="alert">{t("wtNewer")}</p>
+          <Button size="sm" variant="secondary" isDisabled={session.blocked} onPress={session.refresh}>
+            {t("wtRefresh")}
+          </Button>
+        </div>
+      )}
+      {session?.blocked && <p role="alert">{t("wtUnavailable")}</p>}
+      {tooLong && <p role="alert">{t("wtLimit")}</p>}
       {!!error && <p role="alert">{failure(t, error)}</p>}
       {!error && !comparison && <Spinner />}
       {review && active && (
         <div className="mw-editor">
           <div className="mw-toolbar">
             <strong>{t("mwPreview")}</strong>
-            <span role="status" data-open={!!review.open.length}>
-              {review.open.length ? <CircleAlert size={14} /> : <Check size={14} />}
-              {review.open.length ? review.open.length + " · " + t("mergeLeft") : t("mwReady")}
-            </span>
+            {!blocked && (
+              <span role="status" data-open={!!review.open.length}>
+                {review.open.length ? <CircleAlert size={14} /> : <Check size={14} />}
+                {review.open.length ? review.open.length + " · " + t("mergeLeft") : t("mwReady")}
+              </span>
+            )}
           </div>
           <div className="mw-preview" dir="auto" ref={preview}>
             {review.parts.map((part, i) =>
@@ -118,7 +156,19 @@ export function CombineWording({ projectId, input, replace, apply, close, incomi
               ),
             )}
           </div>
-          <p>{t(comparison?.coarse ? "mwLong" : review.open.length ? "mwChoose" : "mwEdit")}</p>
+          {!blocked && (
+            <p>
+              {t(
+                comparison?.coarse
+                  ? "mwLong"
+                  : review.open.length
+                    ? "mwChoose"
+                    : session
+                      ? "wtResultHint"
+                      : "mwEdit",
+              )}
+            </p>
+          )}
           <div className="mw-toolbar mw-step">
             <div className="row">
               <Icon label={t("mwPrev")} disabled={!current} run={() => select(current - 1)}>
@@ -155,9 +205,11 @@ export function CombineWording({ projectId, input, replace, apply, close, incomi
                   : active.change.local === active.change.latest
                     ? "mwBoth"
                     : side === "latest"
-                      ? incomingDraft
-                        ? "incoming"
-                        : "mergeSaved"
+                      ? session
+                        ? "wtDraft"
+                        : incomingDraft
+                          ? "incoming"
+                          : "mergeSaved"
                       : incomingDraft
                         ? "currentVersion"
                         : "mergeMine",

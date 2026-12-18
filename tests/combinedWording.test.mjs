@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { alternatives, combineWording, wordingInput } from "../src/combinedWording.ts"
+import { alternatives, carryChoices, combineWording, wordingInput } from "../src/combinedWording.ts"
 
 test("only raw editable text diverging on both sides can be combined", () => {
   const text = { base: "turn", local: "  ", latest: "turn\r\n" }
@@ -51,4 +51,19 @@ test("a proposed line stays unavailable until every overlap has a decision", () 
   choices.set(1, "base")
   assert.equal(combineWording(comparison, choices).result, "A\tb go\r\n !")
   assert.equal(combineWording({ coarse: true, parts: [deletion] }, new Map([[0, "local"]])).result, "")
+})
+
+test("refresh retains explicit choices only at identical original offsets with the same alternatives", () => {
+  const word = { base: "red", local: "blue", latest: "pink" }
+  const first = { coarse: false, parts: ["Go ", word, " or ", word, "."] }
+  const prefix = { base: "Go", local: "Go", latest: "Turn" }
+  const next = { coarse: false, parts: [prefix, " ", word, " or ", { ...word, latest: "rose" }, "."] }
+  const choices = new Map([
+    [0, "local"],
+    [1, "latest"],
+  ])
+  assert.deepEqual([...carryChoices(first, choices, next)], [[1, "local"]])
+  const replaced = { coarse: false, parts: ["Go red or ", word, "."] }
+  assert.deepEqual([...carryChoices(first, choices, replaced)], [[0, "latest"]])
+  assert.equal(carryChoices(first, choices, { ...next, coarse: true }).size, 0)
 })

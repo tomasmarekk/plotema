@@ -6,6 +6,8 @@ import { failure, useT } from "./i18n"
 import { uid } from "./model"
 import { Icon } from "./ui"
 import { PeerCaret } from "./SharedCursors"
+import { CombineWording } from "./CombineWording"
+import type { Wording as ComparisonInput } from "./combinedWording"
 import "./scene-activity.css"
 import {
   LocalGestures,
@@ -62,6 +64,8 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
   const [checking, check] = useState(false)
   const [advanced, warn] = useState(false)
   const adoption = useRef<number | undefined>(undefined)
+  const [review, compare] = useState<{ version: number; input: ComparisonInput }>()
+  const approval = useRef<number | undefined>(undefined)
   const finish = useEffectEvent((value: string) => {
     if (available) apply(value)
   })
@@ -155,7 +159,14 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
             : undefined
         const reply = await request(
           room
-            ? { kind: "sync", room: room.room, version: room.version, edit: pending, pointing, offset }
+            ? {
+                kind: "sync",
+                room: room.room,
+                version: approval.current ?? room.version,
+                edit: pending,
+                pointing,
+                offset,
+              }
             : { kind: "join", position: target.position },
         )
         if (!active) {
@@ -166,7 +177,22 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
         // Replaying the same request is safe, even after a lost response.
         if (composing.current) return
         const steps: string[] = []
-        const next = receiveWording(live.current, pending, reply, steps)
+        // A resolution is an explicit decision about one version, not a
+        // fresh keystroke. A poll can finish between approval and submission.
+        // Never silently rebase that choice onto another writer's newer text.
+        const confirmed = approval.current
+        const stale =
+          confirmed !== undefined && reply.version !== confirmed && pending?.number !== reply.accepted
+        const previous = live.current
+        const next =
+          stale && reply.text !== undefined && reply.text !== previous.local
+            ? { local: previous.local, shared: reply.text, conflict: previous.shared }
+            : receiveWording(previous, pending, reply, steps)
+        if (confirmed !== undefined && (pending || stale || next.local === next.shared)) {
+          approval.current = undefined
+          if (stale && next.conflict !== undefined) warn(true)
+        }
+        if (previous.conflict !== undefined && next.conflict === undefined) compare(undefined)
         pending = undefined
         room = reply
         for (const text of steps) gestures.current.receive(text)
@@ -246,7 +272,7 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
   const pending = sending || words.local !== words.shared
   const changed = words.local !== target.text
   const ready = available && !!snapshot && !offline && !pending && !problem && !conflict
-  const readonly = conflict || !!problem || confirm || checking
+  const readonly = conflict || !!problem || confirm || checking || approval.current !== undefined
   function travel(redo: boolean) {
     if (readonly || composing.current) return
     const local = gestures.current.travel(live.current.local, redo)
@@ -276,10 +302,21 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
     else close()
   }
   const people = Object.entries(snapshot?.people ?? {})
-  function choose(mine: boolean) {
+  function openComparison() {
+    if (!snapshot || words.conflict === undefined) return
+    compare({
+      version: snapshot.version,
+      input: { base: words.conflict, local: words.local, latest: words.shared },
+    })
+  }
+  function choose(text: string, version = snapshot?.version) {
+    if (offline || problem || version === undefined || version !== snapshot?.version) return
+    compare(undefined)
+    warn(false)
+    approval.current = text === words.shared ? undefined : version
     gestures.current = new LocalGestures()
-    if (mine) gestures.current.record(words.shared, words.local, "resolution", performance.now())
-    replace({ local: mine ? words.local : words.shared, shared: words.shared })
+    gestures.current.record(words.shared, text, "resolution", performance.now())
+    replace({ local: text, shared: words.shared })
     wake.current?.(true)
     input.current?.focus()
   }
@@ -419,11 +456,14 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
                     <strong>{t("wtOverlap")}</strong>
                     <blockquote>{words.shared || "—"}</blockquote>
                     <div>
+                      <Button size="sm" isDisabled={offline || !!problem || tooLong} onPress={openComparison}>
+                        {t("mwCombine")}
+                      </Button>
                       <Button
                         size="sm"
                         variant="secondary"
-                        isDisabled={offline || !!problem}
-                        onPress={() => choose(true)}
+                        isDisabled={offline || !!problem || tooLong}
+                        onPress={() => choose(words.local)}
                       >
                         {t("mergePickMine")}
                       </Button>
@@ -431,7 +471,7 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
                         size="sm"
                         variant="secondary"
                         isDisabled={offline || !!problem}
-                        onPress={() => choose(false)}
+                        onPress={() => choose(words.shared)}
                       >
                         {t("mergePickLatest")}
                       </Button>
@@ -505,6 +545,21 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
               </>
             )}
           </Modal.Footer>
+          {review && conflict && snapshot && (
+            <CombineWording
+              projectId={target.id}
+              input={review.input}
+              replace={false}
+              session={{
+                changed: review.version !== snapshot.version,
+                blocked: offline || !!problem,
+                refresh: openComparison,
+                tooLong: exceedsLimit,
+              }}
+              apply={(text) => choose(text, review.version)}
+              close={() => compare(undefined)}
+            />
+          )}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

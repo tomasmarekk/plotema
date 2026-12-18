@@ -280,6 +280,154 @@ test.describe("sharing safeguards", () => {
     }
   })
 
+  test("combine just the contested words, refresh a live review, then undo only the decision", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    await member(page, "beacon")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      for (const p of [page, peer]) {
+        await open(p)
+        await join(p)
+      }
+      const held = await holdOffer(page)
+      await line(page).fill("Are our lamps still bright?")
+      await held.wait()
+      await line(peer).fill("Were those lamps still dark?")
+      await inSync(peer)
+      held.release()
+      const compare = button(room(page), "Combine wording")
+      await compare.click()
+      const panel = page.getByRole("dialog", { name: "Combine wording", exact: true })
+      const publish = button(panel, "Share combined text")
+      await expect(publish).toBeDisabled()
+      await expect(panel.locator(".mw-preview")).toBeVisible()
+      await button(panel, "My draft · our").click()
+      await expect(publish).toBeDisabled()
+      await expect(line(peer)).toHaveValue("Were those lamps still dark?")
+      await button(panel, "Next unresolved").click()
+      await button(panel, "Shared paragraph · dark").click()
+      await expect(publish).toBeEnabled()
+      await expect(panel.locator(".mw-preview")).toHaveText("Were our lamps still dark?")
+      await shot(page, "word-choices")
+      const incoming = "Were those lamps still dark? Check again."
+      await line(peer).fill(incoming)
+      await inSync(peer)
+      await expect(panel.getByRole("alert")).toContainText("The shared wording changed.")
+      await expect(panel.getByText("Ready to review")).toHaveCount(0)
+      await expect(publish).toBeDisabled()
+      await page.setViewportSize({ width: 390, height: 760 })
+      await shot(page, "update-while-reviewing")
+      await button(panel, "Refresh comparison").click()
+      await expect(panel.locator(".mw-preview")).toHaveText("Were our lamps still dark? Check again.")
+      await expect(publish).toBeEnabled()
+      await publish.click()
+      await expect(panel).toHaveCount(0)
+      await expect(line(peer)).toHaveValue("Were our lamps still dark? Check again.")
+      await expect(original(page)).toHaveValue(hello)
+      await inSync(page)
+      await button(room(page), "Undo").click()
+      await expect(line(peer)).toHaveValue(incoming)
+      await button(room(page), "Redo").click()
+      await expect(line(peer)).toHaveValue("Were our lamps still dark? Check again.")
+      await inSync(page)
+      await button(room(page), "Use in script").click()
+      await expect(original(page)).toHaveValue("Were our lamps still dark? Check again.")
+      expect((await read(page, 1)).scene.blocks[1].text).toBe(hello)
+    } finally {
+      await peer.close()
+    }
+  })
+
+  test("a final change after review cannot be overwritten by a delayed approval", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    await member(page, "beacon")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      for (const p of [page, peer]) {
+        await open(p)
+        await join(p)
+      }
+      const held = await holdOffer(page)
+      await line(page).fill("Are the beacons still lit?")
+      await held.wait()
+      await line(peer).fill("Were the lights still lit?")
+      await inSync(peer)
+      held.release()
+      const panel = page.getByRole("dialog", { name: "Combine wording", exact: true })
+      await button(room(page), "Combine wording").click()
+      await button(panel, "My draft · beacons").click()
+      const delayed = await holdOffer(page)
+      await button(panel, "Share combined text").click()
+      await delayed.wait()
+      const newest = "Were the lights still lit? Listen."
+      await line(peer).fill(newest)
+      await inSync(peer)
+      delayed.release()
+      await expect(room(page).locator(".wt-choice")).toContainText(newest)
+      await expect(line(page)).toHaveValue("Were the beacons still lit?")
+      await expect(line(peer)).toHaveValue(newest)
+      await expect(button(room(page), "Use in script")).toBeDisabled()
+      await button(room(page), "Combine wording").click()
+      await expect(panel.locator(".mw-preview")).toHaveText("Were the beacons still lit? Listen.")
+      await button(panel, "Cancel").click()
+      await expect(line(page)).toHaveValue("Were the beacons still lit?")
+      await expect(line(peer)).toHaveValue(newest)
+      await expect(original(page)).toHaveValue(hello)
+    } finally {
+      await peer.close()
+    }
+  })
+
+  test("access removal closes the open comparison and excludes the room from recovery", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    await member(page, "beacon")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      await open(peer)
+      await peer.locator("#scene-write-first").fill("Separate private change.")
+      await original(peer).focus()
+      await join(peer)
+      await open(page)
+      await join(page)
+      const held = await holdOffer(peer)
+      await line(peer).fill("Are the torches still lit?")
+      await held.wait()
+      await line(page).fill("Are the lights still lit?")
+      await inSync(page)
+      held.release()
+      await button(room(peer), "Combine wording").click()
+      const panel = peer.getByRole("dialog", { name: "Combine wording", exact: true })
+      await button(panel, "My draft · torches").click()
+      await expect(button(panel, "Share combined text")).toBeEnabled()
+      await member(page, "beacon", false)
+      await expect(panel).toHaveCount(0)
+      await expect(room(peer)).toHaveCount(0)
+      const saving = peer.waitForEvent("download")
+      await button(peer, "Download draft").click()
+      const body = await readFile(await (await saving).path(), "utf8")
+      expect(body).toContain("Separate private change.")
+      expect(body).not.toMatch(/torches|lights/)
+      expect((await read(page, 1)).scene.blocks[1].text).toBe(hello)
+    } finally {
+      await peer.close()
+    }
+  })
+
   test("an overlapping change requires a choice, a newer offer requires another look, and cursors need two opt-ins", async ({
     page,
     signIn,

@@ -169,3 +169,27 @@
     font-size: 15px;
   }
 }
+
+.mw-update {
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--warning);
+  background: var(--surface-secondary);
+  border-radius: 5px;
+  font-size: 13px;
+}
+.mw-update p[role="alert"] {
+  color: var(--foreground);
+  flex: 1 1 185px;
+  margin: 0;
+}
+.modal__dialog:has(.mw-editor) .modal__footer {
+  flex-wrap: wrap;
+}
+.modal__dialog:has(.mw-editor) .modal__footer button,
+.mw-update button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 9px;
+}

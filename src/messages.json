@@ -2409,6 +2409,50 @@
       "ja": "接続が切れました。再試行中…",
       "ko": "연결이 끊겼습니다. 다시 시도 중…"
     },
+    "wtShareResult": {
+      "en": "Share combined text",
+      "cs": "Sdílet sloučený text",
+      "de": "Kombinierten Text teilen",
+      "es": "Compartir texto combinado",
+      "fr": "Partager le texte fusionné",
+      "pt-BR": "Compartilhar texto combinado",
+      "zh-CN": "共享合并后的文本",
+      "ja": "結合した文章を共有",
+      "ko": "병합한 텍스트 공유"
+    },
+    "wtRefresh": {
+      "en": "Refresh comparison",
+      "cs": "Aktualizovat porovnání",
+      "de": "Vergleich aktualisieren",
+      "es": "Actualizar comparación",
+      "fr": "Actualiser la comparaison",
+      "pt-BR": "Atualizar comparação",
+      "zh-CN": "刷新对比",
+      "ja": "比較を更新",
+      "ko": "비교 새로고침"
+    },
+    "wtUnavailable": {
+      "en": "The session is unavailable. Close the comparison to check the connection or export your draft.",
+      "cs": "Relace není dostupná. Zavřete porovnání a zkontrolujte připojení nebo exportujte svůj návrh.",
+      "de": "Die Sitzung ist nicht verfügbar. Schließe den Vergleich, um die Verbindung zu prüfen oder deinen Entwurf zu exportieren.",
+      "es": "La sesión no está disponible. Cierra la comparación para comprobar la conexión o exportar tu borrador.",
+      "fr": "La session est indisponible. Fermez la comparaison pour vérifier la connexion ou exporter votre brouillon.",
+      "pt-BR": "A sessão está indisponível. Feche a comparação para verificar a conexão ou exportar seu rascunho.",
+      "zh-CN": "会话不可用。关闭对比以检查连接或导出草稿。",
+      "ja": "セッションを利用できません。比較を閉じて接続を確認するか、下書きを書き出してください。",
+      "ko": "세션을 사용할 수 없습니다. 비교를 닫고 연결을 확인하거나 초안을 내보내세요."
+    },
+    "wtResultHint": {
+      "en": "Review the highlighted changes. Sharing updates the temporary paragraph for everyone in this session.",
+      "cs": "Zkontrolujte zvýrazněné změny. Sdílením se upraví dočasný odstavec pro všechny účastníky relace.",
+      "de": "Prüfe die markierten Änderungen. Beim Teilen wird der vorläufige Absatz für alle in dieser Sitzung aktualisiert.",
+      "es": "Revisa los cambios resaltados. Al compartir, se actualiza el párrafo temporal para todos los participantes de la sesión.",
+      "fr": "Vérifiez les modifications en surbrillance. Le partage met à jour le paragraphe temporaire pour toute la session.",
+      "pt-BR": "Confira as alterações destacadas. Ao compartilhar, o parágrafo temporário será atualizado para todos na sessão.",
+      "zh-CN": "请检查高亮的更改。共享后，会话中所有人的临时段落都会更新。",
+      "ja": "強調表示された変更を確認してください。共有すると参加者全員の一時的な段落が更新されます。",
+      "ko": "강조된 변경 사항을 검토하세요. 공유하면 이 세션의 모든 참여자에게 임시 단락이 업데이트됩니다."
+    },
     "wtOverlap": {
       "en": "You edited the same words. The latest shared version is below.",
       "cs": "Upravili jste stejná slova. Níže je nejnovější společné znění.",

@@ -12,6 +12,7 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { call, type Failure } from "./api"
 import type { Assignment } from "./assignments"
 import { Language, useT } from "./i18n"
+import { SceneReservation } from "./SceneReservation"
 import { Icon } from "./ui"
 import { localDate } from "./writingTargets"
 
@@ -19,6 +20,9 @@ type Props = {
   id: string
   sceneId: string
   revision: number
+  reservationOpen: (open: boolean) => void
+  named: boolean
+  title: string
   paused: boolean
   final: boolean
   edit: () => void
@@ -28,7 +32,25 @@ type Result = { unchanged: true } | { assignment: Assignment | null }
 
 // The parent keys this component by project and scene, not by revision.
 // Autosave can advance the manuscript while the same brief stays on screen.
-export function SceneBrief({ id, sceneId, revision, paused, final, edit, reviews }: Props) {
+export function SceneBrief(props: Props) {
+  return (
+    <>
+      {props.named && (
+        <SceneReservation
+          reservationOpen={props.reservationOpen}
+          id={props.id}
+          sceneId={props.sceneId}
+          title={props.title}
+          revision={props.revision}
+          paused={props.paused}
+        />
+      )}
+      <Brief {...props} />
+    </>
+  )
+}
+
+function Brief({ id, sceneId, revision, paused, final, edit, reviews }: Props) {
   const t = useT()
   const language = useContext(Language)
   const [row, set] = useState<Assignment | null>()

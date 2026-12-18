@@ -119,7 +119,8 @@ export default function SceneWriter({
   const [docked, dock] = useState(true)
   const [drawer, toggle] = useState<boolean | undefined>(() => (window.innerWidth <= 860 ? false : undefined))
   const inspector = useRef<HTMLElement>(null)
-  const details = drawer ?? docked
+  const [reserving, reservationOpen] = useState(false)
+  const details = reserving || (drawer ?? docked)
   useLayoutEffect(() => {
     const narrow = window.matchMedia("(max-width: 860px)")
     // Keep the desktop preference separate from a temporary overlay. A writer
@@ -447,7 +448,7 @@ export default function SceneWriter({
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking || closing || creating || assigning) return
+    if (saving || picking || closing || creating || assigning || reserving) return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -490,7 +491,7 @@ export default function SceneWriter({
       className="scene-writer-layer"
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={saving || !!picking || !!creating || assigning}
+      isKeyboardDismissDisabled={saving || !!picking || !!creating || assigning || reserving}
       onOpenChange={(open) => {
         if (!open) dismiss()
       }}
@@ -690,6 +691,9 @@ export default function SceneWriter({
                   </div>
                   {!scene.omitted && (
                     <SceneBrief
+                      reservationOpen={reservationOpen}
+                      named={!!account}
+                      title={scene.title}
                       key={scene.id}
                       id={id}
                       sceneId={scene.id}

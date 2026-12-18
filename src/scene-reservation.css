@@ -1,0 +1,102 @@
+.sr-hold.button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.sr-hold.button[data-owned] {
+  color: var(--foreground);
+  background-color: var(--surface-secondary);
+}
+.sr-hold.button[data-owned="peer"] svg {
+  color: var(--warning);
+}
+.sr-hold svg,
+.sr-hold time {
+  flex: none;
+}
+.sr-hold time {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.sr-dialog.modal__dialog {
+  border-radius: 16px;
+  border: var(--hair);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sr-dialog .modal__header {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.sr-dialog .modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sr-dialog h3 {
+  font-weight: 600;
+  font-size: 15px;
+}
+.sr-dialog p,
+.sr-history time,
+.sr-history div span:not(:first-child) {
+  color: var(--secondary-text);
+}
+.sr-dialog p[role="alert"] {
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-radius: 9px;
+  color: color-mix(in srgb, var(--danger) 65%, var(--foreground));
+}
+.sr-owner {
+  background: var(--surface-secondary);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.sr-owner span,
+.sr-history h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sr-history h4 {
+  margin-block: 8px;
+  font-weight: 600;
+}
+.sr-history > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  border-top: var(--hair);
+  padding: 9px 0;
+  font-size: 12px;
+}
+.sr-history time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.sr-dialog .modal__footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 440px) {
+  .sr-history > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sr-history time {
+    text-align: start;
+  }
+  .sr-dialog .modal__footer > .button {
+    flex: 1 0 auto;
+  }
+  .sr-dialog .modal__footer > .spacer {
+    display: none;
+  }
+}

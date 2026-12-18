@@ -603,6 +603,7 @@
 !src/SceneAssignments.tsx
 !src/SceneBrief.tsx
 !src/SceneCards.tsx
+!src/SceneReservation.tsx
 !src/SceneReviews.tsx
 !src/SceneLookup.tsx
 !src/SceneTable.tsx
@@ -627,6 +628,7 @@
 !src/arcImpact.css
 !src/arcImpactModel.ts
 !src/checkpoint-list.css
+!src/scene-reservation.css
 !src/script-assignments.css
 !src/script-format.css
 !src/script-cast.css

@@ -835,3 +835,71 @@ test.describe("workspace without project memberships", () => {
       .toBe(p.scenes[5].blocks[0].text)
   })
 })
+
+test("scene reservations in the inspector require consent and survive switching scenes", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script, ref } = await load(page)
+  const detail = page.locator(".properties")
+  const ui = page.getByRole("dialog", { name: "Scene reservation", exact: true })
+  const sceneId = script.scenes[0].id
+  const read = () => request<{ current: null | { holder: string }; revision: number }>(
+    page, "sceneReservation", { id: ref.id, sceneId },
+  )
+  await button(detail, "Reserve scene").click()
+  await expect(ui).toContainText("visible to project editors")
+  await page.setViewportSize({ width: 390, height: 780 })
+  await expect(button(ui, "Reserve for 30 min")).toBeVisible()
+  await page.setViewportSize({ width: 1360, height: 850 })
+  await button(ui, "Cancel").click()
+  expect((await read()).current).toBeNull()
+  await button(detail, "Reserve scene").click()
+  await button(ui, "Reserve for 30 min").click()
+  await expect(detail.locator(".sr-hold")).toContainText("Reserved by you")
+  expect(await read()).toMatchObject({ revision: 1, current: { holder: "alex" } })
+  await page.getByText("A borrowed radio", { exact: true }).first().click()
+  await expect(page.locator(".scene-title")).toHaveText("A borrowed radio")
+  await expect(button(detail, "Reserve scene")).toBeVisible()
+  await page.getByText("The last passenger", { exact: true }).first().click()
+  await expect(detail.locator(".sr-hold")).toContainText("Reserved by you")
+  await button(detail, "Scene reservation").click()
+  await button(ui, "Release scene").click()
+  await expect(button(detail, "Reserve scene")).toBeVisible()
+  expect((await read()).current).toBeNull()
+})
+
+test("a scene reservation stops autosave without losing the draft or opening a merge", async ({
+  page, browser, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { script } = await load(page)
+  const owner = await browser.newPage()
+  try {
+    await signIn(owner, "admin")
+    const scene = script.scenes[0]
+    const target = { id: script.id, sceneId: scene.id }
+    const { current } = await request<{ current: { token: number } }>(
+      owner, "updateSceneReservation", { ...target, edit: { kind: "reserve", revision: 1 } }, users.admin.username,
+    )
+    const line = page.locator("#b-" + scene.blocks[0].id)
+    const edit = "Two more bells from the far side of the pier."
+    await line.fill(edit)
+    const alert = page.locator(".problem[role=alert]")
+    await expect(alert).toContainText("Another writer has reserved")
+    await expect(button(alert, "Review changes")).toHaveCount(0)
+    await expect(button(alert, "Save a copy")).toBeEnabled()
+    await expect(button(alert, "JSON")).toBeEnabled()
+    await expect(line).toHaveValue(edit)
+    const saved = () => request<Project>(page, "get", { id: script.id })
+    expect((await saved()).revision).toBe(1)
+    await request(owner, "updateSceneReservation", {
+      ...target, edit: { kind: "release", token: current.token },
+    }, users.admin.username)
+    await button(alert, "Try again").click()
+    await expect(alert).toHaveCount(0)
+    await expect.poll(async () => (await saved()).scenes[0].blocks[0].text).toBe(edit)
+  } finally {
+    await owner.close()
+  }
+})

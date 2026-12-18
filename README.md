@@ -607,6 +607,14 @@ Search titles, project and scene IDs, script positions, people or the latest not
 
 Both actions check project access, script revision, review version and writing assignment again before opening the scene. If another editor made a change, read the refreshed details before opening it again.
 
+## Reserving a scene while writing
+
+In a hosted workspace with named accounts, open **Scene details → Reserve scene**. For a paged script, enter **Edit scene** first. Review who can see the reservation and select **Reserve for 30 min**. You can restart the 30-minute timer or release the scene from the same control. Closing the tab leaves the reservation in effect until its displayed expiry. Opening a scene never starts or extends a reservation.
+
+While you hold a reservation, only your account can save changes to that scene. Colleagues can still read, comment, schedule work or edit different scenes. A save affecting several scenes waits in full if it would overwrite a reserved scene. Keep the draft open and try again after release. An assignment by itself does not reserve a scene.
+
+Project owners and workspace administrators can release another writer's reservation after confirmation. **Scene reservation** shows recent activity, including who released a scene. Removing an editor's access also ends their reservations. A restored backup retains the history without reactivating the holds.
+
 ## Assigning scenes to writers
 
 For a paged script, open **Scene assignments** in the reader. Search by scene title, position (for example, `#120`), writer, deadline or brief. Choose **Select this page** for up to 40 scenes. Selections stay checked across pages and searches. Review the number outside the current page before choosing **Edit assignments**. If another editor changed a selected brief, check the highlighted scenes at the top of the preview before saving again.

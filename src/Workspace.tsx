@@ -429,6 +429,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
     switchPage("storylines")
   }
   const [blockId, pick] = useState(opening.place?.blockId ?? "")
+  const [reserving, reservationOpen] = useState(false)
   const [details, setDetails] = useState<"scene" | "line" | "character">("scene")
   const [pinnedCast, pinCast] = useState("")
   useEffect(() => {
@@ -1589,7 +1590,7 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
   const cutsOpen = !!cutShelf && page === "script" && !focused && !notesOpen
   const split = cutsOpen || (!!selectedRef && references.shown && !focused && !notesOpen)
   const showLeft = contextual && (width <= 740 ? flyout === "left" : left) && !focused,
-    showRight = !split && !notesOpen && contextual && (width <= 920 ? flyout === "right" : right) && !focused
+    showRight = reserving || (!split && !notesOpen && contextual && (width <= 920 ? flyout === "right" : right) && !focused)
   const available = width - (showLeft && width > 740 ? Math.min(l, width * 0.29) : 0)
   const compact = page === "script" || page === "map"
   const baseWidth = compact ? 435 : 720
@@ -2510,6 +2511,9 @@ export function Workspace({ initial, initialScene, initialReview, open, settings
                 brief={
                   !scene.omitted && (
                     <SceneBrief
+                      reservationOpen={reservationOpen}
+                      named={!!settings.user}
+                      title={scene.title}
                       key={JSON.stringify([project.id, scene.id])}
                       id={project.id}
                       sceneId={scene.id}

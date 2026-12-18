@@ -1,5 +1,5 @@
 import { frameOffset, type Session, type TakeAudio, type Row, type Log, type Take } from "./recordingModel.ts"
-import type { Project } from "./model.ts"
+import type { RecordingSource } from "./recordingModel.ts"
 import { castCell } from "./castModel.ts"
 
 export type ApplyAudio = (
@@ -8,7 +8,7 @@ export type ApplyAudio = (
   revision: number,
   readIds: string[],
   fit: boolean,
-) => Promise<Project>
+) => Promise<RecordingSource>
 
 export const packLimit = 32 * 1024 * 1024
 export const sizeMiB = (bytes: number) => (bytes / 1048576).toFixed(2) + " MiB"

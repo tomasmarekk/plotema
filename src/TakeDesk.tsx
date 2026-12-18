@@ -26,8 +26,8 @@ import {
 } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { failure, Language, useT, type Key } from "./i18n"
-import { number, uid, type Project } from "./model"
-import type { ChangeReason, Log, Row, Session, Sync } from "./recordingModel"
+import { number, uid } from "./model"
+import type { ChangeReason, Log, RecordingSource, Row, Session, Sync } from "./recordingModel"
 import { Icon, Menu, Popup } from "./ui"
 import { AudioHandoff } from "./AudioHandoff"
 import { ReadAudio } from "./ReadAudio"
@@ -39,7 +39,7 @@ import "./sessionAudio.css"
 interface Props {
   id: string
   visible: boolean
-  project: import("./recordingModel").RecordingSource
+  project: RecordingSource
   link?: ApplyAudio
   undo?: () => void
   session: Session
@@ -245,7 +245,7 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
       }),
     [language],
   )
-  const [linked, acknowledge] = useState<{ saved: Project; version: number; count: number }>()
+  const [linked, acknowledge] = useState<{ saved: RecordingSource; version: number; count: number }>()
   const [picked, choose] = useState("")
   const [audio, audition] = useState(false)
   const [start, jump] = useState<{ readId: string; takeId: string }>()
@@ -408,7 +408,8 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
 
   // A take-log edit is independent of the manuscript. Offer project undo
   // only while this desk still shows the exact revision just linked.
-  const offerUndo = visible && !!undo && linked?.saved === project && linked.version === summary.version
+  const linkedNow = visible && linked?.saved === project && linked.version === summary.version
+  const offerUndo = linkedNow && !!undo
   useEffect(() => {
     if (!offerUndo || panel || modal || saving) return
     function key(e: KeyboardEvent) {
@@ -537,22 +538,24 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
             <MoreHorizontal />
           </Menu>
         </div>
-        {offerUndo && (
+        {linkedNow && (
           <div className="wa-row wa-notice" role="status">
             <CheckCircle2 className="wa-ok" size={15} />
             {t("waLink")} · {linked.count} · {t("revision")} {project.revision}
             <span className="spacer" />
-            <Button
-              size="sm"
-              variant="tertiary"
-              isDisabled={busy}
-              onPress={() => {
-                acknowledge(undefined)
-                undo?.()
-              }}
-            >
-              {t("undo")}
-            </Button>
+            {offerUndo && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                isDisabled={busy}
+                onPress={() => {
+                  acknowledge(undefined)
+                  undo?.()
+                }}
+              >
+                {t("undo")}
+              </Button>
+            )}
             <Icon label={t("close")} run={() => acknowledge(undefined)}>
               <X />
             </Icon>

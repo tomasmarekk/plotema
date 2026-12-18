@@ -129,6 +129,12 @@ test("issue final translations, log a take and prepare pickups after the transla
   await btn("Log take").click()
   await btn("Select take 1").click()
   await expect(btn("Unselect take 1")).toBeVisible()
+  await btn("More actions").click()
+  const preview = page.getByRole("menuitem", { name: "Preview sides" })
+  await expect(preview).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Update dialogue status" })).toHaveCount(0)
+  await preview.press("Escape")
+  await expect(preview).toHaveCount(0)
   async function sheet() {
     await btn("Export").click()
     const file = page.waitForEvent("download")
@@ -173,7 +179,7 @@ test("review access keeps the recording library private", async ({ page, signIn 
   await expect(button(reader(page), "Recording")).toHaveCount(0)
 })
 
-test("receive and return a selected studio WAV without editing the source script", async ({
+test("export privately, then link audio and apply a voice decision to the same script", async ({
   page,
   signIn,
 }) => {
@@ -205,7 +211,6 @@ test("receive and return a selected studio WAV without editing the source script
   await btn("Select take 1").click()
   await expect(btn("Unselect take 1")).toBeVisible()
   await btn("Audio delivery").click()
-  await expect(page.getByRole("menuitem", { name: "Link to script" })).toHaveCount(0)
   await page.getByRole("menuitem", { name: "Export selected WAVs" }).click()
   const download = page.waitForEvent("download")
   await button(page, "Export selected WAVs · 1").click()
@@ -213,6 +218,35 @@ test("receive and return a selected studio WAV without editing the source script
   expect(zip.subarray(0, 2).toString()).toBe("PK")
   expect(zip.includes(filename)).toBe(true)
   expect(zip.includes("Still waiting 83")).toBe(false)
+  async function source(revision: number) {
+    const { origin } = new URL(page.url())
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: {
+        username: users.editor.username,
+        action: "scriptScene",
+        payload: { id: "watch", revision, sceneId: "scene83", position: 83 },
+      },
+    })
+    expect(response.status()).toBe(200)
+    return (await response.json()).scene.blocks[1]
+  }
+  const before = await source(1)
+  expect(before.timing).toBeUndefined()
+  await btn("Audio delivery").click()
+  await page.getByRole("menuitem", { name: "Link to script" }).click()
+  await button(page, "Link to script · 1").click()
+  await expect(desk.locator(".wa-notice")).toContainText("Revision 2")
+  const linked = await source(2)
+  expect(linked.timing.audioId).toBeTruthy()
+  expect(linked.meta).toEqual(before.meta)
+  await btn("More actions").click()
+  await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
+  const review = page.getByRole("dialog", { name: "Update dialogue status" })
+  await expect(review.getByRole("checkbox", { name: "Still waiting 83" })).toBeChecked()
+  await button(review, "Apply changes").click()
+  await expect(review).toHaveCount(0)
+  expect(await source(3)).toEqual({ ...linked, meta: { ...before.meta, voice: "recorded" } })
   await button(desk.locator(".rec-header"), "Close").click()
-  await expect(reader(page).locator("header").first()).toContainText("Revision 1")
+  await expect(reader(page).locator("header").first()).toContainText("Revision 3")
 })

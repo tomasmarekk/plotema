@@ -1050,7 +1050,14 @@ export default function ScriptBrowser({
                 speaker={dialogue?.speaker || place.lineFilter?.speaker?.id}
                 voice={place.lineFilter?.voice}
                 locale={language}
-                close={() => setStudio(false)}
+                close={(changed) => {
+                  setStudio(false)
+                  if (changed) {
+                    revision.current = undefined
+                    committed.current = undefined
+                    visit({ ...place, index })
+                  }
+                }}
               />
             </Suspense>
           )}

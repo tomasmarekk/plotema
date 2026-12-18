@@ -21,7 +21,7 @@ type Props = {
   speaker?: string
   voice?: Voice
   locale?: string
-  close: () => void
+  close: (changed: boolean) => void
 }
 type Filters = {
   person?: { id: string; name: string }
@@ -43,11 +43,12 @@ type Batch = {
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
-export default function ScriptRecording({ id, revision, current, speaker, voice, locale, close }: Props) {
+export default function ScriptRecording({ id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
   const [place, inspect] = useState<Place>()
-  const [project, load] = useState<RecordingSource>({ id, revision, characters: [], scenes: [] })
+  const [project, load] = useState<RecordingSource>({ id, revision: initialRevision, characters: [], scenes: [] })
+  const { revision } = project
   const [dirty, mark] = useState(false)
   const tags = useMemo(() => (current ? runtimeLocales({ scenes: [current.scene] }) : []), [current])
   // Keep the role and batch when returning from a draft or issued session.
@@ -92,6 +93,19 @@ export default function ScriptRecording({ id, revision, current, speaker, voice,
     return () => window.removeEventListener("plotema:before-close", guard)
   }, [dirty, place])
 
+  async function commit(
+    action: "recordingAudioLink" | "recordingApply",
+    sessionId: string,
+    version: number,
+    expected: number,
+    fields: object,
+  ) {
+    if (expected !== revision) throw { code: "conflict" }
+    const saved = await call<RecordingSource>(action, { id, sessionId, version, revision, ...fields })
+    load(saved)
+    return saved
+  }
+
   async function prepare({ speaker, plan }: Pick<Draft, "speaker" | "plan">) {
     const lineIds = [...new Set(plan.reads.flatMap((r) => [r.lineId, r.cueId]).filter(Boolean))]
     load(
@@ -120,6 +134,12 @@ export default function ScriptRecording({ id, revision, current, speaker, voice,
             visible
             onDirty={mark}
             flush={async () => ({ revision })}
+            apply={(sessionId, version, expected, lineIds) =>
+              commit("recordingApply", sessionId, version, expected, { lineIds })
+            }
+            applyAudio={(sessionId, version, expected, readIds, fit) =>
+              commit("recordingAudioLink", sessionId, version, expected, { readIds, fit })
+            }
             go={(sceneId, lineId) => {
               const position = project.positions?.[project.scenes.findIndex((s) => s.id === sceneId)]
               if (position !== undefined) inspect({ sceneId, lineId, position })
@@ -127,7 +147,7 @@ export default function ScriptRecording({ id, revision, current, speaker, voice,
             paged={{
               leave,
               prepare,
-              close,
+              close: () => close(revision !== initialRevision),
               select: (start, busy, catalog, count) => (
                 <Selection
                   id={id}
@@ -156,7 +176,7 @@ function Context({
   revision,
   place,
   close,
-}: Pick<Props, "id" | "revision" | "close"> & { place: Place }) {
+}: Pick<Props, "id" | "revision"> & { place: Place; close: () => void }) {
   const t = useT()
   const page = useRef<HTMLDivElement>(null)
   const [content, show] = useState<SceneContent>()

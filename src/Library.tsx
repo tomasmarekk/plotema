@@ -129,7 +129,10 @@ export function Library({
       <ScriptPreview
         entry={preview}
         user={user}
-        close={() => read(undefined)}
+        close={() => {
+          read(undefined)
+          if (preview.paged) reload((n) => n + 1)
+        }}
         open={open}
         updated={(previous, saved) => {
           updated?.(previous, saved)

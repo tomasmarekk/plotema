@@ -48,6 +48,8 @@ jobs:
       - run: npm run build
       - run: npm run test:unit
       - run: cargo test --workspace --locked
+      - name: Package and exercise the native story player
+        run: node tests/engine/verify.mjs
       - name: Build desktop app with embedded web assets
         run: cargo build --locked --release -p plotema --features tauri/custom-protocol
       - name: Verify native editing, restart and conflict recovery

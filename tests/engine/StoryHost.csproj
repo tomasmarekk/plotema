@@ -8,10 +8,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="StoryHost.cs" Condition="'$(TargetFramework)' == 'netstandard2.1'" />
-    <Compile Include="../../integrations/unity/Runtime/StoryFrame.cs" />
-    <Compile Include="../../integrations/unity/Runtime/StorySession.cs" />
+    <Compile Include="$(PlotemaPackage)/Runtime/StoryFrame.cs" />
+    <Compile Include="$(PlotemaPackage)/Runtime/StorySession.cs" />
     <Reference Include="Newtonsoft.Json" HintPath="$(UnityJson)" Private="true" />
     <None Include="$(PlotemaLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
-    <None Include="../../crates/runtime/examples/ferry.json" Link="ferry.json" CopyToOutputDirectory="Always" />
+    <None Include="$(PlotemaPackage)/Samples~/Ferry/Ferry.json" Link="ferry.json" CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>

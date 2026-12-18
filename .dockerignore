@@ -1166,6 +1166,7 @@
 !tests/engine/StoryHost.cs
 !tests/engine/StoryHost.csproj
 !tests/engine/host.cpp
+!tests/engine/verify.mjs
 !tests/floorModel.test.mjs
 !tests/fountainOutline.spec.ts
 !tests/grid.test.mjs
@@ -1319,6 +1320,7 @@
 !tests/twine.spec.ts
 !tests/twine.test.mjs
 !tests/typewriter.spec.ts
+!tests/unity.test.mjs
 !tests/variables.spec.ts
 !tests/viewSetNavigation.spec.ts
 !tests/viewSets.spec.ts

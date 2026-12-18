@@ -31,9 +31,45 @@ struct Edit {
     synopsis: String,
     notes: String,
     blocks: Vec<Paragraph>,
+    #[serde(default)]
+    choice_labels: Vec<ChoiceLabel>,
     removed: Vec<String>,
     #[serde(default)]
     update_links: bool,
+}
+
+// Only wording belongs to the scene draft. Branch targets, conditions,
+// order and translated text remain owned by the stored choice.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChoiceLabel {
+    id: String,
+    label: String,
+}
+
+fn relabel(scene: &mut Scene, edits: Vec<ChoiceLabel>) -> Result<()> {
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let invalid = Invalid("Unknown or repeated choice in scene");
+    if edits.len() > scene.choices.len() {
+        return Err(invalid);
+    }
+    let mut pending = HashMap::with_capacity(edits.len());
+    for edit in edits {
+        if pending.insert(edit.id, edit.label).is_some() {
+            return Err(invalid);
+        }
+    }
+    for choice in &mut scene.choices {
+        if let Some(label) = pending.remove(&choice.id) {
+            choice.label = label;
+        }
+    }
+    if !pending.is_empty() {
+        return Err(invalid);
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -387,6 +423,7 @@ impl Store {
             synopsis,
             notes,
             blocks,
+            choice_labels,
             removed,
             update_links,
         } = edit;
@@ -405,6 +442,7 @@ impl Store {
         }
         let recovered = self.removed_paragraphs(&req, &blocks, update_links.then_some(links))?;
         let mut scene = rewrite(current, blocks, removed, recovered)?;
+        relabel(&mut scene, choice_labels)?;
         scene.title = title;
         scene.heading = heading;
         scene.synopsis = synopsis;

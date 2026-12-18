@@ -81,6 +81,19 @@ struct Page {
     synopsis: String,
     notes: String,
     blocks: Vec<Paragraph>,
+    #[serde(
+        rename = "choiceLabels",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    choice_labels: Vec<ChoiceLabel>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct ChoiceLabel {
+    id: String,
+    label: String,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -125,6 +138,11 @@ impl Script {
                 .restore
                 .iter()
                 .all(|(id, origin)| ids.contains(id) && (1..revision).contains(&origin.revision))
+            && self
+                .scene
+                .choice_labels
+                .iter()
+                .all(|edit| !edit.id.is_empty() && ids.insert(&edit.id))
     }
 
     fn inspect(&self, store: &mut Store, draft: &Draft) -> Value {
@@ -144,6 +162,29 @@ impl Script {
             || base["projectTitle"] != draft.title
             || base["scene"]["omitted"] == true
         {
+            return unavailable();
+        }
+        // A sparse label belongs to its original branch, never to the
+        // choice now occupying the same ordinal. Preserve an unverifiable
+        // draft for export without offering to overlay it on another route.
+        let labels = |value: &Value, check_text: bool| {
+            if self.scene.choice_labels.is_empty() {
+                return true;
+            }
+            let Some(choices) = value["scene"]["choices"].as_array() else {
+                return false;
+            };
+            let by_id: HashMap<_, _> = choices
+                .iter()
+                .filter_map(|c| Some((c["id"].as_str()?, c["label"].as_str()?)))
+                .collect();
+            self.scene.choice_labels.iter().all(|edit| {
+                by_id
+                    .get(edit.id.as_str())
+                    .is_some_and(|label| !check_text || *label == edit.label)
+            })
+        };
+        if !labels(&base, false) {
             return unavailable();
         }
         let Some(latest) = read(None) else {
@@ -170,7 +211,15 @@ impl Script {
                         line.cue_extension = None;
                     }
                 }
-                page == self.scene
+                // The normal scene response contains full choices. The
+                // journal deliberately retains only the local wording.
+                labels(value, true)
+                    && page.id == self.scene.id
+                    && page.title == self.scene.title
+                    && page.heading == self.scene.heading
+                    && page.synopsis == self.scene.synopsis
+                    && page.notes == self.scene.notes
+                    && page.blocks == self.scene.blocks
             })
         };
         let mut saved = matches(&latest);
@@ -577,7 +626,7 @@ mod tests {
             "id":"p","title":"Low water","revision":0,"updatedAt":0,"characters":[],
             "scenes":[{"id":"s","title":"Ferry","notes":"","status":"draft","heading":"",
                 "blocks":[{"id":"b","kind":"action","speaker":"","text":"The horn sounds."}],
-                "synopsis":"","choices":[]},
+                "synopsis":"","choices":[{"id":"go","label":"Dock","target":"end","condition":"","effect":""}]},
                 {"id":"end","title":"Dock","notes":"old notes","status":"draft",
                 "heading":"","blocks":[],"synopsis":"","choices":[]}]
         });
@@ -690,6 +739,40 @@ mod tests {
             "blocks":[{"id":"b","kind":"action","speaker":"","text":"A new draft."}]
         }}}});
         (store, packet, journal, token)
+    }
+
+    #[test]
+    fn a_recovered_choice_must_match_before_a_draft_is_classified_as_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, mut packet, mut journal, token) = paged(dir.path());
+        let local = json!([{"id":"go","label":"Stay aboard"}]);
+        packet["change"]["script"]["scene"]["choiceLabels"] = local.clone();
+        let request = |revision, labels: Value| {
+            json!({"id":"p","revision":revision,"sceneId":"s","position":0,
+                "blocks":packet["change"]["script"]["scene"]["blocks"],"removed":[],
+                "title":"Ferry","heading":"","synopsis":"","notes":"","choiceLabels":labels})
+        };
+        journal
+            .write(token, serde_json::from_value(packet.clone()).unwrap())
+            .unwrap();
+        drop(journal);
+        let mut reader = Journal::new(dir.path());
+        let row = reader.list().unwrap()["entries"][0].clone();
+        let inspect =
+            |db: &mut Store, reader: &mut Journal| reader.run(db, action(&row, "inspect")).unwrap();
+        let view = inspect(&mut db, &mut reader);
+        assert_eq!(view["script"]["scene"]["choiceLabels"], local);
+        db.call("saveScriptScene", request(1, json!([]))).unwrap();
+        assert_eq!(inspect(&mut db, &mut reader)["saved"], false);
+        db.call("saveScriptScene", request(2, local)).unwrap();
+        assert_eq!(inspect(&mut db, &mut reader)["saved"], true);
+        packet["change"]["script"]["scene"]["choiceLabels"][0]["id"] = json!("missing");
+        let view = serde_json::from_value::<Draft>(packet)
+            .unwrap()
+            .inspect(&mut db)
+            .unwrap();
+        assert!(view.get("base").is_none());
+        assert_eq!(view["saved"], false);
     }
 
     #[test]

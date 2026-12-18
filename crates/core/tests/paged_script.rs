@@ -5774,6 +5774,62 @@ fn paired_draft() -> Value {
 }
 
 #[test]
+fn paired_choice_labels_change_only_wording_and_reopen_its_approved_translations() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("choice-wording");
+    let mut db = Store::open(&path).unwrap();
+    let mut rows = long_script(225);
+    rows[1]["choices"][0]["once"] = json!(true);
+    let mut another = rows[1]["choices"][0].clone();
+    another["id"] = json!("c2");
+    rows[1]["choices"].as_array_mut().unwrap().push(another);
+    rows[225]["choices"] = json!([{"id":"back","target":"pier","label":"Return",
+        "condition":"","effect":"","translations":{"de":{"text":"Zurück","status":"review"}}}]);
+    db.import_paged(stream(&rows)).unwrap();
+    let mut sent = paired_draft();
+    sent["choiceLabels"] = json!([{"id":"c","label":"🌊 Salire a bordo"}]);
+    sent["companion"]["choiceLabels"] = json!([{"id":"back","label":""}]);
+    for bad in [
+        json!([{"id":"c","label":"Wrong scene"}]),
+        json!([{"id":"back","label":"One"},{"id":"back","label":"Two"}]),
+        json!([{"id":"back","target":"inn","label":"Redirect"}]),
+        json!([{"id":"back","translations":{},"label":"Erase"}]),
+        json!([{"id":"back","label":"Bypass","condition":""}]),
+    ] {
+        let mut invalid = sent.clone();
+        invalid["companion"]["choiceLabels"] = bad;
+        assert!(db.call("saveScriptScene", invalid).is_err());
+        assert_eq!(export(&db), rows);
+    }
+    let receipt = db.call("saveScriptScene", sent).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(receipt["companion"]["revision"], 2);
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    let saved = export(&db);
+    rows[1]["choices"][0]["label"] = json!("🌊 Salire a bordo");
+    rows[1]["choices"][0]["translations"]["it"]["status"] = json!("review");
+    rows[225]["choices"][0]["label"] = json!("");
+    for index in [1, 225] {
+        assert_eq!(saved[index]["choices"], rows[index]["choices"]);
+    }
+    let replay = db.call("checkScriptSceneSave", check_attempt(1)).unwrap();
+    assert_eq!(replay["receipt"]["scene"]["choices"], rows[1]["choices"]);
+    assert_eq!(
+        replay["receipt"]["scene"]["blocks"][0]["text"],
+        "Board now."
+    );
+    let mut conflict = draft();
+    conflict["reconcile"] = json!(true);
+    conflict["choiceLabels"] = json!([{"id":"c","label":"Stale"}]);
+    assert!(matches!(
+        db.call("saveScriptScene", conflict),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(export(&db), saved);
+}
+
+#[test]
 fn paired_scene_edits_publish_one_revision_and_two_receipts_across_pages() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("scene-pair");

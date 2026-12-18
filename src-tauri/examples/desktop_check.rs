@@ -312,6 +312,60 @@ fn correct_paragraph(window: &WebviewWindow, paged: bool) {
     window.close().unwrap();
 }
 
+const TRANSLATION: &str = "The harbour light fades into the fog.";
+
+fn check_translation(window: &WebviewWindow, reopen: bool) {
+    click(window, ".library-item button.project-row");
+    click(window, ".script-browser .pg-translate");
+    let input = |selector: &str, text: &str| {
+        let field = format!("document.querySelector({})", json!(selector));
+        wait(window, &format!("Boolean({field}) && !{field}.disabled"));
+        assert!(evaluate(
+            window,
+            &format!(
+                r#"(() => {{
+          const field = {field}
+          const value = {}
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,value)
+          field.dispatchEvent(new Event('input',{{bubbles:true}}))
+          return field.value === value
+        }})()"#,
+                json!(text)
+            )
+        ));
+    };
+    input(
+        ".pg-loc-filters input[role=combobox]",
+        if reopen { "en-gb" } else { "en-GB" },
+    );
+    if reopen {
+        wait(
+            window,
+            &format!(
+                "document.querySelector('.pg-loc-list textarea')?.value === {}",
+                json!(TRANSLATION)
+            ),
+        );
+        input(".pg-loc-filters input[type=search]", TRANSLATION);
+        click(window, ".pg-loc-filters > button");
+        wait(
+            window,
+            &format!(
+                "document.querySelector('.pg-list mark')?.textContent === {} && document.querySelectorAll('.pg-list [role=option]').length === 1",
+                json!(TRANSLATION)
+            ),
+        );
+    } else {
+        input(".pg-loc-list textarea", TRANSLATION);
+        click(window, ".pg-translations footer button:last-of-type");
+        wait(
+            window,
+            "!document.querySelector('.pg-translations') && document.querySelector('.pg-head small')?.textContent.includes('Revision 2 ')",
+        );
+    }
+    window.close().unwrap();
+}
+
 fn recast_dialogue(window: &WebviewWindow) {
     wait(
         window,
@@ -1040,6 +1094,10 @@ fn exercise(window: WebviewWindow, stage: &str) {
         write_scene(&window);
         return;
     }
+    if matches!(stage, "translate" | "translation-reopen") {
+        check_translation(&window, stage == "translation-reopen");
+        return;
+    }
     if stage == "paged" {
         correct_paragraph(&window, true);
         return;
@@ -1178,6 +1236,8 @@ fn child(stage: String) {
             | "parallel"
             | "paragraph"
             | "paged"
+            | "translate"
+            | "translation-reopen"
             | "writing"
             | "choice"
             | "character"
@@ -1245,6 +1305,7 @@ fn main() {
         check_workspace(large, &["parallel"]);
     }
     check_workspace(true, &["paged"]);
+    check_workspace(true, &["translate", "translation-reopen"]);
     check_workspace(true, &["writing"]);
     check_workspace(true, &["choice"]);
     check_workspace(true, &["character"]);
@@ -1271,6 +1332,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
             matches!(
                 stages,
                 ["paged"]
+                    | ["translate", "translation-reopen"]
                     | ["writing"]
                     | ["choice"]
                     | ["character"]
@@ -1421,7 +1483,15 @@ fn check_workspace(large: bool, stages: &[&str]) {
         }
         if matches!(
             stage,
-            "paged" | "writing" | "choice" | "character" | "arc" | "relationship" | "storyline"
+            "paged"
+                | "translate"
+                | "translation-reopen"
+                | "writing"
+                | "choice"
+                | "character"
+                | "arc"
+                | "relationship"
+                | "storyline"
         ) {
             let mut db = Store::open(dir.path().join("workspace.sqlite3")).unwrap();
             let mut output = Vec::new();
@@ -1530,6 +1600,9 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     "id":key, "target":"s95", "label":LOCAL, "condition":"", "effect":"",
                     "logic":{"mode":"all","tests":[{"variable":variable,"op":"eq","value":0}],"effects":[]}
                 }]);
+            } else if matches!(stage, "translate" | "translation-reopen") {
+                expected[0]["blocks"][0]["meta"]["translations"]["en-GB"] =
+                    json!({"text":TRANSLATION,"status":"draft"});
             } else if stage == "writing" {
                 let brief = db
                     .call(

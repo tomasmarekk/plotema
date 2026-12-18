@@ -256,6 +256,19 @@ test("opening a delayed reference keeps the manuscript and dock at their final w
       )
   await expect(page.locator(".dock .graph-canvas")).toBeVisible()
   const before = await widths()
+  // Sample every resize delivery. Checking only the endpoints misses a
+  // brief expansion between removing the inspector and opening the sheet.
+  const probe = await page.locator(".center-pane").evaluateHandle((center) => {
+    const observed: number[] = []
+    const watch = new ResizeObserver((entries) => {
+      for (const entry of entries) observed.push(entry.target.clientWidth, Math.round(entry.contentRect.width))
+    })
+    watch.observe(center)
+    return () => {
+      watch.disconnect()
+      return observed
+    }
+  })
   let resume!: () => void
   const ready = new Promise<void>((resolve) => (resume = resolve))
   await page.route("**/assets/References-*.js", async (route) => {
@@ -275,4 +288,11 @@ test("opening a delayed reference keeps the manuscript and dock at their final w
   await expect(side(page)).toBeVisible()
   expect(loading).not.toEqual(before)
   expect(await widths()).toEqual(loading)
+  const observed = await probe.evaluate(async (read) => {
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+    return read()
+  })
+  await probe.dispose()
+  expect(observed).toContain(loading[0])
+  expect(observed.filter((width) => width !== before[0] && width !== loading[0])).toEqual([])
 })

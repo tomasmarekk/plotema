@@ -1642,6 +1642,13 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     stacked ? layout.referenceHeight || initialHeight : layout.referenceWidth,
     referenceMax,
   )
+  const centerPane = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // When the inspector gives way to a lazy reference, WebKit can deliver
+    // the width between removing one pane and inserting the other. Resolve
+    // the final layout before its observers see the manuscript and dock.
+    void centerPane.current?.getBoundingClientRect()
+  }, [split, stacked])
   const showBottom = bottom && !focused && page === "script" && !(split && stacked)
   const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
   const report = issue || error || (journalProblem && { code: "drUnavailable" }) || (sets.unavailable && { code: "vsLocal" })
@@ -2055,7 +2062,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           )}
           <div className="workspace-pair" data-stack={split && stacked}>
             <VisibleRecord.Provider value={navigation.report}>
-              <div className="center-pane">
+              <div className="center-pane" ref={centerPane}>
                 <div className="active-view" data-scroll-workspace={split && stacked && !compact}>
                   {rec && (
                     <Suspense fallback={page === "recordings" ? <Spinner /> : null}>

@@ -642,6 +642,7 @@
 !src/SceneAssignments.tsx
 !src/SceneBrief.tsx
 !src/SceneCards.tsx
+!src/SceneFollow.tsx
 !src/SceneReservation.tsx
 !src/SceneReviews.tsx
 !src/SceneLookup.tsx

@@ -1785,6 +1785,14 @@ For example, the new draft might add a short exchange to the terminal and a tick
 
 A new passage retains its paragraph types, emphasis, page breaks and line IDs. New scenes keep their heading, title, synopsis and notes. New text starts in draft. A new character starts with a name and color. The import leaves out external choices, production assignments, shot lists, timing, media and approvals. The team decides separately how to connect scenes and assign production work.
 
+## Following saved scene changes
+
+Sign in with a named editor account on a hosted workspace. Open **Edit scene** and choose **Follow saved changes** in the title bar. The radio icon alone appears on small screens. Following applies to this editing session. You can leave **Share my current scene** and **Share my cursor** off.
+
+- If you change a stage direction while a colleague saves a different line, the saved wording appears in place. **Undo** and **Redo** still act on your own edits. Select **Changes** in the footer to inspect the previous and new wording. The name beside the revision identifies the last save. Several people may have contributed since the previous check.
+- If someone changes the paragraph you are typing in, a line in your undo history, the order of the scene or a branch, choose **Review changes**. The editor checks for newer saves again. Choose a version of each conflicting line, then **Keep editing**. This starts a new undo history. **Save** publishes your draft. If the two versions cannot be combined, use **Export** to keep a copy of your work before reopening the scene.
+- Select **Following** to stop. A hidden tab pauses checks. After a connection failure the footer offers a retry. Following never sends unsaved text, reserves the scene or turns on cursor sharing.
+
 ## Checking project activity
 
 In the paged scene editor, expand **In your scene** under **Scene details** to see other editors who chose to share that scene. Select **Share my current scene** to appear in their list. Sharing is off when you enter the editor. Closing the inspector or leaving the editor stops sharing. Collapsing the list keeps the sharing indicator visible. Sharing does not reserve a scene or publish draft text.

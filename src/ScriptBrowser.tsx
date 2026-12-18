@@ -985,6 +985,7 @@ export default function ScriptBrowser({
           {writing && current && row && (
             <SceneWriter
               account={user?.username}
+              denied={() => onAccess?.(null)}
               unsentEdits={unsentEdits}
               id={id}
               projectTitle={page?.title ?? entry.title}

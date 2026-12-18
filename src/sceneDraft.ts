@@ -113,8 +113,8 @@ export function sameDraft(a: Scene, b: Scene) {
 }
 
 export type Difference =
-  | { key: SceneField; mine: string; latest: string }
-  | { key: "line"; index: number; mine: Block; latest: Block }
+  | { key: SceneField; before: string; mine: string; latest: string }
+  | { key: "line"; index: number; before: Block; mine: Block; latest: Block }
 
 // Start from the saved revision. Never copy approval, timing or other
 // production fields out of an older draft, even when a writer keeps a line.
@@ -130,7 +130,8 @@ export function compareDraft(base: Scene, mine: Scene, latest: Scene, keep = new
   }
   for (const key of sceneFields) {
     if (mine[key] === base[key] || mine[key] === latest[key]) continue
-    if (latest[key] !== base[key] && theirs({ key, mine: mine[key], latest: latest[key] })) continue
+    if (latest[key] !== base[key] && theirs({ key, before: base[key], mine: mine[key], latest: latest[key] }))
+      continue
     merged[key] = mine[key]
   }
   const original = new Map(base.blocks.map((b) => [b.id, b]))
@@ -149,7 +150,8 @@ export function compareDraft(base: Scene, mine: Scene, latest: Scene, keep = new
     const draft = local.get(row.id)!,
       saved = remote.get(row.id)!
     if (equal(draft, prior) || equal(draft, saved)) return saved
-    if (!equal(saved, prior) && theirs({ key: "line", index, mine: draft, latest: saved })) return saved
+    if (!equal(saved, prior) && theirs({ key: "line", index, before: prior, mine: draft, latest: saved }))
+      return saved
     return { ...saved, kind: draft.kind, speaker: draft.speaker, ...reword(saved, draft.text) }
   })
   return { merged, conflicts }
@@ -180,6 +182,126 @@ export function travel(history: History, redo: boolean): History {
   if (!redo && past.length)
     return { past: past.slice(0, -1), frame: past[past.length - 1], next: [...next, frame] }
   return history
+}
+
+// An incoming save must not become a local undo step. Rebase the full undo
+// and redo stacks or leave all of them alone. Even a currently clean line
+// can have a pending redo that would silently undo someone else's work.
+export function followDraft(
+  base: Scene,
+  history: History,
+  latest: Scene,
+  focused?: string,
+): History | undefined {
+  if (base.id !== latest.id || latest.omitted || !sameOrder(base, latest)) return
+  // Routing, cast, production or location changes need the writer's attention.
+  const context = (s: Scene) =>
+    JSON.stringify({
+      ...s,
+      blocks: undefined,
+      title: undefined,
+      heading: undefined,
+      synopsis: undefined,
+      notes: undefined,
+    })
+  if (context(base) !== context(latest)) return
+  const fields = sceneFields.filter((key) => base[key] !== latest[key])
+  if (focused === "fields" && fields.length) return
+  const changed = new Map<string, { before: Block; after: Block }>()
+  for (const [i, before] of base.blocks.entries()) {
+    const after = latest.blocks[i]
+    if (before.kind !== after.kind || before.speaker !== after.speaker || before.dualWith !== after.dualWith)
+      return
+    if (JSON.stringify(before) === JSON.stringify(after)) continue
+    if (focused === "scene-write-" + before.id) return
+    changed.set(before.id, { before, after })
+  }
+  const frames: Frame[] = []
+  for (const frame of [history.frame, ...history.past, ...history.next]) {
+    const draft = frame.scene
+    if (draft.id !== base.id || fields.some((key) => draft[key] !== base[key])) return
+    const scene = { ...latest }
+    for (const key of sceneFields) if (!fields.includes(key)) scene[key] = draft[key]
+    let count = 0
+    const blocks = []
+    for (const block of draft.blocks) {
+      const update = changed.get(block.id)
+      if (update && !equal(block, update.before)) return
+      if (update) count++
+      blocks.push(update?.after ?? block)
+    }
+    if (count !== changed.size) return
+    scene.blocks = blocks
+    frames.push({ scene, active: frame.active })
+  }
+  return {
+    ...history,
+    frame: frames[0],
+    past: frames.slice(1, history.past.length + 1),
+    next: frames.slice(history.past.length + 1),
+  }
+}
+
+export type IncomingChange = {
+  key: SceneField | "line" | "choices"
+  before?: string
+  after?: string
+  from?: number
+  to?: number
+  id?: string
+}
+
+export function incomingChanges(
+  base: Scene,
+  latest: Scene,
+  describe: (block: Block, before: boolean) => string,
+): IncomingChange[] {
+  const changes: IncomingChange[] = []
+  for (const key of sceneFields) {
+    if (base[key] !== latest[key]) changes.push({ key, before: base[key], after: latest[key] })
+  }
+  appendDifferences(changes, "line", base.blocks, latest.blocks, equal, describe)
+  appendDifferences(
+    changes,
+    "choices",
+    base.choices,
+    latest.choices,
+    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    (choice) => choice.label + " → " + choice.target,
+  )
+  return changes
+}
+
+function appendDifferences<T extends { id: string }>(
+  changes: IncomingChange[],
+  key: "line" | "choices",
+  original: T[],
+  revised: T[],
+  unchanged: (a: T, b: T) => boolean,
+  describe: (item: T, before: boolean) => string,
+) {
+  const prior = new Map(original.map((line, index) => [line.id, { line, index }]))
+  // Inserting one line should not flag every following paragraph as moved.
+  const current = new Set(revised.map((line) => line.id))
+  const kept = original.filter((line) => current.has(line.id))
+  let cursor = 0
+  for (const [index, line] of revised.entries()) {
+    const old = prior.get(line.id)
+    const before = old && describe(old.line, true)
+    const after = describe(line, false)
+    if (old && kept[cursor++].id === line.id && unchanged(old.line, line) && before === after) continue
+    changes.push({
+      key,
+      id: line.id,
+      before,
+      after,
+      from: old && old.index + 1,
+      to: index + 1,
+    })
+  }
+  for (const [index, line] of original.entries()) {
+    if (!current.has(line.id)) changes.push({ key, before: describe(line, true), from: index + 1 })
+  }
 }
 
 // Preview the same immediate parenthetical and approval rules as the Rust

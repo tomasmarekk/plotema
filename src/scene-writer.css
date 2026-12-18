@@ -201,9 +201,16 @@
   overflow-wrap: anywhere;
   font-size: 14px;
 }
+.sw-compare section,
+.sw-compare .sw-saved-diff {
+  margin-top: 18px;
+  border-top: var(--hair);
+  padding-top: 14px;
+  color: var(--foreground);
+}
 .sw-compare section > div {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
   gap: 12px;
   margin-block: 10px;
 }
@@ -216,9 +223,45 @@
   border-radius: 12px;
   padding: 14px;
 }
-.sw-compare section p {
+.sw-compare section > div > [data-selected="true"] {
+  background: var(--sw-focus, var(--surface-secondary));
+  border-color: var(--accent-line);
+}
+.sw-compare section div p {
   flex: 1;
   font-family: var(--script);
+  line-height: 1.5;
+}
+.sw-compare .sw-original {
+  margin-block: 6px 12px;
+  color: var(--secondary-text);
+  line-height: 1.5;
+}
+.sw-original span {
+  font-size: 12px;
+  font-weight: 600;
+  margin-inline-end: 10px;
+}
+.sw-compare button {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+@media (max-width: 500px) {
+  .sw-compare .modal__footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .sw-compare .modal__footer button {
+    width: 100%;
+  }
+  .sw-compare .modal__footer button:nth-child(3) {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 860px) {
   .sw-head small,
@@ -310,4 +353,107 @@
 }
 .sw-cast .row span {
   font-size: 12px;
+}
+
+.scene-writer .sw-follow {
+  flex: none;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+  padding: 0 9px;
+  color: var(--secondary-text);
+}
+.sw-head .sw-follow[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--surface-secondary);
+}
+.sw-follow[aria-pressed="true"] svg {
+  color: color-mix(in srgb, var(--foreground) 38%, var(--success));
+}
+.sw-follow-status {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  background: var(--rail);
+  border-top: var(--hair);
+  min-height: 39px;
+  padding: 5px 14px;
+  gap: 8px;
+  font-size: 12px;
+}
+.sw-follow-status[data-held="true"] {
+  background: color-mix(in srgb, var(--warning) 8%, var(--rail));
+}
+.sw-follow-status > span {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 100px;
+  gap: 3px 10px;
+  overflow-wrap: anywhere;
+}
+.sw-follow-status bdi {
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-text);
+  max-width: 100%;
+}
+.sw-follow-status button {
+  min-height: 28px;
+  height: auto;
+  white-space: normal;
+  max-width: 100%;
+  font-size: 12px;
+}
+.sw-saved-diff {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  font-size: 13px;
+}
+.sw-saved-diff > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.sw-saved-diff > div {
+  border-top: var(--hair);
+  padding-top: 12px;
+}
+.sw-saved-diff small {
+  font-size: 12px;
+  font-weight: 600;
+}
+.sw-saved-diff p {
+  margin-top: 6px;
+  color: var(--foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.sw-saved-diff > div p {
+  display: grid;
+  grid-template-columns: minmax(54px, 20%) minmax(0, 1fr);
+  gap: 10px;
+}
+.sw-saved-diff p span {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .sw-follow > span {
+    display: none;
+  }
+  .scene-writer .sw-follow {
+    width: 28px;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 600px) {
+  .sw-follow-status {
+    padding-inline: 8px;
+    gap: 6px;
+  }
 }

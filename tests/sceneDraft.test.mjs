@@ -8,6 +8,8 @@ import {
   choiceEdits,
   compareDraft,
   draftImpact,
+  followDraft,
+  incomingChanges,
   sameDraft,
   scenePayload,
   sceneEdits,
@@ -87,6 +89,8 @@ test("conflict resolution applies only the selected wording to authoritative pro
     result.conflicts.map((d) => d.key),
     ["title", "line"],
   )
+  assert.equal(result.conflicts[0].before, base.title)
+  assert.equal(result.conflicts[1].before.text, "Come in.")
   assert.equal(result.merged.title, latest.title)
   assert.deepEqual(
     result.merged.blocks.map((b) => b.text),
@@ -194,4 +198,69 @@ test("a draft can reuse a declaration after removing its last rule without commi
   ])
   assert.deepEqual(choiceDeclarations(variables).map((v) => v.refs), [[], []])
   assert.deepEqual(variables, [gate, keys])
+})
+
+test("following another writer keeps local typing and rebases undo and redo on their exact update", () => {
+  const base = scene(), incoming = structuredClone(base)
+  incoming.blocks[1].text = "Please respond."
+  incoming.blocks[1].meta.voice = "pickup"
+  incoming.synopsis = "Waiting for an answer"
+  const id = base.blocks[2].id
+  const edit = (history, text) => {
+    const draft = structuredClone(history.frame.scene)
+    draft.blocks[2].text = text
+    return change(history, { scene: draft, active: id })
+  }
+  const history = travel(edit(edit(begin(base, id), "One"), "Two"), false)
+  const next = followDraft(base, history, incoming, "scene-write-" + id)
+  assert.equal(next.frame.scene.blocks[2].text, "One")
+  assert.equal(travel(next, true).frame.scene.blocks[2].text, "Two")
+  assert.equal(travel(next, false).frame.scene.blocks[2].text, base.blocks[2].text)
+  for (const frame of [next.frame, ...next.next, ...next.past]) {
+    assert.equal(frame.scene.synopsis, incoming.synopsis)
+    assert.equal(frame.scene.blocks[1], incoming.blocks[1])
+    assert.equal(frame.active, id)
+  }
+  assert.equal(history.frame.scene.blocks[1].text, "Come in.")
+})
+
+test("a follow check never changes a focused field, undoable overlap, recast or changed structure", () => {
+  const base = scene(),
+    incoming = structuredClone(base),
+    mine = structuredClone(base)
+  mine.blocks[1].text = "Local"
+  incoming.blocks[1].text = "Remote"
+  const clean = begin(base)
+  const edited = change(clean, { scene: mine, active: mine.blocks[1].id })
+  for (const h of [edited, travel(edited, false), change(edited, clean.frame)])
+    assert.equal(followDraft(base, h, incoming), undefined)
+  assert.equal(followDraft(base, clean, incoming, "scene-write-" + base.blocks[1].id), undefined)
+  assert.equal(followDraft(base, clean, { ...incoming, notes: "New note" }, "fields"), undefined)
+  incoming.blocks[1].speaker = "ren"
+  assert.equal(followDraft(base, clean, incoming), undefined)
+  assert.equal(followDraft(base, clean, { ...base, blocks: base.blocks.slice(1) }), undefined)
+  assert.equal(followDraft(base, clean, { ...base, omitted: true }), undefined)
+  assert.equal(followDraft(base, clean, { ...base, choices: [{ id: "a", target: "new" }] }), undefined)
+  assert.equal(followDraft(base, clean, { ...base, locationId: "new" }), undefined)
+  const [rename] = incomingChanges(base, base, (b, before) =>
+    b === base.blocks[1] ? (before ? "Kit" : "Ren") : b.text,
+  )
+  assert.equal(rename.before, "Kit")
+  assert.equal(rename.after, "Ren")
+})
+
+test("incoming change review reports insertions and removals without false moves", () => {
+  const base = scene(),
+    incoming = structuredClone(base)
+  const fresh = makeBlock("action", "Wait.")
+  incoming.blocks.unshift(fresh)
+  incoming.blocks.splice(2, 1)
+  incoming.heading = "INT. ROOM"
+  const rows = incomingChanges(base, incoming, (b) => b.text)
+  assert.equal(rows.length, 3)
+  assert.equal(rows[0].key, "heading")
+  assert.equal(rows[1].to, 1)
+  assert.equal(rows[1].after, "Wait.")
+  assert.equal(rows[2].from, 2)
+  assert.equal(rows[2].before, "Come in.")
 })

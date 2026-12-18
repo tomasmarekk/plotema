@@ -2321,6 +2321,72 @@
       "ja": "既読にする",
       "ko": "읽음으로 표시"
     },
+    "swFollow": {
+      "en": "Follow saved changes",
+      "cs": "Sledovat uložené změny",
+      "de": "Gespeicherten Änderungen folgen",
+      "es": "Seguir cambios guardados",
+      "fr": "Suivre les modifications enregistrées",
+      "pt-BR": "Acompanhar alterações salvas",
+      "zh-CN": "跟踪已保存的更改",
+      "ja": "保存済みの変更を追跡",
+      "ko": "저장된 변경 사항 따라가기"
+    },
+    "swFollowing": {
+      "en": "Following",
+      "cs": "Sleduji změny",
+      "de": "Aktiv",
+      "es": "Siguiendo",
+      "fr": "Suivi actif",
+      "pt-BR": "Acompanhando",
+      "zh-CN": "正在跟踪",
+      "ja": "追跡中",
+      "ko": "팔로우 중"
+    },
+    "swFollowHint": {
+      "en": "Apply separate edits as others save. Review overlaps before merging. Your draft and cursor stay private unless you share them.",
+      "cs": "Samostatné úpravy se načtou po uložení. Překrývající se změny před sloučením zkontrolujete. Sledování nesdílí rozepsaný text ani kurzor.",
+      "de": "Getrennte Änderungen beim Speichern übernehmen. Überschneidungen vor dem Zusammenführen prüfen. Entwurf und Cursor werden dabei nicht geteilt.",
+      "es": "Aplica cambios independientes cuando se guardan y revisa los que se solapan antes de combinarlos. El seguimiento no comparte tu borrador ni tu cursor.",
+      "fr": "Intégrez les modifications distinctes à l’enregistrement et vérifiez les conflits avant fusion. Le suivi ne partage ni le brouillon ni le curseur.",
+      "pt-BR": "Aplique edições independentes ao salvar e revise sobreposições antes de mesclar. O acompanhamento não compartilha seu rascunho ou cursor.",
+      "zh-CN": "自动接收他人保存的独立更改。合并前请检查重叠内容。跟踪不会共享草稿或光标。",
+      "ja": "他の人が保存した別の箇所の変更を反映し、重複部分は統合前に確認します。追跡で下書きやカーソルは共有されません。",
+      "ko": "다른 사람이 저장한 별도 편집을 반영합니다. 겹치는 부분은 병합 전에 확인하세요. 초안과 커서는 공유되지 않습니다."
+    },
+    "swReceived": {
+      "en": "Changes received",
+      "cs": "Změny načteny",
+      "de": "Änderungen übernommen",
+      "es": "Cambios recibidos",
+      "fr": "Modifications reçues",
+      "pt-BR": "Alterações recebidas",
+      "zh-CN": "已接收更改",
+      "ja": "変更を反映しました",
+      "ko": "변경 사항 반영됨"
+    },
+    "swOffline": {
+      "en": "Cannot check for saved changes. Retrying…",
+      "cs": "Uložené změny nelze načíst. Zkouším to znovu…",
+      "de": "Änderungen nicht abrufbar. Erneuter Versuch…",
+      "es": "No se pueden consultar los cambios. Reintentando…",
+      "fr": "Vérification des modifications impossible. Nouvel essai…",
+      "pt-BR": "Não foi possível verificar alterações. Tentando novamente…",
+      "zh-CN": "无法检查已保存的更改。正在重试…",
+      "ja": "保存済みの変更を確認できません。再試行中…",
+      "ko": "저장된 변경 사항을 확인할 수 없습니다. 다시 시도 중…"
+    },
+    "swContext": {
+      "en": "The revision changed outside the displayed text. Check the project and speaker details before continuing.",
+      "cs": "Revize se změnila mimo zobrazený text. Před pokračováním zkontrolujte projekt a mluvčí.",
+      "de": "Die Änderung betrifft nicht den angezeigten Text. Prüfe vor dem Fortfahren das Projekt und die Sprecherangaben.",
+      "es": "La revisión cambió fuera del texto visible. Comprueba el proyecto y los hablantes antes de continuar.",
+      "fr": "La révision a changé en dehors du texte affiché. Vérifiez le projet et les intervenants avant de continuer.",
+      "pt-BR": "A revisão mudou fora do texto exibido. Verifique o projeto e os falantes antes de continuar.",
+      "zh-CN": "显示的文本之外发生了变化。请先检查项目和发言人信息。",
+      "ja": "表示テキスト以外が変更されました。続行前にプロジェクトと話者の情報を確認してください。",
+      "ko": "표시된 텍스트 이외의 내용이 변경되었습니다. 프로젝트와 화자 정보를 확인한 후 계속하세요."
+    },
     "saIncoming": {
       "en": "Incoming changes",
       "cs": "Příchozí změny",

@@ -37,6 +37,14 @@ import { failure, useT } from "./i18n"
 import { makeBlock, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
 import { SceneUpdates } from "./SceneUpdates"
+import {
+  checkSavedScene,
+  FollowStatus,
+  FollowToggle,
+  SavedDifferences,
+  useSceneFollow,
+  type Notice,
+} from "./SceneFollow"
 import type { SavedParagraph } from "./ScriptRewrite"
 import { SpeakerPicker } from "./SpeakerPicker"
 import { speakerAfter } from "./speakerModel"
@@ -45,6 +53,7 @@ import {
   change,
   compareDraft,
   draftImpact,
+  followDraft,
   sameDraft,
   sceneFields,
   scenePayload,
@@ -54,7 +63,7 @@ import {
   type Difference,
 } from "./sceneDraft"
 import { keys } from "./shortcuts"
-import { Field, Icon, Menu, WritingArea } from "./ui"
+import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
@@ -74,6 +83,7 @@ type Props = {
   resumed?: ResumedScene
   account?: string
   unsentEdits?: UnsentEdits
+  denied?: () => void
   focus?: string
   close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
 }
@@ -102,6 +112,7 @@ function SceneEditor({
   resumed,
   account,
   unsentEdits,
+  denied,
 }: Props) {
   const t = useT()
   const [base, setBase] = useState(current)
@@ -148,6 +159,10 @@ function SceneEditor({
     resumed && resumed.latest.revision !== current.revision ? resumed.latest : undefined,
   )
   const [refresh, reload] = useState(false)
+  const [following, follow] = useState(false)
+  const [notice, notify] = useState<Notice>()
+  const [showChanges, viewChanges] = useState(false)
+  const [reviewing, checkReview] = useState(false)
   const [picking, pick] = useState<{ anchor: HTMLElement; index: number }>()
   const [assigning, assign] = useState(false)
   const [creating, create] = useState<{ name: string; line: string }>()
@@ -181,9 +196,85 @@ function SceneEditor({
     return base.scene.blocks.filter((b) => !ids.has(b.id))
   }, [blocks, base])
   const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
-  const locked = closing || !!confirm || !!remote || (saving && cut.length > 0)
+  const locked = closing || !!confirm || !!remote || reviewing || showChanges || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
+  const canFollow = !!account && !scene.omitted
+  const readingPoint = useRef<{ input: HTMLElement; top: number } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const point = readingPoint.current
+    readingPoint.current = undefined
+    if (!point || document.activeElement !== point.input) return
+    const pane = point.input.closest(".page-scroll")
+    if (pane) pane.scrollTop += point.input.getBoundingClientRect().top - point.top
+  }, [base])
+  const sync = useSceneFollow({
+    id,
+    position,
+    revision,
+    sceneId,
+    enabled: canFollow && following,
+    stop(error) {
+      if ((error as Failure)?.code === "forbidden") denied?.()
+      notify(undefined)
+      follow(false)
+      reload(true)
+      fail(error)
+    },
+    paused: locked || saving || assigning || reserving || !!creating || !!picking || !!notice?.held,
+    receive(change) {
+      const next: Content = {
+        position: change.position,
+        revision: change.revision,
+        updatedAt: change.updatedAt,
+        scene: change.scene ?? base.scene,
+        speakers: change.speakers ?? base.speakers,
+      }
+      reload(true)
+      if (change.scene) {
+        const element = document.activeElement
+        const focused =
+          element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement
+            ? element.id.startsWith("scene-write-")
+              ? element.id
+              : "fields"
+            : undefined
+        const merged = !change.review && followDraft(base.scene, history, next.scene, focused)
+        notify({ previous: base, current: next, author: change.author, held: !merged })
+        if (!merged) return
+        // A longer paragraph above the caret can reflow several lines.
+        if (element instanceof HTMLTextAreaElement && element.closest(".page-scroll"))
+          readingPoint.current = { input: element, top: element.getBoundingClientRect().top }
+        write(merged)
+      }
+      setBase(next)
+    },
+  })
+
+  async function reviewUpdate() {
+    if (!notice?.held || reviewing || saving) return
+    checkReview(true)
+    fail(undefined)
+    try {
+      // The room may have advanced while the author was reading the alert.
+      // Recheck membership and use the current scene before opening a choice.
+      const latest = await checkSavedScene({ id, revision, sceneId, position })
+      if (!("review" in latest)) throw { code: "conflict" }
+      compare({
+        position: latest.position,
+        revision: latest.revision,
+        updatedAt: latest.updatedAt,
+        scene: latest.scene ?? base.scene,
+        speakers: latest.speakers ?? base.speakers,
+      })
+    } catch (problem) {
+      if ((problem as Failure)?.code === "forbidden") denied?.()
+      fail(problem)
+    } finally {
+      checkReview(false)
+    }
+  }
+
   // A recovered or merged draft can have speakers absent from the stored scene.
   function cueRequest(revision: number, position: number, draft?: Scene) {
     const ids = new Set(cast?.keys())
@@ -239,7 +330,7 @@ function SceneEditor({
     if (!dirty && !saving && !closing) return
     function guard(e: Event) {
       e.preventDefault()
-      if (e.type === "plotema:before-close" && !saving && !remote && !closing && !creating && !assigning) ask("exit")
+      if (e.type === "plotema:before-close" && !saving && !locked && !creating && !assigning) ask("exit")
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -247,7 +338,7 @@ function SceneEditor({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, saving, remote, closing, creating, assigning])
+  }, [dirty, saving, locked, closing, creating, assigning])
 
   function go(id: string, offset?: number) {
     caret.current = { id, offset }
@@ -399,6 +490,7 @@ function SceneEditor({
 
   async function submit(allowCut = false) {
     if (saving || !dirty || remote || !scene.title.trim()) return
+    if (notice?.held) return reviewUpdate()
     if (cut.length && !allowCut) {
       ask("cut")
       return
@@ -417,6 +509,7 @@ function SceneEditor({
       )
       setBase({ ...receipt, position: receipt.position ?? position })
       acknowledge(receipt)
+      notify(undefined)
       reload(false)
       // A late receipt must not replace text entered since Ctrl+S. Deletion
       // is a history boundary because a new ID cannot recreate lost metadata.
@@ -458,7 +551,7 @@ function SceneEditor({
     close(saved, active, refresh)
   }
   function dismiss() {
-    if (saving || picking || closing || creating || assigning || reserving) return
+    if (saving || picking || closing || creating || assigning || reserving || reviewing || showChanges) return
     if (confirm) ask(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
@@ -520,6 +613,15 @@ function SceneEditor({
               </small>
               {saved?.reconciledFrom && saved.revision === revision && <SceneUpdates />}
               <div className="spacer" />
+              {canFollow && (
+                <FollowToggle
+                  enabled={following}
+                  toggle={() => {
+                    if (following) notify(undefined)
+                    follow(!following)
+                  }}
+                />
+              )}
               <span className="sw-state" role="status">
                 {saving ? (
                   t("saving")
@@ -671,24 +773,35 @@ function SceneEditor({
                     </div>
                   </div>
                 </div>
-                <footer className="row sw-foot">
-                  <span>
-                    {t("line")} {index + 1} / {blocks.length}
-                  </span>
-                  <div className="spacer" />
-                  <span>
-                    <Kbd variant="light">Enter</Kbd>
-                    {t("enterHint")}
-                  </span>
-                  <span>
-                    <Kbd variant="light">Tab</Kbd>
-                    {t("block")}
-                  </span>
-                  <span>
-                    <Kbd variant="light">F2</Kbd>
-                    {t("speakerLabel")}
-                  </span>
-                </footer>
+                {following && canFollow && (notice || sync.offline) ? (
+                  <FollowStatus
+                    notice={notice}
+                    offline={sync.offline}
+                    retry={sync.check}
+                    reviewing={reviewing}
+                    dismiss={() => notify(undefined)}
+                    open={() => (notice?.held ? void reviewUpdate() : viewChanges(true))}
+                  />
+                ) : (
+                  <footer className="row sw-foot">
+                    <span>
+                      {t("line")} {index + 1} / {blocks.length}
+                    </span>
+                    <div className="spacer" />
+                    <span>
+                      <Kbd variant="light">Enter</Kbd>
+                      {t("enterHint")}
+                    </span>
+                    <span>
+                      <Kbd variant="light">Tab</Kbd>
+                      {t("block")}
+                    </span>
+                    <span>
+                      <Kbd variant="light">F2</Kbd>
+                      {t("speakerLabel")}
+                    </span>
+                  </footer>
+                )}
               </div>
               {details && (
                 <aside ref={inspector}>
@@ -914,9 +1027,19 @@ function SceneEditor({
               </Modal.Container>
             </Modal.Backdrop>
           )}
+          {showChanges && notice && (
+            <Popup
+              wide
+              title={t("changes") + " · #" + notice.current.revision}
+              close={() => viewChanges(false)}
+            >
+              <SavedDifferences previous={notice.previous} current={notice.current} />
+            </Popup>
+          )}
           {remote && (
             <Compare
               base={base.scene}
+              previous={notice?.held ? base : undefined}
               draft={scene}
               remote={remote}
               cast={cast}
@@ -924,6 +1047,8 @@ function SceneEditor({
               backup={backup}
               apply={(next) => {
                 setBase(remote)
+                notify(undefined)
+                reload(true)
                 updateRoster(cueRequest(remote.revision, remote.position ?? position, next))
                 write(begin(next, next.blocks.some((b) => b.id === active) ? active : undefined))
                 compare(undefined)
@@ -1030,6 +1155,7 @@ const Paragraph = memo(function Paragraph({
 
 function Compare({
   base,
+  previous,
   draft,
   remote,
   cast,
@@ -1038,6 +1164,7 @@ function Compare({
   apply,
 }: {
   base: Scene
+  previous?: Content
   draft: Scene
   remote: Content
   cast?: ReadonlyMap<string, Character>
@@ -1053,9 +1180,9 @@ function Compare({
     remote.scene,
     new Set([...choices].filter(([, mine]) => mine).map(([i]) => i)),
   )
-  function describe(value: Difference["mine"]) {
+  function describe(value: Difference["mine"], people = remote.speakers) {
     if (typeof value === "string") return value
-    const label = remote.speakers[value.speaker] || cast?.get(value.speaker)?.name || value.speaker
+    const label = people[value.speaker] || cast?.get(value.speaker)?.name || value.speaker
     return [t(value.kind), label, value.text].filter(Boolean).join(" · ")
   }
   return (
@@ -1078,9 +1205,13 @@ function Compare({
             {result?.conflicts.map((diff, i) => (
               <section key={i}>
                 <strong>{diff.key === "line" ? t("line") + " " + (diff.index + 1) : t(diff.key)}</strong>
+                <p className="sw-original">
+                  <span>{t("spBefore")}</span>
+                  {describe(diff.before, previous?.speakers) || "—"}
+                </p>
                 <div>
                   {[true, false].map((mine) => (
-                    <div key={String(mine)}>
+                    <div key={String(mine)} data-selected={choices.get(i) === mine}>
                       <p>{describe(mine ? diff.mine : diff.latest)}</p>
                       <Button
                         size="sm"
@@ -1095,6 +1226,9 @@ function Compare({
                 </div>
               </section>
             ))}
+            {previous && (
+              <SavedDifferences previous={previous} current={remote} conflicts={result?.conflicts} />
+            )}
           </Modal.Body>
           <Modal.Footer>
             <Button variant="ghost" onPress={() => void backup()}>

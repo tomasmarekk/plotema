@@ -4012,3 +4012,340 @@ test.describe("paged cursors across virtual rows", () => {
     }
   })
 })
+
+test("following a saved scene integrates separate lines, preserves undo and never publishes a draft", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "editor")
+  await open(page)
+  const peer = await browser.newPage()
+  const calls: { action: string; payload: Record<string, unknown> }[] = []
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/call") && request.method() === "POST") calls.push(request.postDataJSON())
+  })
+  try {
+    await signIn(peer, "editor")
+    await open(peer)
+    const view = writer(page)
+    const toggle = button(view, "Follow saved changes")
+    await expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(calls.some((call) => call.action === "scriptSceneChanges")).toBe(false)
+    await toggle.click()
+    const draft = view.locator("#scene-write-end")
+    const theirs = view.locator("#scene-write-radio")
+    await draft.fill("Local lanterns.")
+    await draft.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 9, "backward"))
+    const rowTop = await draft.evaluate((el) => el.getBoundingClientRect().top)
+    const line = writer(peer).locator("#scene-write-radio")
+    await line.fill("Does the light still work?")
+    await line.press("Control+s")
+    await expect(theirs).toHaveValue("Does the light still work?")
+    await expect(view.locator(".sw-follow-status")).toContainText("#2 · Alex Martin")
+    expect(Math.abs((await draft.evaluate((el) => el.getBoundingClientRect().top)) - rowTop)).toBeLessThan(1)
+    await expect(draft).toBeFocused()
+    expect(
+      await draft.evaluate((el: HTMLTextAreaElement) => [
+        el.selectionStart,
+        el.selectionEnd,
+        el.selectionDirection,
+      ]),
+    ).toEqual([3, 9, "backward"])
+    await draft.press("Control+z")
+    await expect(draft).toHaveValue("A voice answers through the static.")
+    await expect(theirs).toHaveValue("Does the light still work?")
+    await draft.press("Control+Shift+z")
+    await expect(draft).toHaveValue("Local lanterns.")
+    const polls = calls.filter((row) => row.action === "scriptSceneChanges")
+    expect(polls.length).toBeGreaterThan(0)
+    for (const poll of polls)
+      expect(Object.keys(poll.payload).sort()).toEqual(["id", "position", "revision", "sceneId"])
+    expect(calls.some((row) => row.action === "sceneActivity" && row.payload.update)).toBe(false)
+    expect(JSON.stringify(calls)).not.toContain("Local lanterns.")
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/following.png",
+        animations: "disabled",
+      })
+    await button(view.locator(".sw-follow-status"), "Changes").click()
+    const diff = page.locator(".sw-saved-diff")
+    await expect(diff).toContainText("Is anyone still out there?")
+    await expect(diff).toContainText("Does the light still work?")
+    await page.keyboard.press("Escape")
+    await expect(diff).toHaveCount(0)
+    await button(view, "Save").click()
+    await expect(view.getByText("Revision 3", { exact: true })).toBeVisible()
+    const { scene } = await read(page, 3)
+    expect(scene.blocks[1].text).toBe("Does the light still work?")
+    expect(scene.blocks[1].meta.voice).toBe("pickup")
+    expect(scene.blocks[2].text).toBe("Local lanterns.")
+  } finally {
+    await peer.close()
+  }
+})
+
+test("following a scene holds same-line changes and compares the newest revision before saving", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const view = writer(page)
+  await button(view, "Follow saved changes").click()
+  const line = view.locator("#scene-write-radio")
+  await line.fill("Local question")
+  const change = (revision: number, text: string) =>
+    api(page, "saveParagraph", { ...location, revision, lineId: "radio", text })
+  await change(1, "Someone else replies.")
+  const review = button(view, "Review changes")
+  await expect(review).toBeVisible()
+  await expect(line).toBeFocused()
+  await expect(line).toHaveValue("Local question")
+  await change(2, "A newer reply.")
+  await page.setViewportSize({ width: 390, height: 812 })
+  await expect(review).toBeInViewport({ ratio: 1 })
+  expect(
+    await view.locator(".sw-head").evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1)
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/held.png", animations: "disabled" })
+  await review.click()
+  const comparison = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(comparison).toContainText("A newer reply.")
+  await expect(comparison).not.toContainText("Someone else replies.")
+  await expect(button(comparison, "Keep editing")).toBeDisabled()
+  await button(comparison, "Cancel").click()
+  await expect(line).toHaveValue("Local question")
+  await line.press("Control+s")
+  await expect(comparison).toBeVisible()
+  await button(comparison, "Keep mine").click()
+  await button(comparison, "Keep editing").click()
+  await expect(review).toHaveCount(0)
+  await button(view, "Save").click()
+  await expect(view.locator(".sw-state")).toContainText("Saved")
+  expect((await read(page, 4)).scene.blocks[1].text).toBe("Local question")
+})
+
+test("a delayed scene follow response cannot replace typing or outlive a stopped subscription", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const view = writer(page)
+  const toggle = button(view, "Follow saved changes")
+  const draft = view.locator("#scene-write-end")
+  let unblock!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    unblock = resolve
+  })
+  let seen!: () => void
+  const requested = new Promise<void>((resolve) => {
+    seen = resolve
+  })
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "scriptSceneChanges") return route.continue()
+    const response = await route.fetch()
+    seen()
+    await waiting
+    await route.fulfill({ response })
+  })
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "end", text: "A distant ship." })
+  await toggle.click()
+  await requested
+  await draft.fill("The harbour falls silent.")
+  await toggle.click()
+  const finished = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/call") &&
+      response.request().postDataJSON().action === "scriptSceneChanges",
+  )
+  unblock()
+  await finished
+  await expect(toggle).toHaveAttribute("aria-pressed", "false")
+  await expect(view.getByText("Revision 1", { exact: true })).toBeVisible()
+  await expect(draft).toHaveValue("The harbour falls silent.")
+  await toggle.click()
+  await expect(button(view, "Review changes")).toBeVisible()
+  await expect(draft).toHaveValue("The harbour falls silent.")
+})
+
+test("following a scene detects revoked access and recovers only the author's unsaved fields", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "editor")
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "editor")
+    await open(peer)
+    const view = writer(peer)
+    await button(view, "Follow saved changes").click()
+    const draft = view.locator("#scene-write-end")
+    await draft.fill("My private ending.")
+    await api(page, "saveParagraph", {
+      ...location,
+      revision: 1,
+      lineId: "radio",
+      text: "Revised by another writer.",
+    })
+    await expect(view.locator("#scene-write-radio")).toHaveValue("Revised by another writer.")
+    await grant(page, "editor", false)
+    const backup = button(peer, "Download draft")
+    await expect(backup).toBeVisible()
+    await expect(view).toHaveCount(0)
+    const file = peer.waitForEvent("download")
+    await backup.click()
+    const raw = await readFile(await (await file).path(), "utf8")
+    expect(JSON.parse(raw)).toMatchObject({
+      revision: 2,
+      sceneId: "quay",
+      changes: [{ id: "end", line: 3, text: "My private ending." }],
+    })
+    expect(raw).not.toContain("Revised by another writer.")
+    expect(raw).not.toContain("Keep the radio off camera.")
+    expect((await read(page, 2)).scene.blocks[2].text).toBe("A voice answers through the static.")
+  } finally {
+    await peer.close()
+  }
+})
+
+test("following a scene recovers after a failed read and protects a focused clean paragraph", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const view = writer(page)
+  let offline = true
+  await page.route("**/api/call", (route) =>
+    offline && route.request().postDataJSON().action === "scriptSceneChanges"
+      ? route.abort()
+      : route.continue(),
+  )
+  await button(view, "Follow saved changes").click()
+  await expect(view.locator(".sw-follow-status")).toContainText("Retrying")
+  const line = view.locator("#scene-write-radio")
+  await line.focus()
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Reconnected." })
+  offline = false
+  await page.evaluate(() => window.dispatchEvent(new Event("online")))
+  await expect(button(view, "Review changes")).toBeVisible()
+  await expect(line).toHaveValue("Is anyone still out there?")
+  await expect(line).toBeFocused()
+  await button(view, "Review changes").click()
+  const comparison = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(comparison.locator(".sw-saved-diff")).toContainText("Reconnected.")
+  await button(comparison, "Keep editing").click()
+  await expect(line).toHaveValue("Reconnected.")
+  await expect(button(view, "Save")).toBeDisabled()
+  await button(view, "Read script").click()
+  await expect(page.locator(".read-chapter")).toContainText("Reconnected.")
+})
+
+test("following a scene holds the writing position through reflow and flags a changed branch", async ({
+  page,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 960, height: 480 })
+  await signIn(page, "admin")
+  await open(page)
+  const view = writer(page)
+  await button(view, "Follow saved changes").click()
+  const draft = view.locator("#scene-write-end")
+  await draft.fill("The lamps flicker.")
+  await expect(draft).toBeInViewport()
+  const top = await draft.evaluate((el) => el.getBoundingClientRect().top)
+  const text = "A small boat passes through the fog. ".repeat(35).trim()
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "start", text })
+  await expect(view.locator("#scene-write-start")).toHaveValue(text)
+  await expect(draft).toBeFocused()
+  await expect(draft).toBeInViewport({ ratio: 1 })
+  expect(Math.abs((await draft.evaluate((el) => el.getBoundingClientRect().top)) - top)).toBeLessThan(2)
+  await api(page, "saveScriptChoice", {
+    ...location,
+    revision: 2,
+    change: {
+      kind: "update",
+      id: "board",
+      index: 0,
+      fields: { label: "Leave by boat", target: "deck", condition: "", effect: "" },
+    },
+  })
+  await button(view, "Review changes").click()
+  const diff = page.locator(".sw-saved-diff")
+  await expect(diff).toContainText("Take the ferry")
+  await expect(diff).toContainText("Leave by boat")
+  await expect(draft).toHaveValue("The lamps flicker.")
+})
+
+test("following a scene keeps translated conflict actions inside the comparison on narrow screens", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await page.evaluate(() =>
+    localStorage.setItem("preferences", JSON.stringify({ language: "fr", theme: "light" })),
+  )
+  await page.reload()
+  await button(page, "Salt Line").click()
+  await button(page, "Modifier la scène").click()
+  await button(page, "Suivre les modifications enregistrées").click()
+  const line = page.locator("#scene-write-radio")
+  await line.fill("Are we clear?")
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "A low voice." })
+  await page.setViewportSize({ width: 390, height: 812 })
+  await page.locator(".sw-follow-status button").click()
+  const dialog = page.locator(".sw-compare")
+  await expect(dialog.locator(".sw-original")).toContainText("Is anyone still out there?")
+  await expect(dialog.getByText(/A low voice\./)).toHaveCount(1)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 680 })
+    await page.evaluate(() => document.fonts.ready)
+    const overflow = await dialog.evaluate((panel) => {
+      const body = panel.querySelector(".modal__body")!
+      const actions = Array.from(panel.querySelectorAll("section button"))
+      return Math.max(
+        body.scrollWidth - body.clientWidth,
+        ...actions.map((action) => {
+          const card = action.parentElement!.getBoundingClientRect()
+          const rect = action.getBoundingClientRect()
+          return Math.max(card.left - rect.left, rect.right - card.right)
+        }),
+      )
+    })
+    expect(overflow).toBeLessThanOrEqual(1)
+  }
+  await button(dialog, "Garder la dernière version").click()
+  await button(dialog, "Continuer à modifier").click()
+  await expect(line).toHaveValue("A low voice.")
+})
+
+test("following a missing scene stops checking and leaves the draft available for export", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const view = writer(page)
+  const line = view.locator("#scene-write-radio")
+  await line.fill("Do you copy?")
+  await page.route("**/api/call", (route) =>
+    route.request().postDataJSON().action === "scriptSceneChanges"
+      ? route.fulfill({ status: 404, json: { code: "not_found" } })
+      : route.continue(),
+  )
+  const toggle = button(view, "Follow saved changes")
+  await toggle.click()
+  await expect(view.getByRole("alert")).toContainText("Project or revision not found.")
+  await expect(toggle).toHaveAttribute("aria-pressed", "false")
+  await expect(view.locator(".sw-follow-status")).toHaveCount(0)
+  await expect(line).toHaveValue("Do you copy?")
+  const file = page.waitForEvent("download")
+  await button(view.getByRole("alert"), "Export").click()
+  expect(await readFile(await (await file).path(), "utf8")).toContain("Do you copy?")
+})

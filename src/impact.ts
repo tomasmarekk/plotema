@@ -46,13 +46,13 @@ export interface LineChange {
   voice: boolean
 }
 
-function index(project: Project) {
+function index(project: Project & { position?: number; targets?: Record<string, string> }) {
   const cast = new Map(project.characters.map((c) => [c.id, c.name]))
   const media = new Map(project.assets?.map((a) => [a.id, a.name]))
   const titles = new Map(project.scenes.map((s) => [s.id, s.title]))
   const lines = new Map<string, RevisionLine>()
   project.scenes.forEach((s, i) => {
-    const location = { sceneId: s.id, scene: s.title, sceneNumber: i + 1 }
+    const location = { sceneId: s.id, scene: s.title, sceneNumber: (project.position ?? 0) + i + 1 }
     s.blocks.forEach((b, j) => {
       const previous = s.blocks[j - 1]
       lines.set(b.id, {
@@ -86,7 +86,7 @@ function index(project: Project) {
         text: c.label,
         translations: c.translations,
         destinationId: c.target,
-        destination: titles.get(c.target),
+        destination: titles.get(c.target) ?? project.targets?.[c.target],
         choice: c,
       })
     })

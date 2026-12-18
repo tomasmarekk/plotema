@@ -16,6 +16,7 @@ import { useT, failure, Language } from "./i18n"
 import { call } from "./api"
 import { Icon, Menu, Popup } from "./ui"
 import { type Project, sceneLabel } from "./model"
+import { ScriptRevision } from "./ScriptRevision"
 import { RevisionImpact } from "./RevisionImpact"
 import { Comparison } from "./MergeSummary"
 import { Windowed } from "./Windowed"
@@ -219,17 +220,34 @@ export function RevisionBrowser({ rows, project, inspect, file, restore, busy, b
               </Button>
             )}
           </div>
-          <RevisionDetail
-            key={row.revision + "-" + other?.revision}
-            row={row}
-            other={other}
-            inspect={inspect}
-            project={project}
-            reading={reading || !other}
-            read={read}
-            disabled={blocked || current}
-            restore={() => restore(row.revision)}
-          />
+          {project.paged ? (
+            <>
+              <ScriptRevision
+                key={row.revision + "-" + other?.revision}
+                row={row}
+                other={other}
+                project={project}
+                inspect={inspect}
+                reading={reading || !other}
+                read={read}
+                preview={Preview}
+                structure={Structure}
+              />
+              {!current && <RestoreBar row={row} disabled={blocked} restore={() => restore(row.revision)} />}
+            </>
+          ) : (
+            <RevisionDetail
+              key={row.revision + "-" + other?.revision}
+              row={row}
+              other={other}
+              inspect={inspect}
+              project={project}
+              reading={reading || !other}
+              read={read}
+              disabled={blocked || current}
+              restore={() => restore(row.revision)}
+            />
+          )}
           {choosing && (
             <Choose
               rows={rows}
@@ -407,23 +425,29 @@ function RevisionDetail({
           )}
         </div>
       </div>
-      {row.revision !== project.revision && (
-        <footer className="rev-foot row">
-          <div>
-            <strong>
-              {t("revRestoreProject")} · #{row.revision}
-            </strong>
-            <p>{t("revRestoreNote")}</p>
-          </div>
-          <Button size="sm" variant="secondary" isDisabled={disabled} onPress={restore}>
-            <RotateCcw />
-            {t("restore")}
-          </Button>
-        </footer>
-      )}
+      {row.revision !== project.revision && <RestoreBar row={row} disabled={disabled} restore={restore} />}
     </>
   )
 }
+
+function RestoreBar({ row, disabled, restore }: { row: Revision; disabled: boolean; restore: () => void }) {
+  const t = useT()
+  return (
+    <footer className="rev-foot row">
+      <div>
+        <strong>
+          {t("revRestoreProject")} · #{row.revision}
+        </strong>
+        <p>{t("revRestoreNote")}</p>
+      </div>
+      <Button size="sm" variant="secondary" isDisabled={disabled} onPress={restore}>
+        <RotateCcw />
+        {t("restore")}
+      </Button>
+    </footer>
+  )
+}
+
 function Structure({ before, after }: { before: Project; after: Project }) {
   const t = useT(),
     language = useContext(Language)
@@ -451,25 +475,28 @@ function Structure({ before, after }: { before: Project; after: Project }) {
     </Disclosure>
   )
 }
-function Preview({ project }: { project: Project }) {
+function Preview({ project, embedded }: { project: Project; embedded?: boolean }) {
   const t = useT()
   return (
     <section className="rev-preview">
-      <h2>{project.title}</h2>
+      {!embedded && <h2>{project.title}</h2>}
       <Windowed items={project.scenes} size={8} label={t("scenes")}>
         {(s, i) => (
           <div key={s.id}>
-            <strong>
-              {sceneLabel(s, i)} · {s.title}
-            </strong>
-            {s.heading && <p>{s.heading}</p>}
+            {!embedded && <strong>{sceneLabel(s, i)} · {s.title}</strong>}
+            {s.heading && (!embedded || s.heading.length > 256) && <p>{s.heading}</p>}
             <Windowed items={s.blocks} size={18} label={t("lines")}>
-              {(b) => (
-                <div key={b.id} className={"rev-paragraph " + b.kind}>
-                  {b.speaker && <b>{project.characters.find((c) => c.id === b.speaker)?.name}</b>}
-                  <p dir="auto">{b.text}</p>
-                </div>
-              )}
+              {(b, index) => {
+                const prior = s.blocks[index - 1]
+                const paired = index % 18 !== 0 && b.kind === "dialogue" &&
+                  prior?.kind === "parenthetical" && prior.speaker === b.speaker
+                return (
+                  <div key={b.id} className={"rev-paragraph " + b.kind}>
+                    {b.speaker && !paired && <b>{project.characters.find((c) => c.id === b.speaker)?.name}</b>}
+                    <p dir="auto">{b.text}</p>
+                  </div>
+                )
+              }}
             </Windowed>
             {s.choices.map((c) => (
               <p key={c.id}>→ {c.label || t("continue")}</p>

@@ -1051,3 +1051,117 @@ test("recover both switches after lost responses without creating another revisi
   })
   expect((await response.json()).map((r: { revision: number }) => r.revision)).toEqual([3, 2, 1])
 })
+
+test("browse, compare, checkpoint and restore an oversized script on the original timeline", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const seed = await save(page)
+  const { origin } = new URL(page.url())
+  async function command(action: string, payload: object) {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  const id = seed.id
+  for (const scene of seed.scenes.slice(1, 4)) scene.notes = "Fog at the lighthouse. ".repeat(126000)
+  expect(Buffer.byteLength(JSON.stringify(seed))).toBeGreaterThan(8 * 1024 * 1024)
+  await command("expandScript", { id, revision: 1, project: seed })
+  await command("saveParagraph", {
+    id, revision: 2, position: 86, sceneId: seed.scenes[86].id, lineId: seed.scenes[86].blocks[2].id,
+    text: "The west channel is closed.",
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  await expect(panel(page).locator(".pg-head")).toContainText("Revision 3")
+  const calls: string[] = []
+  const sizes: number[] = []
+  page.on("response", async (response) => {
+    if (!response.url().endsWith("/api/call")) return
+    const action = response.request().postDataJSON().action
+    calls.push(action)
+    if (action === "scriptRevisionPage" || action === "scriptRevisionScene") {
+      sizes.push((await response.body()).length)
+    }
+  })
+  const history = page.getByRole("dialog", { name: "Version history", exact: true })
+  const timeline = (n: number) => history.locator(".rev-row").filter({ has: page.getByText("#" + n, { exact: true }) })
+  const show = () => button(panel(page), "Version history").click()
+  const revision = (n: number) => expect(panel(page).locator(".pg-head")).toContainText("Revision " + n)
+  await show()
+  await expect(history.locator(".rev-scene-label")).toHaveCount(1)
+  await expect(history.locator(".rev-scene-label")).toContainText("Signal Hill")
+  await expect(history.locator(".impact")).toContainText("The west channel is closed.")
+  await expect(history.locator(".impact")).toContainText("Can you hear me on channel 87?")
+  await capture(page, "revision-diff")
+  await button(history, "Line history").click()
+  const line = page.getByRole("dialog", { name: "Line history", exact: true })
+  await expect(line).toContainText("The west channel is closed.")
+  await expect(line).toContainText("Can you hear me on channel 87?")
+  await button(line, "Back").first().click()
+  await timeline(2).click()
+  await button(history, "Name this version").click()
+  const form = page.getByRole("dialog", { name: /Name this version/ })
+  await form.getByLabel("Checkpoint name").fill("Radio pickup")
+  await button(form, "Create checkpoint").click()
+  await expect(history.locator(".rev-stamp")).toContainText("Radio pickup")
+  await history.locator(".rev-modes button").last().click()
+  await expect(history.locator(".rev-scene-label")).toHaveCount(40)
+  await button(history.locator(".rev-scene-tools"), "Next page of scenes").click()
+  await expect(history.locator(".rev-scene-tools")).toContainText("41–80 / 97")
+  await history.getByLabel("Find a scene, heading or number").fill("Signal Hill")
+  await expect(history.locator(".rev-preview")).toContainText("Can you hear me on channel 87?")
+  await expect(history.locator(".rev-paragraph b")).toHaveCount(1)
+  await capture(page, "revision-read")
+  await button(history, "Restore").click()
+  await revision(4)
+  await show()
+  await timeline(3).click()
+  await expect(history.locator(".impact")).toContainText("The west channel is closed.")
+  await button(history, "Restore").click()
+  await revision(5)
+  await button(panel(page), "Follow the signal").click()
+  await expect(panel(page).locator(".read-chapter")).toContainText("The west channel is closed.")
+  const rows = await command("history", { id })
+  expect(rows).toHaveLength(5)
+  expect(rows[0]).toMatchObject({ operation: "restore", sourceRevision: 3 })
+  expect(rows[1]).toMatchObject({ operation: "restore", sourceRevision: 2 })
+  expect(rows[3].checkpoint.name).toBe("Radio pickup")
+  expect(calls.filter((action) => action === "restoreScriptRevision")).toHaveLength(2)
+  expect(calls).not.toContain("get")
+  expect(calls).not.toContain("copyScript")
+  expect(sizes.length).toBeGreaterThan(3)
+  expect(Math.max(...sizes)).toBeLessThan(100_000)
+})
+
+test("restore wording from a checkpoint across a format boundary and reopen the affected scene", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const draft = await save(page)
+  const { origin } = new URL(page.url())
+  async function command(action: string, payload: object) {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status()).toBe(200)
+  }
+  await command("expandScript", { id: draft.id, revision: 1 })
+  await command("checkpointCreate", { id: draft.id, revision: 2, name: "First reading", note: "", color: "blue" })
+  await command("saveParagraph", {
+    id: draft.id, revision: 2, position: 86, sceneId: draft.scenes[86].id, lineId: draft.scenes[86].blocks[2].id,
+    text: "Wrong frequency.",
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  await button(panel(page), "Version history").click()
+  const history = page.getByRole("dialog", { name: "Version history", exact: true })
+  await button(history, "Line history").click()
+  const line = page.getByRole("dialog", { name: "Line history", exact: true })
+  await expect(line.locator(".rev-texts")).toContainText("Wrong frequency.")
+  await expect(line.locator(".rev-texts")).toContainText("Can you hear me on channel 87?")
+  await button(line, "Restore wording").click()
+  await expect(panel(page).locator(".pg-head")).toContainText("Revision 4")
+  await expect(panel(page).locator(".read-chapter")).toContainText("Can you hear me on channel 87?")
+  await expect(panel(page).locator(".read-chapter")).not.toContainText("Wrong frequency.")
+})

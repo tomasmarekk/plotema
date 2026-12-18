@@ -68,7 +68,9 @@ export function LineHistory({ project, rows, target, busy, blocked, restore }: P
       // A chosen checkpoint need not be an edit to this particular line.
       // Keep that exact snapshot available without assigning writing credit.
       if (!before && fromRevision && !data.entries.some((e) => e.revision === fromRevision)) {
-        const snapshot = await call<Project>("get", { id, revision: fromRevision })
+        const snapshot = project.paged
+          ? await call<LineSource>("scriptLineSnapshot", { id, revision: fromRevision, lineId })
+          : await call<Project>("get", { id, revision: fromRevision })
         if (seq !== request.current) return
         pin({ revision: fromRevision, line: currentLine(snapshot, lineId), changes: [], locales: [] })
       }

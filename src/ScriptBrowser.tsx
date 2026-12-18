@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FolderOpen,
   FileCheck2,
+  History as Clock,
   Download,
   Languages,
   Layers3,
@@ -118,6 +119,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const MediaCheck = lazy(() => import("./MediaCheck"))
 const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
@@ -147,6 +149,7 @@ export default function ScriptBrowser({
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [history, showHistory] = useState(false)
   const [checking, check] = useState(false)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
@@ -499,6 +502,7 @@ export default function ScriptBrowser({
         busy ||
         filtering ||
         taking ||
+        history ||
         checking ||
         compacting ||
         studio ||
@@ -519,6 +523,7 @@ export default function ScriptBrowser({
           !busy &&
           !filtering &&
           !taking &&
+          !history &&
           !checking &&
           !compacting &&
           !studio &&
@@ -555,6 +560,11 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
+                <Clock />
+              </Icon>
+            )}
             {!issue && canBranch && (
               <Icon label={t("mcCheck")} disabled={busy || !page} run={() => check(true)}>
                 <FileCheck2 />
@@ -1060,6 +1070,34 @@ export default function ScriptBrowser({
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {history && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <History
+                project={{ ...entry, revision: page.revision, title: page.title, scenes: [], characters: [] }}
+                close={() => showHistory(false)}
+                restorePaged={async (fromRevision) => {
+                  await call("restoreScriptRevision", { id, revision: page.revision, fromRevision })
+                  if (!mounted.current) return
+                  showHistory(false)
+                  revision.current = undefined
+                  committed.current = undefined
+                  remember([])
+                  visit({ ...start })
+                }}
+                restorePagedText={async (base, lineId, fromRevision, locale, sceneId) => {
+                  const target = await call<Page>("scriptPage", { id, revision: base, locate: sceneId })
+                  const position = target.rows.find((scene) => scene.id === sceneId)?.position
+                  if (position === undefined) throw { code: "conflict" }
+                  await call("restoreScriptText", { id, revision: base, lineId, fromRevision, locale, sceneId, position })
+                  if (!mounted.current) return
+                  revision.current = undefined
+                  committed.current = undefined
+                  remember([])
+                  visit({ ...start, locate: sceneId, focus: lineId, choice: lineId })
+                }}
+              />
+            </Suspense>
           )}
           {checking && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

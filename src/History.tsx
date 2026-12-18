@@ -13,13 +13,21 @@ import "./history.css"
 
 type Props = { close: () => void } & (
   | { project: Project; open: (p: Project) => void; initial?: LineTarget; restoreText: RestoreText }
+  | {
+      project: Project
+      open?: never
+      initial?: never
+      restorePaged: (fromRevision: number) => Promise<void>
+      restorePagedText: (...args: [...Parameters<RestoreText>, string]) => Promise<void>
+    }
   | { project: LineSource; open?: never; initial: LineTarget; restoreText: (...args: Parameters<RestoreText>) => Promise<void> }
 )
 
 export function History(props: Props) {
-  const { project, close, initial, restoreText } = props
+  const { project, close, initial } = props
   const t = useT()
   const [line, inspect] = useState(initial)
+  const [context, showContext] = useState<LineSource>()
   const [rows, load] = useState<Revision[]>()
   const [error, fail] = useState<unknown>()
   const [busy, wait] = useState(false)
@@ -51,6 +59,22 @@ export function History(props: Props) {
       fail(e)
       wait(false)
     }
+  }
+  async function inspectLine(target: LineTarget) {
+    if ("restorePaged" in props) {
+      wait(true)
+      fail(undefined)
+      try {
+        const snapshot = await call<LineSource>("scriptLineSnapshot", { id, revision, lineId: target.lineId })
+        showContext({ ...project, ...snapshot })
+      } catch (e) {
+        fail(e)
+        return
+      } finally {
+        wait(false)
+      }
+    }
+    inspect(target)
   }
   const goBack = () => {
     if (line && !initial) inspect(undefined)
@@ -93,17 +117,20 @@ export function History(props: Props) {
           {!visible && !error && <Spinner className="rev-spinner" aria-label={t("loading")} />}
           {visible && (
             <>
-              {props.open && !initial && (
+              {(props.open || "restorePaged" in props) && !initial && (
                 <div className="rev-body" hidden={!!line}>
                   <RevisionBrowser
                     rows={visible}
                     project={props.project}
-                    inspect={inspect}
+                    inspect={inspectLine}
                     file={file}
                     busy={busy}
                     blocked={busy || stale}
                     restore={(fromRevision) =>
-                      save(async () => props.open(await call<Project>("restore", { id, revision, fromRevision })), true)
+                      save(async () => {
+                        if ("restorePaged" in props) await props.restorePaged(fromRevision)
+                        else props.open(await call<Project>("restore", { id, revision, fromRevision }))
+                      }, true)
                     }
                   />
                 </div>
@@ -112,12 +139,19 @@ export function History(props: Props) {
                 <div className="rev-body">
                   <LineHistory
                     rows={visible}
-                    project={project}
+                    project={context ?? project}
                     target={line}
                     busy={busy}
                     blocked={busy || stale}
                     restore={(source, locale) =>
-                      save(() => restoreText(revision, line.lineId, source, locale), false)
+                      save(() => {
+                        if ("restorePaged" in props) {
+                          const sceneId = context?.scenes[0]?.id
+                          if (!sceneId) throw { code: "conflict" }
+                          return props.restorePagedText(revision, line.lineId, source, locale, sceneId)
+                        }
+                        return props.restoreText(revision, line.lineId, source, locale)
+                      }, false)
                     }
                   />
                 </div>

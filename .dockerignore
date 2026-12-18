@@ -234,6 +234,7 @@
 !crates/core/src/storage/scenes/directory/speakers.rs
 !crates/core/src/storage/scenes/directory/storylines.rs
 !crates/core/src/storage/scenes/directory/structure.rs
+!crates/core/src/storage/scenes/directory/takes.rs
 !crates/core/src/storage/scenes/directory/test_routes.rs
 !crates/core/src/storage/scenes/directory/text.rs
 !crates/core/src/storage/scenes/directory/translations.rs

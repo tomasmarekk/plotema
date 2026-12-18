@@ -11,7 +11,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-type Selection = (Project, Vec<usize>, Vec<Vec<usize>>);
+pub(super) type Selection = (Project, Vec<usize>, Vec<Vec<usize>>);
 
 impl Store {
     pub(crate) fn recording_queue(
@@ -49,6 +49,11 @@ impl Store {
         revision: i64,
         plan: &Plan,
     ) -> Result<(Project, Vec<usize>)> {
+        let (project, positions, _) = self.recording_plan(id, revision, plan)?;
+        Ok((project, positions))
+    }
+
+    pub(super) fn recording_plan(&self, id: &str, revision: i64, plan: &Plan) -> Result<Selection> {
         packet::check_plan(plan)?;
         let ids = plan
             .reads
@@ -56,9 +61,7 @@ impl Store {
             .flat_map(|r| [r.line_id.as_str(), r.cue_id.as_str()])
             .filter(|id| !id.is_empty())
             .collect();
-        let (project, positions, _) =
-            self.recording_selection(id, revision, ids, &plan.locale, false)?;
-        Ok((project, positions))
+        self.recording_selection(id, revision, ids, &plan.locale, false)
     }
 
     pub(crate) fn recording_source(
@@ -84,9 +87,20 @@ impl Store {
         let ids = lines.iter().map(String::as_str).collect();
         let (project, positions, ordinals) =
             self.recording_selection(id, revision, ids, locale, true)?;
+        Self::recording_view(&project, &positions, &ordinals, speaker)
+    }
+
+    pub(super) fn recording_view(
+        project: &Project,
+        positions: &[usize],
+        ordinals: &[Vec<usize>],
+        speaker: Option<&str>,
+    ) -> Result<Value> {
+        let mut clips = HashSet::new();
         let mut cast = HashSet::new();
         cast.extend(speaker);
         for b in project.scenes.iter().flat_map(|scene| &scene.blocks) {
+            clips.extend(b.timing.as_ref().and_then(|t| t.audio_id.as_deref()));
             cast.insert(&b.speaker);
             cast.extend(b.meta.as_ref().and_then(|m| m.listener.as_deref()));
         }
@@ -95,8 +109,15 @@ impl Store {
                 "profile":{"voice":c.profile.as_ref().and_then(|p|p.voice.as_deref()).unwrap_or_default(),
                            "pronunciation":c.profile.as_ref().and_then(|p|p.pronunciation.as_deref()).unwrap_or_default()}}))
             .collect();
-        let source = json!({"id":id,"revision":revision,"scenes":project.scenes,"positions":positions,
-            "ordinals":ordinals,"characters":characters});
+        let assets: Vec<_> = project
+            .assets
+            .iter()
+            .flatten()
+            .filter(|a| clips.contains(a.id.as_str()))
+            .collect();
+        let source = json!({"id":project.id,"revision":project.revision,"updatedAt":project.updated_at,
+            "scenes":project.scenes,"positions":positions, "ordinals":ordinals,
+            "characters":characters,"assets":assets});
         if serde_json::to_vec(&source).map_err(|_| Corrupt)?.len() > MAX_BYTES {
             return Err(Invalid("Recording source exceeds 8 MiB"));
         }

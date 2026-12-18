@@ -544,7 +544,13 @@ impl Session {
 
     // Applying a recording status is independent of linking chosen audio.
     // The client chooses lines. All statuses come from private workspace data.
-    fn apply(&self, store: &Store, head: &mut Project, line_ids: Vec<String>) -> Result<()> {
+    fn apply(
+        &self,
+        store: &Store,
+        head: &mut Project,
+        positions: &[usize],
+        line_ids: Vec<String>,
+    ) -> Result<()> {
         struct Outcome<'a> {
             words: &'a str,
             pickup: bool,
@@ -571,7 +577,7 @@ impl Session {
         let differences = if self.summary.revision == head.revision {
             None
         } else {
-            Some(self.differences(store, head, &[])?)
+            Some(self.differences(store, head, positions)?)
         };
         let logs = logs(&store.0, &head.id, &self.summary.session_id)?;
         let mut outcomes = HashMap::new();
@@ -1071,9 +1077,14 @@ impl Store {
                     return Err(RecordingConflict);
                 }
                 check_revision(revision)?;
-                let mut project = self.snapshot(id, None, true)?;
-                session.apply(self, &mut project, line_ids)?;
-                self.write(project, Commit::Recording(session.summary.revision), caller)
+                self.edit_recording(
+                    id,
+                    revision,
+                    &session.issue.plan,
+                    Commit::Recording(session.summary.revision),
+                    caller,
+                    |head, positions| session.apply(self, head, positions, line_ids),
+                )
             }
         }
     }

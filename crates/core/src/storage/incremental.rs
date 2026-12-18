@@ -206,6 +206,35 @@ impl Verified {
         (self.size, self.lines.len())
     }
 
+    // Recording edits leave identities, relationships and cast credits intact.
+    // Account for the original scene bytes and translation-free bytes separately.
+    pub(super) fn recorded(
+        &mut self,
+        store: &Store,
+        blob: &[u8],
+        revision: i64,
+        bytes: (usize, usize),
+        sources: (usize, usize),
+    ) -> Result<()> {
+        let total = self.size.checked_sub(bytes.0).ok_or(Corrupt)? + bytes.1;
+        let source = self
+            .source
+            .ok_or(Corrupt)?
+            .checked_sub(sources.0)
+            .ok_or(Corrupt)?
+            + sources.1;
+        if total > paged::TOTAL || source > paged::SOURCE {
+            return Err(Invalid(
+                "Paged script exceeds the script or source size limit",
+            ));
+        }
+        self.stamp = Stamp::read(store, blob)?;
+        self.revision = revision;
+        self.size = total;
+        self.source = Some(source);
+        Ok(())
+    }
+
     // Reordering never changes an existing scene. Only a freshly created
     // action paragraph can add bytes or identities to the verified head.
     pub(super) fn ordered(

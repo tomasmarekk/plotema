@@ -1445,3 +1445,227 @@ fn recording_ranges_count_only_eligible_readings_and_can_start_in_later_scenes()
         "invalid",
     );
 }
+
+fn paged_export(store: &Store) -> Vec<Value> {
+    let mut data = Vec::new();
+    store.export_paged("p", None, &mut data).unwrap();
+    std::str::from_utf8(&data)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect()
+}
+
+fn paged_pair(store: &mut Store) -> Value {
+    paged_recording(store);
+    let mut session = issue();
+    let first = &mut session["plan"]["reads"][0];
+    first["lineId"] = json!("early2");
+    first["cueId"] = json!("");
+    call(store, "recordingIssue", session);
+    call(store, "recordingAudioAdd", attach(1));
+    call(store, "recordingLog", choose(2, TAKE));
+    let alt = Uuid::new_v4().to_string();
+    let mut audio = attach(3);
+    audio["readId"] = json!(OTHER);
+    audio["takeId"] = json!(alt);
+    call(store, "recordingAudioAdd", audio);
+    let mut pick = choose(4, &alt);
+    pick["readId"] = json!(OTHER);
+    call(store, "recordingLog", pick);
+    let mut link = batch(1, 5, &[READ, OTHER]);
+    link["fit"] = json!(true);
+    link
+}
+
+#[test]
+fn paged_audio_and_voice_change_only_the_chosen_fields_across_distant_scenes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("recording.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut link = paged_pair(&mut store);
+    let mut expected = paged_export(&store);
+    let linked = call(&mut store, "recordingAudioLink", link.clone());
+    assert_eq!(linked["revision"], 2);
+    assert_eq!(linked["positions"], json!([2, 83]));
+    assert_eq!(linked["assets"].as_array().unwrap().len(), 1);
+    assert!(!linked.to_string().contains("Private notes"));
+    let clip = &linked["assets"][0];
+    let data = call(&mut store, "getAsset", json!({"hash":clip["hash"]}));
+    let samples = STANDARD.decode(data["base64"].as_str().unwrap()).unwrap();
+    assert!(!samples.windows(6).any(|v| v == b"SECRET"));
+    expected[0]["project"]["assets"] = linked["assets"].clone();
+    for (scene, line) in [(3, 0), (84, 2)] {
+        expected[scene]["blocks"][line]["timing"] = json!({"durationMs":100,"audioId":clip["id"]});
+    }
+    assert_eq!(paged_export(&store), expected);
+    reject(&mut store, "recordingAudioLink", link.clone(), "conflict");
+    link["revision"] = json!(2);
+    assert_eq!(call(&mut store, "recordingAudioLink", link), linked);
+    let head = call(
+        &mut store,
+        "recordingSource",
+        json!({"id":"p","revision":2,
+        "lineIds":["source_line"],"locale":""}),
+    );
+    assert_eq!(head["assets"], linked["assets"]);
+    let result = call(
+        &mut store,
+        "recordingApply",
+        apply(2, 5, &["early2", "source_line"]),
+    );
+    assert_eq!(result["revision"], 3);
+    for (scene, line) in [(3, 0), (84, 2)] {
+        expected[scene]["blocks"][line]["meta"]["voice"] = json!("recorded");
+    }
+    let queue = call(
+        &mut store,
+        "recordingQueue",
+        json!({"id":"p","revision":3,
+        "selection":{"speaker":"a","locale":"","voice":"recorded","query":"","offset":0,"limit":25}}),
+    );
+    assert_eq!(queue["lineIds"], json!(["early2", "source_line"]));
+    drop(store);
+    let mut reopened = Store::open(path).unwrap();
+    assert_eq!(paged_export(&reopened), expected);
+    assert_eq!(
+        call(&mut reopened, "recordingGet", reference())["changes"],
+        json!({READ:[],OTHER:[]})
+    );
+    let history = call(&mut reopened, "history", json!({"id":"p"}));
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[0]["operation"], "recording");
+}
+
+#[test]
+fn one_occupied_scene_rolls_back_the_entire_paged_take_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("leases.db");
+    let mut store = Store::open(&path).unwrap();
+    let link = paged_pair(&mut store);
+    let original = paged_export(&store);
+    let writer = Account {
+        role: Role::Editor,
+        username: "editor".into(),
+        display_name: "Editor".into(),
+    };
+    store
+        .workspace_call(
+            Some(&writer),
+            "updateSceneReservation",
+            json!({"id":"p","sceneId":"s","edit":{"kind":"reserve","revision":1}}),
+        )
+        .unwrap();
+    reject(
+        &mut store,
+        "recordingAudioLink",
+        link.clone(),
+        "sceneReserved",
+    );
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(1, 5, &["early2", "source_line"]),
+        "sceneReserved",
+    );
+    assert_eq!(paged_export(&store), original);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM media", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    let receipt = store
+        .workspace_call(Some(&writer), "recordingAudioLink", link)
+        .unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(receipt["assets"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn paged_delivery_rejects_changed_sources_and_allows_independent_selection() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut link = paged_pair(&mut store);
+    call(
+        &mut store,
+        "saveParagraph",
+        json!({"id":"p","revision":1,"sceneId":"s",
+        "position":83,"lineId":"cue","text":"How much longer?"}),
+    );
+    let original = paged_export(&store);
+    link["revision"] = json!(2);
+    reject(&mut store, "recordingAudioLink", link.clone(), "invalid");
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(2, 5, &["source_line", "early2"]),
+        "invalid",
+    );
+    assert_eq!(paged_export(&store), original);
+    link["readIds"] = json!([READ]);
+    link["fit"] = json!(false);
+    let saved = call(&mut store, "recordingAudioLink", link);
+    assert_eq!(saved["revision"], 3);
+    assert!(
+        saved["scenes"][0]["blocks"][0]["timing"]
+            .get("durationMs")
+            .is_none()
+    );
+    assert_eq!(paged_export(&store)[84], original[84]);
+}
+
+#[test]
+fn paged_link_grants_only_cleaned_media_to_authorized_editors() {
+    let mut store = Store::open(":memory:").unwrap();
+    let link = paged_pair(&mut store);
+    let detail = call(&mut store, "recordingGet", reference());
+    let raw = &detail["logs"][READ]["takes"][0]["audio"]["hash"];
+    assert!(raw.is_string());
+    store.enable_project_access().unwrap();
+    let actors: Vec<_> = [
+        ("Admin", Role::Admin),
+        ("Sam", Role::Editor),
+        ("Tom", Role::Editor),
+    ]
+    .into_iter()
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    })
+    .collect();
+    store
+        .managed_call(
+            &actors[0],
+            &actors,
+            "updateProjectAccess",
+            json!({"id":"p","version":0,
+        "owner":null,"members":[{"username":"Sam","access":"editor"}]}),
+        )
+        .unwrap();
+    assert!(
+        store
+            .managed_call(&actors[2], &actors, "recordingAudioLink", link.clone())
+            .is_err()
+    );
+    let saved = store
+        .managed_call(&actors[1], &actors, "recordingAudioLink", link)
+        .unwrap();
+    let hash = &saved["assets"][0]["hash"];
+    assert_ne!(hash, raw);
+    assert!(
+        store
+            .managed_call(&actors[1], &actors, "getAsset", json!({"hash":hash}))
+            .is_ok()
+    );
+    assert!(
+        store
+            .managed_call(&actors[1], &actors, "getAsset", json!({"hash":raw}))
+            .is_err()
+    );
+    assert!(
+        store
+            .managed_call(&actors[2], &actors, "getAsset", json!({"hash":hash}))
+            .is_err()
+    );
+}

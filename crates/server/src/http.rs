@@ -167,6 +167,20 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
         reader,
     });
 
+    // Release abandoned temporary text even when every tab has gone away.
+    // Do not keep a workspace alive after the listener shuts down.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        let weak = Arc::downgrade(&workspace);
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let Some(app) = weak.upgrade() else { break };
+                if let Ok(mut sessions) = app.sessions.try_lock() {
+                    sessions.expire_writing(Instant::now());
+                }
+            }
+        });
+    }
     let mut routes = Router::new()
         .route(
             "/api/call",
@@ -466,6 +480,27 @@ async fn call(
         };
         if !actor.matches(command.username.as_str()) {
             return unauthorized();
+        }
+        if command.action == "writeTogether" {
+            let Actor::Named(user) = actor else {
+                return response(Err(plotema_core::Error::Forbidden));
+            };
+            let Ok(request) = serde_json::from_value::<crate::writing::Request>(command.payload)
+            else {
+                return response(Err(plotema_core::Error::Invalid("Invalid writing session")));
+            };
+            let directory = app.directory.as_deref();
+            let head = store.activity_head(&user, directory, &request.id);
+            return response(head.and_then(|head| {
+                let opening = request.opening(&mut store, &user, directory, head.0)?;
+                app.sessions.lock().unwrap().write_together(
+                    app.cookie.read(&headers),
+                    &user,
+                    request,
+                    head,
+                    opening,
+                )
+            }));
         }
         if command.action == "sceneActivity" {
             let Actor::Named(user) = actor else {

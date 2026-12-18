@@ -171,6 +171,14 @@ Set-Content -LiteralPath $env:PLOTEMA_PASSWORD_HASH_FILE -Value $hash -Encoding 
 
 Visit [http://127.0.0.1:8787](http://127.0.0.1:8787) and sign in with the password you entered. Use the exact host shown at startup. The address `localhost` is a distinct host. To rotate the password, run the hash step again and restart the process. A restart revokes all active sessions.
 
+## Shared paragraph drafts
+
+Named editors may join a temporary writing session for a single saved paragraph. Everyone joining that paragraph at the same project revision can see the participants and shared wording. Joining starts with a server lookup of the saved text. Each `writeTogether` request verifies the session and current editor access. A membership change invalidates previous rooms for that project. Reviewers and shared-password sessions cannot join.
+
+The server keeps the shared text in memory. It never writes the session to project history, backups or the activity feed. A session allows up to 64 KiB of UTF-8 text. A server can hold 128 simultaneous paragraph drafts, with up to eight open tabs per login. Closing the last participating tab through the editor releases the draft. An abandoned tab loses access to the draft after two minutes of inactivity. The server removes idle entries on access and checks for abandoned drafts every ten seconds. Restarting the server ends all sessions.
+
+A shared draft has its own version. A stale offer returns the current wording for comparison. Accepted offer numbers allow a writer to retry after losing a response. Cursor sharing requires a separate opt-in from both participants. Cursors refer to one draft version, use UTF-16 offsets and expire after six seconds. To retain a draft in history, an editor must apply the text to the script and save it under the usual permissions, revision and reservation checks.
+
 ## Scene activity
 
 [Follow saved changes](../README.md#following-saved-scene-changes) is available in **Edit scene** for named editors. It starts off. A visible editor calls `scriptSceneChanges` with the project ID, revision, scene ID and position. It waits 1.6 seconds after a response or five seconds after a failure. A hidden tab, a pending save or a comparison awaiting a decision pauses checks. The server verifies read access on every request, including checks where the revision has not changed. Following creates no presence record. It does not transmit selections, draft text or undo history.

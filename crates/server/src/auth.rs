@@ -159,6 +159,7 @@ impl Credentials {
 
 #[derive(Default)]
 pub struct Sessions {
+    writing: crate::writing::Rooms,
     attempts: VecDeque<Instant>,
     tokens: HashMap<String, (Instant, Actor, crate::activity::Visits)>,
 }
@@ -233,8 +234,33 @@ impl Sessions {
         ))
     }
 
+    pub fn write_together(
+        &mut self,
+        token: &str,
+        user: &Account,
+        request: crate::writing::Request,
+        head: (i64, i64),
+        opening: Option<String>,
+    ) -> Result<serde_json::Value, plotema_core::Error> {
+        let now = Instant::now();
+        if !matches!(self.actor(token, now),Some(Actor::Named(current)) if current==user) {
+            return Err(plotema_core::Error::Forbidden);
+        }
+        self.expire_writing(now);
+        self.writing.apply(token, user, request, head, opening, now)
+    }
+
+    pub fn expire_writing(&mut self, now: Instant) {
+        self.writing.retain(now, |key| {
+            self.tokens
+                .get(key)
+                .is_some_and(|(expires, ..)| *expires > now)
+        });
+    }
+
     pub fn revoke(&mut self, token: &str) {
         self.tokens.remove(token);
+        self.writing.retain(Instant::now(), |key| key != token);
     }
 }
 

@@ -1211,3 +1211,118 @@ async fn activity_is_opt_in_scoped_to_editors_and_never_saves_a_revision() {
     assert_eq!(read(ok(look()).await).await, empty);
     assert_eq!(read(ok(manage("get", id)).await).await, original);
 }
+
+#[tokio::test]
+async fn writing_together_rejects_stale_offers_and_invalidates_the_room_on_membership_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (admin, _) = sign_in(&server, "", "admin", PASSWORD).await;
+    let (writer, _) = sign_in(&server, "", "writer", PASSWORD).await;
+    let (reader, _) = sign_in(&server, "", "reader", OTHER_PASSWORD).await;
+    let manage = |action, payload| command(&admin, "admin", action, payload);
+    let ok = |req| send(&server, req, StatusCode::OK);
+    let mut project = script();
+    project["project"]["scenes"][0]["blocks"] = json!([
+        {"id":"lamp","text":"A lantern.","speaker":"","kind":"action"},
+        {"id":"pier","text":"On the pier.","speaker":"","kind":"action"}
+    ]);
+    let saved = read(ok(manage("save", project)).await).await;
+    let req = |cookie: &str, who: &str, tab: &str, line: &str, op: Value| {
+        command(
+            cookie,
+            who,
+            "writeTogether",
+            json!({"id":"a","revision":1,"sceneId":"s1","lineId":line,"tab":tab,"op":op}),
+        )
+    };
+    let a = |op| req(&admin, "admin", "one", "lamp", op);
+    let b = |op| req(&writer, "Writer", "two", "lamp", op);
+    let join = json!({"kind":"join","position":0});
+    send(&server, b(join.clone()), StatusCode::FORBIDDEN).await;
+    let mut access = read(ok(manage("projectAccess", json!({"id":"a"}))).await).await;
+    let grant = |version: &Value, level: &str| {
+        manage(
+            "updateProjectAccess",
+            json!({
+                "id":"a","version":version,"owner":"admin",
+                "members":[{"username":"Writer","access":level},{"username":"reader","access":"reviewer"}]
+            }),
+        )
+    };
+    access = read(ok(grant(&access["version"], "editor")).await).await;
+    send(
+        &server,
+        req(&reader, "reader", "x", "lamp", join.clone()),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    send(
+        &server,
+        req(&admin, "admin", "x", "missing", join.clone()),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    send(
+        &server,
+        a(json!({"kind":"join","position":0,"text":"injected"})),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let initial = read(ok(a(join.clone())).await).await;
+    assert_eq!(initial["text"], "A lantern.");
+    assert_eq!(initial["version"], 0);
+    let room = &initial["room"];
+    let update = |version, number, text: &str| json!({"kind":"sync","room":room,"version":version,"edit":{"number":number,"text":text}});
+    let poll = |version| json!({"kind":"sync","room":room,"version":version});
+    send(&server, b(poll(0)), StatusCode::FORBIDDEN).await;
+    let second = read(ok(b(join.clone())).await).await;
+    assert_eq!(second["people"], json!({"admin":"Alex","Writer":"Vera"}));
+    assert_eq!(second["room"], *room);
+    let marker = json!({"kind":"sync","room":room,"version":0,"pointing":true,"offset":4});
+    ok(b(marker.clone())).await;
+    assert_eq!(read(ok(a(poll(0))).await).await["cursors"], json!({}));
+    assert_eq!(
+        read(ok(a(marker)).await).await["cursors"],
+        json!({"Writer":4})
+    );
+    let offer = update(0, 1, "A bright lantern.");
+    let changed = read(ok(a(offer.clone())).await).await;
+    assert_eq!(changed["version"], 1);
+    let point = json!({"kind":"sync","room":room,"version":1,"pointing":true});
+    assert_eq!(read(ok(a(point)).await).await["cursors"], json!({}));
+    assert_eq!(changed["accepted"], 1);
+    let stale = read(ok(b(update(0, 1, "A lantern burns."))).await).await;
+    assert_eq!(stale["text"], "A bright lantern.");
+    assert_eq!(stale["accepted"], 0);
+    let merged = read(ok(b(update(1, 2, "A bright lantern burns."))).await).await;
+    assert_eq!(merged["version"], 2);
+    let retry = read(ok(a(offer)).await).await;
+    assert_eq!(retry["accepted"], 1);
+    assert_eq!(retry["version"], 2);
+    assert_eq!(retry["text"], "A bright lantern burns.");
+    assert!(read(ok(a(poll(2))).await).await.get("text").is_none());
+    let other = read(ok(req(&writer, "Writer", "three", "pier", join.clone())).await).await;
+    assert_eq!(other["text"], "On the pier.");
+    assert_ne!(other["room"], *room);
+    send(
+        &server,
+        b(update(2, 3, &"x".repeat(65537))),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let leave = json!({"kind":"leave","room":room});
+    ok(b(leave)).await;
+    send(&server, b(poll(2)), StatusCode::FORBIDDEN).await;
+    ok(b(join.clone())).await;
+    access = read(ok(grant(&access["version"], "reviewer")).await).await;
+    send(&server, b(poll(2)), StatusCode::FORBIDDEN).await;
+    ok(grant(&access["version"], "editor")).await;
+    send(&server, a(poll(2)), StatusCode::CONFLICT).await;
+    let fresh = read(ok(b(join)).await).await;
+    assert_eq!(fresh["text"], "A lantern.");
+    assert_ne!(fresh["room"], *room);
+    assert_eq!(
+        read(ok(manage("get", json!({"id":"a"}))).await).await,
+        saved
+    );
+}

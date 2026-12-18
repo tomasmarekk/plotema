@@ -382,6 +382,7 @@
 !crates/server/src/http.rs
 !crates/server/src/main.rs
 !crates/server/src/tests.rs
+!crates/server/src/writing.rs
 !docs/hosting.md
 !index.html
 !integrations/godot/README.md

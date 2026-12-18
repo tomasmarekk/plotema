@@ -53,7 +53,7 @@ const EXPIRY: Duration = Duration::from_secs(26);
 const CURSOR_EXPIRY: Duration = Duration::from_secs(6);
 const TABS: usize = 12;
 
-fn identifier(s: &str) -> bool {
+pub(crate) fn identifier(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))

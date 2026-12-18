@@ -4,6 +4,7 @@ mod config;
 mod http;
 #[cfg(test)]
 mod tests;
+mod writing;
 
 use std::{env, error::Error};
 

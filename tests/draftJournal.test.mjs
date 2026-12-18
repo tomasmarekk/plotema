@@ -247,3 +247,18 @@ test("a late scene receipt cannot erase edits queued against a newer base", asyn
   await journal.clear()
   assert.equal(calls.at(-1).kind, "clear")
 })
+
+test("a resumed cut records the returning line's location without copying production fields or other cuts", async () => {
+  const calls = []
+  const journal = draftJournal(async (r) => calls.push(r), () => {})
+  const scene = { ...base.scenes[0], blocks: [] }
+  const source = { revision: 7, position: 12000 }
+  const line = { id: "back", text: "Again.", kind: "action", speaker: "", timing: { audioId: "private" } }
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, line.id,
+    { ...scene, blocks: [line] }, new Map([["back", source], ["absent", source]]))
+  await journal.commit()
+  const { script } = calls[0].draft.change
+  assert.deepEqual(script.restore, { back: source })
+  assert(!JSON.stringify(script).includes("private"))
+  await journal.clear()
+})

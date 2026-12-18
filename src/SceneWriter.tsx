@@ -62,11 +62,12 @@ import {
   scenePayload,
   sceneEdits,
   type UnsentEdits,
+  type ParagraphSources,
   travel,
   type Difference,
 } from "./sceneDraft"
 import { keys } from "./shortcuts"
-import { reopenHistory, type WritingHistory } from "./writingHistory"
+import { afterSceneSave, reopenHistory, type WritingHistory } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
@@ -138,6 +139,13 @@ function SceneEditor({
       recovered.blocks.some((b) => b.id === resumed.script.active) ? resumed.script.active : undefined,
     )
   })
+  const [sources, rememberSources] = useState<ParagraphSources>(() =>
+    resumed
+      ? new Map(Object.entries(resumed.script.restore ?? {}))
+      : (history.past.length || history.next.length) && initialUndo?.sources
+        ? initialUndo.sources
+        : new Map(),
+  )
   const [journalProblem, warn] = useState(false)
   const [journal] = useState(() =>
     desktop
@@ -299,6 +307,11 @@ function SceneEditor({
   function cueRequest(revision: number, position: number, draft?: Scene) {
     const ids = new Set(cast?.keys())
     for (const block of draft?.blocks ?? []) if (block.speaker) ids.add(block.speaker)
+    for (const frames of [history.past, history.next]) {
+      for (const frame of frames) {
+        for (const block of frame.scene.blocks) if (block.speaker) ids.add(block.speaker)
+      }
+    }
     return {
       id,
       revision,
@@ -334,9 +347,9 @@ function SceneEditor({
     if (!journal) return
     // While a write is pending, undoing all the way back to the original
     // text is also an edit if the in-flight revision reaches the database.
-    if (dirty || saving) journal.captureScene(id, projectTitle, base, position, active, scene)
+    if (dirty || saving) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
     else void journal.clear()
-  }, [journal, id, projectTitle, base, position, active, scene, dirty, saving])
+  }, [journal, id, projectTitle, base, position, active, scene, sources, dirty, saving])
 
   useEffect(() => {
     if (!journal) return
@@ -516,14 +529,16 @@ function SceneEditor({
     acknowledge(receipt)
     notify(undefined)
     reload(false)
-    // A late receipt must not replace text entered since Ctrl+S. Deletion
-    // is a history boundary because a new ID cannot recreate lost metadata.
+    // A late receipt must not replace text entered since Ctrl+S. A cut
+    // becomes reversible only when the server confirms the save.
+    rememberSources((previous) =>
+      afterSceneSave(previous, base.scene, receipt.scene, { revision: base.revision, position }, history),
+    )
     write((h) => {
       const next =
         h.frame.scene === sent.scene
           ? receipt.scene
           : compareDraft(sent.scene, h.frame.scene, receipt.scene)?.merged ?? h.frame.scene
-      if (sent.cut) return begin(next, h.frame.active)
       return { ...h, group: undefined, frame: { ...h.frame, scene: next } }
     })
   }
@@ -550,7 +565,7 @@ function SceneEditor({
     }
   }
 
-  async function submit(allowCut = false) {
+  async function submit(allowCut = false, fromToolbar = false) {
     if (saving || remote) return
     if (uncertain) {
       wait(true)
@@ -568,6 +583,12 @@ function SceneEditor({
       ask("cut")
       return
     }
+    // Save becomes disabled, so neither the toolbar nor the deletion
+    // dialog can own focus. Keyboard saves leave the active field alone.
+    if (allowCut || fromToolbar) {
+      caret.current = { id: active }
+      if (place.current?.blockId === active) cueSelection.current = { ...place.current, id: active }
+    }
     ask(undefined)
     const sent = { scene, cut: !!cut.length, attempt: { editor, number: ++sequence.current } }
     pending.current = scene
@@ -579,7 +600,7 @@ function SceneEditor({
       // A failed journal must never prevent an ordinary save.
       if (journal) await journal.commit()
       const receipt = await call<Receipt>("saveScriptScene", {
-        ...scenePayload(id, position, revision, base.scene, scene),
+        ...scenePayload(id, position, revision, base.scene, scene, sources),
         attempt: desktop ? undefined : sent.attempt,
       })
       accept(sent, receipt)
@@ -607,7 +628,7 @@ function SceneEditor({
     if (closing) return
     if (journal) {
       leaving(true)
-      if (keep) journal.captureScene(id, projectTitle, base, position, active, scene)
+      if (keep) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
       const done = keep ? await journal.keep() : await journal.clear()
       // Don't confirm discarding unsaved work when the local file remains.
       // A failed cleanup must still allow a saved scene to close.
@@ -618,7 +639,7 @@ function SceneEditor({
       }
     }
     const stack = !dirty && !refresh && (history.past.length || history.next.length)
-      ? { id, revision, history } : undefined
+      ? { id, revision, history, sources } : undefined
     close(saved, active, refresh, place.current, stack)
   }
   function dismiss() {
@@ -729,7 +750,7 @@ function SceneEditor({
               <Button
                 size="sm"
                 isDisabled={saving || !!uncertain || !dirty || !scene.title.trim()}
-                onPress={() => void submit()}
+                onPress={() => void submit(false, true)}
               >
                 {saving ? <Spinner size="sm" /> : <Save size={15} />}
                 {t("save")}

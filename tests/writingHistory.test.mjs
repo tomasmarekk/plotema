@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { makeProject, makeBlock, makeScene } from "../src/model.ts"
-import { begin, change, travel } from "../src/sceneDraft.ts"
+import { begin, change, travel, scenePayload } from "../src/sceneDraft.ts"
 import { trackChanges } from "../src/workflow.ts"
-import { compactHistory, expandHistory, reopenHistory } from "../src/writingHistory.ts"
+import { afterSceneSave, compactHistory, expandHistory, reopenHistory } from "../src/writingHistory.ts"
 
 function project() {
   const p = makeProject("Harbor", "North")
@@ -55,7 +55,7 @@ test("scene edit history travels in both directions and keeps current take and a
   }
 })
 
-test("a compound, unrelated or structural change stops history at the last safe step", () => {
+test("a compound or unrelated change stops history at the last safe step", () => {
   const first = project()
   const second = wording(first, "Again?")
   const third = wording(second, "Once more?")
@@ -76,8 +76,11 @@ test("a compound, unrelated or structural change stops history at the last safe 
   const h = change(begin(first.scenes[0]), frame(second))
   const inserted = { ...second.scenes[0], blocks: [...second.scenes[0].blocks, makeBlock("action", "End.")] }
   const stack = { id: first.id, revision: 9, history: change(h, { scene: inserted, active: "voice" }) }
-  assert.equal(reopenHistory(stack, first.id, 9, inserted).past.length, 0)
-  assert.deepEqual(compactHistory({ ...first, revision: 10, scenes: [inserted, first.scenes[1]] }, stack).past, [])
+  const reopened = reopenHistory(stack, first.id, 9, inserted)
+  assert.deepEqual(travel(reopened, false).frame.scene, second.scenes[0])
+  const returned = compactHistory({ ...first, revision: 10, scenes: [inserted, first.scenes[1]] }, stack)
+  assert.deepEqual(returned.past.map(text), ["Now?", "Again?"])
+  assert.equal(returned.past[1].scenes[0].blocks.length, 2)
 })
 
 test("history needs the same project, scene, revision and wording and never replays over a peer edit", () => {
@@ -95,4 +98,59 @@ test("history needs the same project, scene, revision and wording and never repl
       { past: [], future: [] })
   }
   assert.equal(expandHistory(second, first.scenes[0].id, [first], [], 11), undefined)
+})
+
+test("reordering, cutting and splitting keep IDs and production metadata through both editor transitions", () => {
+  const p = project()
+  const original = p.scenes[0]
+  const [dialogue, action] = original.blocks
+  const scene = (blocks) => ({ ...original, blocks })
+  const snapshot = (one) => ({ ...p, scenes: [one, p.scenes[1]] })
+  const moved = scene([action, dialogue])
+  const cut = scene([action])
+  const extra = makeBlock("action", "opens.")
+  const split = scene([{ ...action, text: "The door " }, extra])
+  const stack = expandHistory(snapshot(split), original.id, [p, snapshot(moved), snapshot(cut)], [], 9)
+  assert.deepEqual(stack.sources.get("voice"), { revision: 8, position: 0 })
+  const fresh = structuredClone(split)
+  const history = reopenHistory(stack, p.id, 9, fresh)
+  const undoSplit = travel(history, false)
+  assert.deepEqual(undoSplit.frame.scene, cut)
+  const undoCut = travel(undoSplit, false)
+  assert.deepEqual(undoCut.frame.scene, moved)
+  assert.equal(undoCut.frame.active, "voice")
+  const undoMove = travel(undoCut, false)
+  assert.deepEqual(undoMove.frame.scene, original)
+  assert.deepEqual(travel(undoMove, true).frame.scene, moved)
+  const returned = compactHistory({ ...snapshot(fresh), revision: 10 }, { ...stack, history })
+  assert.deepEqual(returned.past.map((x) => x.scenes[0]), [original, moved, cut])
+  assert(returned.past.every((x) => x.scenes[1] === p.scenes[1]))
+  const compact = { ...snapshot(fresh), revision: 10 }
+  const trip = expandHistory(compact, original.id, returned.past, [], 11, returned.origins)
+  assert.deepEqual(trip.sources.get("voice"), { revision: 8, position: 0 })
+  const later = { ...snapshot(cut), revision: 12 }
+  const updated = expandHistory(later, original.id, [{ ...snapshot(moved), revision: 11 }], [], 13, returned.origins)
+  assert.deepEqual(updated.sources.get("voice"), { revision: 11, position: 0 })
+})
+
+test("repeated removals use the latest source and new paragraphs never carry author-supplied approvals", () => {
+  const p = project()
+  const base = p.scenes[0]
+  const cut = { ...base, blocks: base.blocks.slice(1) }
+  const removed = change(begin(base), { scene: cut, active: cut.blocks[0].id })
+  const sources = afterSceneSave(new Map(), base, cut, { revision: 8, position: 5 }, removed)
+  assert.equal(afterSceneSave(sources, cut, cut, { revision: 9, position: 0 }, begin(cut)).size, 0)
+  const next = { ...base, blocks: [...base.blocks, makeBlock("transition", "CUT TO:")] }
+  const edit = scenePayload(p.id, 0, 9, cut, next, sources)
+  assert.deepEqual(edit.blocks[0], {
+    id: "voice", text: "Now?", kind: "dialogue", speaker: "lead", insert: true, restore: { revision: 8, position: 5 },
+  })
+  assert.equal(edit.blocks[1].restore, undefined)
+  assert.equal(edit.blocks[2].restore, undefined)
+  assert(!JSON.stringify(edit).includes("take1"))
+  const restored = afterSceneSave(sources, cut, base, { revision: 9, position: 0 }, travel(removed, false))
+  assert.equal(restored.size, 0)
+  const again = afterSceneSave(restored, base, cut, { revision: 10, position: 0 }, removed)
+  assert.deepEqual(again.get("voice"), { revision: 10, position: 0 })
+  assert.deepEqual(sources.get("voice"), { revision: 8, position: 5 })
 })

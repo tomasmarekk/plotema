@@ -405,3 +405,110 @@ test("localized format actions fit a narrow dialog without covering the heading"
   await button(dialog, close.de).click()
   await expect(dialog).toHaveCount(0)
 })
+
+async function continueInPages(page: Page) {
+  const dialog = await openFormat(page)
+  const resume = dialog.getByRole("checkbox", { name: "Resume writing" })
+  if (!(await resume.isChecked())) await resume.press("Space")
+  await button(dialog, expand).click()
+  await expect(writer(page)).toBeVisible()
+}
+
+test("a split and a move stay reversible after saving and switching editors in either direction", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  const [first, second] = project.scenes[1].blocks
+  const input = line(page, second.id)
+  await input.focus()
+  await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(12, 12))
+  await input.press("Enter")
+  await expect(input).toHaveValue(second.text.slice(0, 12))
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const before = await request(page, "get", { id: project.id })
+  const tail = before.scenes[1].blocks[2]
+  await continueInPages(page)
+  const added = page.locator("#scene-write-" + tail.id)
+  await expect(added).toBeFocused()
+  await page.keyboard.press("Control+z")
+  await expect(added).toHaveCount(0)
+  await expect(page.locator("#scene-write-" + second.id)).toHaveValue(second.text)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(added).toHaveValue(tail.text)
+  await added.press("Alt+ArrowUp")
+  await expect(writer(page).getByLabel("Action 2", { exact: true })).toHaveValue(tail.text)
+  await page.keyboard.press("Control+s")
+  await expect(writer(page).locator(".sw-state")).toHaveText("Saved")
+  await page.keyboard.press("Escape")
+  await expect(writer(page)).toHaveCount(0)
+  await toFull(page)
+  await expect(line(page, tail.id)).toBeFocused()
+  const order = () => page.locator(".manuscript textarea[id^='b-']").evaluateAll((els) => els.map((el) => el.id.slice(2)))
+  await expect.poll(order).toEqual([first.id, tail.id, second.id])
+  await page.keyboard.press("Control+z")
+  await expect.poll(order).toEqual([first.id, second.id, tail.id])
+  await page.keyboard.press("Control+z")
+  await expect.poll(order).toEqual([first.id, second.id])
+  await expect(input).toHaveValue(second.text)
+  await page.keyboard.press("Control+Shift+z")
+  await expect.poll(order).toEqual([first.id, second.id, tail.id])
+})
+
+test("undo a saved deletion of a recorded line after reopening and keep its timing and translations", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night ferry", "Radio cabin")
+  project.characters = [{ id: "operator", name: "Janet", description: "", color: "#447799" }]
+  const cue = {
+    ...makeBlock("dialogue", "Can you hear me?", "operator"),
+    timing: { durationMs: 1800 },
+    meta: { voice: "recorded", translations: { it: { status: "final", text: "Mi senti?" } } },
+  } as const
+  project.scenes[0].blocks = [makeBlock("action", "The radio crackles."), cue]
+  const saved = await request(page, "save", { project })
+  await reopen(page, saved)
+  await line(page, cue.id).focus()
+  await continueInPages(page)
+  const paragraph = page.locator("#scene-write-" + cue.id)
+  const dialog = writer(page)
+  await expect(paragraph).toBeFocused()
+  await button(dialog, "Delete").click()
+  await button(dialog, "Save").click()
+  await button(page, "Save changes").click()
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  await expect(dialog.getByLabel("Action 1", { exact: true })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await button(page, "Edit scene").click()
+  await expect(button(dialog, "Undo")).toBeEnabled()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await toFull(page)
+  await line(page, project.scenes[0].blocks[0].id).focus()
+  await continueInPages(page)
+  await expect(button(dialog, "Undo")).toBeEnabled()
+  await page.keyboard.press("Control+z")
+  await expect(paragraph).toHaveValue(cue.text)
+  await expect(button(dialog, "Janet")).toBeVisible()
+  const saving = page.waitForRequest((req) => req.url().endsWith("/api/call") && req.postDataJSON().action === "saveScriptScene")
+  await button(dialog, "Save").click()
+  const sent = (await saving).postDataJSON().payload.blocks[1]
+  expect(sent.restore).toEqual({ revision: 2, position: 0 })
+  expect(sent.meta).toBeUndefined()
+  expect(sent.timing).toBeUndefined()
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  await expect(paragraph).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  await toFull(page)
+  await expect(line(page, cue.id)).toHaveValue(cue.text)
+  const result = await request(page, "get", { id: project.id })
+  expect(result.scenes[0].blocks).toEqual(saved.scenes[0].blocks)
+  await page.keyboard.press("Control+Shift+z")
+  await expect(line(page, cue.id)).toHaveCount(0)
+  await page.keyboard.press("Control+z")
+  await expect(line(page, cue.id)).toHaveValue(cue.text)
+})

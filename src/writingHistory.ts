@@ -1,20 +1,48 @@
 import type { Project, Scene, Summary } from "./model.ts"
 import type { ScriptPlace } from "./scriptPlace.ts"
-import { begin, compareDraft, sameDraft, sameOrder, type Frame, type History } from "./sceneDraft.ts"
+import { begin, compareDraft, sameDraft, type Frame, type History, type ParagraphSource, type ParagraphSources } from "./sceneDraft.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 import { trackChanges } from "./workflow.ts"
 
 // Ephemeral editor state. Neither project serialization nor browser preferences
 // should ever include a writer's previous drafts.
-export type WritingHistory = { id: string; revision: number; history: History }
+export type WritingHistory = { id: string; revision: number; history: History; sources?: ParagraphSources }
 export type WritingVisit = { position?: ScriptPlace; write?: boolean; undo?: WritingHistory }
 export type ScriptEntry = Summary & { initialVisit?: WritingVisit }
 
+type Origins = { id: string; sceneId: string; revision: number; sources: ParagraphSources }
+
+// Prefer the changed line, or the nearest remaining line after a removal.
 function active(scene: Scene, other: Scene) {
-  return scene.blocks.find((block, i) => {
+  const index = scene.blocks.findIndex((block, i) => {
     const b = other.blocks[i]
-    return block.text !== b.text || block.kind !== b.kind || block.speaker !== b.speaker
-  })?.id ?? scene.blocks[0]?.id ?? ""
+    return block.id !== b?.id || block.text !== b.text || block.kind !== b.kind || block.speaker !== b.speaker
+  })
+  if (index >= 0) return scene.blocks[index].id
+  return (scene.blocks.length < other.blocks.length ? scene.blocks.at(-1) : scene.blocks[0])?.id ?? ""
+}
+
+// Remember only immutable coordinates. Delete, undo, edit and delete again
+// must refer to the most recently removed version of a given paragraph.
+export function afterSceneSave(
+  previous: ParagraphSources, before: Scene, saved: Scene, origin: ParagraphSource, history: History,
+): ParagraphSources {
+  const ids = new Set(saved.blocks.map((b) => b.id))
+  const sources = new Map(previous)
+  for (const id of ids) sources.delete(id)
+  for (const block of before.blocks) if (!ids.has(block.id)) sources.set(block.id, origin)
+  if (sources.size) {
+    // Drop references once typing has evicted a cut, or replaced a redo branch.
+    const retained = new Map<string, ParagraphSource>()
+    for (const { scene } of [history.frame, ...history.past, ...history.next]) {
+      for (const { id } of scene.blocks) {
+        const source = sources.get(id)
+        if (source) retained.set(id, source)
+      }
+    }
+    return retained
+  }
+  return sources
 }
 
 // Walk from the top of each stack. Skipping an unsupported step could turn
@@ -33,7 +61,7 @@ function consecutive<T, U>(rows: T[], project: (row: T) => U | undefined) {
 // translations and timing, applying normal review rules to changed wording.
 function apply(project: Project, index: number, draft: Scene): Project | undefined {
   const scene = project.scenes[index]
-  if (!sameOrder(scene, draft) || sameDraft(scene, draft)) return
+  if (sameDraft(scene, draft)) return
   const projected = compareDraft(scene, draft, scene)?.merged
   if (!projected) return
   const scenes = project.scenes.slice()
@@ -53,11 +81,13 @@ function sameEdit(expected: Scene, actual: Scene) {
 }
 
 export function expandHistory(
-  project: Project, sceneId: string, past: Project[], future: Project[], revision: number,
+  project: Project, sceneId: string, past: Project[], future: Project[], revision: number, origins?: Origins,
 ): WritingHistory | undefined {
   const index = project.scenes.findIndex((scene) => scene.id === sceneId)
   if (index < 0 || project.scenes[index].omitted || revision !== project.revision + 1) return
   const history = begin(project.scenes[index])
+  const present = new Set(project.scenes[index].blocks.map((b) => b.id))
+  const sources = new Map<string, ParagraphSource>()
   function transfer(frames: Project[], redo: boolean) {
     let source = project
     return consecutive(frames, (candidate) => {
@@ -68,13 +98,25 @@ export function expandHistory(
       // Reject compound operations, even when they also changed some text.
       const expected = redo ? apply(source, index, scene) : apply(candidate, index, previous)
       if (!expected || !sameEdit(expected.scenes[index], redo ? scene : previous)) return
+      // An inserted block may be a fresh draft, or a paragraph removed
+      // from an earlier full-editor revision with timing or translation data.
+      for (const b of scene.blocks) {
+        if (present.has(b.id) || sources.has(b.id)) continue
+        // A projected Full editor frame has the compacted revision even
+        // when the paragraph only existed in an earlier paged revision.
+        const origin = origins?.id === project.id && origins.sceneId === sceneId &&
+          candidate.revision === origins.revision ? origins.sources.get(b.id) : undefined
+        if (origin) sources.set(b.id, origin)
+        else if (b.meta || b.timing || b.emphasis?.length || b.dualWith || b.pageBreakBefore || b.cueExtension)
+          sources.set(b.id, { revision: candidate.revision, position: index })
+      }
       source = candidate
       return { scene, active: active(scene, previous) }
     })
   }
   history.past = transfer(past, false)
   history.next = transfer(future, true)
-  if (history.past.length || history.next.length) return { id: project.id, revision, history }
+  if (history.past.length || history.next.length) return { id: project.id, revision, history, sources }
 }
 
 function matches(stack: WritingHistory, id: string, revision: number, scene: Scene) {
@@ -90,7 +132,6 @@ export function reopenHistory(
   function transfer(frames: Frame[]) {
     let source = scene
     return consecutive(frames, ({ scene: target, active }) => {
-      if (!sameOrder(source, target)) return
       const merged = compareDraft(source, target, source)?.merged
       if (!merged) return
       source = merged
@@ -112,5 +153,8 @@ export function compactHistory(project: Project, stack?: WritingHistory) {
       return next
     })
   }
-  return { past: transfer(stack.history.past), future: transfer(stack.history.next) }
+  const origins = stack.sources?.size
+    ? { id: project.id, sceneId: project.scenes[index].id, revision: project.revision, sources: stack.sources }
+    : undefined
+  return { past: transfer(stack.history.past), future: transfer(stack.history.next), origins }
 }

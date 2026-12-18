@@ -532,7 +532,7 @@ export function useWorkspace(
     applyMerge,
     expand,
     writingHistory: (sceneId: string, revision: number) =>
-      expandHistory(view.project, sceneId, past.current, future.current, revision),
+      expandHistory(view.project, sceneId, past.current, future.current, revision, opening.origins),
     receiveParagraph,
     applyRecording,
     applyAudio,

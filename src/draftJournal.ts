@@ -1,4 +1,5 @@
 import type { Block, Project, Scene } from "./model"
+import type { ParagraphSource, ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 
@@ -24,7 +25,12 @@ export type SceneContent = {
 export type LocalScene = Pick<Scene, "id" | "title" | "heading" | "synopsis" | "notes"> & {
   blocks: Pick<Block, "id" | "kind" | "speaker" | "text">[]
 }
-export type SceneCheckpoint = { position: number; active: string; scene: LocalScene }
+export type SceneCheckpoint = {
+  position: number
+  active: string
+  scene: LocalScene
+  restore?: Record<string, ParagraphSource>
+}
 export type SceneDraftView = {
   script: SceneCheckpoint
   base?: SceneContent
@@ -124,6 +130,7 @@ export function draftJournal(
       position: number,
       active: string,
       scene: Scene,
+      sources?: ParagraphSources,
     ) {
       // Project only when the write is due. Typing never serializes a scene
       // full of translations or queues a series of intermediate copies.
@@ -142,7 +149,12 @@ export function draftJournal(
           title,
           revision: base.revision,
           updatedAt: base.updatedAt,
-          change: { script: { position, active, scene: local } },
+          change: { script: {
+            position, active, scene: local,
+            ...(sources?.size ? {
+              restore: Object.fromEntries(blocks.filter((b) => sources.has(b.id)).map((b) => [b.id, sources.get(b.id)!])),
+            } : {}),
+          } },
         }
       })
     },

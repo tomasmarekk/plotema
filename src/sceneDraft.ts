@@ -4,14 +4,21 @@ import { reword } from "./emphasis.ts"
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
 
-export function scenePayload(id: string, position: number, revision: number, base: Scene, draft: Scene) {
+export type ParagraphSource = { revision: number; position: number }
+export type ParagraphSources = ReadonlyMap<string, ParagraphSource>
+
+export function scenePayload(
+  id: string, position: number, revision: number, base: Scene, draft: Scene, sources?: ParagraphSources,
+) {
   const original = new Set(base.blocks.map((b) => b.id))
   const blocks = draft.blocks.map(({ id, text, kind, speaker }) => ({
     id,
     text,
     kind,
     speaker,
-    insert: original.delete(id) ? undefined : true,
+    ...(original.delete(id)
+      ? { insert: undefined }
+      : { insert: true, ...(sources?.has(id) ? { restore: sources.get(id) } : {}) }),
   }))
   const { title, heading, synopsis, notes } = draft
   return {

@@ -60,6 +60,17 @@ struct Script {
     position: usize,
     active: String,
     scene: Page,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    restore: HashMap<String, ParagraphSource>,
+}
+
+// A draft can undo a saved deletion. Keep a pointer to the original
+// paragraph instead of embedding private translations or studio metadata.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParagraphSource {
+    revision: i64,
+    position: usize,
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -81,7 +92,7 @@ struct Paragraph {
 }
 
 impl Script {
-    fn valid(&self) -> bool {
+    fn valid(&self, revision: i64) -> bool {
         let mut ids = std::collections::HashSet::new();
         !self.scene.id.is_empty()
             && self.scene.blocks.iter().all(|b| {
@@ -92,6 +103,10 @@ impl Script {
                         "action" | "dialogue" | "parenthetical" | "transition"
                     )
             })
+            && self
+                .restore
+                .iter()
+                .all(|(id, origin)| ids.contains(id) && (1..revision).contains(&origin.revision))
     }
 
     fn inspect(&self, store: &mut Store, draft: &Draft) -> Value {
@@ -176,7 +191,7 @@ impl Draft {
             {
                 Ok(())
             }
-            Change::Script(script) if script.valid() => Ok(()),
+            Change::Script(script) if script.valid(self.revision) => Ok(()),
             Change::Scenes(scenes) if !scenes.is_empty() && scenes.len() <= 10_000 => Ok(()),
             _ => Err(INVALID),
         }
@@ -645,6 +660,47 @@ mod tests {
             "blocks":[{"id":"b","kind":"action","speaker":"","text":"A new draft."}]
         }}}});
         (store, packet, journal, token)
+    }
+
+    #[test]
+    fn recovered_deletion_keeps_only_the_source_of_the_returning_paragraph() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, mut packet, mut journal, token) = paged(dir.path());
+        let saved = db
+            .call(
+                "saveScriptScene",
+                json!({
+                    "id":"p","revision":1,"sceneId":"s","position":0,"title":"Ferry",
+                    "heading":"","notes":"","synopsis":"","blocks":[],"removed":["b"]
+                }),
+            )
+            .unwrap();
+        packet["revision"] = saved["revision"].clone();
+        packet["updatedAt"] = saved["updatedAt"].clone();
+        for bad in [
+            json!({"missing":{"revision":1,"position":0}}),
+            json!({"b":{"revision":2,"position":0}}),
+        ] {
+            packet["change"]["script"]["restore"] = bad;
+            assert!(
+                serde_json::from_value::<Draft>(packet.clone())
+                    .unwrap()
+                    .check()
+                    .is_err()
+            );
+        }
+        let source = json!({"b":{"revision":1,"position":0}});
+        packet["change"]["script"]["restore"] = source.clone();
+        journal
+            .write(token, serde_json::from_value(packet).unwrap())
+            .unwrap();
+        drop(journal);
+        let mut reader = Journal::new(dir.path());
+        let row = reader.list().unwrap()["entries"][0].clone();
+        let draft = reader.run(&mut db, action(&row, "resume")).unwrap();
+        assert_eq!(draft["script"]["restore"], source);
+        assert_eq!(draft["base"]["scene"]["blocks"], json!([]));
+        assert_eq!(draft["saved"], false);
     }
 
     #[test]

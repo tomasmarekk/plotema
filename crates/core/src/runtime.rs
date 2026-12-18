@@ -20,6 +20,16 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const MAX_PACKAGE: usize = 16 * 1024 * 1024;
 const MAX_FLAG: usize = 1_024;
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum AudioPolicy {
+    // Existing plans deliver every linked clip, including work in progress.
+    #[default]
+    Linked,
+    Recorded,
+    Complete,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Options {
@@ -27,6 +37,8 @@ struct Options {
     reachable_only: bool,
     directions: bool,
     audio: bool,
+    #[serde(default)]
+    audio_policy: AudioPolicy,
     locales: Vec<String>,
     require_final: bool,
     allow_fallback: bool,
@@ -230,7 +242,7 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
     let mut scenes = Vec::with_capacity(source.len());
     for scene in source {
         if scene.omitted {
-            catalog.report.issue("omitted", &scene.id, None, None);
+            catalog.report.issue("omitted", &scene.id, None, false);
         }
         let mut lines = Vec::new();
         // Compute timing on the full scene. Removing directions must not
@@ -245,12 +257,12 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
                 if block.speaker.is_empty() {
                     catalog
                         .report
-                        .issue("speaker", &scene.id, Some(&block.id), None);
+                        .issue("speaker", &scene.id, Some(&block.id), false);
                 }
                 if timing::blank(&block.text) {
                     catalog
                         .report
-                        .issue("empty", &scene.id, Some(&block.id), None);
+                        .issue("empty", &scene.id, Some(&block.id), false);
                 }
             }
             let meta = block.meta.as_ref();
@@ -261,10 +273,12 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
                 cast.insert(block.speaker.as_str());
             }
             cast.extend(listener);
+            let include_audio = options.audio
+                && (block.kind != Kind::Dialogue || catalog.include_voice(&scene.id, block));
             let audio = block
                 .timing
                 .as_ref()
-                .filter(|_| options.audio)
+                .filter(|_| include_audio)
                 .and_then(|t| {
                     let clip = assets[t.audio_id.as_deref()?];
                     clips.insert(clip.hash.as_str());
@@ -300,8 +314,7 @@ fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Pa
             {
                 catalog
                     .report
-                    .issue("flag", &scene.id, Some(&choice.id), None);
-                catalog.report.blocked = true;
+                    .issue("flag", &scene.id, Some(&choice.id), true);
             }
             choices.push(Choice {
                 id: &choice.id,

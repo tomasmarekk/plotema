@@ -550,6 +550,129 @@ fn audio_is_an_opt_in_reference_without_storage_paths_or_bytes() {
 }
 
 #[test]
+fn delivery_checks_each_spoken_line_and_filters_only_its_audio_reference() {
+    let mut p = project();
+    let hash = "b".repeat(64);
+    p["assets"] = json!([{"id":"mic","name":"source.wav","description":"","mime":"audio/wav","bytes":180,"hash":hash}]);
+    let blocks = &mut p["scenes"][1]["blocks"];
+    blocks[0]["timing"]["audioId"] = json!("mic");
+    blocks[1]["timing"]["audioId"] = json!("mic");
+    blocks[1]["timing"]["offsetMs"] = json!(90);
+    for (id, text, voice, linked) in [
+        ("other", "Again", "recorded", true),
+        ("open", "Wait", "pending", true),
+        ("unlinked", "Enough", "recorded", false),
+        ("silent", "   ", "recorded", false),
+    ] {
+        let mut block =
+            json!({"id":id,"kind":"dialogue","speaker":"a","text":text,"meta":{"voice":voice}});
+        if linked {
+            block["timing"] = json!({"audioId":"mic"});
+        }
+        blocks.as_array_mut().unwrap().push(block);
+    }
+    let mut opts = options();
+    opts["locales"] = json!([]);
+    assert!(build(&p, &opts)["report"].get("voice").is_none());
+    opts["audio"] = json!(true);
+    opts["directions"] = json!(true);
+    let legacy = build(&p, &opts);
+    let mut expected = package(&legacy);
+    let lines = &mut expected["scenes"][0]["lines"];
+    assert_eq!(lines[1]["audio"]["offsetMs"], 90);
+    assert_eq!(lines[5]["audio"]["hash"], hash);
+    for n in [1, 5] {
+        lines[n].as_object_mut().unwrap().remove("audio");
+    }
+    opts["audioPolicy"] = json!("recorded");
+    let result = build(&p, &opts);
+    assert_eq!(
+        package(&result),
+        expected,
+        "keep directions, wording, durations and the shared recorded clip"
+    );
+    let report = &result["report"];
+    assert_eq!(report["audio"], 1);
+    assert_eq!(
+        report["voice"],
+        json!({"ready":1,"total":4,"pending":1,"missing":1,"pickup":1})
+    );
+    assert_eq!(report["blocked"], false);
+    for (code, line) in [
+        ("voicePickup", "line"),
+        ("voicePending", "open"),
+        ("voiceMissing", "unlinked"),
+    ] {
+        assert!(
+            report["issues"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"code":code,"lineId":line,"sceneId":"dock"}))
+        );
+    }
+    opts["audioPolicy"] = json!("complete");
+    let strict = build(&p, &opts);
+    assert_eq!(strict["report"]["voice"], report["voice"]);
+    assert_eq!(strict["report"]["blocked"], true);
+    assert_eq!(strict["report"]["sha256"], "");
+    assert!(strict.get("content").is_none());
+    let mut db = Store::open(":memory:").unwrap();
+    invalid(
+        &mut db,
+        "runtimePlay",
+        json!({"project":p,"options":opts,"path":[],"locale":""}),
+    );
+    let blocks = &mut p["scenes"][1]["blocks"];
+    for n in [1, 5, 6] {
+        blocks[n]["meta"]["voice"] = json!("recorded");
+        blocks[n]["timing"]["audioId"] = json!("mic");
+    }
+    let ready = build(&p, &opts);
+    assert_eq!(ready["report"]["voice"]["ready"], 4);
+    assert_eq!(ready["report"]["audio"], 1);
+    assert_eq!(
+        package(&ready)["scenes"][0]["lines"][1]["audio"]["offsetMs"],
+        90
+    );
+    opts["reachableOnly"] = json!(false);
+    let outside = build(&p, &opts);
+    assert_eq!(outside["report"]["voice"]["missing"], 1);
+    assert!(outside.get("content").is_none());
+}
+
+#[test]
+fn strict_audio_cannot_fall_back_or_disappear_behind_other_notes() {
+    let mut p = project();
+    p["scenes"][1]["blocks"] = Value::Array(
+        (0..530)
+            .map(|n| json!({"id":format!("blank{n}"), "kind":"dialogue","speaker":"a","text":""}))
+            .collect(),
+    );
+    p["scenes"][1]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"last","kind":"dialogue","speaker":"a","text":"Once more","meta":{"voice":"pickup"}
+        }));
+    let mut opts = options();
+    opts["audioPolicy"] = json!("complete");
+    assert!(build_runtime(json!({"project":p,"options":opts,"emit":true})).is_err());
+    opts["audio"] = json!(true);
+    let result = build(&p, &opts);
+    let report = &result["report"];
+    assert!(result.get("content").is_none());
+    assert_eq!(report["blocked"], true);
+    assert_eq!(report["truncated"], true);
+    assert_eq!(report["voice"]["pickup"], 1);
+    assert_eq!(
+        report["issues"][499],
+        json!({"sceneId":"dock","lineId":"last","code":"voicePickup"})
+    );
+    opts["audioPolicy"] = json!("typo");
+    assert!(build_runtime(json!({"project":p,"options":opts,"emit":false})).is_err());
+}
+
+#[test]
 fn warnings_do_not_block_but_invalid_conditions_block_even_beyond_the_issue_cap() {
     let mut p = project();
     let mut opts = options();
@@ -581,6 +704,7 @@ fn warnings_do_not_block_but_invalid_conditions_block_even_beyond_the_issue_cap(
     let result = build(&p, &opts);
     assert_eq!(result["report"]["issues"].as_array().unwrap().len(), 500);
     assert_eq!(result["report"]["coverage"][0]["fallback"], 602);
+    assert_eq!(result["report"]["issues"][499]["code"], "flag");
     assert_eq!(result["report"]["truncated"], true);
     assert_eq!(result["report"]["blocked"], true);
     assert!(result.get("content").is_none());

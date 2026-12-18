@@ -1,5 +1,5 @@
-use super::{BTreeMap, HashMap, Invalid, Options, Result, Serialize, timing};
-use crate::model::{Status, Translation, check_locale};
+use super::{AudioPolicy, BTreeMap, HashMap, Invalid, Options, Result, Serialize, timing};
+use crate::model::{Block, Status, Translation, Voice, check_locale};
 
 const MAX_ISSUES: usize = 500;
 
@@ -11,6 +11,8 @@ pub(super) struct Report {
     pub choices: usize,
     pub characters: usize,
     pub audio: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voice: Option<VoiceCoverage>,
     #[serde(skip_serializing_if = "is_zero")]
     pub objectives: usize,
     #[serde(skip_serializing_if = "is_zero")]
@@ -20,6 +22,8 @@ pub(super) struct Report {
     pub excluded: usize,
     pub blocked: bool,
     issues: Vec<Issue>,
+    #[serde(skip)]
+    notes: usize,
     truncated: bool,
     coverage: Vec<Coverage>,
 }
@@ -30,6 +34,8 @@ fn is_zero(x: &usize) -> bool {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Issue {
+    #[serde(skip)]
+    blocking: bool,
     code: &'static str,
     scene_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,6 +46,16 @@ struct Issue {
     stage_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     locale: Option<String>,
+}
+
+// Count spoken lines, not unique audio files. Multiple lines can share a clip.
+#[derive(Default, Serialize)]
+struct VoiceCoverage {
+    total: usize,
+    ready: usize,
+    missing: usize,
+    pickup: usize,
+    pending: usize,
 }
 
 #[derive(Default, Serialize)]
@@ -53,14 +69,8 @@ struct Coverage {
 }
 
 impl Report {
-    pub fn issue(
-        &mut self,
-        code: &'static str,
-        scene: &str,
-        id: Option<&str>,
-        locale: Option<&str>,
-    ) {
-        self.add_issue(code, scene, id, None, None, locale);
+    pub fn issue(&mut self, code: &'static str, scene: &str, id: Option<&str>, blocking: bool) {
+        self.add_issue(code, scene, id, None, None, blocking);
     }
 
     pub fn objective_issue(
@@ -70,8 +80,7 @@ impl Report {
         objective: &str,
         stage: Option<&str>,
     ) {
-        self.blocked = true;
-        self.add_issue(code, scene, None, Some(objective), stage, None);
+        self.add_issue(code, scene, None, Some((objective, stage)), None, true);
     }
 
     fn add_issue(
@@ -79,22 +88,31 @@ impl Report {
         code: &'static str,
         scene: &str,
         id: Option<&str>,
-        objective: Option<&str>,
-        stage: Option<&str>,
+        objective: Option<(&str, Option<&str>)>,
         locale: Option<&str>,
+        blocking: bool,
     ) {
+        self.blocked |= blocking;
         if self.issues.len() == MAX_ISSUES {
             self.truncated = true;
-        } else {
-            self.issues.push(Issue {
-                code,
-                scene_id: scene.into(),
-                line_id: id.map(String::from),
-                objective_id: objective.map(String::from),
-                stage_id: stage.map(String::from),
-                locale: locale.map(String::from),
-            });
+            // A long list of warnings must never hide the only reason a build is blocked.
+            if !blocking || self.notes == 0 {
+                return;
+            }
+            let last = self.issues.iter().rposition(|i| !i.blocking).unwrap();
+            self.issues.remove(last);
+            self.notes -= 1;
         }
+        self.notes += usize::from(!blocking);
+        self.issues.push(Issue {
+            blocking,
+            code,
+            scene_id: scene.into(),
+            line_id: id.map(String::from),
+            objective_id: objective.map(|(id, _)| id.into()),
+            stage_id: objective.and_then(|(_, stage)| stage.map(String::from)),
+            locale: locale.map(String::from),
+        });
     }
 }
 
@@ -107,11 +125,17 @@ pub(super) struct Catalog<'a> {
 
 impl<'a> Catalog<'a> {
     pub fn new(options: &'a Options) -> Result<Self> {
+        if !options.audio && options.audio_policy != AudioPolicy::Linked {
+            return Err(Invalid("A dialogue audio policy requires audio references"));
+        }
         if options.locales.len() > 16 {
             return Err(Invalid("Select up to 16 runtime languages"));
         }
         let mut translations = BTreeMap::new();
-        let mut report = Report::default();
+        let mut report = Report {
+            voice: options.audio.then(VoiceCoverage::default),
+            ..Report::default()
+        };
         for tag in &options.locales {
             check_locale(tag)?;
             let locale = tag.to_ascii_lowercase();
@@ -132,6 +156,42 @@ impl<'a> Catalog<'a> {
             translations,
             options,
         })
+    }
+
+    pub fn include_voice(&mut self, scene: &str, block: &Block) -> bool {
+        let policy = self.options.audio_policy;
+        let Some(coverage) = self.report.voice.as_mut() else {
+            return false;
+        };
+        if timing::blank(&block.text) {
+            return policy == AudioPolicy::Linked;
+        }
+        coverage.total += 1;
+        let linked = block.timing.as_ref().is_some_and(|t| t.audio_id.is_some());
+        let state = block.meta.as_ref().and_then(|m| m.voice);
+        let issue = match (state, linked) {
+            (Some(Voice::Recorded), true) => {
+                coverage.ready += 1;
+                return true;
+            }
+            (Some(Voice::Pickup), _) => {
+                coverage.pickup += 1;
+                "voicePickup"
+            }
+            (_, false) => {
+                coverage.missing += 1;
+                "voiceMissing"
+            }
+            (_, true) => {
+                coverage.pending += 1;
+                "voicePending"
+            }
+        };
+        let strict = policy == AudioPolicy::Complete;
+        if strict || linked || matches!(state, Some(Voice::Recorded | Voice::Pickup)) {
+            self.report.issue(issue, scene, Some(&block.id), strict);
+        }
+        policy == AudioPolicy::Linked
     }
 
     pub fn insert(
@@ -187,22 +247,21 @@ impl<'a> Catalog<'a> {
                 }
             }
             coverage.fallback += 1;
-            self.report.blocked |= !self.options.allow_fallback;
             let code = if target.is_some() {
                 "unapproved"
             } else {
                 "missing"
             };
-            if self.report.truncated {
+            if self.report.truncated && (self.options.allow_fallback || self.report.notes == 0) {
                 continue;
             }
             self.report.add_issue(
                 code,
                 scene,
                 id,
-                objective,
-                stage,
+                objective.map(|id| (id, stage)),
                 Some(&tag.to_ascii_lowercase()),
+                !self.options.allow_fallback,
             );
         }
         localized

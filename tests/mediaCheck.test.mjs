@@ -105,3 +105,93 @@ test("renamed and exact copies stay separate for identical names with different 
   assert.equal(matches.get("c").copies, 2)
   assert.equal(matches.get("d").state, "mcChanged")
 })
+
+test("small reads overlap and a later copy finishing first cannot change the suggested filename", async () => {
+  const first = Promise.withResolvers()
+  const names = []
+  const files = ["original.wav", "copy.wav", "copy2.wav"].map((name, i) => ({
+    name,
+    size: 3,
+    async arrayBuffer() {
+      names.push(name)
+      if (!i) await first.promise
+      return Buffer.from("abc")
+    },
+  }))
+  const pending = scan([item("1", "take.wav", "abc")], files)
+  await new Promise((resolve) => setImmediate(resolve))
+  const started = names.length
+  first.resolve()
+  const { matches } = await pending
+  assert.ok(started > 1)
+  assert.deepEqual(matches.get("1"), { state: "mcRenamed", name: "original.wav", copies: 3 })
+})
+
+test("a slow folder keeps both the number of open files and the total size of each batch bounded", async () => {
+  const small = Buffer.from("abc")
+  const large = Buffer.alloc(3 * 1024 * 1024)
+  const oversized = Buffer.alloc(5 * 1024 * 1024)
+  const assets = [small, large, oversized].map((data, i) => item(String(i), "take" + i, data))
+  const clips = [...Array(40).fill(small), large, small, large, oversized, small]
+  let active = 0
+  let bytes = 0
+  let peak = 0
+  let peakBytes = 0
+  const files = clips.map((data, i) => ({
+    name: String(i),
+    size: data.length,
+    async arrayBuffer() {
+      active++
+      bytes += data.length
+      peak = Math.max(peak, active)
+      peakBytes = Math.max(peakBytes, bytes)
+      await new Promise((resolve) => setImmediate(resolve))
+      bytes -= data.length
+      active--
+      return data
+    },
+  }))
+  const updates = []
+  const result = await checkFiles(assets, files, new AbortController().signal, (done) => updates.push(done))
+  assert.ok(peak > 1 && peak <= 16)
+  assert.equal(peakBytes, oversized.length)
+  assert.deepEqual(updates, [32, clips.length])
+  assert.deepEqual(Array.from(result.matches.values(), (v) => v.copies), [42, 2, 1])
+})
+
+test("cancelling while a batch is reading starts no further files and publishes no progress", async () => {
+  const stop = new AbortController()
+  const hold = Promise.withResolvers()
+  let opened = 0
+  const files = Array.from({ length: 200 }, () => ({
+    name: "take",
+    size: 3,
+    async arrayBuffer() {
+      opened++
+      await hold.promise
+      return Buffer.from("abc")
+    },
+  }))
+  const updates = []
+  const pending = checkFiles([item("1", "take", "abc")], files, stop.signal, (done) => updates.push(done))
+  await new Promise((resolve) => setImmediate(resolve))
+  const waiting = opened
+  stop.abort()
+  hold.resolve()
+  await assert.rejects(pending, { name: "AbortError" })
+  assert.ok(waiting > 1 && waiting <= 16)
+  assert.equal(opened, waiting)
+  assert.deepEqual(updates, [])
+})
+
+test("a failed read in a batch leaves verified copies intact and only uncertain matches unresolved", async () => {
+  const offline = { name: "lost", size: 3, async arrayBuffer() { throw Error("offline") } }
+  const { matches, failed } = await scan(
+    [item("1", "take", "abc"), item("2", "lost", "xyz"), item("3", "other", "more")],
+    [new File(["abc"], "backup"), offline, new File(["abc"], "take")],
+  )
+  assert.equal(failed, 1)
+  assert.deepEqual(matches.get("1"), { state: "mcMatch", name: undefined, copies: 2 })
+  assert.equal(matches.get("2").state, "mcUnknown")
+  assert.equal(matches.get("3").state, "mcMissing")
+})

@@ -108,13 +108,17 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
     })
   }, [items, filter, query, report])
   const result = useMemo(() => {
+    const matchedHashes = new Set<string>()
     let same = 0
     let bytes = 0
     for (const a of items ?? []) {
       bytes += a.bytes
-      if (report?.matches.get(a.id)?.copies) same++
+      if (report?.matches.get(a.id)?.copies) {
+        same++
+        matchedHashes.add(a.hash)
+      }
     }
-    return { same, bytes }
+    return { same, bytes, shared: same > matchedHashes.size }
   }, [items, report])
   const current = rows.find((a) => a.id === active)
   const pick = (a: Filter) => {
@@ -182,10 +186,10 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
         {report && (
           <div role="status" className="mc-total row">
             <strong>
-              {t("mcMatch")} · {result.same} / {items?.length}
+              {t("mcMatchedAssets")} · {result.same} / {items?.length}
             </strong>
             <small>
-              {t("checked")} · {report.files}
+              {t("mcSelectedFiles")} · {report.files}
             </small>
             {!!report.failed && (
               <small>
@@ -196,6 +200,7 @@ export default function MediaCheck({ id, revision, local, close }: Props) {
             <Icon label={t("clear")} run={reset}>
               <X />
             </Icon>
+            {result.shared && <small className="mc-shared">{t("mcSharedContent")}</small>}
           </div>
         )}
         {items && (

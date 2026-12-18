@@ -32,6 +32,9 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.mc-total .mc-shared {
+  flex-basis: 100%;
+}
 .mc-total {
   border-block: var(--hair);
   padding: 5px 0;

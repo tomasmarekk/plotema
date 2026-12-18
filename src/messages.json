@@ -8745,6 +8745,39 @@
       "ja": "SHA-256 でプロジェクトのメディアとローカルファイルを比較します。ファイルとパスは端末内に留まり、プロジェクトは変更されません。",
       "ko": "SHA-256으로 프로젝트 미디어와 로컬 파일을 비교합니다. 파일과 경로는 이 기기에만 남으며 프로젝트는 변경되지 않습니다."
     },
+    "mcMatchedAssets": {
+      "en": "Matched assets",
+      "cs": "Odpovídající média",
+      "de": "Passende Medien",
+      "es": "Recursos coincidentes",
+      "fr": "Médias correspondants",
+      "pt-BR": "Mídias correspondentes",
+      "zh-CN": "匹配的素材",
+      "ja": "一致した素材",
+      "ko": "일치하는 에셋"
+    },
+    "mcSelectedFiles": {
+      "en": "Selected files",
+      "cs": "Vybrané soubory",
+      "de": "Ausgewählte Dateien",
+      "es": "Archivos seleccionados",
+      "fr": "Fichiers sélectionnés",
+      "pt-BR": "Arquivos selecionados",
+      "zh-CN": "所选文件",
+      "ja": "選択したファイル",
+      "ko": "선택한 파일"
+    },
+    "mcSharedContent": {
+      "en": "Several project assets match the same file.",
+      "cs": "Několik médií projektu odpovídá stejnému souboru.",
+      "de": "Mehrere Projektmedien stimmen mit derselben Datei überein.",
+      "es": "Varios recursos del proyecto coinciden con el mismo archivo.",
+      "fr": "Plusieurs médias du projet correspondent au même fichier.",
+      "pt-BR": "Várias mídias do projeto correspondem ao mesmo arquivo.",
+      "zh-CN": "多个项目素材与同一个文件匹配。",
+      "ja": "プロジェクト内の複数の素材が同じファイルと一致しています。",
+      "ko": "여러 프로젝트 에셋이 같은 파일과 일치합니다."
+    },
     "mcMatch": {
       "en": "Identical content",
       "cs": "Shodný obsah",

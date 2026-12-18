@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   AudioLines,
   Image as ImageIcon,
+  FileCheck2,
   Library,
   Plus,
   Link2,
@@ -22,6 +23,7 @@ import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
 import { mimeTypes, uploadMedia } from "./media"
 import { AssetMedia, AssetList } from "./AssetBrowser"
+import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
 import { assetIndex, linkKinds, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
 export { AssetMedia } from "./AssetBrowser"
@@ -220,6 +222,7 @@ export function AssetLibrary({
 } & Props) {
   const t = useT()
   const { open: visit, continuity } = useWorld()
+  const [checking, check] = useState(false)
   const [active, pick] = useState(initial ?? ""),
     [visible, expand] = useState(40),
     [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace">()
@@ -259,6 +262,9 @@ export function AssetLibrary({
           <h2>
             {t("assets")} · {assets.length}
           </h2>
+          <Icon label={t("mcCheck")} disabled={!assets.length} run={() => check(true)}>
+            <FileCheck2 />
+          </Icon>
           <Button size="sm" onPress={() => open("upload")}>
             <Plus />
             {t("addAsset")}
@@ -418,6 +424,7 @@ export function AssetLibrary({
           )}
         </>
       )}
+      {checking && <MediaCheck id={project.id} revision={project.revision} local={assets} close={() => check(false)} />}
       {dialog === "upload" && (
         <UploadDialog
           project={project}

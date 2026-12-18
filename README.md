@@ -157,11 +157,15 @@ For a regular project, use **Open scene in script** for structural edits, speake
 Use **Paged script** for large manuscripts or scripts with many translation tracks. This format loads individual scenes as you work.
 
 - **New project** opens the template chooser. Select **Paged script** above the preview and enter the opening text as usual. The default is the full editor.
+- To keep working in the same project, choose **File → Switch to paged script**. The same action appears when an edit exceeds the full editor limits. Review the size and next revision, then confirm. The change applies to everyone. The editor opens the current scene and saves pending script changes in that revision. History, discussions, assignments, recordings and access stay with the project. Save any separate review or recording drafts first.
+- Choose **Switch to full editor** in the reader to return to the full workbench. The dialog checks whether the current revision fits. If it exceeds a limit, close the dialog to continue working. The two formats still offer different planning and production tools.
 - In **Projects**, choose **Duplicate** beside a saved project. Check the source revision and scene count, name the copy and choose **Full editor** or **Paged script**. The dialog checks size and count limits for each format before you commit. If another author saves in the meantime, **Load latest** keeps your chosen name and format. Check the new revision before selecting **Create copy**.
 - A copy starts at revision 1 with its own project ID. It preserves scene and line IDs, project settings, character profiles, media references, choices and translations. History, discussions, scene assignments and sharing settings stay with the original. In a managed workspace you own the new copy. Share it separately.
 - **Archive** moves the project to **Archived**. Choose **Unarchive** there to reopen it. Both operations preserve revision history. Use a workspace backup for an independent copy of the database and its media.
 
 In **Projects** select a project labeled **Paged script** to start reading. Use the pencil to change a paragraph, follow a choice to another scene or find text anywhere in the source script. The first search may take several seconds. Opening an editor starts a background check on large scripts. You can type immediately. The first save may take longer if the check is still running, another writer has changed the workspace, or the script needs a full check at save time.
+
+For an earlier version of a paragraph, choose the pencil and open **Line history** before editing. Select a revision to compare wording, inspect changes or review a translation. **Restore wording** writes the selected wording to a new revision, preserving the current scene and line IDs. Check affected translations and recording approvals after restoring.
 
 - On desktop, use **Projects → Import → Import paged script** and select a Plotema JSONL file. This creates a new project with the IDs in the file. Importing an existing project ID is blocked. Add any referenced media to the destination workspace first.
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
@@ -197,7 +201,18 @@ Open **Recording** in the script toolbar as an editor. The **Sessions** tab hold
 4. Save a draft to resume later. Check **Preview sides** before issuing a fixed copy. Export printable sides or a recording CSV from the issued session. Keep private notes in the take log. Import returned WAVs, select takes and use **Audio delivery** to export them as a ZIP.
 5. Reopen an issued session after a script change to check affected reads and prepare pickups. The copy already issued stays unchanged. If the revision changes while you prepare a session, reopen the latest script before issuing.
 
-A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. To change recording status in the script itself, use the microphone in the reader. Applying take decisions and linking audio directly to the manuscript are available in the full editor.
+A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. For a source-language session, choose **Audio delivery → Link to script** to attach selected takes and optionally fit their durations. Use **More actions → Update dialogue status** to review and apply recording decisions. Each operation saves a single revision across the selected scenes. A reservation can block the whole operation. Translated sessions keep their own recording outcomes separate from the source. The microphone in the reader changes a single line.
+
+### Checking media against local files
+
+Open **Check external files** from the paged toolbar or the **Assets** tab in the full editor. Select files or a folder. The comparison checks SHA-256 hashes on your device. The filenames, file contents and folder paths in your selection stay local. Opening an asset preview loads the stored project version.
+
+- **Identical content** counts every asset with an exact match, including renamed files. The number beside a result shows how many selected files match its content.
+- **Different name** shows the local filename for matching content. **Different content** means a file with the same name was present but no exact copy was found.
+- **Not in selection** covers unmatched assets. **Unverified** indicates an unreadable candidate of the expected size. Check the folder and file access, then select again.
+
+Search by name or hash, or filter by result. The check leaves the project and local files unchanged. Closing the window clears the selection.
+
 
 #### Insert, move and edit scenes
 

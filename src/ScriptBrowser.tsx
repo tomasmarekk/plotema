@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ClipboardList,
   FolderOpen,
+  FileCheck2,
   Download,
   Languages,
   Layers3,
@@ -117,6 +118,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const MediaCheck = lazy(() => import("./MediaCheck"))
 const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
@@ -145,6 +147,7 @@ export default function ScriptBrowser({
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [checking, check] = useState(false)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
   const [taking, record] = useState(false)
@@ -496,6 +499,7 @@ export default function ScriptBrowser({
         busy ||
         filtering ||
         taking ||
+        checking ||
         compacting ||
         studio ||
         translating ||
@@ -515,6 +519,7 @@ export default function ScriptBrowser({
           !busy &&
           !filtering &&
           !taking &&
+          !checking &&
           !compacting &&
           !studio &&
           !translating &&
@@ -550,6 +555,11 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Icon label={t("mcCheck")} disabled={busy || !page} run={() => check(true)}>
+                <FileCheck2 />
+              </Icon>
+            )}
             {!issue && canBranch && (
               <Icon label={t("pgCompact")} disabled={busy || !current} run={() => compact(true)}>
                 <FolderOpen />
@@ -1050,6 +1060,11 @@ export default function ScriptBrowser({
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {checking && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <MediaCheck id={id} revision={page.revision} close={() => check(false)} />
+            </Suspense>
           )}
           {compacting && canBranch && page && current && (
             <ChangeFormat

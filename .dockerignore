@@ -545,6 +545,7 @@
 !src/DraftLibrary.tsx
 !src/DraftPlacement.tsx
 !src/DraftRecovery.tsx
+!src/MediaCheck.tsx
 !src/SceneDraftPreview.tsx
 !src/DualRow.tsx
 !src/EditionPacket.tsx
@@ -689,6 +690,8 @@
 !src/arcImpact.css
 !src/arcImpactModel.ts
 !src/checkpoint-list.css
+!src/media-check.css
+!src/mediaCheckModel.ts
 !src/scene-reservation.css
 !src/script-assignments.css
 !src/script-format.css
@@ -1245,6 +1248,7 @@
 !tests/managedStudio.spec.ts
 !tests/mapAssets.spec.ts
 !tests/mapDetails.spec.ts
+!tests/mediaCheck.test.mjs
 !tests/merge.spec.ts
 !tests/mergeContext.test.mjs
 !tests/mergeModel.test.mjs

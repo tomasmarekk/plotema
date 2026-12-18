@@ -3,6 +3,7 @@ import { Button, Spinner } from "@heroui/react"
 import { AudioLines, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
 import type { Asset } from "./model"
+import type { CatalogItem } from "./mediaCheckModel"
 import { mediaUrl } from "./media"
 import { Menu } from "./ui"
 import { WorldSearch } from "./WorldLinks"
@@ -16,7 +17,7 @@ import {
   type AssetIndex,
 } from "./assetIndex"
 
-export function AssetMedia({ asset, className = "" }: { asset?: Asset; className?: string }) {
+export function AssetMedia({ asset, className = "" }: { asset?: CatalogItem; className?: string }) {
   const t = useT()
   // A cut replaces the old frame immediately, even before passive effect cleanup.
   return asset?.hash ? (
@@ -25,7 +26,7 @@ export function AssetMedia({ asset, className = "" }: { asset?: Asset; className
     <small>{t("mediaMissing")}</small>
   )
 }
-function MediaSource({ asset, className }: { asset: Asset; className: string }) {
+function MediaSource({ asset, className }: { asset: CatalogItem; className: string }) {
   const [url, set] = useState(""),
     [error, fail] = useState(false)
   const t = useT(),

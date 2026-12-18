@@ -8701,6 +8701,105 @@
       "ja": "参照先を変更",
       "ko": "참조 바꾸기"
     },
+    "mcCheck": {
+      "en": "Check external files",
+      "cs": "Zkontrolovat externí soubory",
+      "de": "Externe Dateien prüfen",
+      "es": "Comprobar archivos externos",
+      "fr": "Vérifier les fichiers externes",
+      "pt-BR": "Verificar arquivos externos",
+      "zh-CN": "检查外部文件",
+      "ja": "外部ファイルを確認",
+      "ko": "외부 파일 확인"
+    },
+    "mcFiles": {
+      "en": "Choose files",
+      "cs": "Vybrat soubory",
+      "de": "Dateien auswählen",
+      "es": "Elegir archivos",
+      "fr": "Choisir des fichiers",
+      "pt-BR": "Escolher arquivos",
+      "zh-CN": "选择文件",
+      "ja": "ファイルを選択",
+      "ko": "파일 선택"
+    },
+    "mcFolder": {
+      "en": "Choose folder",
+      "cs": "Vybrat složku",
+      "de": "Ordner auswählen",
+      "es": "Elegir carpeta",
+      "fr": "Choisir un dossier",
+      "pt-BR": "Escolher pasta",
+      "zh-CN": "选择文件夹",
+      "ja": "フォルダーを選択",
+      "ko": "폴더 선택"
+    },
+    "mcHelp": {
+      "en": "Compare project media with local files by SHA-256. Files and paths stay on this device. The project stays unchanged.",
+      "cs": "Porovnejte média projektu s místními soubory podle SHA-256. Soubory a cesty zůstanou na zařízení. Projekt se nezmění.",
+      "de": "Projektmedien per SHA-256 mit lokalen Dateien vergleichen. Dateien und Pfade bleiben auf diesem Gerät. Das Projekt bleibt unverändert.",
+      "es": "Compara los recursos del proyecto con archivos locales mediante SHA-256. Los archivos y las rutas permanecen en este dispositivo. El proyecto no cambia.",
+      "fr": "Comparez les médias du projet aux fichiers locaux par SHA-256. Les fichiers et chemins restent sur cet appareil. Le projet reste inchangé.",
+      "pt-BR": "Compare a mídia do projeto com arquivos locais por SHA-256. Os arquivos e caminhos ficam neste dispositivo. O projeto permanece inalterado.",
+      "zh-CN": "通过 SHA-256 比较项目媒体与本地文件。文件和路径仅保留在本设备上，项目不会更改。",
+      "ja": "SHA-256 でプロジェクトのメディアとローカルファイルを比較します。ファイルとパスは端末内に留まり、プロジェクトは変更されません。",
+      "ko": "SHA-256으로 프로젝트 미디어와 로컬 파일을 비교합니다. 파일과 경로는 이 기기에만 남으며 프로젝트는 변경되지 않습니다."
+    },
+    "mcMatch": {
+      "en": "Identical content",
+      "cs": "Shodný obsah",
+      "de": "Identischer Inhalt",
+      "es": "Contenido idéntico",
+      "fr": "Contenu identique",
+      "pt-BR": "Conteúdo idêntico",
+      "zh-CN": "内容相同",
+      "ja": "内容が一致",
+      "ko": "동일한 내용"
+    },
+    "mcRenamed": {
+      "en": "Different name",
+      "cs": "Jiný název",
+      "de": "Anderer Name",
+      "es": "Otro nombre",
+      "fr": "Nom différent",
+      "pt-BR": "Outro nome",
+      "zh-CN": "名称不同",
+      "ja": "別名で一致",
+      "ko": "다른 이름"
+    },
+    "mcChanged": {
+      "en": "Different content",
+      "cs": "Jiný obsah",
+      "de": "Anderer Inhalt",
+      "es": "Contenido distinto",
+      "fr": "Contenu différent",
+      "pt-BR": "Conteúdo diferente",
+      "zh-CN": "内容不同",
+      "ja": "内容が異なる",
+      "ko": "다른 내용"
+    },
+    "mcMissing": {
+      "en": "Not in selection",
+      "cs": "Není ve výběru",
+      "de": "Nicht ausgewählt",
+      "es": "Fuera de la selección",
+      "fr": "Absent de la sélection",
+      "pt-BR": "Fora da seleção",
+      "zh-CN": "未在选择中找到",
+      "ja": "選択内に該当なし",
+      "ko": "선택 항목에 없음"
+    },
+    "mcUnknown": {
+      "en": "Unverified",
+      "cs": "Neověřeno",
+      "de": "Ungeprüft",
+      "es": "Sin verificar",
+      "fr": "Non vérifié",
+      "pt-BR": "Não verificado",
+      "zh-CN": "未验证",
+      "ja": "未確認",
+      "ko": "미확인"
+    },
     "arSearch": {
       "en": "Find files or uses",
       "cs": "Hledat soubory a použití",

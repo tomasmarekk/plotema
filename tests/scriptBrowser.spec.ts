@@ -926,3 +926,70 @@ test("inspect and restore a paragraph from before expansion without fetching the
   expect(requests).not.toContain("get")
   expect(requests).not.toContain("openProject")
 })
+
+test("verify external files in both editors without uploading or changing the project", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { origin } = new URL(page.url())
+  async function command(action: string, payload: object) {
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action, payload },
+    })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  const file = await command("putAsset", { mime: "image/png", base64: png })
+  const seed = script()
+  seed.assets = Array.from({ length: 540 }, (_, i) => ({
+    ...file, name: "Pier " + i + ".png", id: "pic" + i, description: "",
+  }))
+  const saved = await save(page, seed)
+  await command("expandScript", { id: saved.id, revision: 1 })
+  const actions: string[] = []
+  const localName = "Unpublished light reference.png"
+  const outgoing: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+    if (r.postData()?.includes(localName)) outgoing.push(r.url())
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  const title = "Check external files"
+  const dialog = page.getByRole("dialog", { name: title, exact: true })
+  async function compare() {
+    await button(page, title).click()
+    const choose = button(dialog, "Choose files")
+    await expect(choose).toBeEnabled()
+    const chooser = page.waitForEvent("filechooser")
+    await choose.click()
+    await (await chooser).setFiles({ name: localName, mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+    await expect(dialog.locator(".mc-total")).toContainText("Identical content · 540 / 540")
+    await dialog.getByRole("textbox", { name: "Filter" }).fill("Pier 539")
+    const row = dialog.locator(".mc-item")
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText("Different name")
+    await expect(row).toContainText(localName)
+    await capture(page, "external-files")
+    const second = page.waitForEvent("filechooser")
+    await choose.click()
+    await (await second).setFiles({ name: "Pier 0.png", mimeType: "image/png", buffer: Buffer.alloc(file.bytes) })
+    await expect(row.first()).toContainText("Different content")
+    await expect(row.nth(1)).toContainText("Not in selection")
+    expect(outgoing).toEqual([])
+    expect(actions).not.toContain("putAsset")
+    await button(dialog, "Close").click()
+  }
+  await compare()
+  expect(actions).not.toContain("getAsset")
+  expect(actions.filter((action) => action === "scriptMediaPage")).toHaveLength(3)
+  const compact = "Switch to full editor"
+  await button(panel(page), compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await page.locator(".workbench-bar").getByRole("tab", { name: "Assets", exact: true }).click()
+  actions.length = 0
+  await compare()
+  const entries = await command("list", {})
+  expect(entries).toHaveLength(1)
+  expect(entries[0].revision).toBe(3)
+})

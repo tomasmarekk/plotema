@@ -1,0 +1,89 @@
+.modal__dialog:has(.media-check) {
+  width: min(680px, 100%);
+  max-width: 100%;
+}
+.mc-caption {
+  display: grid;
+  margin-inline-end: auto;
+  gap: 2px;
+}
+.mc-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.media-check,
+.mc-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.media-check {
+  gap: 12px;
+  flex: none;
+}
+.media-check small {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--secondary-text);
+}
+.mc-summary,
+.mc-tools,
+.mc-total {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mc-total {
+  border-block: var(--hair);
+  padding: 5px 0;
+  font-variant-numeric: tabular-nums;
+}
+.mc-tools .world-search {
+  flex: 1 1 160px;
+}
+.mc-list {
+  border-top: var(--hair);
+  padding-top: 8px;
+  gap: 2px;
+}
+.mc-list > .mc-item {
+  width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 48px;
+  padding: 6px 10px;
+  justify-content: start;
+  gap: 10px;
+  font-weight: 500;
+  font-size: 13px;
+  text-align: start;
+}
+.mc-item > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.mc-item > svg {
+  color: var(--secondary-text);
+  flex: none;
+}
+.mc-item > [data-check] {
+  text-align: end;
+  max-width: 40%;
+  font-size: 12px;
+}
+.mc-item :is([data-check="mcChanged"], [data-check="mcMissing"], [data-check="mcUnknown"]) {
+  color: var(--danger);
+}
+.mc-preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+}
+.mc-preview img,
+.mc-preview audio {
+  max-width: calc(100% - 50px);
+  max-height: 180px;
+  object-fit: contain;
+}

@@ -1428,3 +1428,32 @@ test("choice targets follow only the current page and a hidden companion survive
   expect((await read(0)).choices[32].label).toBe("Cross the reef")
   expect((await read(1)).choices[0].label).toBe("Return to the deck")
 })
+
+for (const mode of ["full", "paged"] as const) {
+  test(mode + " keeps the focused choice and selection visible when the writing panes stack", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    await enter(page, example())
+    await alongside(page, "#5")
+    if (mode === "paged") await writeInPages(page)
+    const field = side(page).locator(".rsheet-choice textarea").first()
+    await field.fill("Follow the shore until the last buoy.")
+    await field.evaluate((input: HTMLTextAreaElement) => {
+      input.scrollIntoView({ block: "center" })
+      input.setSelectionRange(11, 16, "backward")
+    })
+    await expect(field).toBeInViewport({ ratio: 0.9 })
+    const selection = () => field.evaluate((input: HTMLTextAreaElement) =>
+      [input.selectionStart, input.selectionEnd, input.selectionDirection])
+    const original = await selection()
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 820 })
+      await expect.poll(() => side(page).evaluate((panel) => panel.getBoundingClientRect().top > 250))
+        .toBe(width === 390)
+      await expect(field).toBeFocused()
+      await expect(field).toBeInViewport({ ratio: 0.9 })
+      expect(await selection()).toEqual(original)
+    }
+    await field.press("Control+z")
+    await expect(field).not.toHaveValue("Follow the shore until the last buoy.")
+  })
+}

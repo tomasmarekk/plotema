@@ -19,6 +19,7 @@ import { failure, useT } from "./i18n"
 import type { Emphasis, Status } from "./model"
 import { Emphasized } from "./Emphasized"
 import { SharedCursors } from "./SharedCursors"
+import { caretBox } from "./caretBox"
 
 // Opening a combo box can focus its input again after the first keystroke.
 // Select the saved label on entry, never the query that just opened the list.
@@ -235,6 +236,42 @@ function fitText(input: HTMLTextAreaElement) {
   input.style.height = input.scrollHeight + "px"
 }
 
+// When two panes stack, a focused field can move below its scrollport.
+// Observe just the active pane. Keep native selection and leave ordinary
+// scrolling alone, including scrolling the other pane to read a passage.
+function followWritingResize(input: HTMLTextAreaElement) {
+  const pane = input.closest<HTMLElement>(".reference-scroll, .page-scroll")
+  if (!pane) return
+  let width = pane.clientWidth, height = pane.clientHeight, frame = 0
+  const observer = new ResizeObserver(() => {
+    if (pane.clientWidth === width && pane.clientHeight === height) return
+    width = pane.clientWidth
+    height = pane.clientHeight
+    cancelAnimationFrame(frame)
+    // Let auto-growing textareas and wrapped text above the field reflow.
+    frame = requestAnimationFrame(() => {
+      if (document.activeElement !== input || !height) return
+      const area = pane.getBoundingClientRect()
+      const box = input.getBoundingClientRect()
+      const margin = Math.min(20, height / 8)
+      let { top, bottom } = box
+      if (box.height > height - 2 * margin) {
+        const offset = input.selectionDirection === "backward" ? input.selectionStart : input.selectionEnd
+        const caret = caretBox(input, offset)
+        top = caret.y
+        bottom = top + caret.height
+      }
+      if (top < area.top + margin) pane.scrollTop += top - area.top - margin
+      else if (bottom > area.bottom - margin) pane.scrollTop += bottom - area.bottom + margin
+    })
+  })
+  observer.observe(pane)
+  return () => {
+    cancelAnimationFrame(frame)
+    observer.disconnect()
+  }
+}
+
 export function WritingArea({
   value,
   placeholder,
@@ -257,6 +294,8 @@ export function WritingArea({
   style?: string
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
+  const release = useRef<(() => void) | undefined>(undefined)
+  useLayoutEffect(() => () => release.current?.(), [])
   useLayoutEffect(() => {
     if (!growsWithText) fitText(ref.current!)
   }, [value, style])
@@ -289,7 +328,15 @@ export function WritingArea({
       placeholder={placeholder}
       value={value}
       onKeyDown={keys}
-      onFocus={focus}
+      onFocus={(event) => {
+        release.current?.()
+        release.current = followWritingResize(event.currentTarget)
+        focus?.()
+      }}
+      onBlur={() => {
+        release.current?.()
+        release.current = undefined
+      }}
       onChange={(e) => change(e.target.value, e.currentTarget)}
       onCompositionStart={
         emphasis && ((e) => e.currentTarget.parentElement?.setAttribute("data-composing", ""))

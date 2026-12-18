@@ -1,0 +1,127 @@
+.ad-review,
+.ad-books {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ad-review .ox-columns {
+  height: clamp(300px, 45vh, 560px);
+}
+.ad-review .ox-item.button {
+  flex-shrink: 0;
+}
+.ad-review .ox-item svg.ad-warning,
+.ad-issues small {
+  color: var(--warning);
+}
+.ad-bar,
+.ad-head,
+.ad-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.ad-origin.button {
+  margin-inline-start: auto;
+  max-width: 44%;
+}
+.ad-origin span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ad-foot,
+.ad-head {
+  justify-content: space-between;
+  color: var(--secondary-text);
+  font-size: 12px;
+  line-height: 1.55;
+  gap: 10px;
+}
+.ad-head small,
+.ad-foot > div {
+  min-width: 0;
+  flex: 1 1 250px;
+}
+.ad-head {
+  margin-block-end: 10px;
+}
+.ad-line {
+  font: 17px/1.5 var(--script);
+  margin-block: 20px;
+}
+.ad-line b,
+.ad-line em {
+  display: block;
+}
+.ad-line b {
+  font: 600 13px/1.5 var(--font-sans);
+  margin-bottom: 3px;
+}
+.ad-line em {
+  color: var(--secondary-text);
+  font-size: 14px;
+}
+.ad-issues,
+.ad-paths,
+.ad-books {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ad-issues {
+  background: var(--surface-secondary);
+  border-inline-start: 2px solid var(--warning);
+  border-radius: 5px;
+  padding: 10px 12px;
+}
+.ad-issues .button {
+  margin-top: 6px;
+  max-width: 100%;
+}
+.ad-issues .button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ad-issues code,
+.ad-books code {
+  display: block;
+  font-size: 12px;
+}
+.ad-paths .button:not(.pagination *) {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  text-align: start;
+  padding: 10px 12px;
+  gap: 9px;
+  white-space: normal;
+}
+.ad-paths .button span {
+  min-width: 0;
+  flex: 1;
+}
+.ad-review svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+.ad-confirm .pg-clip {
+  overflow: visible;
+  white-space: normal;
+  line-height: 1.45;
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .ad-origin.button {
+    margin-inline-start: 0;
+    max-width: 100%;
+  }
+  .ad-review .ox-columns {
+    height: clamp(340px, 52vh, 460px);
+  }
+  .ad-review .ox-counts {
+    display: flex;
+  }
+}

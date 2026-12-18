@@ -104,6 +104,7 @@ impl<'a> Graph<'a> {
         if o.scripted() {
             budget.charge(f.expression.len())?;
             issues.push(Issue {
+                destination: None,
                 kind: "script",
                 detail: f.expression.clone(),
             });
@@ -114,12 +115,14 @@ impl<'a> Graph<'a> {
             for pin in &f.input_pins {
                 if !pin.text.is_empty() {
                     issues.push(Issue {
+                        destination: None,
                         kind: "script",
                         detail: format!("{} · {}", pin.id.hex(), pin.text),
                     });
                 }
                 for link in &pin.connections {
                     issues.push(Issue {
+                        destination: None,
                         kind: "route",
                         detail: link.description(),
                     });
@@ -140,6 +143,7 @@ impl<'a> Graph<'a> {
         for pin in pins {
             if !pin.text.is_empty() {
                 issues.push(Issue {
+                    destination: None,
                     kind: "script",
                     detail: format!("{} · {}", pin.id.hex(), pin.text),
                 });
@@ -190,6 +194,7 @@ impl<'a> Graph<'a> {
             } else {
                 budget.charge(link.label.len() + 80)?;
                 issues.push(Issue {
+                    destination: to.map(|(target, _)| target.id.key(scope)),
                     kind: if to.is_some() { "blocked" } else { "route" },
                     detail: link.description(),
                 });

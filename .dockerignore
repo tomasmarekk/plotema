@@ -751,6 +751,7 @@
 !src/TopicDraft.tsx
 !src/TranslationImport.tsx
 !src/TwineDialogs.tsx
+!src/ArticyImport.tsx
 !src/TwineImport.tsx
 !src/VariableDialog.tsx
 !src/Variables.tsx
@@ -1073,6 +1074,7 @@
 !src/timingSound.ts
 !src/timingTracks.css
 !src/translationMemory.ts
+!src/articy-import.css
 !src/twine-import.css
 !src/twineModel.ts
 !src/typewriter.css
@@ -1357,6 +1359,7 @@
 !tests/timingAudio.test.mjs
 !tests/timingTracks.test.mjs
 !tests/translationMemory.test.mjs
+!tests/articy.spec.ts
 !tests/twine.spec.ts
 !tests/twine.test.mjs
 !tests/typewriter.spec.ts

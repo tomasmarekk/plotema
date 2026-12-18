@@ -328,6 +328,7 @@ pub(crate) fn read(input: Source) -> Result<Value> {
             } else {
                 if f.speaker.0 != 0 {
                     issues.push(Issue {
+                        destination: None,
                         kind: "speaker",
                         detail: f.speaker.hex(),
                     });
@@ -382,6 +383,8 @@ pub(crate) fn read(input: Source) -> Result<Value> {
 
 #[derive(Serialize)]
 struct Issue {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destination: Option<String>,
     kind: &'static str,
     detail: String,
 }

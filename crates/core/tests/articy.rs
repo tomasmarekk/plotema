@@ -124,6 +124,11 @@ fn no_condition_instruction_dangling_reference_or_scripted_pin_is_opened_as_a_st
     );
     assert_eq!(p["scenes"][2]["blocks"][0]["speaker"], "");
     assert_eq!(result["blocked"], 5);
+    assert_eq!(
+        result["nodes"][0]["issues"][0]["destination"],
+        p["scenes"][1]["id"]
+    );
+    assert!(result["nodes"][0]["issues"][1].get("destination").is_none());
     assert!(result["nodes"].to_string().contains("State.HasTicket"));
     assert!(result["nodes"].to_string().contains("0xdead"));
     assert!(!p.to_string().contains("State.HasTicket"));

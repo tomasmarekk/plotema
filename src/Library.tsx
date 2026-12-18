@@ -35,6 +35,7 @@ export function ScriptPreview(props: ComponentProps<typeof Browser>) {
 }
 
 const DraftRecovery = lazy(() => import("./DraftRecovery"))
+const ArticyImport = lazy(() => import("./ArticyImport"))
 const TwineImport = lazy(() => import("./TwineImport"))
 const SheetImport = lazy(() => import("./SheetImport"))
 const InboxDialog = lazy(() => import("./WritingInbox"))
@@ -318,11 +319,24 @@ export function ImportProject({
   const [sheet, show] = useState(false)
   const [paste, setPaste] = useState(false)
   const [twine, openTwine] = useState(false)
+  const [articy, inspectFlow] = useState<string>()
   const [review, inspect] = useState(false)
   const [checked, flag] = useState<ScreenplayCopy>()
   const format = file?.name.split(".").pop()?.toLowerCase()
   const screenplay = format === "fdx" || format === "fountain"
   const title = file?.name.replace(/\.[^.]*$/, "") ?? ""
+  if (articy)
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <ArticyImport
+          text={articy}
+          save={save}
+          comparing={comparing}
+          close={close}
+          back={() => inspectFlow(undefined)}
+        />
+      </Suspense>
+    )
   if ((review || checked) && file && screenplay)
     return (
       <ScreenplayReview
@@ -366,7 +380,13 @@ export function ImportProject({
   return (
     <Popup
       title={t(comparing ? "cdTitle" : "import")}
-      button={t(table || story ? "continue" : comparing ? "compare" : "import")}
+      button={t(
+        table || story || file?.name.toLowerCase().endsWith(".articy.json")
+          ? "continue"
+          : comparing
+            ? "compare"
+            : "import",
+      )}
       disabled={!file}
       close={close}
       submit={async () => {
@@ -381,18 +401,23 @@ export function ImportProject({
           if (result.issues) return flag(result)
           return save(result.project)
         }
-        await save(
-          await call<Project>("import", {
-            text: screenplay ? await readScreenplay(file) : await file.text(),
-            format,
-            title,
-          }),
-        )
+        const text = await readScreenplay(file)
+        if (format === "json") {
+          let source
+          try {
+            source = JSON.parse(text)
+          } catch {
+            throw { code: "importError" }
+          }
+          if (source?.Project && Array.isArray(source.Packages)) return inspectFlow(text)
+        }
+        await save(await call<Project>("import", { text, format, title }))
       }}
     >
       <p>{t(comparing ? "cdFile" : "importHint")}</p>
       <small>.plotema · {t("projectBundle")}</small>
       <small>.xlsx · .csv · .tsv — {t("siImport")}</small>
+      <small>.json — articy:draft</small>
       <small>.twee · .tw · .html · .htm — {t("twImport")}</small>
       <Input
         type="file"

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { flushSync } from "react-dom"
 import { Button, Input, Pagination, Spinner, Table } from "@heroui/react"
 import {
   Archive,
@@ -221,7 +222,6 @@ function Projects({
   const [pending, wait] = useState(false)
   const opening = useRef<{ palette?: PaletteShortcut } | null>(null)
   useLayoutEffect(() => {
-    if (!pending || !opening.current) return
     // In WebKit the disabled project button can retain focus and swallow
     // bubbling key events. Capture only palette requests during this open.
     const remember = (e: KeyboardEvent) => {
@@ -236,7 +236,7 @@ function Projects({
     }
     window.addEventListener("keydown", remember, true)
     return () => window.removeEventListener("keydown", remember, true)
-  }, [pending])
+  }, [])
   const [reload, retry] = useState(0)
   const refresh = () => retry((x) => x + 1)
   const close = () => show(undefined)
@@ -330,7 +330,8 @@ function Projects({
       try {
         if (archive) await call("unarchive", { id: p.id, revision: p.revision })
         const loaded = await call<Opened>("openProject", { id: p.id })
-        enter({ ...loaded, palette: opening.current?.palette })
+        // Install the editor's keyboard listener before releasing the request.
+        flushSync(() => enter({ ...loaded, palette: opening.current?.palette }))
       } finally {
         opening.current = null
       }

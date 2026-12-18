@@ -670,7 +670,7 @@ test("a paged review keeps the unsent comment when the quote changes and access 
   }
 })
 
-for (const mode of ["scene", "paragraph", "choice", "new speaker"]) {
+for (const mode of ["scene", "paragraph", "choice", "new speaker", "assignment"]) {
   test(
     "revocation preserves unsent text from the " + mode + " editor",
     async ({ page, browser, signIn }) => {
@@ -684,10 +684,14 @@ for (const mode of ["scene", "paragraph", "choice", "new speaker"]) {
         if (mode === "choice") {
           await button(writerPage, "Edit choice · Take the ferry").click()
           await writerPage.getByLabel("Choice text").fill(mine)
-        } else if (mode === "scene" || mode === "new speaker") {
+        } else if (mode === "scene" || mode === "new speaker" || mode === "assignment") {
           await button(writerPage, "Edit scene").click()
           const line = writer(writerPage).getByLabel("Dialogue 2", { exact: true })
           await line.fill(mine)
+          if (mode === "assignment") {
+            await button(writer(writerPage), "Assign scene").click()
+            await writerPage.getByRole("textbox", { name: "Writing brief" }).fill("Leave them waiting.")
+          }
           if (mode === "new speaker") {
             await line.press("F2")
             const search = writerPage.getByLabel("Find a speaker by name, alias or ID")
@@ -712,7 +716,15 @@ for (const mode of ["scene", "paragraph", "choice", "new speaker"]) {
         await keep.click()
         const local = await readFile(await (await download).path(), "utf8")
         const saved = JSON.parse(local)
-        const patch = mode === "new speaker" ? saved.scene : saved
+        const patch = mode === "new speaker" || mode === "assignment" ? saved.scene : saved
+        if (mode === "assignment") {
+          expect(saved.assignment).toEqual({
+            id: "salt",
+            revision: 1,
+            edit: { scenes: [{ id: "quay", version: 0 }], brief: "Leave them waiting." },
+          })
+          expect((await api(page, "sceneBrief", { id: "salt", revision: 1, sceneId: "quay" })).assignment).toBeNull()
+        }
         if (mode === "new speaker") {
           expect(saved.character).toMatchObject({
             id: "salt",
@@ -3637,5 +3649,111 @@ test.describe("paged speaker picker", () => {
     await line.press("Enter")
     await expect(dialog.getByLabel("Dialogue 3", { exact: true })).toBeFocused()
     await expect(button(dialog, "Pilot 81")).toBeVisible()
+  })
+})
+
+test.describe("paged assignments", () => {
+  const [head, first, second] = script.split("\n").map((s) => JSON.parse(s))
+  const extra = Array.from({ length: 94 }, (_, i) => ({
+    ...second,
+    id: "scene" + (i + 3),
+    title: "Signal " + (i + 3),
+    blocks: [{ id: "line" + (i + 3), kind: "dialogue", speaker: "dan", text: "Still out there?" }],
+  }))
+  test.use({
+    pagedScript: [{ ...head, sceneCount: 96 }, first, second, ...extra]
+      .map((v) => JSON.stringify(v))
+      .join("\n"),
+  })
+  const desk = (page: Page) => page.getByRole("dialog", { name: "Scene assignments", exact: true })
+  const ref = { id: "salt", revision: 1 }
+  const assign = (page: Page, version: number, writer: string) =>
+    api(page, "assignScenes", {
+      ...ref,
+      edit: { scenes: [{ id: "scene96", version }], writer, brief: "Keep the radio off camera." },
+    })
+
+  test("review concurrent edits before changing a selection across pages", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Scene assignments").click()
+    const ui = desk(page)
+    await ui.getByRole("checkbox", { name: "Select this page" }).press("Space")
+    await button(ui, "Next page of matches").click()
+    await expect(ui.locator(".sk-page")).toContainText("41–80")
+    await ui.getByRole("searchbox").fill("Signal 96")
+    await ui.getByRole("checkbox", { name: "Selection · Signal 96" }).press("Space")
+    await expect(ui.locator(".sa-selection")).toContainText("Outside this page 40")
+    await button(ui, "Edit assignments").click()
+    const field = ui.getByRole("textbox", { name: "Writing brief" })
+    await field.fill("End on static.")
+    await button(ui, "Assign to me").click()
+    await assign(page, 0, "@alex")
+    await button(ui, "Save changes").click()
+    await expect(ui.getByRole("alert")).toContainText("Another editor changed")
+    await expect(ui.locator(".ax-preview article").first()).toContainText("Signal 96")
+    await expect(ui.locator(".ax-preview article").first()).toContainText("@alex")
+    await expect(field).toHaveValue("End on static.")
+    const { assignment } = await api(page, "sceneBrief", { ...ref, sceneId: "quay" })
+    expect(assignment).toBeNull()
+    await button(ui, "Save changes").click()
+    await expect(ui.locator(".ax-saved")).toContainText("41")
+    await expect(button(ui, "Signal 96")).toContainText("@kit")
+    await button(ui, "Signal 96").click()
+    await button(ui, "Assignment history").click()
+    const history = page.getByRole("dialog", { name: "Assignment history", exact: true })
+    await expect(history.locator(".ah-compare")).toContainText("@alex")
+    await expect(history.locator(".ah-item")).toBeVisible()
+    await history.locator(".ah-item").focus()
+    await expect(history.locator(".ah-item")).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(history).toHaveCount(0)
+    await button(ui, "Cancel").click()
+    await page.setViewportSize({ width: 390, height: 780 })
+    await expect(button(ui, "Signal 96")).toBeVisible()
+    const dimensions = await ui.evaluate((node) => {
+      const group = node.querySelector(".search-field__group")!
+      const icon = group.querySelector("svg")!.getBoundingClientRect()
+      const input = group.querySelector("input")!.getBoundingClientRect()
+      return { overflow: node.scrollWidth - node.clientWidth, size: icon.width, gap: input.left - icon.right }
+    })
+    expect(dimensions.overflow).toBeLessThanOrEqual(1)
+    expect(dimensions.size).toBeGreaterThanOrEqual(12)
+    expect(dimensions.gap).toBeGreaterThanOrEqual(-1)
+  })
+
+  test("open a late scene by ID and edit its brief without losing unsaved dialogue", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    await assign(page, 0, "@alex")
+    const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+    try {
+      await signIn(peer, "editor")
+      await button(peer, "Writing inbox").click()
+      await expect(peer.locator(".ib-entry")).toContainText("Signal 96")
+      await button(peer, "Open in script").click()
+      await button(peer, "Edit scene").click()
+      const panel = writer(peer)
+      const line = panel.getByLabel("Dialogue 1", { exact: true })
+      await expect(line).toHaveValue("Still out there?")
+      await line.fill("I hear you.")
+      await expect(panel.locator(".sb-brief")).toContainText("Keep the radio off camera.")
+      await button(panel, "Edit assignment").click()
+      const ui = desk(peer)
+      const brief = ui.getByRole("textbox", { name: "Writing brief" })
+      await brief.fill("Leave room for an answer.")
+      await button(ui, "Cancel").click()
+      await expect(ui.getByRole("alert")).toContainText("Discard unsaved assignments?")
+      await button(ui, "Keep editing").click()
+      await button(ui, "Save changes").click()
+      await expect(panel.locator(".sb-brief")).toContainText("Leave room for an answer.")
+      await expect(line).toHaveValue("I hear you.")
+      const { assignment } = await api(page, "sceneBrief", { ...ref, sceneId: "scene96" })
+      expect(assignment).toMatchObject({ version: 2, writer: "@alex", brief: "Leave room for an answer." })
+    } finally {
+      await peer.close()
+    }
   })
 })

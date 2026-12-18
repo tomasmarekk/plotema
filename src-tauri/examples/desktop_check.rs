@@ -249,6 +249,47 @@ fn recast_dialogue(window: &WebviewWindow) {
     );
 }
 
+const BRIEF: &str = "Wait until the harbor light goes out.";
+
+fn assign_while_writing(window: &WebviewWindow) {
+    let narrow = evaluate(window, "!document.querySelector('.sw-main aside')");
+    if narrow {
+        click(window, ".sw-head button[aria-label='Scene details']");
+    }
+    click(window, ".scene-writer .sb-assign");
+    wait(
+        window,
+        "Boolean(document.querySelector('.sa-paged textarea'))",
+    );
+    assert!(evaluate(
+        window,
+        &format!(
+            r#"(() => {{
+                const field = document.querySelector('.sa-paged textarea')
+                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, {})
+                field.dispatchEvent(new Event('input', {{bubbles:true}}))
+                return true
+            }})()"#,
+            json!(BRIEF)
+        )
+    ));
+    click(window, ".sa-paged .ax-footer button:last-of-type");
+    wait(
+        window,
+        &format!(
+            "document.querySelector('.sb-brief p')?.textContent === {}",
+            json!(BRIEF)
+        ),
+    );
+    assert!(evaluate(
+        window,
+        "document.querySelector('.sw-state')?.textContent === 'Unsaved changes'"
+    ));
+    if narrow {
+        click(window, ".sw-head button[aria-label='Scene details']");
+    }
+}
+
 fn write_scene(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".script-browser button[aria-label='Edit scene']");
@@ -286,6 +327,7 @@ fn write_scene(window: &WebviewWindow) {
         window,
         "document.querySelector('.sw-state')?.textContent === 'Unsaved changes'",
     );
+    assign_while_writing(window);
     recast_dialogue(window);
     window.close().unwrap();
     click(
@@ -1372,6 +1414,14 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     "logic":{"mode":"all","tests":[{"variable":variable,"op":"eq","value":0}],"effects":[]}
                 }]);
             } else if stage == "writing" {
+                let brief = db
+                    .call(
+                        "sceneBrief",
+                        json!({"id":"coast","revision":2,"sceneId":"s0"}),
+                    )
+                    .unwrap();
+                assert_eq!(brief["assignment"]["version"], 1);
+                assert_eq!(brief["assignment"]["brief"], BRIEF);
                 expected[0]["blocks"][1]["speaker"] = json!("pilot84");
                 expected[0]["blocks"][1]["meta"]["voice"] = json!("pickup");
                 let inserted = db

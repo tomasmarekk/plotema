@@ -98,7 +98,11 @@ export const maxReads = 2000
 
 // Source order belongs to the script. Session order and every individual
 // performance are independent of it, including variants of the same words.
-export function recordingIndex(project: Project) {
+export type RecordingSource = Pick<Project, "id" | "revision" | "characters" | "scenes" | "assets"> & {
+  positions?: number[]
+  ordinals?: number[][]
+}
+export function recordingIndex(project: RecordingSource) {
   const blocks = new Map<string, Source>()
   const bySpeaker = new Map<string, Source[]>()
   const incoming = new Map<string, Set<string>>()
@@ -115,9 +119,9 @@ export function recordingIndex(project: Project) {
       const source = {
         id: block.id,
         scene,
-        sceneIndex,
+        sceneIndex: project.positions?.[sceneIndex] ?? sceneIndex,
         block,
-        ordinal,
+        ordinal: project.ordinals?.[sceneIndex]?.[ordinal] ?? ordinal,
         speaker: characters.get(block.speaker),
       }
       blocks.set(block.id, source)

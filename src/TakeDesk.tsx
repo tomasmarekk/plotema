@@ -39,9 +39,9 @@ import "./sessionAudio.css"
 interface Props {
   id: string
   visible: boolean
-  project: Project
-  link: ApplyAudio
-  undo: () => void
+  project: import("./recordingModel").RecordingSource
+  link?: ApplyAudio
+  undo?: () => void
   session: Session
   update: (next: Session) => void
   locate: (lineId: string) => void
@@ -408,7 +408,7 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
 
   // A take-log edit is independent of the manuscript. Offer project undo
   // only while this desk still shows the exact revision just linked.
-  const offerUndo = visible && linked?.saved === project && linked.version === summary.version
+  const offerUndo = visible && !!undo && linked?.saved === project && linked.version === summary.version
   useEffect(() => {
     if (!offerUndo || panel || modal || saving) return
     function key(e: KeyboardEvent) {
@@ -430,7 +430,7 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
         return
       e.preventDefault()
       acknowledge(undefined)
-      undo()
+      undo?.()
     }
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
@@ -528,7 +528,7 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
                 disabled: busy || !downloadable,
                 icon: <Archive />,
               },
-              ...(!plan.locale
+              ...(link && !plan.locale
                 ? [{ id: "link", label: t("waLink"), disabled: busy || !downloadable, icon: <Link2 /> }]
                 : []),
               { id: "report", label: t("waReport"), icon: <Sheet /> },
@@ -548,7 +548,7 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
               isDisabled={busy}
               onPress={() => {
                 acknowledge(undefined)
-                undo()
+                undo?.()
               }}
             >
               {t("undo")}
@@ -879,11 +879,11 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
           <AudioHandoff
             session={session}
             project={project}
-            apply={async (...args) => {
+            apply={link && (async (...args) => {
               const saved = await link(...args)
               if (saved.revision > args[2]) acknowledge({ saved, version: args[1], count: args[3].length })
               return saved
-            }}
+            })}
             mode={panel}
             close={() => present(undefined)}
           />

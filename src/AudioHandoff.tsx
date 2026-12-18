@@ -14,8 +14,8 @@ import { WorldSearch } from "./WorldLinks"
 
 type Props = {
   session: Session
-  project: Project
-  apply: ApplyAudio
+  project: Pick<Project, "id" | "assets" | "revision" | "scenes">
+  apply?: ApplyAudio
   mode: "zip" | "link"
   close: () => void
 }
@@ -64,7 +64,10 @@ export function AudioHandoff({ session, project, apply, mode, close }: Props) {
     try {
       const readIds = group.map((r) => r.row.readId)
       const revision = initial.currentRevision
-      if (link) await apply(sessionId, version, revision, readIds, fit)
+      if (link) {
+        if (!apply) throw { code: "forbidden" }
+        await apply(sessionId, version, revision, readIds, fit)
+      }
       else {
         const bytes = await call<string>("recordingAudioExport", {
           id: project.id,

@@ -114,7 +114,7 @@ export function TargetLanguage({
 
 const noPriority: never[] = []
 
-function FindPerson({
+export function FindPerson({
   source,
   title,
   close,

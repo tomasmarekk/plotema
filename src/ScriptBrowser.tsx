@@ -3,6 +3,7 @@ import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "
 import { invoke } from "@tauri-apps/api/core"
 import {
   ArrowLeft,
+  AudioLines,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -114,6 +115,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
@@ -141,6 +143,7 @@ export default function ScriptBrowser({
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [studio, setStudio] = useState(false)
   const [taking, record] = useState(false)
   const [translating, translate] = useState(false)
   const [lastLocale, rememberLocale] = useState<string>()
@@ -490,6 +493,7 @@ export default function ScriptBrowser({
         busy ||
         filtering ||
         taking ||
+        studio ||
         translating ||
         !!editing ||
         writing ||
@@ -507,6 +511,7 @@ export default function ScriptBrowser({
           !busy &&
           !filtering &&
           !taking &&
+          !studio &&
           !translating &&
           !editing &&
           !writing &&
@@ -583,6 +588,16 @@ export default function ScriptBrowser({
                 <Layers3 size={15} />
                 <span>{t("storylines")}</span>
               </Button>
+            )}
+            {!issue && canBranch && (
+              <Icon
+                className="pg-recording"
+                label={t("recordings")}
+                disabled={busy || !page || (!!row && !current)}
+                run={() => setStudio(true)}
+              >
+                <AudioLines />
+              </Icon>
             )}
             {!issue && canBranch && (
               <Button
@@ -1025,6 +1040,19 @@ export default function ScriptBrowser({
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {studio && canBranch && page && (
+            <Suspense>
+              <ScriptRecording
+                id={id}
+                revision={page.revision}
+                current={current}
+                speaker={dialogue?.speaker || place.lineFilter?.speaker?.id}
+                voice={place.lineFilter?.voice}
+                locale={language}
+                close={() => setStudio(false)}
+              />
+            </Suspense>
           )}
           {translating && !readOnly && current && row && (
             <Suspense>

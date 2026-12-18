@@ -440,6 +440,39 @@
       "ja": "次のページ",
       "ko": "다음 페이지"
     },
+    "pgRecIntro": {
+      "en": "Choose a speaker and a range of lines. Review the script, add cues and give the actor a copy with only the details you select.",
+      "cs": "Vyberte mluvčího a rozsah replik. Projděte scénář, přidejte narážky a předejte herci jen vybrané údaje.",
+      "de": "Wählen Sie eine Sprechrolle und einen Bereich aus. Prüfen Sie den Text, ergänzen Sie Stichworte und geben Sie nur die ausgewählten Angaben weiter.",
+      "es": "Elige un personaje y un intervalo de líneas. Revisa el guion, añade pies y entrega al intérprete una copia con los datos que elijas.",
+      "fr": "Choisissez un personnage et une plage de répliques. Relisez le scénario, ajoutez les répliques de départ et transmettez uniquement les détails choisis à l’interprète.",
+      "pt-BR": "Escolha um personagem e um intervalo de falas. Revise o roteiro, adicione deixas e entregue ao intérprete uma cópia com os detalhes escolhidos.",
+      "zh-CN": "选择说话人和台词范围。审阅剧本、添加提示台词，然后把仅含所选信息的副本交给演员。",
+      "ja": "話者と台詞の範囲を選びます。台本を確認し、きっかけの台詞を追加して、選択した情報だけを俳優に渡せます。",
+      "ko": "화자와 대사 범위를 선택하세요. 대본을 검토하고 큐를 추가한 후 선택한 정보만 배우에게 전달할 수 있습니다."
+    },
+    "pgRecBatch": {
+      "en": "Lines per session",
+      "cs": "Replik na relaci",
+      "de": "Zeilen pro Sitzung",
+      "es": "Líneas por sesión",
+      "fr": "Répliques par séance",
+      "pt-BR": "Falas por sessão",
+      "zh-CN": "每场录音的台词数",
+      "ja": "セッションごとの台詞数",
+      "ko": "세션당 대사 수"
+    },
+    "pgRecSkipped": {
+      "en": "Excluded without final translation",
+      "cs": "Vynecháno bez finálního překladu",
+      "de": "Ohne finale Übersetzung ausgeschlossen",
+      "es": "Excluidas sin traducción final",
+      "fr": "Exclues sans traduction définitive",
+      "pt-BR": "Excluídas sem tradução final",
+      "zh-CN": "因无定稿译文而排除",
+      "ja": "確定訳がなく除外された台詞",
+      "ko": "최종 번역이 없어 제외됨"
+    },
     "pgFullEditor": {
       "en": "Full editor",
       "cs": "Plný editor",

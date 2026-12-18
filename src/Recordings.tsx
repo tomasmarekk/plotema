@@ -26,7 +26,7 @@ import {
 } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { failure, Language, languages, useT, useGridLabels } from "./i18n"
-import { uid, type Project } from "./model"
+import { uid } from "./model"
 import {
   blankDraft,
   checkReads,
@@ -39,6 +39,7 @@ import {
   type Packet,
   type RecordingIndex,
   type RecordingSeed,
+  type RecordingSource,
   type Session,
   type SessionSummary,
 } from "./recordingModel"
@@ -51,13 +52,26 @@ import { TakeDesk } from "./TakeDesk"
 import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
 
+type PagedTools = {
+  leave: React.RefObject<(() => void) | null>
+  prepare: (item: Pick<Draft, "speaker" | "plan">) => Promise<void>
+  select: (
+    start: (draft: Draft) => void,
+    busy: boolean,
+    catalog: React.ReactNode,
+    count: number,
+  ) => React.ReactNode
+  close: () => void
+}
+
 type Props = {
-  project: Project
+  project: RecordingSource
+  paged?: PagedTools
   visible: boolean
-  flush: () => Promise<Project>
-  apply: ApplyRecording
-  applyAudio: ApplyAudio
-  undo: () => void
+  flush: () => Promise<Pick<RecordingSource, "revision">>
+  apply?: ApplyRecording
+  applyAudio?: ApplyAudio
+  undo?: () => void
   go: (sceneId: string, blockId: string) => void
   seed?: RecordingSeed
   onDirty: (value: boolean) => void
@@ -73,7 +87,18 @@ type Contents = { sessions: SessionSummary[]; drafts: DraftSummary[] }
 // manuscript keystroke while the recording workspace is out of view.
 export const Recordings = memo(RecordingRoom, (prev, next) => !prev.visible && !next.visible)
 
-function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visible, onDirty }: Props) {
+function RecordingRoom({
+  project,
+  paged,
+  flush,
+  apply,
+  applyAudio,
+  undo,
+  go,
+  seed,
+  visible,
+  onDirty,
+}: Props) {
   const t = useT()
   const { id } = project
   const index = useMemo(() => recordingIndex(project), [project])
@@ -89,6 +114,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
   const [saved, ack] = useState(false)
   const request = useRef(0)
   const lock = useRef(false)
+  const room = useRef<HTMLElement>(null)
   const issues = useMemo(() => (draft ? checkReads(index, draft) : new Map()), [index, draft])
   const needsSpeaker = !!draft && missingSpeaker(index, draft)
   const unresolved =
@@ -177,6 +203,15 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
     if (dirty) prompt({ kind: "drop", next })
     else next()
   }
+  useLayoutEffect(() => {
+    if (!paged) return
+    paged.leave.current = () => {
+      if (!busy && !pending) leave(paged.close)
+    }
+    return () => {
+      paged.leave.current = null
+    }
+  })
   function edit(value: Draft) {
     warn(undefined)
     ack(false)
@@ -215,7 +250,9 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "s" &&
         !e.isComposing &&
-        !document.querySelector('[role="dialog"]')
+        (paged
+          ? e.target instanceof Node && room.current?.contains(e.target)
+          : !document.querySelector('[role="dialog"]'))
       ) {
         e.preventDefault()
         e.stopPropagation()
@@ -276,7 +313,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
   const count = session ? pickups(session).length : 0
   const close = () => prompt(undefined)
   return (
-    <section className="recording-workspace" hidden={!visible} aria-label={t("recHeading")}>
+    <section ref={room} className="recording-workspace" hidden={!visible} aria-label={t("recHeading")}>
       <header className="rec-header row">
         {!inLibrary && (
           <Icon
@@ -340,10 +377,12 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
             <Icon label={t("recReload")} disabled={busy} run={() => void run(catalog)}>
               <RefreshCw />
             </Icon>
-            <Button size="sm" isDisabled={busy} onPress={() => start(blankDraft(""))}>
-              <Plus />
-              {t("recNew")}
-            </Button>
+            {!paged && (
+              <Button size="sm" isDisabled={busy} onPress={() => start(blankDraft(""))}>
+                <Plus />
+                {t("recNew")}
+              </Button>
+            )}
           </>
         )}
         {session && (
@@ -374,7 +413,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
               items={[
                 { id: "sides", label: t("recPreview"), icon: <FileText /> },
                 { id: "copy", label: t("recReissue"), icon: <FilePenLine /> },
-                ...(session.plan.locale
+                ...(session.plan.locale || !apply
                   ? []
                   : [
                       {
@@ -412,6 +451,11 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
           </>
         )}
         {busy && <Spinner size="sm" aria-label={t("loading")} />}
+        {paged && (
+          <Icon className="pg-rec-exit" label={t("close")} disabled={busy} run={() => leave(paged.close)}>
+            <X />
+          </Icon>
+        )}
       </header>
       {!!error && (
         <div className="rec-error row" role="alert">
@@ -429,14 +473,33 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
             index={index}
             busy={busy}
             start={start}
+            selection={
+              paged &&
+              ((catalog) =>
+                paged.select(
+                  (value) =>
+                    void run(async () => {
+                      await paged.prepare(value)
+                      start(value)
+                    }),
+                  busy,
+                  catalog,
+                  library.sessions.length + library.drafts.length,
+                ))
+            }
             remove={(draft) => prompt({ kind: "delete", draft })}
             openDraft={(draftId) =>
-              void run(async () => startSaved(await call<Draft>("recordingDraftGet", { id, draftId })))
+              void run(async () => {
+                const value = await call<Draft>("recordingDraftGet", { id, draftId })
+                await paged?.prepare(value)
+                startSaved(value)
+              })
             }
             openSession={(sessionId) =>
               void run(async () => {
                 await flush()
                 const value = await call<Session>("recordingGet", { id, sessionId })
+                await paged?.prepare(value)
                 reset()
                 load(value)
               })
@@ -484,7 +547,7 @@ function RecordingRoom({ project, flush, apply, applyAudio, undo, go, seed, visi
           busy={busy}
         />
       )}
-      {pending?.kind === "voice" && visible && (
+      {pending?.kind === "voice" && visible && apply && (
         <VoiceUpdates session={pending.snapshot} index={index} close={close} apply={apply} />
       )}
       {pending && pending.kind !== "voice" && visible && (
@@ -529,7 +592,9 @@ function SessionLibrary({
   openDraft,
   openSession,
   busy,
+  selection,
 }: Contents & {
+  selection?: (catalog: React.ReactNode) => React.ReactNode
   index: RecordingIndex
   start: (draft: Draft) => void
   remove: (d: DraftSummary) => void
@@ -548,127 +613,137 @@ function SessionLibrary({
   const cast = [...index.bySpeaker].filter(([key]) =>
     index.characters.get(key)?.name.toLowerCase().includes(filter.trim().toLowerCase()),
   )
-  return (
-    <div className="rec-library">
-      <aside className="rec-cast">
-        <h2>{t("characters")}</h2>
-        <Query label={t("castSearch")} value={filter} set={find} />
-        <Windowed key={filter} label={t("characters")} items={cast} size={48}>
-          {([key, lines]) => {
-            const c = index.characters.get(key)!
-            return (
-              <Button
-                key={key}
-                size="sm"
-                variant="ghost"
-                className="rec-cast-row"
-                isDisabled={busy}
-                aria-label={t("recOpen") + " · " + c.name}
-                onPress={() => start(blankDraft(key))}
-              >
-                <UserRound style={{ color: c.color }} />
-                <span className="ellipsis">{c.name}</span>
-                <small>{lines.length}</small>
-                <Plus />
+  const catalog = (
+    <div className="rec-catalog">
+      <div className="row spread wrap">
+        <h2>
+          {t("recLibrary")} <small>{work.length + issued.length}</small>
+        </h2>
+        <Query label={t("filter")} value={query} set={search} />
+      </div>
+      {!work.length && !issued.length && (
+        <div className="rec-intro">
+          <Headphones size={33} />
+          <h2>{t(query ? "noResults" : "recNoSessions")}</h2>
+          {!query && selection && <p>{t("pgRecIntro")}</p>}
+          {!query && !selection && (
+            <>
+              <p>{t("recEmpty")}</p>
+              <Button variant="tertiary" isDisabled={busy} onPress={() => start(blankDraft(""))}>
+                <Mic />
+                {t("recOpen")}
               </Button>
-            )
-          }}
-        </Windowed>
-        {!cast.length && <p>{t(filter ? "noResults" : "noCast")}</p>}
-      </aside>
-      <div className="rec-catalog">
-        <div className="row spread wrap">
-          <h2>
-            {t("recLibrary")} <small>{work.length + issued.length}</small>
-          </h2>
-          <Query label={t("filter")} value={query} set={search} />
+            </>
+          )}
         </div>
-        {!work.length && !issued.length && (
-          <div className="rec-intro">
-            <Headphones size={33} />
-            <h2>{t(query ? "noResults" : "recNoSessions")}</h2>
-            {!query && (
-              <>
-                <p>{t("recEmpty")}</p>
-                <Button variant="tertiary" isDisabled={busy} onPress={() => start(blankDraft(""))}>
-                  <Mic />
-                  {t("recOpen")}
-                </Button>
-              </>
-            )}
+      )}
+      {!!work.length && (
+        <h3>
+          {t("recDrafts")} · {work.length}
+        </h3>
+      )}
+      <Windowed key={"d" + query} label={t("recDrafts")} items={work} size={15}>
+        {(d) => (
+          <div className="row rec-session" key={d.draftId}>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={busy}
+              aria-label={d.name}
+              onPress={() => openDraft(d.draftId)}
+            >
+              <FilePenLine />
+              <span className="ellipsis">{d.name}</span>
+              <small>
+                {d.total} · {t("recReads")}
+              </small>
+              <small>
+                {t("revision")} {d.revision}
+              </small>
+              <time>{date.format(d.updatedAt)}</time>
+            </Button>
+            <Icon label={t("recDelete") + " · " + d.name} disabled={busy} run={() => remove(d)}>
+              <Trash2 />
+            </Icon>
           </div>
         )}
-        {!!work.length && (
-          <h3>
-            {t("recDrafts")} · {work.length}
-          </h3>
+      </Windowed>
+      {!!issued.length && (
+        <h3>
+          {t("recIssued")} · {issued.length}
+        </h3>
+      )}
+      <Windowed key={"s" + query} label={t("recIssued")} items={issued} size={36}>
+        {(s) => (
+          <div key={s.sessionId} className="row rec-session">
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={busy}
+              aria-label={s.alias + " · " + s.role}
+              onPress={() => openSession(s.sessionId)}
+            >
+              <AudioLines />
+              <span className="ellipsis">
+                {s.alias}
+                <small className="ellipsis">
+                  {s.role}
+                  {s.locale ? " · " + (languages[s.locale] ?? s.locale) : ""}
+                </small>
+              </span>
+              <small>
+                {t("recSelected")} {s.selected}/{s.total}
+              </small>
+              {!!s.pickups && (
+                <small className="rec-highlight">
+                  {t("recPickups")} {s.pickups}
+                </small>
+              )}
+              <small>
+                {t("revision")} {s.revision}
+              </small>
+              <time>{date.format(s.createdAt)}</time>
+            </Button>
+          </div>
         )}
-        <Windowed key={"d" + query} label={t("recDrafts")} items={work} size={15}>
-          {(d) => (
-            <div className="row rec-session" key={d.draftId}>
-              <Button
-                size="sm"
-                variant="ghost"
-                isDisabled={busy}
-                aria-label={d.name}
-                onPress={() => openDraft(d.draftId)}
-              >
-                <FilePenLine />
-                <span className="ellipsis">{d.name}</span>
-                <small>
-                  {d.total} · {t("recReads")}
-                </small>
-                <small>
-                  {t("revision")} {d.revision}
-                </small>
-                <time>{date.format(d.updatedAt)}</time>
-              </Button>
-              <Icon label={t("recDelete") + " · " + d.name} disabled={busy} run={() => remove(d)}>
-                <Trash2 />
-              </Icon>
-            </div>
-          )}
-        </Windowed>
-        {!!issued.length && (
-          <h3>
-            {t("recIssued")} · {issued.length}
-          </h3>
-        )}
-        <Windowed key={"s" + query} label={t("recIssued")} items={issued} size={36}>
-          {(s) => (
-            <div key={s.sessionId} className="row rec-session">
-              <Button
-                size="sm"
-                variant="ghost"
-                isDisabled={busy}
-                aria-label={s.alias + " · " + s.role}
-                onPress={() => openSession(s.sessionId)}
-              >
-                <AudioLines />
-                <span className="ellipsis">
-                  {s.alias}
-                  <small className="ellipsis">
-                    {s.role}
-                    {s.locale ? " · " + (languages[s.locale] ?? s.locale) : ""}
-                  </small>
-                </span>
-                <small>
-                  {t("recSelected")} {s.selected}/{s.total}
-                </small>
-                {!!s.pickups && (
-                  <small className="rec-highlight">
-                    {t("recPickups")} {s.pickups}
-                  </small>
-                )}
-                <small>
-                  {t("revision")} {s.revision}
-                </small>
-                <time>{date.format(s.createdAt)}</time>
-              </Button>
-            </div>
-          )}
-        </Windowed>
-      </div>
+      </Windowed>
+    </div>
+  )
+  return (
+    <div className="rec-library">
+      {selection ? (
+        selection(catalog)
+      ) : (
+        <>
+          <aside className="rec-cast">
+            <h2>{t("characters")}</h2>
+            <Query label={t("castSearch")} value={filter} set={find} />
+            <Windowed key={filter} label={t("characters")} items={cast} size={48}>
+              {([key, lines]) => {
+                const c = index.characters.get(key)!
+                return (
+                  <Button
+                    key={key}
+                    size="sm"
+                    variant="ghost"
+                    className="rec-cast-row"
+                    isDisabled={busy}
+                    aria-label={t("recOpen") + " · " + c.name}
+                    onPress={() => start(blankDraft(key))}
+                  >
+                    <UserRound style={{ color: c.color }} />
+                    <span className="ellipsis">{c.name}</span>
+                    <small>{lines.length}</small>
+                    <Plus />
+                  </Button>
+                )
+              }}
+            </Windowed>
+            {!cast.length && <p>{t(filter ? "noResults" : "noCast")}</p>}
+          </aside>
+          {catalog}
+        </>
+      )}
     </div>
   )
 }

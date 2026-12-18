@@ -187,6 +187,20 @@ Open **Script text → Paragraph filters** (the sliders button beside the scene 
 - Choose **Recording → Pickup** to check lines that need another take. Select a result to read the surrounding scene. Choose the microphone button above the scene, verify the current wording and direction, and change **Recording** to **Recorded**. **Save changes** saves the status in a new revision. The completed line leaves the pickup list and the next matching line takes its place when available. Lines without an explicit recording status count as **Pending**.
 - This changes the status only. Attach audio separately. If another editor changed the scene, load the latest revision and review the line before confirming it. Changing recorded dialogue flags it for a pickup again. Reviewers can filter by paragraph type and recording status, but cannot open the cast catalogue or change the status.
 
+#### Prepare a recording session in a paged script
+
+Open **Recording** in the script toolbar as an editor. The **Sessions** tab holds saved drafts and issued sessions. To start a new one, choose **Dialogue lines**.
+
+1. Select a speaker and either the entire script or the current scene. Search the wording or filter the original lines by recording status. For translated dialogue, choose **Translation** and enter the target language. The list counts lines without a final translation separately and excludes them from the session.
+2. Choose **Lines per session** and use the arrows under it to move between batches. The list on the right pages through the current batch. Clear any lines you want to leave out. Changing filters or batches resets these checkboxes. The number beside **Prepare recording** is the number of selected lines.
+3. Choose **Prepare recording** to see the full text. Use **Open in script** to check the surrounding scene. Add directions, cues or performance variants and fill in the public title and role. A session can have up to 2,000 reads including variants. Choose a smaller batch if the selected source and context exceed 8 MiB.
+4. Save a draft to resume later. Check **Preview sides** before issuing a fixed copy. Export printable sides or a recording CSV from the issued session. Keep private notes in the take log. Import returned WAVs, select takes and use **Audio delivery** to export them as a ZIP.
+5. Reopen an issued session after a script change to check affected reads and prepare pickups. The copy already issued stays unchanged. If the revision changes while you prepare a session, reopen the latest script before issuing.
+
+A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. To change recording status in the script itself, use the microphone in the reader. Applying take decisions and linking audio directly to the manuscript are available in the full editor.
+
+#### Insert, move and edit scenes
+
 Use **Script order** to insert or move a scene. Editors can do this in the desktop reader and in the browser.
 
 - **Insert scene** starts after the selected scene. Enter a title and optionally a heading and a unique production number. Choose **Before** or **After**, or **Choose another scene** to search the directory. Check the two scenes in the preview. **Insert** saves a new draft scene and opens its first action paragraph for writing. Closing that editor leaves the new scene in the project.

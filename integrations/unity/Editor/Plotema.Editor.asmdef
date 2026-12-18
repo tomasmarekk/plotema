@@ -1,0 +1,6 @@
+{
+  "name": "Plotema.Editor",
+  "rootNamespace": "Plotema.Editor",
+  "references": ["Plotema.Runtime"],
+  "includePlatforms": ["Editor"]
+}

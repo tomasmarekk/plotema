@@ -2050,7 +2050,11 @@ plotema-build story.plotema --responses --options story.responses.options.json -
 plotema-runtime responses story.responses.json --trace events.json
 ```
 
-See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration, variable overrides and saved sessions. Saves can only resume against identical package bytes. Keep the editable project separately for future revisions.
+See the [runtime guide](crates/runtime/README.md) for a sample, Rust integration, variable overrides and saved sessions. Resume requires identical package bytes. To upgrade an existing checkpoint, use [explicit save migration](crates/runtime/README.md#migrating-a-saved-position). Keep the editable project separately for future revisions.
+
+### Connecting a game engine
+
+Build a [Unity desktop package](integrations/unity/README.md) with `npm run package:unity`. The package includes a story player, a ferry sample, tests and optional Play Mode reimport. For other engine hosts, use the [native runtime interface](crates/native/README.md) and [C header](crates/native/plotema.h). These integrations consume the compiled story JSON. The [Godot bridge](integrations/godot) consumes reactive response banks.
 
 ## Workspace backups
 

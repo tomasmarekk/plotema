@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0'">Exe</OutputType>
+    <TargetFrameworks>netstandard2.1;net10.0</TargetFrameworks>
+    <LangVersion>9.0</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="StoryHost.cs" Condition="'$(TargetFramework)' == 'netstandard2.1'" />
+    <Compile Include="../../integrations/unity/Runtime/StoryFrame.cs" />
+    <Compile Include="../../integrations/unity/Runtime/StorySession.cs" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(UnityJson)" Private="true" />
+    <None Include="$(PlotemaLibrary)" Link="%(Filename)%(Extension)" CopyToOutputDirectory="Always" />
+    <None Include="../../crates/runtime/examples/ferry.json" Link="ferry.json" CopyToOutputDirectory="Always" />
+  </ItemGroup>
+</Project>

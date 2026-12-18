@@ -39,7 +39,7 @@ test("every tracked implementation and test file is reviewed for distribution", 
   const files = new Set(sourceFiles(process.cwd()))
   const tracked = execFileSync(
     "git",
-    ["ls-files", "-z", "--", "crates", "src", "src-tauri", "scripts", "tests"],
+    ["ls-files", "-z", "--", "crates", "integrations", "src", "src-tauri", "scripts", "tests"],
     { encoding: "utf8" },
   )
   const missing = tracked.split("\0").filter((path) => path && !files.has(path))

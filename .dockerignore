@@ -385,6 +385,18 @@
 !integrations/godot/README.md
 !integrations/godot/plotema_responses.gd
 !integrations/godot/replay.gd
+!integrations/unity/Editor/Plotema.Editor.asmdef
+!integrations/unity/Editor/StoryLinker.cs
+!integrations/unity/Editor/StoryPostprocessor.cs
+!integrations/unity/README.md
+!integrations/unity/Runtime/Plotema.Runtime.asmdef
+!integrations/unity/Runtime/PlotemaPlayer.cs
+!integrations/unity/Runtime/StoryFrame.cs
+!integrations/unity/Runtime/StorySession.cs
+!integrations/unity/Samples/Ferry/FerryDemo.cs
+!integrations/unity/Tests/Editor/Plotema.Editor.Tests.asmdef
+!integrations/unity/Tests/Editor/RuntimeTests.cs
+!integrations/unity/package.json
 !package-lock.json
 !package.json
 !playwright.config.ts
@@ -401,6 +413,7 @@
 !public/signal.svg
 !scripts/build-reader.mjs
 !scripts/source.mjs
+!scripts/unity.mjs
 !src-tauri/Cargo.toml
 !src-tauri/build.rs
 !src-tauri/capabilities/default.json
@@ -1150,6 +1163,8 @@
 !tests/editions.test.mjs
 !tests/emphasis.spec.ts
 !tests/emphasis.test.mjs
+!tests/engine/StoryHost.cs
+!tests/engine/StoryHost.csproj
 !tests/engine/host.cpp
 !tests/floorModel.test.mjs
 !tests/fountainOutline.spec.ts

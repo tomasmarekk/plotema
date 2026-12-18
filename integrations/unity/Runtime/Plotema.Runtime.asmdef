@@ -1,0 +1,7 @@
+{
+  "name": "Plotema.Runtime",
+  "rootNamespace": "Plotema",
+  "overrideReferences": true,
+  "precompiledReferences": ["Newtonsoft.Json.dll"],
+  "autoReferenced": true
+}

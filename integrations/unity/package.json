@@ -1,0 +1,18 @@
+{
+  "name": "com.plotema.runtime",
+  "version": "0.1.0",
+  "displayName": "Plotema Runtime",
+  "description": "Play exported Plotema stories, exchange game state and reload compatible narrative revisions.",
+  "unity": "6000.0",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  },
+  "samples": [
+    {
+      "displayName": "The Last Ferry",
+      "description": "Play two choices, switch language, restore a checkpoint and verify the ending.",
+      "path": "Samples~/Ferry"
+    }
+  ]
+}

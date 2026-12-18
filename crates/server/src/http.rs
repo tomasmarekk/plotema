@@ -137,8 +137,13 @@ impl Readers {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
             | "scriptCharacters" | "reviewList" => self.script.as_ref(),
-            "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage"
-            | "referenceRead" | "referenceVersions" => self.media.as_ref(),
+            "scriptAssets"
+            | "scriptAsset"
+            | "scriptMediaPage"
+            | "scriptLinkPage"
+            | "scriptReferencePage"
+            | "referenceRead"
+            | "referenceVersions" => self.media.as_ref(),
             _ => None,
         }
     }
@@ -617,6 +622,7 @@ mod capacity {
             "scriptAsset",
             "scriptMediaPage",
             "scriptLinkPage",
+            "scriptReferencePage",
             "referenceRead",
             "referenceVersions",
         ] {

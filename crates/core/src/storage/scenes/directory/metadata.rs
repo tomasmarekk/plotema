@@ -19,6 +19,58 @@ pub(super) struct MetadataChange {
 }
 
 impl Store {
+    // Cast, assets and script text have specialized paged searches. The
+    // other reference targets live in the header, including nested beats,
+    // turns, objective stages and outline groups. Never send their bodies.
+    pub(crate) fn script_reference_page(
+        &self,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        use super::{PAGE, roster::Search};
+        use crate::references::{Kind, visit};
+        use serde_json::json;
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Page {
+            id: String,
+            revision: i64,
+            query: String,
+            offset: usize,
+        }
+        let Page {
+            id,
+            revision,
+            query,
+            offset,
+        } = crate::parse(payload)?;
+        let search = Search::new(&query, offset)?;
+        let (_, _, project) = self.read_script_metadata(&id, revision)?;
+        let mut rows = Vec::new();
+        let mut matches = 0;
+        visit(&project, |kind, target, title| {
+            if matches!(
+                kind,
+                Kind::Asset | Kind::Character | Kind::Scene | Kind::Block | Kind::Choice
+            ) || !search.matches_title(target, title)
+            {
+                return;
+            }
+            if matches >= offset && rows.len() < PAGE {
+                let name = if title.trim().is_empty() {
+                    target
+                } else {
+                    title.trim()
+                };
+                let title: String = name.chars().take(256).collect();
+                rows.push(json!({"kind":kind, "targetId":target,"title":title}));
+            }
+            matches += 1;
+        });
+        Ok(
+            json!({"revision":revision,"offset":offset,"matches":matches,"pageSize":PAGE,"rows":rows}),
+        )
+    }
+
     // Fetch the catalog independently of scenes. No embedded bytes, private
     // studio takes, or local paths belong in the inventory.
     pub(crate) fn script_media_page(

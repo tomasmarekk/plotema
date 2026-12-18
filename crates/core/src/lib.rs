@@ -525,6 +525,7 @@ impl Store {
             "collectionPreview" => self.collection_preview(payload),
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
+            "scriptReferencePage" => self.script_reference_page(payload),
             "scriptMediaPage" => self.script_media_page(payload),
             "scriptAssets" => self.script_assets(payload),
             "scriptAsset" => self.script_asset(payload),

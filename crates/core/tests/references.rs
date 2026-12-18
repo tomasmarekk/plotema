@@ -689,3 +689,53 @@ fn references_read_a_large_paged_script_without_collecting_other_scenes() {
         assert!(!result.to_string().contains("Private"));
     }
 }
+
+#[test]
+fn world_search_pages_include_nested_records_but_no_script_or_profile_bodies() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = setup(&mut db);
+    for i in 0..87 {
+        doc["locations"].as_array_mut().unwrap().push(json!({
+            "id":format!("room{i}"),"name":format!("Étage bleu {i}"),"description":"Private details"
+        }));
+    }
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":doc,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+    )
+    .unwrap();
+    let request = |query: &str, offset: usize| json!({"id":"film","revision":2,"query":query,"offset":offset});
+    let action = "scriptReferencePage";
+    let first = db.call(action, request("BLEU etage", 0)).unwrap();
+    assert_eq!(first["matches"], 87);
+    let step = first["pageSize"].as_u64().unwrap() as usize;
+    assert_eq!(first["rows"].as_array().unwrap().len(), step);
+    assert!(!first.to_string().contains("Private details"));
+    let next = db.call(action, request("bleu étage", step)).unwrap();
+    assert_eq!(
+        next["rows"][0],
+        json!({"kind":"location","targetId":format!("room{step}"),"title":format!("Étage bleu {step}")})
+    );
+    let targets = db.call(action, request("launch", 0)).unwrap();
+    let rows = targets["rows"].as_array().unwrap();
+    assert!(rows.contains(&json!({"kind":"group","targetId":"inner","title":"Launch"})));
+    assert!(rows.contains(&json!({"kind":"stage","targetId":"launch","title":"Set sail"})));
+    assert_eq!(db.call(action, request("Oak", 0)).unwrap()["matches"], 0);
+    assert_eq!(db.call(action, request("Rain", 0)).unwrap()["matches"], 0);
+    assert!(db.call(action, request("x", 1)).is_err());
+    let mut old = request("", 0);
+    old["revision"] = json!(1);
+    assert_eq!(db.call(action, old).unwrap_err().code(), "conflict");
+    let actor = Account {
+        username: "reviewer".into(),
+        display_name: "Reader".into(),
+        role: Role::Reviewer,
+    };
+    assert_eq!(
+        db.workspace_call(Some(&actor), action, request("", 0))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+}

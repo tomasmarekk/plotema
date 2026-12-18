@@ -312,7 +312,7 @@ async function pickReference(page: Page, mode: string, query: string, title: str
   const chooser = page.getByRole("dialog", { name: "Add a reference" })
   await chooser.getByRole("tab", { name: mode, exact: true }).click()
   await chooser.getByRole("searchbox").fill(query)
-  await chooser.locator(".sw-ref-results button").filter({hasText: title}).first().click()
+  await chooser.locator(".sw-ref-results button").filter({ hasText: title }).first().click()
   await expect(chooser).toHaveCount(0)
   await expect(heading(page)).toHaveText(title)
 }
@@ -429,4 +429,30 @@ test("paged references search text, profiles and media while preserving an unsav
   expect(saved.scene.blocks[0].text).toBe("The wick goes out.")
   expect(saved.speakers.eli).toBe("Elias Ward")
   expect(saved.scene.blocks[2].timing?.audioId).toBe("guide")
+})
+
+test("a paged writer opens the speaking cast, story beats and their parent without leaving the scene", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await enter(page, example())
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  await button(writer, "Open alongside · Eli Ward").click()
+  await expect(heading(page)).toHaveText("Eli Ward")
+  const input = writer.locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  await input.fill("Someone is watching from the gallery.")
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "World", "caller verify", "Verify the caller")
+  await side(page).locator(".ref-link").filter({ hasText: "The distress call" }).first().click()
+  await expect(heading(page)).toHaveText("The distress call")
+  await expect(side(page)).toContainText("Break the silence")
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "World", "north point", "North Point")
+  await revision(page, 1)
+  await expect(heading(page)).toHaveText("North Point")
+  await expect(input).toHaveValue("Someone is watching from the gallery.")
+  await button(writer, "Undo").click()
+  await expect(input).toHaveValue(project.scenes[0].blocks[0].text)
 })

@@ -1,12 +1,26 @@
 import { useEffect, useLayoutEffect, useState, type Dispatch, type SetStateAction } from "react"
 import { Button, SearchField, Spinner, Tabs } from "@heroui/react"
-import { AudioLines, FileText, GitFork, Image as ImageIcon, MessageSquare, UserRound } from "lucide-react"
+import {
+  AudioLines,
+  BookOpen,
+  FileText,
+  GitFork,
+  Image as ImageIcon,
+  MessageSquare,
+  UserRound,
+} from "lucide-react"
 import { call } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
 import { Resize } from "./Panels"
 import { References } from "./References"
-import { openReference, tabKey, type ReferenceState, type ReferenceTab } from "./referenceModel"
+import {
+  openReference,
+  referenceNames,
+  tabKey,
+  type ReferenceState,
+  type ReferenceTab,
+} from "./referenceModel"
 import type { Wording } from "./referenceSceneModel"
 import { Pager } from "./ScriptRoster"
 import { Popup } from "./ui"
@@ -19,7 +33,7 @@ export type ScriptReferences = {
   scrolls: Map<string, number>
 }
 
-const modes = ["scenes", "bdScript", "characters", "assets"] as const
+const modes = ["scenes", "bdScript", "characters", "world", "assets"] as const
 type Mode = (typeof modes)[number]
 type Row = ReferenceTab & { detail?: string; audio?: boolean }
 type Page<T> = { matches: number; pageSize: number; rows: T[] }
@@ -41,6 +55,7 @@ async function search(
   query: string,
   offset: number,
 ): Promise<Page<Row>> {
+  if (mode === "world") return call<Page<Row>>("scriptReferencePage", { id, revision, query, offset })
   if (mode === "characters") {
     const page = await call<Page<{ id: string; name: string; detail: string }>>("scriptCharacters", {
       id,
@@ -98,6 +113,23 @@ async function search(
   }
 }
 
+function symbol(row: Row) {
+  switch (row.kind) {
+    case "character":
+      return UserRound
+    case "scene":
+      return FileText
+    case "block":
+      return MessageSquare
+    case "choice":
+      return GitFork
+    case "asset":
+      return row.audio ? AudioLines : ImageIcon
+    default:
+      return BookOpen
+  }
+}
+
 export function ReferencePicker({
   id,
   revision,
@@ -147,7 +179,7 @@ export function ReferencePicker({
     close()
   }
   return (
-    <Popup title={t("refChoose")} close={close}>
+    <Popup title={t("refChoose")} close={close} wide>
       <Tabs
         className="work-tabs sw-ref-tabs"
         selectedKey={mode}
@@ -205,18 +237,8 @@ export function ReferencePicker({
           <div key={key} className="sw-ref-results">
             {!page.rows.length && <p role="status">{t("noResults")}</p>}
             {page.rows.map((row) => {
-              const Symbol =
-                row.kind === "character"
-                  ? UserRound
-                  : row.kind === "block"
-                    ? MessageSquare
-                    : row.kind === "choice"
-                      ? GitFork
-                      : row.kind === "asset"
-                        ? row.audio
-                          ? AudioLines
-                          : ImageIcon
-                        : FileText
+              const Symbol = symbol(row)
+              const detail = mode === "world" ? t(referenceNames[row.kind]) : row.detail
               return (
                 <Button key={tabKey(row)} variant="ghost" onPress={() => pick(row)}>
                   <Symbol size={16} />
@@ -224,9 +246,9 @@ export function ReferencePicker({
                     <strong dir="auto" className="ellipsis">
                       {row.title}
                     </strong>
-                    {row.detail && (
+                    {detail && (
                       <small className="ellipsis" dir="auto">
-                        {row.detail}
+                        {detail}
                       </small>
                     )}
                   </span>

@@ -109,6 +109,14 @@ impl Search {
         ))
     }
 
+    pub(super) fn matches_title(&self, id: &str, title: &str) -> bool {
+        if self.0.is_empty() {
+            return true;
+        }
+        let text = fold(&format!("{id} {title}"));
+        self.0.iter().all(|term| text.contains(term))
+    }
+
     pub(super) fn matches(&self, person: &Character) -> bool {
         if self.0.is_empty() {
             return true;

@@ -100,13 +100,33 @@ export function Menu({
   style?: string
   placement?: ComponentProps<typeof Dropdown.Popover>["placement"]
 }) {
+  const [expanded, show] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!expanded) return
+    // A tooltip can consume Escape in document capture before the focused
+    // menu receives it. Only handle events from this menu's own subtree.
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || !(event.target instanceof Element)) return
+      if (event.target.closest('[role="menu"]') !== menu.current || !menu.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      show(false)
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [expanded])
   return (
-    <Dropdown>
+    <Dropdown isOpen={expanded} onOpenChange={show}>
       <Button aria-label={label} size="sm" variant="ghost" className={style}>
         {children}
       </Button>
       <Dropdown.Popover placement={placement}>
-        <Dropdown.Menu aria-label={label} onAction={(id) => select(String(id))}>
+        <Dropdown.Menu
+          aria-label={label}
+          onAction={(id) => select(String(id))}
+          ref={menu}
+        >
           {items.map((o) => (
             <Dropdown.Item
               key={o.id}

@@ -1,6 +1,7 @@
 //! An explicitly joined, temporary draft for one saved paragraph.
 //! The server orders writes and acknowledges a retry without applying it twice.
 //! The editor reconciles against its acknowledged copy before resubmitting.
+mod changes;
 use plotema_core::{Account, Error, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -117,6 +118,7 @@ struct Room {
     version: u64,
     text: String,
     peers: Vec<Peer>,
+    changes: changes::Changes,
 }
 struct Peer {
     session: String,
@@ -125,6 +127,7 @@ struct Peer {
     name: String,
     seen: Instant,
     accepted: u64,
+    joined_at: u64,
     cursor: Option<(u64, u32)>,
 }
 
@@ -196,6 +199,7 @@ impl Rooms {
                         version: 0,
                         text: opening.ok_or(Error::Conflict)?,
                         peers: vec![],
+                        changes: changes::Changes::default(),
                     });
                     self.rooms.len() - 1
                 }
@@ -216,6 +220,7 @@ impl Rooms {
                 name: user.display_name.clone(),
                 seen: now,
                 accepted: 0,
+                joined_at: room.version,
                 cursor: None,
             });
             room.peers.last_mut().unwrap()
@@ -223,6 +228,7 @@ impl Rooms {
             return Err(Error::Forbidden);
         };
         let mut visible = false;
+        let mut range_base = None;
         let known = match op {
             Op::Join { .. } => None,
             Op::Leave { .. } => {
@@ -246,6 +252,9 @@ impl Rooms {
                 if version > room.version {
                     return Err(Error::Conflict);
                 }
+                if version >= peer.joined_at {
+                    range_base = Some(version);
+                }
                 if let Some(edit) = edit {
                     check_text(&edit.text)?;
                     if edit.number == 0 || edit.number < peer.accepted {
@@ -255,8 +264,14 @@ impl Rooms {
                     // same offer. The acknowledgement survives a later edit.
                     if version == room.version && edit.number > peer.accepted {
                         peer.accepted = edit.number;
+                        room.changes.push(&room.text, &edit.text);
                         room.text = edit.text;
                         room.version += 1;
+                    }
+                    // An acknowledged offer is already in the sender's local
+                    // copy. On a lost response, describe only later changes.
+                    if edit.number == peer.accepted {
+                        range_base = range_base.and_then(|v| v.checked_add(1));
                     }
                 }
                 peer.cursor = offset
@@ -290,6 +305,12 @@ impl Rooms {
         });
         if known != Some(room.version) {
             snapshot["text"] = json!(room.text);
+            if let Some(ranges) = range_base
+                .and_then(|v| room.version.checked_sub(v))
+                .and_then(|count| room.changes.ranges(count))
+            {
+                snapshot["ranges"] = json!(ranges);
+            }
         }
         Ok(snapshot)
     }

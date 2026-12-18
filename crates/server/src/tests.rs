@@ -1296,7 +1296,10 @@ async fn writing_together_rejects_stale_offers_and_invalidates_the_room_on_membe
     assert_eq!(stale["accepted"], 0);
     let merged = read(ok(b(update(1, 2, "A bright lantern burns."))).await).await;
     assert_eq!(merged["version"], 2);
-    let retry = read(ok(a(offer)).await).await;
+    let missed = read(ok(a(poll(0))).await).await;
+    assert_eq!(missed["ranges"], json!([[2, 2, 2, 9], [9, 9, 16, 22]]));
+    let retry = read(ok(a(offer.clone())).await).await;
+    assert!(retry.get("ranges").is_none());
     assert_eq!(retry["accepted"], 1);
     assert_eq!(retry["version"], 2);
     assert_eq!(retry["text"], "A bright lantern burns.");
@@ -1310,10 +1313,19 @@ async fn writing_together_rejects_stale_offers_and_invalidates_the_room_on_membe
         StatusCode::BAD_REQUEST,
     )
     .await;
+    ok(b(update(2, 3, "The bright lantern burns."))).await;
+    let retry = read(ok(a(offer)).await).await;
+    assert_eq!(retry["ranges"], json!([[0, 1, 0, 3], [16, 16, 18, 24]]));
+    assert_eq!(retry["version"], 3);
+    assert_eq!(retry["text"], "The bright lantern burns.");
     let leave = json!({"kind":"leave","room":room});
     ok(b(leave)).await;
     send(&server, b(poll(2)), StatusCode::FORBIDDEN).await;
     ok(b(join.clone())).await;
+    // Guessing a prior version cannot reveal any pre-join edit positions.
+    let late = read(ok(b(poll(0))).await).await;
+    assert!(late.get("ranges").is_none());
+    assert_eq!(late["text"], "The bright lantern burns.");
     access = read(ok(grant(&access["version"], "reviewer")).await).await;
     send(&server, b(poll(2)), StatusCode::FORBIDDEN).await;
     ok(grant(&access["version"], "editor")).await;

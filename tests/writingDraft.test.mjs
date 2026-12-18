@@ -75,3 +75,73 @@ test("remote edits before and after a local word leave the word independently un
   h.receive("Eli, are the lamps on now?")
   assert.equal(h.travel("Eli, are the lamps on now?", true), "Eli, are all lamps on now?")
 })
+
+test("missed writes on both sides keep a selected replacement independently undoable", () => {
+  const shared = "A red boat."
+  const local = "A blue boat."
+  const text = "The red ship."
+  const ranges = [
+    [0, 1, 0, 3],
+    [6, 10, 8, 12],
+  ]
+  const steps = []
+  const result = receiveWording({ local, shared }, undefined, { text, ranges }, steps)
+  assert.deepEqual(result, { local: "The blue ship.", shared: text })
+  assert.deepEqual(steps, ["The blue boat.", "The blue ship."])
+  const history = new LocalGestures()
+  history.record(shared, local, "insertReplacementText", 0)
+  let selection = [2, 6],
+    previous = local
+  for (const after of steps) {
+    history.receive(after)
+    selection = shiftSelection(previous, after, ...selection)
+    previous = after
+  }
+  assert.deepEqual(selection, [4, 8])
+  assert.equal(history.travel(result.local, false), text)
+  assert.equal(history.travel(text, true), result.local)
+})
+
+test("a retried offer uses its acknowledged copy and never replays the original insertion", () => {
+  const state = { shared: "A boat.", local: "A blue boat." }
+  const sent = { number: 3, text: "A red boat." }
+  const reply = {
+    text: "The red ship.",
+    accepted: 3,
+    ranges: [
+      [0, 1, 0, 3],
+      [6, 10, 8, 12],
+    ],
+  }
+  assert.deepEqual(receiveWording(state, sent, reply), { local: "The blue ship.", shared: reply.text })
+})
+
+test("missing or mismatched gaps and genuine overlaps preserve the complete local alternative", () => {
+  const shared = "A red boat."
+  const local = "A blue boat."
+  for (const reply of [
+    { text: "The red ship." },
+    {
+      text: "The red ship.",
+      ranges: [
+        [0, 1, 0, 3],
+        [7, 10, 9, 12],
+      ],
+    },
+    {
+      text: "The green boat.",
+      ranges: [
+        [0, 1, 0, 3],
+        [2, 5, 4, 9],
+      ],
+    },
+  ]) {
+    const steps = []
+    assert.deepEqual(receiveWording({ shared, local }, undefined, reply, steps), {
+      local,
+      shared: reply.text,
+      conflict: shared,
+    })
+    assert.deepEqual(steps, [])
+  }
+})

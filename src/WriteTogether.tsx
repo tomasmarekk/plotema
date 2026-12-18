@@ -88,11 +88,17 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
     setWords(next)
     limit(exceedsLimit(next.local))
   }
-  function replace(next: Wording) {
+  function replace(next: Wording, steps = [next.local]) {
     const el = input.current
     if (el && document.activeElement === el && el.value !== next.local) {
+      let before = el.value
+      let range: readonly [number, number] = [el.selectionStart, el.selectionEnd]
+      for (const after of steps) {
+        range = shiftSelection(before, after, ...range)
+        before = after
+      }
       selection.current = {
-        range: shiftSelection(el.value, next.local, el.selectionStart, el.selectionEnd),
+        range,
         direction: el.selectionDirection,
         scroll: el.scrollTop,
       }
@@ -159,16 +165,17 @@ export function WriteTogether({ target, available, close, apply, denied }: Props
         // Let the input method finish composing before inspecting local text.
         // Replaying the same request is safe, even after a lost response.
         if (composing.current) return
-        const next = receiveWording(live.current, pending, reply)
+        const steps: string[] = []
+        const next = receiveWording(live.current, pending, reply, steps)
         pending = undefined
         room = reply
-        if (next.local !== live.current.local) gestures.current.receive(next.local)
+        for (const text of steps) gestures.current.receive(text)
         if (
           next.local !== live.current.local ||
           next.shared !== live.current.shared ||
           next.conflict !== live.current.conflict
         )
-          replace(next)
+          replace(next, steps)
         setSnapshot((old) =>
           old &&
           old.version === reply.version &&

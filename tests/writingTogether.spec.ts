@@ -34,6 +34,23 @@ async function join(p: Page) {
 async function inSync(p: Page) {
   await expect(room(p).locator(".wt-status")).toContainText("In sync")
 }
+async function holdOffer(page: Page) {
+  let release!: () => void
+  let started = false
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route("**/api/call", async (route) => {
+    const req = route.request().postDataJSON()
+    if (!started && req.action === "writeTogether" && req.payload.op.edit) {
+      started = true
+      await wait
+    }
+    await route.fallback()
+  })
+  return { wait: () => expect.poll(() => started).toBe(true), release }
+}
+
 async function shot(page: Page, name: string) {
   if (process.env.PLOTEMA_PAGE_SHOTS)
     await page.screenshot({
@@ -219,6 +236,49 @@ test.describe("paged writing", () => {
 
 test.describe("sharing safeguards", () => {
   test.use({ pagedScript: script })
+
+  test("two missed updates around the selected word preserve local undo, redo and both remote edits", async ({
+    page,
+    signIn,
+    browser,
+  }) => {
+    await signIn(page, "admin")
+    await member(page, "beacon")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      for (const p of [page, peer]) {
+        await open(p)
+        await join(p)
+      }
+      const held = await holdOffer(page)
+      const input = line(page)
+      await input.fill("Are the beacons still lit?")
+      await held.wait()
+      await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(8, 15, "backward"))
+      await line(peer).fill("Were the lamps still lit?")
+      await inSync(peer)
+      await line(peer).fill("Were the lamps still burning?")
+      await inSync(peer)
+      held.release()
+      await expect(input).toHaveValue("Were the beacons still burning?")
+      await expect(line(peer)).toHaveValue("Were the beacons still burning?")
+      await expect(room(page).locator(".wt-choice")).toHaveCount(0)
+      expect(
+        await input.evaluate((el: HTMLTextAreaElement) => [
+          el.value.slice(el.selectionStart, el.selectionEnd),
+          el.selectionDirection,
+        ]),
+      ).toEqual(["beacons", "backward"])
+      await input.press("Control+z")
+      await expect(line(peer)).toHaveValue("Were the lamps still burning?")
+      await input.press("Control+Shift+z")
+      await expect(line(peer)).toHaveValue("Were the beacons still burning?")
+      await expect(original(page)).toHaveValue(hello)
+    } finally {
+      await peer.close()
+    }
+  })
 
   test("an overlapping change requires a choice, a newer offer requires another look, and cursors need two opt-ins", async ({
     page,

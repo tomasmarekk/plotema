@@ -67,17 +67,65 @@ export type Snapshot = {
   people: Record<string, string>
   cursors: Record<string, number>
   text?: string
+  ranges?: [number, number, number, number][]
 }
 export type Wording = { local: string; shared: string; conflict?: string }
 
-export function receiveWording(previous: Wording, offer: Offer | undefined, reply: Snapshot): Wording {
+// The server retains only positions. Verify the unchanged gaps against both
+// copies, then replay the net changes in order. Neither intermediate wording
+// nor a complete history is required. An older server can omit the ranges.
+function replay(original: string, local: string, next: string, ranges: NonNullable<Snapshot["ranges"]>) {
+  let from = 0,
+    to = 0
+  const steps: string[] = []
+  for (const [a, b, c, d] of ranges) {
+    if (
+      a < from ||
+      b < a ||
+      b > original.length ||
+      c < to ||
+      d < c ||
+      d > next.length ||
+      original.slice(from, a) !== next.slice(to, c)
+    )
+      return
+    from = b
+    to = d
+  }
+  if (original.slice(from) !== next.slice(to)) return
+  let shared = original
+  for (const [, b, , d] of ranges) {
+    const wording = next.slice(0, d) + original.slice(b)
+    const merged = combineWording(shared, local, wording)
+    if (merged === undefined) return
+    if (local !== merged) steps.push(merged)
+    local = merged
+    shared = wording
+  }
+  return { local, steps }
+}
+
+export function receiveWording(
+  previous: Wording,
+  offer: Offer | undefined,
+  reply: Snapshot,
+  steps?: string[],
+): Wording {
   const { local, shared, conflict } = previous
   const next = reply.text ?? shared
   if (conflict !== undefined && next !== local) return { ...previous, shared: next }
   // The server can have accepted our change, lost the response, then accepted
   // another writer's edit. Only rebase typing after our acknowledged change.
   const original = offer && offer.number === reply.accepted ? offer.text : shared
+  if (reply.ranges?.length && original !== next && local !== next) {
+    const moved = replay(original, local, next, reply.ranges)
+    if (moved) {
+      steps?.push(...moved.steps)
+      return { local: moved.local, shared: next }
+    }
+  }
   const merged = combineWording(original, local, next)
+  if (merged !== undefined && merged !== local) steps?.push(merged)
   return merged === undefined ? { local, shared: next, conflict: original } : { local: merged, shared: next }
 }
 

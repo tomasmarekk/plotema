@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
+import messages from "../src/messages.json" with { type: "json" }
 import { wave } from "./wave"
 import type { Project } from "../src/model"
 import { button, test, users } from "./accountServer"
@@ -464,4 +465,41 @@ test("a paged writer opens the speaking cast, story beats and their parent witho
   await expect(input).toHaveValue("Someone is watching from the gallery.")
   await button(writer, "Undo").click()
   await expect(input).toHaveValue(project.scenes[0].blocks[0].text)
+})
+
+test("translated scene actions fit beside a reference and after stacking", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await invoke(page, "save", { project: example() })
+  await invoke(page, "expandScript", { id: project.id, revision: 1 })
+  await page.evaluate(() =>
+    localStorage.setItem("preferences", JSON.stringify({ language: "de", theme: "light" })),
+  )
+  await page.reload()
+  const labels = messages.ui
+  await button(page, project.title).click()
+  await button(page, labels.pgWrite.de).click()
+  const writer = page.locator(".scene-writer")
+  await button(writer, labels.refToggle.de).click()
+  const dialog = page.getByRole("dialog", { name: labels.refChoose.de })
+  await dialog.getByRole("tab", { name: labels.characters.de, exact: true }).click()
+  const search = dialog.getByRole("searchbox")
+  await search.fill("Eli Ward")
+  await expect(dialog.locator(".sw-ref-results button")).toHaveCount(1)
+  await search.press("Enter")
+  await expect(writer.locator(".ref-heading h2")).toHaveText("Eli Ward")
+
+  const tools = writer.getByRole("toolbar", { name: labels.stBar.de })
+  for (const width of [1024, 390, 1440]) {
+    await page.setViewportSize({ width, height: 744 })
+    await expect(writer.locator(".sw-reference")).toHaveAttribute("data-stack", String(width < 820))
+    await expect(button(tools, labels.wtTitle.de)).toBeVisible()
+    await expect(button(tools, labels.delete.de)).toBeVisible()
+    await expect
+      .poll(() =>
+        writer
+          .locator(".sw-center, .sw-tools")
+          .evaluateAll((nodes) => Math.max(...nodes.map((node) => node.scrollWidth - node.clientWidth))),
+      )
+      .toBeLessThanOrEqual(1)
+  }
 })

@@ -122,7 +122,12 @@
   display: block;
   line-height: 1.6;
 }
+.sw-center {
+  container: writer / inline-size;
+}
 .sw-tools {
+  width: 100%;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -306,7 +311,6 @@
     box-shadow: -10px 0 34px #0002;
   }
   .sw-head,
-  .sw-tools,
   .sw-foot {
     padding-inline: 8px;
     gap: 4px;
@@ -327,6 +331,17 @@
   .sw-center .manuscript {
     padding-inline: 20px;
   }
+  .sw-error {
+    flex-wrap: wrap;
+  }
+}
+@container writer (max-width: 860px) {
+  .sw-tools {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}
+@container writer (max-width: 600px) {
   .sw-tools .sw-add-label {
     display: none;
   }
@@ -336,9 +351,6 @@
   }
   .sw-tools > button:first-child svg {
     flex: none;
-  }
-  .sw-error {
-    flex-wrap: wrap;
   }
 }
 

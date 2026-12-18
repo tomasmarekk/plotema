@@ -118,7 +118,7 @@
   gap: 6px;
   font-size: 13px;
 }
-@media (max-width: 920px) {
+@container writer (max-width: 920px) {
   .sw-tools .wt-launch {
     min-width: 28px;
     width: 28px;

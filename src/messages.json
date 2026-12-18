@@ -517,7 +517,7 @@
       "ja": "フルエディターに切り替え",
       "ko": "전체 편집기로 전환"
     },
-    "pgKeep": {
+    "pgKeepProject": {
       "en": "Save a new revision of this project for everyone. History, comments, assignments and access stay with the project.",
       "cs": "Uloží novou revizi tohoto projektu pro všechny. Historie, komentáře, přiřazení a přístupová práva zůstanou zachována.",
       "de": "Speichert für alle eine neue Revision dieses Projekts. Verlauf, Kommentare, Aufgaben und Zugriffsrechte bleiben erhalten.",

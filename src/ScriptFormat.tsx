@@ -186,7 +186,7 @@ export function ChangeFormat({
         ) : limit ? (
           <p className="sf-limit" role="alert">{t("pgOverLimit")} · {limit}</p>
         ) : (
-          <p>{t("pgKeep")}</p>
+          <p>{t("pgKeepProject")}</p>
         )}
       </div>
     </Popup>

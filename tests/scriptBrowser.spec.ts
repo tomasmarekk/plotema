@@ -816,6 +816,7 @@ test("switch both ways on the selected scene without duplicating the project", a
   await page.getByRole("menuitem", { name: expand }).click()
   const dialog = page.getByRole("dialog", { name: expand })
   await expect(dialog).toContainText("Revision 1 → 2")
+  await expect(dialog).toContainText("History, comments, assignments and access stay with the project.")
   await expect(button(dialog, expand)).toBeEnabled()
   await capture(page, "switch")
   await button(dialog, expand).click()

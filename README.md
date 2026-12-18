@@ -234,6 +234,12 @@ A new point on an earlier scene can change the level on arrival at a later one, 
 
 On desktop, choose **Keep local draft** when leaving an unfinished scene. Reopen it from [Recover drafts](#recovering-a-desktop-draft). The quick pencil dialog only saves a correction when you submit it.
 
+In the browser's **Edit scene** window, a lost connection can interrupt the reply to a save. Plotema checks whether the server committed that particular edit. If the server is still unreachable, **Unconfirmed** appears. Keep the tab open. You can continue writing and export your draft as text. Choose **Check save** when the connection returns.
+
+- If the save succeeded, Plotema updates the revision. Words you typed or undid since that save remain in your draft. Use **Save** to submit them.
+- If the save never arrived, the server rejects that request if it arrives later. Check your draft, then choose **Save** to submit the current version.
+- After a paragraph removal, Undo and Redo pause until the result is known. A confirmed removal starts a new undo history because the deleted paragraphs may have production data.
+
 If another author saves a different scene first, you can still save yours. **Other scenes updated** confirms that your save includes those changes. Returning to the reader loads the latest scene list.
 
 If another author changes the same scene, review the combined draft. Choose the wording for any paragraph both of you changed, then save again. Incompatible edits to the order or a deleted line require manual reconciliation. Export your draft as plain text before leaving the editor in that case.

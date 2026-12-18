@@ -133,6 +133,35 @@
   background: color-mix(in srgb, var(--danger) 8%, transparent);
   overflow-wrap: anywhere;
 }
+.sw-save-notice.alert {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+  flex: none;
+  padding: 8px 16px;
+  border-radius: 0;
+  border-bottom: var(--hair);
+  background: color-mix(in srgb, var(--warning) 8%, var(--paper));
+}
+.sw-save-notice .alert__content {
+  height: auto;
+}
+.sw-save-notice .alert__description {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .sw-save-notice.alert {
+    grid-template-columns: auto 1fr;
+    align-items: start;
+  }
+  .sw-save-notice button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
 .sw-center .manuscript {
   padding-top: clamp(24px, 4vh, 60px);
   max-width: 760px;

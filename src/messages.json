@@ -341,6 +341,50 @@
       "ja": "保存前に統合した下書きを確認してください。異なる段落の変更は自動で保持されます。",
       "ko": "저장하기 전에 병합된 초안을 검토하세요. 서로 다른 단락의 변경 사항은 자동으로 유지됩니다."
     },
+    "swUnverified": {
+      "en": "Unconfirmed",
+      "cs": "Nepotvrzeno",
+      "de": "Unbestätigt",
+      "es": "Sin confirmar",
+      "fr": "Non confirmé",
+      "pt-BR": "Sem confirmação",
+      "zh-CN": "待确认",
+      "ja": "未確認",
+      "ko": "미확인"
+    },
+    "swUnconfirmed": {
+      "en": "The server hasn’t confirmed this save. You can keep writing. Check the result before saving again.",
+      "cs": "Server uložení nepotvrdil. Můžete dál psát. Před dalším uložením ověřte výsledek.",
+      "de": "Der Server hat das Speichern nicht bestätigt. Sie können weiterschreiben. Prüfen Sie den Status vor dem nächsten Speichern.",
+      "es": "El servidor no ha confirmado el guardado. Puedes seguir escribiendo. Comprueba el resultado antes de volver a guardar.",
+      "fr": "Le serveur n’a pas confirmé l’enregistrement. Vous pouvez continuer à écrire. Vérifiez le résultat avant de réenregistrer.",
+      "pt-BR": "O servidor não confirmou o salvamento. Você pode continuar escrevendo. Confira o resultado antes de salvar novamente.",
+      "zh-CN": "服务器尚未确认本次保存。你可以继续写作。再次保存前，请检查保存结果。",
+      "ja": "サーバーから保存の確認が届いていません。執筆は続けられます。再度保存する前に結果を確認してください。",
+      "ko": "서버에서 저장을 확인하지 못했습니다. 계속 작성할 수 있습니다. 다시 저장하기 전에 결과를 확인하세요."
+    },
+    "swCheckSave": {
+      "en": "Check save",
+      "cs": "Ověřit uložení",
+      "de": "Speicherung prüfen",
+      "es": "Comprobar guardado",
+      "fr": "Vérifier l’enregistrement",
+      "pt-BR": "Verificar salvamento",
+      "zh-CN": "检查保存结果",
+      "ja": "保存を確認",
+      "ko": "저장 확인"
+    },
+    "swNotSaved": {
+      "en": "This save didn’t reach the project. Save again to send your current draft.",
+      "cs": "Změny se do projektu neuložily. Aktuální verzi odešlete opětovným uložením.",
+      "de": "Die Änderungen wurden nicht gespeichert. Speichern Sie erneut, um Ihren aktuellen Entwurf zu senden.",
+      "es": "Los cambios no se guardaron en el proyecto. Guarda de nuevo para enviar tu borrador actual.",
+      "fr": "Les modifications n’ont pas été enregistrées. Enregistrez à nouveau pour envoyer votre version actuelle.",
+      "pt-BR": "As alterações não foram salvas no projeto. Salve novamente para enviar o rascunho atual.",
+      "zh-CN": "更改未保存到项目。请再次保存以提交当前草稿。",
+      "ja": "変更はプロジェクトに保存されませんでした。現在の原稿を送信するには、もう一度保存してください。",
+      "ko": "프로젝트에 변경 사항이 저장되지 않았습니다. 현재 초안을 보내려면 다시 저장하세요."
+    },
     "pgCut": {
       "en": "Saving removes the selected paragraphs and their production data from this revision.",
       "cs": "Uložením odstraníte vybrané odstavce a jejich produkční údaje z této revize.",

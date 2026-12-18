@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react"
 import { useToolbarKeys } from "./useToolbarKeys"
-import { Button, Kbd, Modal, Spinner, Toolbar } from "@heroui/react"
+import { Alert, Button, Kbd, Modal, Spinner, Toolbar } from "@heroui/react"
 import {
   AlignLeft,
   AlignRight,
@@ -36,7 +36,7 @@ import { draftJournal, resumeScene, type ResumedScene, type SceneContent as Cont
 import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
-import { makeBlock, type Block, type Character, type Kind, type Scene } from "./model"
+import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
 import { SceneUpdates } from "./SceneUpdates"
 import { WriteTogether, type WritingTarget } from "./WriteTogether"
@@ -77,6 +77,7 @@ const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
+type SentScene = { scene: Scene; cut: boolean; attempt: { editor: string; number: number } }
 type Person = Pick<Character, "id" | "name" | "color">
 type Props = {
   id: string
@@ -156,6 +157,10 @@ function SceneEditor({
     return () => narrow.removeEventListener("change", resize)
   }, [])
   const [saving, wait] = useState(false)
+  const [editor] = useState(uid)
+  const sequence = useRef(0)
+  const [uncertain, unconfirmed] = useState<SentScene>()
+  const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit">()
   const [issue, fail] = useState<unknown>()
   const [remote, compare] = useState<Content | undefined>(
@@ -184,17 +189,18 @@ function SceneEditor({
   >(undefined)
   const caret = useRef<{ id: string; offset?: number } | undefined>({ id: active })
   const layout = useMemo(() => dualLayout(blocks), [blocks])
-  const dirty = !sameDraft(scene, base.scene)
+  const edited = !sameDraft(scene, base.scene)
+  const dirty = edited || !!uncertain
   const pending = useRef<Scene | undefined>(undefined)
   useLayoutEffect(() => {
     if (!unsentEdits || (!dirty && !saving)) return
     // If an undo overtakes a pending save, include the restored wording.
-    const from = !dirty && saving && pending.current ? pending.current : base.scene
+    const from = !edited && (saving || uncertain) && pending.current ? pending.current : base.scene
     unsentEdits.current = () => JSON.stringify(sceneEdits(id, position, base.revision, from, scene), null, 2)
     return () => {
       unsentEdits.current = undefined
     }
-  }, [unsentEdits, dirty, saving, id, position, base, scene])
+  }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, scene])
   const cut = useMemo(() => {
     const ids = new Set(blocks.map((b) => b.id))
     return base.scene.blocks.filter((b) => !ids.has(b.id))
@@ -226,7 +232,7 @@ function SceneEditor({
       reload(true)
       fail(error)
     },
-    paused: locked || saving || assigning || reserving || !!creating || !!picking || !!notice?.held,
+    paused: locked || saving || !!uncertain || assigning || reserving || !!creating || !!picking || !!notice?.held,
     receive(change) {
       const next: Content = {
         position: change.position,
@@ -360,7 +366,7 @@ function SceneEditor({
     edit({ ...scene, blocks: next }, b.id, typing ? "text/" + b.id : undefined)
   }
   function undo(redo = false) {
-    if (locked) return
+    if (locked || uncertain?.cut) return
     const next = travel(history, redo)
     if (history === next) return
     caret.current = { id: next.frame.active }
@@ -493,39 +499,85 @@ function SceneEditor({
     input.closest(".paragraph")?.scrollIntoView({ block: "nearest" })
   })
 
+  function accept(sent: SentScene, receipt: Receipt) {
+    setBase({ ...receipt, position: receipt.position ?? position })
+    acknowledge(receipt)
+    notify(undefined)
+    reload(false)
+    // A late receipt must not replace text entered since Ctrl+S. Deletion
+    // is a history boundary because a new ID cannot recreate lost metadata.
+    write((h) => {
+      const next =
+        h.frame.scene === sent.scene
+          ? receipt.scene
+          : compareDraft(sent.scene, h.frame.scene, receipt.scene)?.merged ?? h.frame.scene
+      if (sent.cut) return begin(next, h.frame.active)
+      return { ...h, group: undefined, frame: { ...h.frame, scene: next } }
+    })
+  }
+
+  async function resolveSave(sent: SentScene) {
+    // The original request may still be in transit. Only the server can
+    // distinguish a committed save from one it can still cancel.
+    try {
+      const result = await call<{ saved: true; receipt: Receipt } | { saved: false }>(
+        "checkScriptSceneSave",
+        { id, sceneId, revision, position, attempt: sent.attempt },
+      )
+      if (result.saved) {
+        accept(sent, result.receipt)
+        // A peer may have advanced the script after this particular receipt.
+        reload(true)
+      } else if (result.saved === false) {
+        missed(true)
+      } else throw new Error("Invalid scene save result")
+      unconfirmed(undefined)
+    } catch (error) {
+      unconfirmed(sent)
+      if ((error as Failure)?.code === "forbidden") fail(error)
+    }
+  }
+
   async function submit(allowCut = false) {
-    if (saving || !dirty || remote || !scene.title.trim()) return
+    if (saving || remote) return
+    if (uncertain) {
+      wait(true)
+      fail(undefined)
+      try {
+        await resolveSave(uncertain)
+      } finally {
+        wait(false)
+      }
+      return
+    }
+    if (!dirty || !scene.title.trim()) return
     if (notice?.held) return reviewUpdate()
     if (cut.length && !allowCut) {
       ask("cut")
       return
     }
     ask(undefined)
+    const sent = { scene, cut: !!cut.length, attempt: { editor, number: ++sequence.current } }
     pending.current = scene
     wait(true)
     fail(undefined)
+    missed(false)
     try {
       // Persist the current checkpoint before the database lock is taken.
       // A failed journal must never prevent an ordinary save.
       if (journal) await journal.commit()
-      const receipt = await call<Receipt>(
-        "saveScriptScene",
-        scenePayload(id, position, revision, base.scene, scene),
-      )
-      setBase({ ...receipt, position: receipt.position ?? position })
-      acknowledge(receipt)
-      notify(undefined)
-      reload(false)
-      // A late receipt must not replace text entered since Ctrl+S. Deletion
-      // is a history boundary because a new ID cannot recreate lost metadata.
-      write((h) => {
-        if (cut.length) return begin(receipt.scene, h.frame.active)
-        const next =
-          h.frame.scene === scene ? receipt.scene : compareDraft(scene, h.frame.scene, receipt.scene)?.merged
-        return { ...h, group: undefined, frame: { ...h.frame, scene: next ?? h.frame.scene } }
+      const receipt = await call<Receipt>("saveScriptScene", {
+        ...scenePayload(id, position, revision, base.scene, scene),
+        attempt: desktop ? undefined : sent.attempt,
       })
+      accept(sent, receipt)
     } catch (error) {
-      if ((error as Failure)?.code !== "conflict") {
+      const code = (error as Failure)?.code
+      if (!desktop && (error instanceof Error || !code || code === "storage")) {
+        await resolveSave(sent)
+        return
+      }
+      if (code !== "conflict") {
         fail(error)
         return
       }
@@ -643,6 +695,8 @@ function SceneEditor({
               <span className="sw-state" role="status">
                 {saving ? (
                   t("saving")
+                ) : uncertain ? (
+                  t("swUnverified")
                 ) : dirty ? (
                   t("unsaved")
                 ) : (
@@ -652,15 +706,15 @@ function SceneEditor({
                   </>
                 )}
               </span>
-              <Icon label={t("undo")} disabled={!history.past.length} run={() => undo()}>
+              <Icon label={t("undo")} disabled={!history.past.length || uncertain?.cut} run={() => undo()}>
                 <Undo2 />
               </Icon>
-              <Icon label={t("redo")} disabled={!history.next.length} run={() => undo(true)}>
+              <Icon label={t("redo")} disabled={!history.next.length || uncertain?.cut} run={() => undo(true)}>
                 <Redo2 />
               </Icon>
               <Button
                 size="sm"
-                isDisabled={saving || !dirty || !scene.title.trim()}
+                isDisabled={saving || !!uncertain || !dirty || !scene.title.trim()}
                 onPress={() => void submit()}
               >
                 {saving ? <Spinner size="sm" /> : <Save size={15} />}
@@ -720,7 +774,7 @@ function SceneEditor({
                       size="sm"
                       className="wt-launch"
                       aria-label={t("wtTitle")}
-                      isDisabled={saving}
+                      isDisabled={saving || !!uncertain}
                       onPress={() => {
                         shareLine({
                           id,
@@ -753,6 +807,19 @@ function SceneEditor({
                   <div role="alert" className="row sw-error">
                     {t("drUnavailable")}
                   </div>
+                )}
+                {(uncertain || (notSaved && dirty)) && (
+                  <Alert status="warning" role="alert" className="sw-save-notice">
+                    <Alert.Indicator aria-hidden="true" />
+                    <Alert.Content>
+                      <Alert.Description>{t(uncertain ? "swUnconfirmed" : "swNotSaved")}</Alert.Description>
+                    </Alert.Content>
+                    {uncertain && (
+                      <Button size="sm" variant="secondary" isDisabled={saving} onPress={() => void submit()}>
+                        {t("swCheckSave")}
+                      </Button>
+                    )}
+                  </Alert>
                 )}
                 {!!(issue || castError) && (
                   <div role="alert" className="row sw-error">
@@ -876,7 +943,7 @@ function SceneEditor({
                       id={id}
                       sceneId={scene.id}
                       revision={base.revision}
-                      paused={saving || assigning || !!remote}
+                      paused={saving || !!uncertain || assigning || !!remote}
                       final={scene.status === "final"}
                       edit={() => assign(true)}
                     />
@@ -992,7 +1059,7 @@ function SceneEditor({
             <SpeakerPicker
               pending
               create={
-                saving
+                saving || uncertain
                   ? undefined
                   : (name) => {
                       create({ name, line: blocks[picking.index].id })
@@ -1044,7 +1111,7 @@ function SceneEditor({
                         ))}
                       </>
                     ) : (
-                      scene.title
+                      uncertain ? t("swUnconfirmed") : scene.title
                     )}
                   </Modal.Body>
                   <Modal.Footer className="flex-wrap">

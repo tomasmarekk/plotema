@@ -190,6 +190,192 @@ test("typing through a delayed save and cancelling a removal both preserve the d
   await expect(dialog.getByLabel("Action 1", { exact: true })).toHaveValue("Not yet.")
 })
 
+test("undo after a committed save with a lost response stays unsaved until the original is restored", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  const initial = await line.inputValue()
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => (release = resolve))
+  let committed!: () => void
+  const saved = new Promise<void>((resolve) => (committed = resolve))
+  let writes = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "saveScriptScene" || ++writes > 1) return route.continue()
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    committed()
+    await waiting
+    await route.abort("failed")
+  })
+  await line.fill("A call from the shore.")
+  await line.press("Control+s")
+  await saved
+  await line.press("Control+z")
+  await expect(line).toHaveValue(initial)
+  release()
+  await expect(dialog.locator(".sw-state")).not.toContainText("Saving")
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("A call from the shore.")
+  await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+  await expect(button(dialog, "Save")).toBeEnabled()
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  expect((await read(page, 3)).scene.blocks[1].text).toBe(initial)
+  expect(writes).toBe(2)
+})
+
+test("check an interrupted scene save without resending newer words or replacing a peer edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  let writes = 0
+  let checks = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptScene" && ++writes === 1) {
+      expect((await route.fetch()).ok()).toBe(true)
+      return route.abort()
+    }
+    if (action === "checkScriptSceneSave") {
+      expect(payload).not.toHaveProperty("blocks")
+      if (++checks === 1) return route.abort()
+    }
+    return route.continue()
+  })
+  await line.fill("First light.")
+  await line.press("Control+s")
+  await expect(dialog.locator(".sw-state")).toHaveText("Unconfirmed")
+  await expect(button(dialog, "Save")).toBeDisabled()
+  await line.fill("New wording while offline.")
+  await page.keyboard.press("Escape")
+  await button(page, "Keep editing").click()
+  await api(page, "saveParagraph", {
+    ...location,
+    revision: 2,
+    lineId: "radio",
+    text: "From the other writer.",
+  })
+  await button(dialog, "Check save").click()
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+  await expect(line).toHaveValue("New wording while offline.")
+  expect(writes).toBe(1)
+  expect(checks).toBe(2)
+  await button(dialog, "Save").click()
+  const merge = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(merge).toBeVisible()
+  await expect(merge).toContainText("From the other writer.")
+  await expect(merge).toContainText("New wording while offline.")
+  expect((await read(page, 3)).scene.blocks[1].text).toBe("From the other writer.")
+})
+
+test("re-authentication keeps the pending scene save and checks it without a second write", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  let writes = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "saveScriptScene") return route.continue()
+    writes++
+    expect((await route.fetch()).ok()).toBe(true)
+    await page.context().clearCookies()
+    return route.abort()
+  })
+  await line.fill("More lights on the quay.")
+  await line.press("Control+s")
+  await expect(page.getByRole("dialog", { name: "Plotema" })).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await signIn(page, "admin", true)
+  await expect(line).toHaveValue("More lights on the quay.")
+  await expect(dialog.locator(".sw-state")).toHaveText("Unconfirmed")
+  await button(dialog, "Check save").click()
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("More lights on the quay.")
+  expect(writes).toBe(1)
+})
+
+test("checking an undelivered scene blocks its late arrival and lets the author retry explicitly", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  const line = dialog.getByLabel("Dialogue 2", { exact: true })
+  let delayed: unknown
+  await page.route("**/api/call", async (route) => {
+    const request = route.request().postDataJSON()
+    if (request.action !== "saveScriptScene" || delayed) return route.continue()
+    delayed = request
+    return route.abort()
+  })
+  await line.fill("Never received.")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByRole("alert")).toContainText("This save didn’t reach the project")
+  const origin = new URL(page.url()).origin
+  const late = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: delayed,
+  })
+  expect(late.status()).toBe(409)
+  expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+  await line.fill("The latest choice.")
+  await line.press("Control+s")
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("The latest choice.")
+})
+
+test("an unconfirmed paragraph removal keeps later typing and blocks undo of deleted metadata", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const dialog = writer(page)
+  let blocked = true
+  await page.route("**/api/call", async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (blocked && action === "saveScriptScene") {
+      expect((await route.fetch()).ok()).toBe(true)
+      return route.abort()
+    }
+    if (blocked && action === "checkScriptSceneSave") return route.abort()
+    return route.continue()
+  })
+  await dialog.getByLabel("Dialogue 2", { exact: true }).focus()
+  await button(dialog, "Delete").click()
+  await button(dialog, "Save").click()
+  await button(page, "Save changes").click()
+  await expect(dialog.locator(".sw-state")).toHaveText("Unconfirmed")
+  await expect(button(dialog, "Undo")).toBeDisabled()
+  const line = dialog.getByLabel("Action 1", { exact: true })
+  await line.fill("Down at the quay.")
+  blocked = false
+  await line.press("Control+s")
+  await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+  await expect(line).toHaveValue("Down at the quay.")
+  await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+  await button(dialog, "Save").click()
+  await expect(dialog.getByText("Revision 3", { exact: true })).toBeVisible()
+  const { scene } = await read(page, 3)
+  expect(scene.blocks.map((b: { id: string }) => b.id)).toEqual(["start", "end"])
+  expect(scene.blocks[0].text).toBe("Down at the quay.")
+})
+
 function editDeck(page: Page, revision: number, title: string) {
   return api(page, "saveScriptScene", {
     id: "salt",
@@ -262,22 +448,62 @@ test("a quick correction keeps its focus and updates the directory after an inde
   await expect(chapter).toContainText("The bell rings.")
 })
 
+async function setEditorAccess(page: Page, allow: boolean) {
+  const { version } = await api(page, "projectAccess", { id: "salt" })
+  await api(page, "updateProjectAccess", {
+    id: "salt",
+    owner: users.admin.username,
+    version,
+    members: allow ? [{ username: users.editor.username, access: "editor" }] : [],
+  })
+}
+
+test("a lost scene reply requires current access to check after rejoining", async ({
+  page,
+  signIn,
+  browser,
+}) => {
+  await signIn(page, "admin")
+  await setEditorAccess(page, true)
+  const editor = await browser.newPage()
+  try {
+    await signIn(editor, "editor")
+    await open(editor)
+    const dialog = writer(editor)
+    const line = dialog.getByLabel("Dialogue 2", { exact: true })
+    let writes = 0
+    await editor.route("**/api/call", async (route) => {
+      if (route.request().postDataJSON().action !== "saveScriptScene") return route.continue()
+      writes++
+      expect((await route.fetch()).ok()).toBe(true)
+      await setEditorAccess(page, false)
+      return route.abort()
+    })
+    await line.fill("An incoming boat.")
+    await line.press("Control+s")
+    await expect(dialog.locator(".sw-state")).toHaveText("Unconfirmed")
+    await expect(dialog.getByText(/You no longer have permission/)).toBeVisible()
+    await line.fill("An incoming boat in the fog.")
+    await setEditorAccess(page, true)
+    await button(dialog, "Check save").click()
+    await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+    await expect(dialog.getByRole("alert")).toHaveCount(0)
+    await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+    await expect(line).toHaveValue("An incoming boat in the fog.")
+    expect((await read(page, 2)).scene.blocks[1].text).toBe("An incoming boat.")
+    expect(writes).toBe(1)
+  } finally {
+    await editor.close()
+  }
+})
+
 test("two signed-in writers keep their drafts through revocation and rejoin", async ({
   page,
   browser,
   signIn,
 }) => {
   await signIn(page, "admin")
-  async function grant(allow: boolean) {
-    const { version } = await api(page, "projectAccess", { id: "salt" })
-    await api(page, "updateProjectAccess", {
-      id: "salt",
-      owner: users.admin.username,
-      version,
-      members: allow ? [{ username: users.editor.username, access: "editor" }] : [],
-    })
-  }
-  await grant(true)
+  await setEditorAccess(page, true)
   const editor = await browser.newPage()
   try {
     await signIn(editor, "editor")
@@ -300,14 +526,14 @@ test("two signed-in writers keep their drafts through revocation and rejoin", as
     await expect(first.getByText("Other scenes updated")).toBeVisible()
 
     await action.fill("A bell sounds twice.")
-    await grant(false)
+    await setEditorAccess(page, false)
     await button(second, "Save").click()
     await expect(second.getByRole("alert")).toContainText("You no longer have permission")
     await expect(action).toHaveValue("A bell sounds twice.")
     const deck = { id: "salt", sceneId: "deck", position: 1 }
     const denied = await api(page, "scriptScene", { ...deck, revision: 3 })
     expect(denied.scene.blocks[0].text).toBe("A bell sounds.")
-    await grant(true)
+    await setEditorAccess(page, true)
     await button(second, "Save").click()
     await expect(second.getByText("Revision 4", { exact: true })).toBeVisible()
     await expect(second.getByText("Other scenes updated")).toBeVisible()

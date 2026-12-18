@@ -408,36 +408,113 @@ fn result(scene: &Scene, project: &Project) -> Value {
 }
 
 impl Store {
-    // Leave the signed-off anchor in history untouched. Only the navigation
-    // coordinates in the current overview follow the live scene order.
-    pub(crate) fn locate_threads(&self, id: &str, revision: i64, rows: &mut [Value]) -> Result<()> {
-        if !rows.iter().any(|row| row["position"].is_number()) {
-            return Ok(());
-        }
+    // Resolve only navigation coordinates. A thread keeps the original quote,
+    // revision, and scene ID even after the writer moves or deletes its source.
+    pub(crate) fn review_routes(
+        &self,
+        id: &str,
+        revision: i64,
+    ) -> Result<Option<HashMap<i64, crate::reviews::ReviewRoute>>> {
         let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
-        let directory = Directory::open(&self.0, id, revision, &blob)?;
-        let mut targets: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, row) in rows.iter().enumerate() {
-            if row["position"].is_number() {
-                targets
-                    .entry(row["sceneId"].as_str().ok_or(Corrupt)?.into())
-                    .or_default()
-                    .push(i);
-            }
+        if !paged::is_paged(&blob) {
+            return Ok(None);
         }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let mut stmt = self.0.prepare(
+            "SELECT thread_id, json_extract(header,'$.anchor.sceneId'),
+                    CASE WHEN json_extract(header,'$.anchor.kind') != 'scene'
+                    THEN json_extract(header,'$.anchor.targetId') END
+             FROM review_threads WHERE project_id=?1",
+        )?;
+        let mut rows = stmt.query([id])?;
+        let mut anchors = Vec::new();
+        let mut scenes = HashSet::new();
+        let mut lines = HashSet::new();
+        while let Some(row) = rows.next()? {
+            let scene: String = row.get(1)?;
+            let line: Option<String> = row.get(2)?;
+            scenes.insert(scene.clone());
+            if let Some(key) = &line {
+                lines.insert(key.clone());
+            }
+            anchors.push((row.get::<_, i64>(0)?, scene, line));
+        }
+        let positions: HashMap<_, _> = if lines.is_empty() {
+            HashMap::new()
+        } else {
+            self.with_line_positions(&directory, id, revision, &blob, |find| {
+                lines
+                    .iter()
+                    .filter_map(|line| find(line).map(|pos| (line.as_str(), pos)))
+                    .collect()
+            })?
+        };
+        let mut needed: HashSet<_> = positions.values().copied().collect();
+        let mut current = HashMap::new();
+        let mut original = HashMap::new();
         for page in 0..directory.count().div_ceil(PAGE) {
-            for (i, entry) in directory.page(&self.0, id, page)?.iter().enumerate() {
-                if let Some(indices) = targets.remove(&entry.id) {
-                    for index in indices {
-                        rows[index]["position"] = json!(page * PAGE + i);
-                    }
+            if needed.is_empty() && scenes.is_empty() {
+                break;
+            }
+            for (i, entry) in directory.page(&self.0, id, page)?.into_iter().enumerate() {
+                let position = page * PAGE + i;
+                if scenes.remove(&entry.id) {
+                    original.insert(entry.id.clone(), position);
+                }
+                if needed.remove(&position) || original.contains_key(&entry.id) {
+                    current.insert(position, (entry.id, entry.title));
                 }
             }
-            if targets.is_empty() {
-                return Ok(());
-            }
         }
-        Err(Corrupt)
+        let mut routes = HashMap::new();
+        for (thread, scene_id, line) in anchors {
+            let target = match line {
+                Some(key) => positions.get(key.as_str()),
+                None => original.get(&scene_id),
+            };
+            let position = target.or_else(|| original.get(&scene_id)).copied();
+            let (scene_id, title) = if let Some(index) = position {
+                let (scene, title) = current.get(&index).ok_or(Corrupt)?;
+                (scene.clone(), Some(title.chars().take(180).collect()))
+            } else {
+                (scene_id, None)
+            };
+            routes.insert(
+                thread,
+                crate::reviews::ReviewRoute {
+                    scene_id,
+                    title,
+                    position,
+                    removed: target.is_none(),
+                },
+            );
+        }
+        Ok(Some(routes))
+    }
+
+    // Load only scenes that have review anchors, once each. Keep no script
+    // text in the directory cache and authenticate the manifest once.
+    pub(crate) fn visit_review_scenes(
+        &self,
+        id: &str,
+        revision: i64,
+        positions: impl Iterator<Item = usize>,
+        mut visit: impl FnMut(usize, &Scene, &Project) -> Result<()>,
+    ) -> Result<()> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        let directory = self.read_directory(id, revision, &blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        if !manifest.paged {
+            return Err(Corrupt);
+        }
+        let project = self.read_header(id, revision, &directory)?;
+        for position in positions {
+            let scene = self.read_member_at(id, manifest, position, 0)?;
+            visit(position, &scene, &project)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {

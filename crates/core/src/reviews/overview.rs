@@ -20,10 +20,27 @@ enum Filter {
 }
 
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Scope {
+    #[default]
+    All,
+    Priority,
+    Unassigned,
+    Assigned(Vec<String>),
+    Scene(String),
+    Removed,
+    Moved,
+    Edited,
+    Suggestions,
+    Imported,
+}
+
+#[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Query {
     offset: usize,
     status: Filter,
+    scope: Scope,
     query: String,
 }
 
@@ -34,6 +51,13 @@ struct Message {
     author_id: Option<String>,
     body: String,
     action: String,
+    word_author: Option<String>,
+    previous_anchor: Option<Previous>,
+}
+
+#[derive(Deserialize)]
+struct Previous {
+    text: String,
 }
 
 fn folded(text: &str) -> String {
@@ -66,14 +90,28 @@ fn event_matches(db: &Connection, id: &str, query: &str) -> Result<HashMap<i64, 
         let post: Message =
             serde_json::from_str(row.get_ref(2)?.as_str().map_err(|_| CorruptReview)?)
                 .map_err(|_| CorruptReview)?;
-        if matches!(post.action.as_str(), "create" | "reply")
-            && (folded(&post.author).contains(query)
-                || folded(&post.body).contains(query)
-                || post
-                    .author_id
-                    .is_some_and(|name| folded(&format!("@{name}")).contains(query)))
+        if folded(&post.author).contains(query)
+            || folded(&post.body).contains(query)
+            || post
+                .word_author
+                .is_some_and(|name| folded(&name).contains(query))
+            || post
+                .previous_anchor
+                .is_some_and(|a| folded(&a.text).contains(query))
+            || post
+                .author_id
+                .is_some_and(|name| folded(&format!("@{name}")).contains(query))
         {
-            hits.insert(thread, row.get(1)?);
+            // Activity entries have no message body. Preview the opening
+            // post for those matches, without exposing the old quote.
+            hits.insert(
+                thread,
+                if matches!(post.action.as_str(), "create" | "reply") {
+                    row.get(1)?
+                } else {
+                    0
+                },
+            );
         }
     }
     Ok(hits)
@@ -81,13 +119,37 @@ fn event_matches(db: &Connection, id: &str, query: &str) -> Result<HashMap<i64, 
 
 impl Query {
     pub(super) fn validate(&self) -> Result<()> {
+        match &self.scope {
+            Scope::Scene(id) => super::valid_id(id)?,
+            Scope::Assigned(names)
+                if names.is_empty()
+                    || names.len() > 3
+                    || names
+                        .iter()
+                        .any(|name| name.trim().is_empty() || name.len() > 1024) =>
+            {
+                return Err(Invalid("Invalid comment assignment"));
+            }
+            _ => {}
+        }
         if self.offset > super::MAX_THREADS as usize || self.query.chars().count() > 160 {
             return Err(Invalid("Invalid comment search"));
         }
         Ok(())
     }
 
-    pub(super) fn page(self, db: &Connection, id: &str) -> Result<Value> {
+    pub(super) fn page(
+        self,
+        store: &super::Store,
+        id: &str,
+        revision: i64,
+        routes: Option<&HashMap<i64, super::ReviewRoute>>,
+    ) -> Result<Value> {
+        let db = &store.0;
+        let edited = match (&self.scope, routes) {
+            (Scope::Edited, Some(routes)) => super::edited::threads(store, id, revision, routes)?,
+            _ => Default::default(),
+        };
         let query = folded(self.query.trim());
         let posts = event_matches(db, id, &query)?;
         let mut stmt = db.prepare(
@@ -96,6 +158,10 @@ impl Query {
         let mut message = db.prepare(
             "SELECT event FROM review_events WHERE project_id=?1 AND thread_id=?2
                AND (?3 IS NULL OR version=?3) ORDER BY version LIMIT 1",
+        )?;
+        let mut imported = db.prepare(
+            "SELECT json_extract(event,'$.wordAuthor') IS NOT NULL FROM review_events
+             WHERE project_id=?1 AND thread_id=?2 ORDER BY version LIMIT 1",
         )?;
         let mut matches = 0;
         let mut page = Vec::with_capacity(PAGE);
@@ -116,9 +182,42 @@ impl Query {
                 continue;
             }
             let anchor = &thread.anchor;
+            let route = routes.and_then(|m| m.get(&thread.id));
+            let title = route
+                .and_then(|r| r.title.as_deref())
+                .unwrap_or(&anchor.scene_title);
+            let scene = route.map_or(&anchor.input.scene_id, |r| &r.scene_id);
+            let position = route.map_or(anchor.input.position, |r| r.position);
+            let in_scope = match &self.scope {
+                Scope::All => true,
+                Scope::Scene(key) => key == scene,
+                Scope::Priority => matches!(thread.priority, Priority::High),
+                Scope::Unassigned => thread.assignee.is_empty(),
+                Scope::Assigned(names) => names
+                    .iter()
+                    .any(|name| folded(name.trim()) == folded(thread.assignee.trim())),
+                Scope::Edited => edited.contains(&thread.id),
+                Scope::Removed => route.is_some_and(|r| r.removed),
+                Scope::Moved => {
+                    route.is_some_and(|r| !r.removed && scene != &anchor.input.scene_id)
+                }
+                Scope::Suggestions => thread.suggestion.is_some(),
+                Scope::Imported => {
+                    imported.query_row(params![id, thread.id], |r| r.get::<_, bool>(0))?
+                }
+            };
+            if !in_scope {
+                continue;
+            }
             let hit = posts.get(&thread.id);
             if !query.is_empty()
                 && hit.is_none()
+                && !format!("#{}", thread.id).contains(&query)
+                && !folded(title).contains(&query)
+                && !thread
+                    .suggestion
+                    .as_ref()
+                    .is_some_and(|s| folded(&s.text).contains(&query))
                 && ![
                     &anchor.scene_title,
                     &anchor.text,
@@ -134,10 +233,13 @@ impl Query {
             if matches <= self.offset || page.len() >= PAGE {
                 continue;
             }
-            let event: String = message.query_row(params![id, thread.id, hit], |r| r.get(0))?;
+            let event: String = message
+                .query_row(params![id, thread.id, hit.filter(|v| **v > 0)], |r| {
+                    r.get(0)
+                })?;
             let post: Message = serde_json::from_str(&event).map_err(|_| CorruptReview)?;
-            page.push(json!({"threadId":thread.id,"sceneId":anchor.input.scene_id,
-                "position":anchor.input.position,"sceneTitle":snippet(&anchor.scene_title),
+            page.push(json!({"threadId":thread.id,"sceneId":scene,
+                "position":position,"sceneTitle":snippet(title),"removed":route.is_some_and(|r| r.removed),
                 "author":post.author,"body":snippet(&post.body),"assignee":thread.assignee,
                 "priority":thread.priority,"resolved":thread.resolved}));
         }

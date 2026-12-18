@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Suggestion {
-    text: String,
+    pub(super) text: String,
     #[serde(flatten)]
     pub(super) status: Status,
 }
@@ -42,6 +42,48 @@ impl Suggestion {
             status: Status::Pending,
         })
     }
+}
+
+fn combine(changes: &mut [(&Anchor, Wording, &str)]) -> Result<String> {
+    changes.sort_by_key(|(_, w, _)| w.start);
+    let anchor = changes.first().ok_or(CorruptReview)?.0;
+    if changes.iter().any(|(a, _, _)| a.text != anchor.text) {
+        return Err(ReviewConflict);
+    }
+    if changes.len() > 1
+        && (changes.iter().any(|(a, _, _)| a.input.start.is_none())
+            || changes.windows(2).any(|p| p[0].1.end > p[1].1.start))
+    {
+        return Err(ReviewConflict);
+    }
+    let mut result = anchor.text.clone();
+    for (_, w, text) in changes.iter().rev() {
+        result.replace_range(w.bytes.clone(), text);
+    }
+    if result == anchor.text || result.trim().is_empty() || result.len() > MAX_TEXT {
+        return Err(Invalid("Invalid combined wording"));
+    }
+    Ok(result)
+}
+
+// Replay a sealed decision for the Edited filter using the same UTF-16
+// ranges, overlap checks and replacement order as the original acceptance.
+pub(super) fn accepted_text(batch: &[&Thread]) -> Result<String> {
+    let mut changes = Vec::with_capacity(batch.len());
+    for thread in batch {
+        let text = thread
+            .suggestion
+            .as_ref()
+            .ok_or(CorruptReview)?
+            .text
+            .as_str();
+        changes.push((
+            &thread.anchor,
+            wording(&thread.anchor, text).map_err(|_| CorruptReview)?,
+            text,
+        ));
+    }
+    combine(&mut changes).map_err(|_| CorruptReview)
 }
 
 fn wording(anchor: &Anchor, text: &str) -> Result<Wording> {
@@ -211,21 +253,8 @@ impl Store {
 
         let mut lines = Vec::new();
         for ((si, passage), mut changes) in groups {
-            changes.sort_by_key(|(_, w, _)| w.start);
+            let result = combine(&mut changes)?;
             let anchor = changes[0].0;
-            if changes.len() > 1
-                && (changes.iter().any(|(a, _, _)| a.input.start.is_none())
-                    || changes.windows(2).any(|p| p[0].1.end > p[1].1.start))
-            {
-                return Err(ReviewConflict);
-            }
-            let mut result = anchor.text.clone();
-            for (_, w, text) in changes.iter().rev() {
-                result.replace_range(w.bytes.clone(), text);
-            }
-            if result == anchor.text || result.trim().is_empty() || result.len() > MAX_TEXT {
-                return Err(Invalid("Invalid combined wording"));
-            }
             let scene = &mut project.scenes[si];
             lines.push(json!({"kind":anchor.input.kind,"targetId":anchor.input.target_id,"sceneId":scene.id,"text":result}));
             match passage {

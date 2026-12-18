@@ -1,4 +1,5 @@
 //! Editorial threads live in the workspace, outside authors' revision history.
+mod edited;
 mod overview;
 mod suggestion;
 
@@ -67,7 +68,16 @@ pub(super) struct List {
     #[serde(rename = "sceneId")]
     scene_id: Option<String>,
     overview: Option<overview::Query>,
+    #[serde(rename = "includeThread")]
+    include_thread: Option<i64>,
     since: Option<i64>,
+}
+
+pub(crate) struct ReviewRoute {
+    pub scene_id: String,
+    pub title: Option<String>,
+    pub position: Option<usize>,
+    pub removed: bool,
 }
 
 struct State {
@@ -430,10 +440,22 @@ fn load_thread(
     Ok((thread, data.len() as i64))
 }
 
-fn list_threads(db: &Connection, id: &str, scene: Option<&str>) -> Result<Value> {
+fn list_threads(
+    db: &Connection,
+    id: &str,
+    scene: Option<&str>,
+    selected: Option<&str>,
+) -> Result<Value> {
     // Two indexed scans, irrespective of how many replies each thread has.
     // The global event sequence breaks ties between same-millisecond changes.
-    let (headers, events) = if scene.is_some() {
+    let (headers, events) = if selected.is_some() {
+        (
+            "SELECT thread_id, header FROM review_threads WHERE project_id = ?1
+             AND thread_id IN (SELECT value FROM json_each(?2)) ORDER BY updated DESC",
+            "SELECT thread_id, event FROM review_events WHERE project_id = ?1
+             AND thread_id IN (SELECT value FROM json_each(?2)) ORDER BY thread_id, version",
+        )
+    } else if scene.is_some() {
         (
             "SELECT thread_id, header FROM review_threads WHERE project_id = ?1
           AND json_extract(header, '$.anchor.sceneId') = ?2 ORDER BY updated DESC",
@@ -447,7 +469,7 @@ fn list_threads(db: &Connection, id: &str, scene: Option<&str>) -> Result<Value>
             "SELECT thread_id, event FROM review_events WHERE project_id = ?1 ORDER BY version",
         )
     };
-    let args = || rusqlite::params_from_iter(std::iter::once(id).chain(scene));
+    let args = || rusqlite::params_from_iter(std::iter::once(id).chain(selected.or(scene)));
     let mut headers = db.prepare(headers)?;
     let mut rows = headers.query(args())?;
     let mut threads: Vec<Value> = Vec::new();
@@ -488,23 +510,45 @@ impl Store {
                 return Err(Invalid("Use one comment scope"));
             }
         }
+        if request
+            .include_thread
+            .is_some_and(|n| n <= 0 || request.scene_id.is_none())
+        {
+            return Err(Invalid("A thread requires a scene"));
+        }
         if let Some(query) = &request.overview {
             query.validate()?;
         }
         let state = state(&self.0, &request.id)?;
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
-            if let Some(query) = request.overview {
-                let mut page = query.page(&self.0, &request.id)?;
-                self.locate_threads(
-                    &request.id,
-                    state.revision,
-                    page["rows"].as_array_mut().ok_or(CorruptReview)?,
-                )?;
-                response["overview"] = page;
+            let routes = if state.threads > 0
+                && (request.overview.is_some() || request.scene_id.is_some())
+            {
+                self.review_routes(&request.id, state.revision)?
             } else {
+                None
+            };
+            if let Some(query) = request.overview {
+                response["overview"] =
+                    query.page(self, &request.id, state.revision, routes.as_ref())?;
+            } else {
+                let scene = request.scene_id.as_deref();
+                let selected = scene.zip(routes.as_ref()).map(|(scene, routes)| {
+                    // A deleted scene has no reader of its own. Its discussion
+                    // can still be opened explicitly alongside another scene.
+                    let threads: Vec<_> = routes
+                        .iter()
+                        .filter_map(|(&id, route)| {
+                            (route.scene_id == scene
+                                || (route.position.is_none() && Some(id) == request.include_thread))
+                                .then_some(id)
+                        })
+                        .collect();
+                    json!(threads).to_string()
+                });
                 response["threads"] =
-                    list_threads(&self.0, &request.id, request.scene_id.as_deref())?;
+                    list_threads(&self.0, &request.id, scene, selected.as_deref())?;
             }
         }
         Ok(response)

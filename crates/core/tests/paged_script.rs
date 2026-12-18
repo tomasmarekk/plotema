@@ -1234,6 +1234,18 @@ fn review_overview_pages_searches_replies_and_does_not_download_threads() {
         assert!(result.get("threads").is_none());
         result["overview"].clone()
     };
+    assert_eq!(
+        search(json!({"scope":{"assigned":["mORgan"]}}))["matches"],
+        3
+    );
+    assert_eq!(search(json!({"scope":"unassigned"}))["matches"], 38);
+    assert_eq!(
+        search(json!({"scope":"priority","status":"resolved"}))["matches"],
+        1
+    );
+    assert_eq!(search(json!({"scope":{"scene":"inn"}}))["matches"], 0);
+    assert_eq!(search(json!({"scope":"imported"}))["matches"], 0);
+    assert_eq!(search(json!({"scope":"suggestions"}))["matches"], 0);
     let open = search(json!({}));
     assert_eq!(open["matches"], 41);
     assert_eq!(open["rows"].as_array().unwrap().len(), 40);
@@ -1275,6 +1287,8 @@ fn review_overview_pages_searches_replies_and_does_not_download_threads() {
         json!({"id":"harbor","overview":{"offset":100001}}),
         json!({"id":"harbor","overview":{"query":"x".repeat(161)},"since":44}),
         json!({"id":"harbor","overview":{"status":"unknown"}}),
+        json!({"id":"harbor","overview":{"scope":{"assigned":[""]}}}),
+        json!({"id":"harbor","overview":{"scope":{"assigned":["A","B","C","D"]}}}),
     ] {
         assert!(store.call("reviewList", request).is_err());
     }
@@ -4168,6 +4182,91 @@ fn regular_story() -> Value {
     let mut project = rows[0]["project"].clone();
     project["scenes"] = json!(rows[1..]);
     project
+}
+
+#[test]
+fn paged_threads_follow_live_lines_without_rewriting_original_anchors() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = store
+        .call("save", json!({"project":regular_story()}))
+        .unwrap();
+    for (kind, target) in [("block", "one"), ("choice", "c"), ("scene", "pier")] {
+        let mut note = comment();
+        note["anchor"] = json!({"revision":1,"sceneId":"pier","kind":kind,"targetId":target});
+        store.call("reviewCreate", note).unwrap();
+    }
+    let before = store.call("reviewList", json!({"id":"harbor"})).unwrap();
+    let source = project["scenes"].as_array_mut().unwrap().remove(0);
+    project["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(source["blocks"][0].clone());
+    project["scenes"][0]["choices"] = source["choices"].clone();
+    store.call("expandScript", json!({"id":"harbor","revision":1,"project":project,"requestId":uuid::Uuid::new_v4().to_string()})).unwrap();
+    let page = store
+        .call("reviewList", json!({"id":"harbor","overview":{}}))
+        .unwrap();
+    let rows = page["overview"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["removed"], true);
+    assert!(rows[0]["position"].is_null());
+    for row in &rows[1..] {
+        assert_eq!(row["sceneId"], "inn");
+        assert_eq!(row["sceneTitle"], "The inn");
+        assert_eq!(row["position"], 0);
+        assert_eq!(row["removed"], false);
+    }
+    for (scope, count) in [("removed", 1), ("moved", 2)] {
+        let result = store
+            .call(
+                "reviewList",
+                json!({"id":"harbor","overview":{"scope":scope}}),
+            )
+            .unwrap();
+        assert_eq!(result["overview"]["matches"], count);
+    }
+    let lookup = store
+        .call(
+            "reviewList",
+            json!({"id":"harbor","overview":{"query":"#2"}}),
+        )
+        .unwrap();
+    assert_eq!(lookup["overview"]["matches"], 1);
+    let at_inn = store
+        .call("reviewList", json!({"id":"harbor","sceneId":"inn"}))
+        .unwrap();
+    assert_eq!(at_inn["threads"].as_array().unwrap().len(), 2);
+    assert_eq!(at_inn["threads"][0]["anchor"]["sceneId"], "pier");
+    let orphan = store
+        .call(
+            "reviewList",
+            json!({"id":"harbor","sceneId":"inn","includeThread":3}),
+        )
+        .unwrap();
+    assert_eq!(orphan["threads"], before["threads"]);
+    let old = store
+        .call(
+            "reviewList",
+            json!({"id":"harbor","sceneId":"pier","includeThread":1}),
+        )
+        .unwrap();
+    assert_eq!(old["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(old["threads"][0]["id"], 3);
+    assert!(
+        store
+            .call("reviewList", json!({"id":"harbor","includeThread":3}))
+            .is_err()
+    );
+    store
+        .call(
+            "compactScript",
+            json!({"id":"harbor","revision":2,"requestId":uuid::Uuid::new_v4().to_string()}),
+        )
+        .unwrap();
+    assert_eq!(
+        store.call("reviewList", json!({"id":"harbor"})).unwrap()["threads"],
+        before["threads"]
+    );
 }
 
 #[test]

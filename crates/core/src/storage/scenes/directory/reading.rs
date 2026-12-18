@@ -92,15 +92,27 @@ impl Store {
         blob: &[u8],
         line: &str,
     ) -> Result<Option<usize>> {
-        if let Some(position) = self.verified_line_position(id, revision, blob, line)? {
-            return Ok(Some(position));
+        self.with_line_positions(directory, id, revision, blob, |position| position(line))
+    }
+
+    // Hash and authenticate the manifest once for the whole set of anchors.
+    pub(super) fn with_line_positions<T>(
+        &self,
+        directory: &Arc<Directory>,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+        read: impl Fn(&dyn Fn(&str) -> Option<usize>) -> T,
+    ) -> Result<T> {
+        if let Some(value) = self.with_verified_positions(id, revision, blob, &read)? {
+            return Ok(value);
         }
         let mut cache = self.1.directory.borrow_mut();
         let entry = cache
             .as_mut()
             .filter(|c| Arc::ptr_eq(&c.directory, directory));
         if let Some(index) = entry.as_ref().and_then(|c| c.lines.as_ref()) {
-            return Ok(index.get(line).copied());
+            return Ok(read(&|line| index.get(line).copied()));
         }
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
@@ -132,7 +144,7 @@ impl Store {
         if position != directory.count() {
             return Err(Corrupt);
         }
-        let found = index.get(line).copied();
+        let found = read(&|line| index.get(line).copied());
         if let Some(entry) = entry {
             entry.lines = Some(index);
         }

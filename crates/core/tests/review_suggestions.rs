@@ -689,6 +689,37 @@ fn segment(start: usize, end: usize) -> Value {
 }
 
 #[test]
+fn paged_edited_filter_compares_against_accepted_batches_including_utf16_ranges() {
+    let mut store = setup();
+    store
+        .call("reviewCreate", suggest(segment(2, 4), "blue"))
+        .unwrap();
+    store
+        .call("reviewCreate", suggest(segment(5, 11), "evening"))
+        .unwrap();
+    store
+        .call("reviewCreate", suggest(anchor("choice", "go"), "Stay here"))
+        .unwrap();
+    store
+        .call("reviewUpdate", decide_batch(batch(1, &[1, 2, 3])))
+        .unwrap();
+    store
+        .call("expandScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    let edited = || json!({"id":"p","overview":{"status":"all","scope":"edited"}});
+    assert_eq!(
+        store.call("reviewList", edited()).unwrap()["overview"]["matches"],
+        0
+    );
+    store.call("saveParagraph",json!({"id":"p","sceneId":"dock","position":0,"lineId":"line","revision":3,"text":"Clouds."})).unwrap();
+    let page = store.call("reviewList", edited()).unwrap();
+    assert_eq!(page["overview"]["matches"], 2);
+    for row in page["overview"]["rows"].as_array().unwrap() {
+        assert_ne!(row["threadId"], 3);
+    }
+}
+
+#[test]
 fn preview_and_accept_disjoint_edits_on_a_moved_line_in_one_revision() {
     let mut store = setup();
     store

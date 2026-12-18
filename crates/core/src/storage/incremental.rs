@@ -590,6 +590,18 @@ impl Store {
         blob: &[u8],
         line: &str,
     ) -> Result<Option<usize>> {
+        Ok(self
+            .with_verified_positions(id, revision, blob, |position| position(line))?
+            .flatten())
+    }
+
+    pub(super) fn with_verified_positions<T>(
+        &self,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+        read: impl FnOnce(&dyn Fn(&str) -> Option<usize>) -> T,
+    ) -> Result<Option<T>> {
         let Ok(cache) = self.1.edits.try_borrow() else {
             return Ok(None);
         };
@@ -603,10 +615,11 @@ impl Store {
         {
             return Ok(None);
         }
-        Ok(base
-            .lines
-            .get(line)
-            .and_then(|scene| base.positions.get(scene.as_ref()).copied()))
+        Ok(Some(read(&|line| {
+            base.lines
+                .get(line)
+                .and_then(|scene| base.positions.get(scene.as_ref()).copied())
+        })))
     }
 
     pub(super) fn verified_paged(

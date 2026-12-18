@@ -136,7 +136,7 @@ impl Readers {
     fn for_action(&self, action: &str) -> Option<&Mutex<Store>> {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
-            | "scriptCharacters" => self.script.as_ref(),
+            | "scriptCharacters" | "reviewList" => self.script.as_ref(),
             "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
                 self.media.as_ref()
             }
@@ -618,9 +618,13 @@ mod capacity {
             assert!(readers.for_action(action).unwrap().try_lock().is_err());
         }
         assert!(readers.for_action("scriptPage").unwrap().try_lock().is_ok());
+        assert!(readers.for_action("reviewList").unwrap().try_lock().is_ok());
         for action in [
             "recordingQueue",
             "recordingIssue",
+            "reviewReply",
+            "reviewUpdate",
+            "reviewCreate",
             "recordingAudioLink",
             "saveScriptLinks",
             "saveScriptAsset",

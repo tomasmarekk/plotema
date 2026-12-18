@@ -1531,3 +1531,58 @@ fn script_reader_only_observes_committed_changes_and_cannot_write() {
         );
     }
 }
+
+#[test]
+fn verified_line_lookup_follows_reordering_but_never_shadows_history_or_an_external_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("working.db");
+    let mut db = Store::open(&path).unwrap();
+    let scenes:Vec<_>=(0..91).map(|i|json!({
+        "id":format!("scene{i}"),"title":format!("Page {i}"),"heading":"","synopsis":"","notes":"","status":"draft",
+        "blocks":[{"id":format!("line{i}"),"kind":"action","speaker":"","text":"Cross the river."}],
+        "choices":[{"id":format!("choice{i}"),"target":"scene0","label":"Start over","condition":"","effect":""}]
+    })).collect();
+    db.call(
+        "createPagedScript",
+        json!({"project":{"id":"script","revision":0,"updatedAt":0,
+        "title":"Journey","characters":[],"scenes":scenes}}),
+    )
+    .unwrap();
+    let read = |store: &Store, n, line: &str| {
+        super::scenes::LineReader::new(store, "script", line)
+            .read(n)
+            .unwrap()
+    };
+    db.call(
+        "saveParagraph",
+        json!({"id":"script","revision":1,"sceneId":"scene90","position":90,
+        "lineId":"line90","text":"Turn around."}),
+    )
+    .unwrap();
+    assert_eq!(read(&db, 2, "line90").examined, 2);
+    assert_eq!(read(&db, 2, "choice90").scene.id, "scene90");
+    let old = read(&db, 1, "line90");
+    assert_eq!(old.scene.blocks[0].text, "Cross the river.");
+    assert_eq!(old.examined, 182);
+    db.call(
+        "placeScriptScene",
+        json!({"id":"script","revision":2,"before":true,
+        "anchorId":"scene0","change":{"move":"scene90"}}),
+    )
+    .unwrap();
+    let changed = read(&db, 3, "choice90");
+    assert_eq!(changed.examined, 2);
+    assert_eq!(changed.scene.blocks[0].text, "Turn around.");
+    let mut other = Store::open(&path).unwrap();
+    other
+        .call(
+            "saveParagraph",
+            json!({"id":"script","revision":3,"sceneId":"scene90","position":0,
+        "lineId":"line90","text":"Walk away."}),
+        )
+        .unwrap();
+    assert_eq!(read(&db, 3, "line90").examined, 182);
+    let latest = read(&db, 4, "line90");
+    assert_eq!(latest.examined, 182);
+    assert_eq!(latest.scene.blocks[0].text, "Walk away.");
+}

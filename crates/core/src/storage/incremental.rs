@@ -134,7 +134,7 @@ pub(super) struct Verified {
     // Only paged snapshots have a separate translation-free budget.
     source: Option<usize>,
     pub(super) positions: HashMap<String, usize>,
-    lines: HashSet<String>,
+    lines: HashMap<String, Arc<str>>,
     pub(super) branches: branches::Index,
     pub(super) cast: cast::Index,
     // Direct scene links are immutable under paged text edits. Use scene IDs
@@ -167,6 +167,22 @@ fn ids(project: &Project) -> impl Iterator<Item = &str> {
             .map(|b| b.id.as_str())
             .chain(scene.choices.iter().map(|c| c.id.as_str()))
     })
+}
+
+// Keep one shared scene ID per set of lines. Reordering updates only
+// positions, while editing a scene replaces its own block and choice IDs.
+fn index_lines(lines: &mut HashMap<String, Arc<str>>, project: &Project) {
+    for scene in &project.scenes {
+        let owner: Arc<str> = scene.id.as_str().into();
+        for id in scene
+            .blocks
+            .iter()
+            .map(|b| &b.id)
+            .chain(scene.choices.iter().map(|c| &c.id))
+        {
+            lines.insert(id.clone(), owner.clone());
+        }
+    }
 }
 
 pub(super) fn local_change(old: &Scene, new: &Scene, anchors: bool) -> bool {
@@ -261,7 +277,7 @@ impl Verified {
         self.revision = delta.revision;
         self.size = size;
         self.source = Some(source);
-        self.lines.extend(ids(delta).map(str::to_owned));
+        index_lines(&mut self.lines, delta);
         Ok(())
     }
 
@@ -271,8 +287,8 @@ impl Verified {
             .iter()
             .map(|s| s.blocks.len() + s.choices.len())
             .sum();
-        let mut lines = HashSet::with_capacity(count);
-        lines.extend(ids(project).map(str::to_owned));
+        let mut lines = HashMap::with_capacity(count);
+        index_lines(&mut lines, project);
         let mut story_scenes = HashMap::<String, Vec<String>>::new();
         if source.is_some() {
             for scene in &project.scenes {
@@ -358,7 +374,7 @@ impl Verified {
         }
         if lines
             .difference(&previous)
-            .any(|id| self.lines.contains(*id))
+            .any(|id| self.lines.contains_key(*id))
         {
             return Err(Invalid("Duplicate ID"));
         }
@@ -565,6 +581,34 @@ impl Store {
         Ok(std::cell::RefMut::filter_map(guard, |cache| cache.verified.as_mut()).ok())
     }
 
+    // Historical reads must neither take over pending preparation nor use an
+    // index from a different snapshot or a different database transaction.
+    pub(super) fn verified_line_position(
+        &self,
+        id: &str,
+        revision: i64,
+        blob: &[u8],
+        line: &str,
+    ) -> Result<Option<usize>> {
+        let Ok(cache) = self.1.edits.try_borrow() else {
+            return Ok(None);
+        };
+        let Some(base) = cache.verified.as_ref() else {
+            return Ok(None);
+        };
+        if base.project != id
+            || base.revision != revision
+            || base.source.is_none()
+            || base.stamp != Stamp::read(self, blob)?
+        {
+            return Ok(None);
+        }
+        Ok(base
+            .lines
+            .get(line)
+            .and_then(|scene| base.positions.get(scene.as_ref()).copied()))
+    }
+
     pub(super) fn verified_paged(
         &self,
         id: &str,
@@ -712,7 +756,7 @@ impl Store {
         for line in ids(&before) {
             base.lines.remove(line);
         }
-        base.lines.extend(ids(&after).map(str::to_owned));
+        index_lines(&mut base.lines, &after);
         if base.source.is_some() {
             base.branches.refresh(&before, &after);
             base.cast.refresh(&before, &after);

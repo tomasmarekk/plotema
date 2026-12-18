@@ -479,13 +479,27 @@ impl<'a> LineReader<'a> {
             }
             Ok(absent)
         };
-        let (characters, fields, assets) =
-            if let Some(manifest) = Manifest::open(&self.store.0, self.id, &blob)? {
-                let (prefix, suffix) = manifest.metadata();
-                let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
-                if !metadata.scenes.is_empty() {
+        let (characters, fields, assets) = if let Some(manifest) =
+            Manifest::open(&self.store.0, self.id, &blob)?
+        {
+            let (prefix, suffix) = manifest.metadata();
+            let metadata = super::decode(self.id, revision, &[prefix, suffix].concat())?;
+            if !metadata.scenes.is_empty() {
+                return Err(Corrupt);
+            }
+            if manifest.paged
+                && let Some(position) = self
+                    .store
+                    .verified_line_position(self.id, revision, &blob, self.line)?
+            {
+                let key = manifest.keys().nth(position).ok_or(Corrupt)?;
+                let mut query = self.store.0.prepare_cached(LOOKUP)?;
+                let bytes = read_scene(&mut query, self.id, key, paged::SCENE)?.ok_or(Corrupt)?;
+                let scene = serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
+                if inspect(vec![scene])? {
                     return Err(Corrupt);
                 }
+            } else {
                 manifest.visit(&self.store.0, self.id, &mut self.absent, |_, bytes| {
                     let group = [b"[".as_slice(), bytes, b"]"].concat();
                     let scenes: Vec<Scene> = serde_json::from_slice(&group).map_err(|_| Corrupt)?;
@@ -494,13 +508,14 @@ impl<'a> LineReader<'a> {
                     }
                     inspect(scenes)
                 })?;
-                (metadata.characters, metadata.line_fields, metadata.assets)
-            } else {
-                let project = super::decode(self.id, revision, &inflate(&blob, MAX_BYTES)?)?;
-                project.validate().map_err(|_| Corrupt)?;
-                inspect(project.scenes)?;
-                (project.characters, project.line_fields, project.assets)
-            };
+            }
+            (metadata.characters, metadata.line_fields, metadata.assets)
+        } else {
+            let project = super::decode(self.id, revision, &inflate(&blob, MAX_BYTES)?)?;
+            project.validate().map_err(|_| Corrupt)?;
+            inspect(project.scenes)?;
+            (project.characters, project.line_fields, project.assets)
+        };
         Ok(selected.map(|scene| LineContext {
             fields,
             assets,

@@ -459,6 +459,38 @@ fn assign_while_writing(window: &WebviewWindow) {
     }
 }
 
+fn check_paged_reference(window: &WebviewWindow) {
+    click(window, ".sw-head button[aria-label='Toggle split view']");
+    click(window, ".sw-ref-results button:nth-of-type(2)");
+    wait(
+        window,
+        "document.querySelector('.sw-reference .ref-heading h2')?.textContent === 'Night watch 1'",
+    );
+    wait(
+        window,
+        "document.querySelector('.sw-reference .rsheet-line')?.textContent.includes('Watch 1, signal 0.')",
+    );
+    assert!(evaluate(
+        window,
+        "document.querySelector('.sw-reference button[aria-label=\"Swap views\"]')?.disabled"
+    ));
+    click(window, ".sw-reference .ref-current");
+    click(window, ".ref-versions button");
+    wait(
+        window,
+        "document.querySelector('.sw-reference .reference-pane')?.dataset.historical === 'true' && Boolean(document.querySelector('.sw-reference .ref-byline'))",
+    );
+    click(window, ".sw-head button[aria-label='Toggle split view']");
+    wait(window, "!document.querySelector('.sw-reference')");
+    assert!(evaluate(
+        window,
+        &format!(
+            "document.querySelector('.scene-writer textarea[aria-label=\"Action 2\"]')?.value === {}",
+            json!(LOCAL)
+        )
+    ));
+}
+
 fn write_scene(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".script-browser .pg-recording");
@@ -512,6 +544,7 @@ fn write_scene(window: &WebviewWindow) {
         window,
         "document.querySelector('.sw-state')?.textContent === 'Unsaved changes'",
     );
+    check_paged_reference(window);
     assign_while_writing(window);
     recast_dialogue(window);
     window.close().unwrap();

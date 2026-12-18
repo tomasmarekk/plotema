@@ -1,0 +1,71 @@
+import type { SceneContent } from "./draftJournal.ts"
+import type { Scene } from "./model.ts"
+import type { Wording } from "./referenceSceneModel.ts"
+import type { ReferenceTab, SavedReference } from "./referenceModel.ts"
+import { change, compareDraft, sameDraft, type History, type ParagraphSources } from "./sceneDraft.ts"
+import { reword } from "./emphasis.ts"
+
+export type PositionedScene = SceneContent & { position: number }
+export type Companion = { base: PositionedScene; history: History; sources?: ParagraphSources }
+export type Alongside = {
+  draft?: Scene
+  dirty: boolean
+  paused: boolean
+  edit: (base: PositionedScene | undefined, field: Wording, text: string) => void
+}
+
+export function ownsReference(scene: Scene, tab: ReferenceTab) {
+  if (tab.revision) return false
+  if (tab.kind === "scene") return tab.targetId === scene.id
+  if (tab.kind === "block") return scene.blocks.some((b) => b.id === tab.targetId)
+  if (tab.kind === "choice") return scene.choices.some((c) => c.id === tab.targetId)
+  return false
+}
+
+// A text hit's ordinal identifies its paragraph, never its scene. Use only
+// coordinates attached to the exact snapshot the writer is looking at.
+export function companionBase(
+  saved: SavedReference | undefined,
+  revision: number,
+  tab: ReferenceTab,
+): PositionedScene | undefined {
+  if (!saved || tab.revision || saved.version.revision !== revision || !saved.record) return
+  const scene = tab.kind === "scene" ? (saved.record as Scene) : saved.context.scene
+  if (!scene || scene.omitted || !ownsReference(scene, tab)) return
+  const position = tab.kind === "scene" ? (saved.context.ordinal ?? 0) - 1 : saved.context.scenePosition
+  if (position === undefined || !Number.isSafeInteger(position) || position < 0) return
+  const speakers = Object.fromEntries(
+    saved.context.labels.filter((row) => row.kind === "character").map((row) => [row.targetId, row.title]),
+  )
+  return { scene, position, revision, updatedAt: saved.version.updatedAt, speakers }
+}
+
+export function writeAlongside(history: History, field: Wording, text: string) {
+  const { scene, active } = history.frame
+  if (typeof field === "string") {
+    if (field === "heading") text = text.replace(/[\r\n]+/g, " ")
+    if (scene[field] === text) return history
+    return change(history, { scene: { ...scene, [field]: text }, active }, field)
+  }
+  if (field.kind !== "block") return history
+  const blocks = scene.blocks.slice()
+  const at = blocks.findIndex((b) => b.id === field.targetId)
+  if (at < 0 || blocks[at].text === text) return history
+  const block = blocks[at]
+  blocks[at] = { ...block, ...reword(block, text) }
+  return change(history, { scene: { ...scene, blocks }, active: block.id }, "text/" + block.id)
+}
+
+// Reconcile independently in each pane. A reply sometimes arrives after
+// another keystroke or after undo has returned to the original wording.
+export function acceptWording(history: History, sent: Scene, saved: Scene): History {
+  const scene =
+    history.frame.scene === sent
+      ? saved
+      : (compareDraft(sent, history.frame.scene, saved)?.merged ?? history.frame.scene)
+  return { ...history, group: undefined, frame: { ...history.frame, scene } }
+}
+
+export function changedCompanion(other?: Companion) {
+  return !!other && !sameDraft(other.base.scene, other.history.frame.scene)
+}

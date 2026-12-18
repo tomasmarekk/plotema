@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
+import { acceptWording, companionBase, changedCompanion, ownsReference, writeAlongside } from "../src/scenePair.ts"
 import {
   begin,
   change,
@@ -263,4 +264,63 @@ test("incoming change review reports insertions and removals without false moves
   assert.equal(rows[1].after, "Wait.")
   assert.equal(rows[2].from, 2)
   assert.equal(rows[2].before, "Come in.")
+})
+
+test("a companion line uses its saved scene coordinate and refuses a partial or historical source", () => {
+  const page = scene()
+  const record = page.blocks[1]
+  const target = { kind: "block", targetId: record.id }
+  const context = {
+    labels: [{ kind: "character", targetId: "dan", title: "Daniel" }],
+    ordinal: 2,
+    scene: page,
+    scenePosition: 107,
+  }
+  const saved = { record, context, version: { revision: 12, updatedAt: 814 } }
+  assert.deepEqual(companionBase(saved, 12, target), {
+    position: 107,
+    revision: 12,
+    updatedAt: 814,
+    scene: page,
+    speakers: { dan: "Daniel" },
+  })
+  assert.equal(companionBase(saved, 13, target), undefined)
+  assert.equal(companionBase(saved, 12, { ...target, revision: 12 }), undefined)
+  assert.equal(companionBase(saved, 12, { ...target, targetId: "elsewhere" }), undefined)
+  assert.equal(
+    companionBase({ ...saved, context: { ...context, scenePosition: undefined } }, 12, target),
+    undefined,
+  )
+  assert.equal(ownsReference(page, { ...target, kind: "choice" }), false)
+  const tab = { kind: "scene", targetId: page.id }
+  const live = { ...saved, record: page, context: { labels: [], ordinal: 108 } }
+  assert.equal(companionBase(live, 12, tab).position, 107)
+  assert.equal(companionBase({ ...live, record: { ...page, omitted: true } }, 12, tab), undefined)
+})
+
+test("a companion keeps the later keystroke or undo when the saved wording arrives", () => {
+  const base = { scene: scene() }
+  const first = begin(base.scene)
+  const field = { kind: "block", targetId: base.scene.blocks[1].id }
+  const typed = writeAlongside(first, field, "Answer.")
+  const sent = typed.frame.scene
+  assert.equal(sent.blocks[1].text, "Answer.")
+  assert.equal(base.scene.blocks[1].text, "Come in.")
+  assert.equal(changedCompanion({ base, history: typed }), true)
+  assert.equal(changedCompanion({ base, history: travel(typed, false) }), false)
+  const saved = structuredClone(sent)
+  saved.blocks[1].meta.voice = "pickup"
+  for (const [history, expected] of [
+    [typed, "Answer."],
+    [travel(typed, false), "Come in."],
+    [writeAlongside(typed, field, "Answer me."), "Answer me."],
+  ]) {
+    const next = acceptWording(history, sent, saved)
+    assert.equal(next.frame.scene.blocks[1].text, expected)
+    assert.equal(next.frame.scene.blocks[1].meta.voice, "pickup")
+    assert.equal(next.group, undefined)
+  }
+  assert.equal(writeAlongside(typed, "heading", "EXT. PIER\r\nNIGHT").frame.scene.heading, "EXT. PIER NIGHT")
+  assert.equal(writeAlongside(typed, { ...field, kind: "choice" }, "No"), typed)
+  assert.equal(writeAlongside(typed, { ...field, targetId: "missing" }, "No"), typed)
 })

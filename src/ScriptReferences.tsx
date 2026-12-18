@@ -21,6 +21,7 @@ import {
   type ReferenceState,
   type ReferenceTab,
 } from "./referenceModel"
+import type { Alongside } from "./scenePair"
 import type { Wording } from "./referenceSceneModel"
 import { Pager } from "./ScriptRoster"
 import { Popup } from "./ui"
@@ -271,6 +272,7 @@ export function ScriptReferencePane({
   draft,
   cast,
   edit,
+  alongside,
   canLeave,
   canEdit,
   choose,
@@ -283,6 +285,7 @@ export function ScriptReferencePane({
   draft: Scene
   cast?: ReadonlyMap<string, { name: string; color: string }>
   edit: (field: Wording, text: string) => void
+  alongside: Alongside
   canLeave: boolean
   canEdit: boolean
   choose: () => void
@@ -319,7 +322,7 @@ export function ScriptReferencePane({
         resize={(v) => configure(stacked ? { referenceHeight: v } : { referenceWidth: v })}
       />
       <References
-        paged={{ id, revision, draft, cast, edit, canLeave, canEdit }}
+        paged={{ id, revision, draft, cast, edit, alongside, canLeave, canEdit }}
         active={active}
         state={state}
         set={set}

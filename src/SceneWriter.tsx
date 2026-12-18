@@ -75,7 +75,15 @@ import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
-import { openReference, type ReferenceTab } from "./referenceModel"
+import {
+  acceptWording,
+  changedCompanion,
+  ownsReference,
+  writeAlongside,
+  type Companion,
+  type PositionedScene,
+} from "./scenePair"
+import { openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import type { Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import "./scene-writer.css"
@@ -87,7 +95,15 @@ const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Receipt = SavedParagraph & Content
-type SentScene = { scene: Scene; cut: boolean; attempt: { editor: string; number: number } }
+type Attempt = { editor: string; number: number }
+type SentScene = {
+  scene: Scene
+  cut: boolean
+  attempt: Attempt
+  other?: { scene: Scene; position: number; attempt: Attempt }
+}
+type PairedReceipt = Receipt & { companion?: Receipt }
+type PairConflict = { main: PositionedScene; other: PositionedScene; mainDraft?: Scene }
 type Person = Pick<Character, "id" | "name" | "color">
 type Destination = { sceneId: string; blockId: string; swap?: ReferenceTab }
 type Props = {
@@ -103,6 +119,7 @@ type Props = {
   focus?: string
   initialPlace?: ScriptPlace
   initialUndo?: WritingHistory
+  historyFor?: (sceneId: string) => WritingHistory | undefined
   resume?: boolean
   close: (
     receipt?: Receipt,
@@ -112,6 +129,7 @@ type Props = {
     stack?: WritingHistory,
     fromRevision?: number,
     destination?: Destination,
+    otherStack?: WritingHistory,
   ) => void
 }
 const symbols = {
@@ -135,6 +153,7 @@ function SceneEditor({
   position: initialPosition,
   initialPlace,
   initialUndo,
+  historyFor,
   resume,
   current,
   focus,
@@ -171,6 +190,14 @@ function SceneEditor({
       ? draftJournal((request) => invoke("draft_recovery", { request }), warn, 150, resumed?.row.token)
       : undefined,
   )
+  const [companion, setCompanion] = useState<Companion>()
+  const [pairConflict, reconcilePair] = useState<PairConflict>()
+  const [otherFocused, focusOther] = useState(false)
+  const [otherEditor] = useState(uid)
+  const [otherProblem, warnOther] = useState(false)
+  const [otherJournal] = useState(() =>
+    desktop ? draftJournal((request) => invoke("draft_recovery", { request }), warnOther) : undefined,
+  )
   const [closing, leaving] = useState(false)
   const { scene, active } = history.frame
   const { blocks } = scene
@@ -203,6 +230,7 @@ function SceneEditor({
     return () => narrow.removeEventListener("change", resize)
   }, [])
   const [saving, wait] = useState(false)
+  const [savingPair, pairPending] = useState(false)
   const [editor] = useState(uid)
   const sequence = useRef(0)
   const [uncertain, unconfirmed] = useState<SentScene>()
@@ -237,24 +265,45 @@ function SceneEditor({
   const caret = useRef<{ id: string; offset?: number } | undefined>({ id: initialPlace?.blockId ?? active })
   const layout = useMemo(() => dualLayout(blocks), [blocks])
   const edited = !sameDraft(scene, base.scene)
-  const dirty = edited || !!uncertain
+  const otherEdited = changedCompanion(companion)
+  const dirty = edited || otherEdited || !!uncertain
+  const selectedTab = references?.state.tabs.find((tab) => tabKey(tab) === references.state.selected)
+  const alongside = companion?.history.frame.scene
+  const inOther = !!(otherFocused && split && alongside && selectedTab && ownsReference(alongside, selectedTab))
+  // A freshly opened scene has no undo steps of its own. Never let a
+  // shortcut in its text fields fall through to the other manuscript.
+  const focusedHistory = otherFocused && split ? (inOther ? companion?.history : undefined) : history
+  const pendingOther = useRef<Scene | undefined>(undefined)
   const pending = useRef<Scene | undefined>(undefined)
   useLayoutEffect(() => {
     if (!unsentEdits || (!dirty && !saving)) return
     // If an undo overtakes a pending save, include the restored wording.
     const from = !edited && (saving || uncertain) && pending.current ? pending.current : base.scene
-    unsentEdits.current = () => JSON.stringify(sceneEdits(id, position, base.revision, from, scene), null, 2)
+    unsentEdits.current = () => {
+      const changes = sceneEdits(id, position, base.revision, from, scene)
+      if (!companion || (!otherEdited && !((saving || uncertain) && pendingOther.current)))
+        return JSON.stringify(changes, null, 2)
+      const other = companion.base
+      const prior = !otherEdited && pendingOther.current ? pendingOther.current : other.scene
+      const second = sceneEdits(id, other.position, other.revision, prior, companion.history.frame.scene)
+      return JSON.stringify({ ...changes, companion: second }, null, 2)
+    }
     return () => {
       unsentEdits.current = undefined
     }
-  }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, scene])
+  }, [unsentEdits, edited, dirty, saving, uncertain, id, position, base, scene, companion, otherEdited])
   const cut = useMemo(() => {
     const ids = new Set(blocks.map((b) => b.id))
-    return base.scene.blocks.filter((b) => !ids.has(b.id))
-  }, [blocks, base])
+    const removed = base.scene.blocks.filter((b) => !ids.has(b.id))
+    if (companion && otherEdited) {
+      const remaining = new Set(companion.history.frame.scene.blocks.map((b) => b.id))
+      removed.push(...companion.base.scene.blocks.filter((b) => !remaining.has(b.id)))
+    }
+    return removed
+  }, [blocks, base, companion, otherEdited])
   const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
   const locked =
-    closing || !!confirm || !!remote || reviewing || showChanges || !!together || (saving && cut.length > 0)
+    closing || !!confirm || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
   const canFollow = !!account && !scene.omitted
@@ -279,7 +328,7 @@ function SceneEditor({
       reload(true)
       fail(error)
     },
-    paused: locked || saving || !!uncertain || assigning || reserving || !!creating || choosing || !!picking || !!notice?.held,
+    paused: locked || saving || otherEdited || !!uncertain || assigning || reserving || !!creating || choosing || !!picking || !!notice?.held,
     receive(change) {
       const next: Content = {
         position: change.position,
@@ -289,6 +338,7 @@ function SceneEditor({
         speakers: change.speakers ?? base.speakers,
       }
       reload(true)
+      setCompanion(undefined)
       if (change.scene) {
         const element = document.activeElement
         const focused =
@@ -309,6 +359,12 @@ function SceneEditor({
     },
   })
 
+  async function compareBoth(otherId: string) {
+    const [main, other] = await Promise.all([latestScene(id, sceneId), latestScene(id, otherId)])
+    if (main.revision !== other.revision) throw { code: "conflict" }
+    reconcilePair({ main, other })
+  }
+
   async function reviewUpdate() {
     if (!notice?.held || reviewing || saving) return
     checkReview(true)
@@ -316,6 +372,10 @@ function SceneEditor({
     try {
       // The room may have advanced while the author was reading the alert.
       // Recheck membership and use the current scene before opening a choice.
+      if (otherEdited && companion) {
+        await compareBoth(companion.base.scene.id)
+        return
+      }
       const latest = await checkSavedScene({ id, revision, sceneId, position })
       if (!("review" in latest)) throw { code: "conflict" }
       compare({
@@ -377,18 +437,29 @@ function SceneEditor({
     if (!journal) return
     // While a write is pending, undoing all the way back to the original
     // text is also an edit if the in-flight revision reaches the database.
-    if (dirty || saving) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
+    if (edited || saving || uncertain) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
     else void journal.clear()
-  }, [journal, id, projectTitle, base, position, active, scene, sources, dirty, saving])
+  }, [journal, id, projectTitle, base, position, active, scene, sources, edited, saving, uncertain])
+
+  useLayoutEffect(() => {
+    if (!otherJournal) return
+    if (companion && (otherEdited || ((saving || uncertain) && pendingOther.current))) {
+      const { base, history } = companion
+      otherJournal.captureScene(id, projectTitle, base, base.position, history.frame.active, history.frame.scene, companion.sources)
+    } else void otherJournal.clear()
+  }, [otherJournal, companion, id, projectTitle, otherEdited, saving, uncertain])
 
   useEffect(() => {
     if (!journal) return
     const flush = () => {
-      if (document.hidden) void journal.commit()
+      if (document.hidden) {
+        void journal.commit()
+        void otherJournal?.commit()
+      }
     }
     document.addEventListener("visibilitychange", flush)
     return () => document.removeEventListener("visibilitychange", flush)
-  }, [journal])
+  }, [journal, otherJournal])
   useEffect(() => {
     if (!dirty && !saving && !closing) return
     function guard(e: Event) {
@@ -418,7 +489,12 @@ function SceneEditor({
     edit({ ...scene, blocks: next }, b.id, typing ? "text/" + b.id : undefined)
   }
   function undo(redo = false) {
-    if (locked || uncertain?.cut) return
+    if (locked || uncertain?.cut || !focusedHistory) return
+    if (inOther && companion) {
+      const next = travel(companion.history, redo)
+      if (next !== companion.history) setCompanion({ ...companion, history: next })
+      return
+    }
     const next = travel(history, redo)
     if (history === next) return
     caret.current = { id: next.frame.active }
@@ -554,11 +630,30 @@ function SceneEditor({
     paragraph.scrollIntoView({ block: selection ? "center" : "nearest" })
   })
 
-  function accept(sent: SentScene, receipt: Receipt) {
+  function accept(sent: SentScene, receipt: PairedReceipt) {
+    const { companion: second, ...primary } = receipt
+    if (sent.other && (!second || second.scene.id !== sent.other.scene.id || second.revision !== receipt.revision))
+      throw new Error("Missing companion receipt")
+    const other = sent.other
+    setCompanion((latest) => {
+      if (!latest) return
+      if (other && second) {
+        return {
+          base: { ...second, position: second.position ?? other.position },
+          history: acceptWording(latest.history, other.scene, second.scene),
+          sources: afterSceneSave(latest.sources ?? new Map(), latest.base.scene, second.scene,
+            { revision: latest.base.revision, position: latest.base.position }, latest.history),
+        }
+      }
+      // A local single-scene save cannot change another scene, whereas
+      // reconciliation may have brought in a peer's different version.
+      if (receipt.reconciledFrom) return
+      return { ...latest, base: { ...latest.base, revision: receipt.revision, updatedAt: receipt.updatedAt } }
+    })
     continuous.current = continuous.current === base.revision &&
       receipt.revision === base.revision + 1 && !receipt.reconciledFrom ? receipt.revision : undefined
-    setBase({ ...receipt, position: receipt.position ?? position })
-    acknowledge(receipt)
+    setBase({ ...primary, position: primary.position ?? position })
+    acknowledge(primary)
     notify(undefined)
     reload(false)
     // A late receipt must not replace text entered since Ctrl+S. A cut
@@ -566,13 +661,7 @@ function SceneEditor({
     rememberSources((previous) =>
       afterSceneSave(previous, base.scene, receipt.scene, { revision: base.revision, position }, history),
     )
-    write((h) => {
-      const next =
-        h.frame.scene === sent.scene
-          ? receipt.scene
-          : compareDraft(sent.scene, h.frame.scene, receipt.scene)?.merged ?? h.frame.scene
-      return { ...h, group: undefined, frame: { ...h.frame, scene: next } }
-    })
+    write((h) => acceptWording(h, sent.scene, receipt.scene))
   }
 
   async function resolveSave(sent: SentScene) {
@@ -584,7 +673,15 @@ function SceneEditor({
         { id, sceneId, revision, position, attempt: sent.attempt },
       )
       if (result.saved) {
-        accept(sent, result.receipt)
+        const other = sent.other
+        if (other) {
+          const second = await call<{ saved: true; receipt: Receipt } | { saved: false }>(
+            "checkScriptSceneSave",
+            { id, sceneId: other.scene.id, revision, position: other.position, attempt: other.attempt },
+          )
+          if (!second.saved) throw new Error("Companion save is unconfirmed")
+          accept(sent, { ...result.receipt, companion: second.receipt })
+        } else accept(sent, result.receipt)
         // A peer may have advanced the script after this particular receipt.
         reload(true)
       } else if (result.saved === false) {
@@ -598,7 +695,7 @@ function SceneEditor({
   }
 
   async function submit(allowCut = false, fromToolbar = false) {
-    if (saving || remote) return
+    if (saving || remote || pairConflict) return
     if (uncertain) {
       wait(true)
       fail(undefined)
@@ -617,12 +714,20 @@ function SceneEditor({
     }
     // Save becomes disabled, so neither the toolbar nor the deletion
     // dialog can own focus. Keyboard saves leave the active field alone.
-    if (allowCut || fromToolbar) {
+    if (allowCut || (fromToolbar && !inOther)) {
       caret.current = { id: active }
       if (place.current?.blockId === active) cueSelection.current = { ...place.current, id: active }
     }
     ask(undefined)
-    const sent = { scene, cut: !!cut.length, attempt: { editor, number: ++sequence.current } }
+    const number = ++sequence.current
+    const other = companion && otherEdited ? {
+      scene: companion.history.frame.scene,
+      position: companion.base.position,
+      attempt: { editor: otherEditor, number },
+    } : undefined
+    const sent = { scene, cut: !!cut.length, attempt: { editor, number }, other }
+    pairPending(!!other)
+    pendingOther.current = other?.scene
     pending.current = scene
     wait(true)
     fail(undefined)
@@ -630,10 +735,14 @@ function SceneEditor({
     try {
       // Persist the current checkpoint before the database lock is taken.
       // A failed journal must never prevent an ordinary save.
-      if (journal) await journal.commit()
-      const receipt = await call<Receipt>("saveScriptScene", {
+      if (journal) await Promise.all([journal.commit(), otherJournal?.commit()])
+      const receipt = await call<PairedReceipt>("saveScriptScene", {
         ...scenePayload(id, position, revision, base.scene, scene, sources),
         attempt: desktop ? undefined : sent.attempt,
+        companion: other && companion ? {
+          ...scenePayload(id, other.position, revision, companion.base.scene, other.scene, companion.sources),
+          attempt: desktop ? undefined : other.attempt,
+        } : undefined,
       })
       accept(sent, receipt)
     } catch (error) {
@@ -648,7 +757,8 @@ function SceneEditor({
       }
       reload(true)
       try {
-        compare(await latestScene(id, sceneId))
+        if (other) await compareBoth(other.scene.id)
+        else compare(await latestScene(id, sceneId))
       } catch (problem) {
         fail(problem)
       }
@@ -664,6 +774,26 @@ function SceneEditor({
       const i = blocks.findIndex((b) => b.id === field.targetId)
       if (i >= 0) handlers.text(i, text)
     }
+  }
+
+  function editOther(origin: PositionedScene | undefined, field: Wording, text: string) {
+    if (locked || (origin && origin.revision !== revision)) return
+    setCompanion((previous) => {
+      const existing = previous && (!origin || previous.base.scene.id === origin.scene.id)
+      if (!existing && (!origin || changedCompanion(previous) || saving || uncertain)) return previous
+      const prior = !existing && origin ? historyFor?.(origin.scene.id) : undefined
+      const draft = existing ? previous : origin && {
+        base: origin,
+        history: reopenHistory(prior, id, revision, origin.scene),
+        sources: prior?.revision === origin.revision ? prior.sources : undefined,
+      }
+      if (!draft) return previous
+      return { ...draft, history: writeAlongside(draft.history, field, text) }
+    })
+  }
+  function showOther() {
+    if (!references || !alongside) return
+    references.set((s) => openReference(s, { kind: "scene", targetId: alongside.id, title: alongside.title }))
   }
 
   function mainView(tab: ReferenceTab, swap: boolean, target?: Scene) {
@@ -685,8 +815,16 @@ function SceneEditor({
     if (closing) return
     if (journal) {
       leaving(true)
-      if (keep) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
-      const done = keep ? await journal.keep() : await journal.clear()
+      if (keep && edited) journal.captureScene(id, projectTitle, base, position, active, scene, sources)
+      if (keep && otherEdited && companion) {
+        const { base, history } = companion
+        otherJournal?.captureScene(id, projectTitle, base, base.position, history.frame.active, history.frame.scene, companion.sources)
+      }
+      const results = await Promise.all([
+        keep && edited ? journal.keep() : journal.clear(),
+        keep && otherEdited ? otherJournal?.keep() : otherJournal?.clear(),
+      ])
+      const done = results.every((ok) => ok !== false)
       // Don't confirm discarding unsaved work when the local file remains.
       // A failed cleanup must still allow a saved scene to close.
       if (!done && dirty) {
@@ -698,7 +836,9 @@ function SceneEditor({
     const stack = !dirty && !refresh && (history.past.length || history.next.length)
       ? { id, revision, history, sources } : undefined
     const from = continuous.current === revision ? current.revision : undefined
-    close(saved, active, refresh, place.current, stack, from, destination)
+    const otherStack = !dirty && !refresh && companion && companion.base.revision === revision
+      ? { id, revision, history: companion.history, sources: companion.sources } : undefined
+    close(saved, active, refresh, place.current, stack, from, destination, otherStack)
   }
   function dismiss() {
     if (
@@ -715,6 +855,7 @@ function SceneEditor({
     )
       return
     if (confirm) ask(undefined)
+    else if (pairConflict) reconcilePair(undefined)
     else if (remote) compare(undefined)
     else if (dirty) ask("exit")
     else void exit()
@@ -734,20 +875,20 @@ function SceneEditor({
     e.preventDefault()
     e.stopPropagation()
   }
-  async function backup() {
+  async function backup(source = scene, speakers = base.speakers) {
     try {
       await download(
-        scene.title,
+        source.title,
         "txt",
         [
-          scene.title,
-          scene.heading,
-          scene.synopsis,
-          ...blocks.map((b) => {
-            const name = cast?.get(b.speaker)?.name || base.speakers[b.speaker] || b.speaker
+          source.title,
+          source.heading,
+          source.synopsis,
+          ...source.blocks.map((b) => {
+            const name = cast?.get(b.speaker)?.name || speakers[b.speaker] || b.speaker
             return (name ? name.toUpperCase() + "\n" : "") + b.text
           }),
-          scene.notes,
+          source.notes,
         ].join("\n\n"),
       )
     } catch (error) {
@@ -767,13 +908,18 @@ function SceneEditor({
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="scene-writer" aria-label={t("pgWrite")}>
-          <div className="sw-root" onFocusCapture={toolbarKeys.remember} onKeyDownCapture={hotkey} inert={locked}>
+          <div className="sw-root" onFocusCapture={(event) => {
+            toolbarKeys.remember(event)
+            const target = event.target as HTMLElement
+            if (target.closest(".page-scroll, .sw-main > aside, .reference-pane"))
+              focusOther(!!target.closest(".reference-pane[data-companion]"))
+          }} onKeyDownCapture={hotkey} inert={locked}>
             <header className="row sw-head">
               <Icon label={t("pgBrowse")} disabled={saving} run={dismiss}>
                 <ArrowLeft />
               </Icon>
               <span className="sw-number">{scene.productionNumber || position + 1}</span>
-              <strong className="ellipsis">{scene.title || t("siScene")}</strong>
+              <strong className="ellipsis" title={scene.title}>{scene.title || t("siScene")}</strong>
               <small>
                 {t("revision")} {revision}
               </small>
@@ -802,10 +948,10 @@ function SceneEditor({
                   </>
                 )}
               </span>
-              <Icon label={t("undo")} disabled={!history.past.length || uncertain?.cut} run={() => undo()}>
+              <Icon label={t("undo")} disabled={!focusedHistory?.past.length || uncertain?.cut} run={() => undo()}>
                 <Undo2 />
               </Icon>
-              <Icon label={t("redo")} disabled={!history.next.length || uncertain?.cut} run={() => undo(true)}>
+              <Icon label={t("redo")} disabled={!focusedHistory?.next.length || uncertain?.cut} run={() => undo(true)}>
                 <Redo2 />
               </Icon>
               <Button
@@ -910,7 +1056,7 @@ function SceneEditor({
                     <Trash2 />
                   </Icon>
                 </Toolbar>
-                {journalProblem && (
+                {(journalProblem || otherProblem) && (
                   <div role="alert" className="row sw-error">
                     {t("drUnavailable")}
                   </div>
@@ -1004,18 +1150,30 @@ function SceneEditor({
                       {t("line")} {index + 1} / {blocks.length}
                     </span>
                     <div className="spacer" />
-                    <span>
-                      <Kbd variant="light">Enter</Kbd>
-                      {t("enterHint")}
-                    </span>
-                    <span>
-                      <Kbd variant="light">Tab</Kbd>
-                      {t("block")}
-                    </span>
-                    <span>
-                      <Kbd variant="light">F2</Kbd>
-                      {t("speakerLabel")}
-                    </span>
+                    {alongside && otherEdited ? (
+                      <div className="row sw-pair">
+                        <Button size="sm" variant="ghost" onPress={showOther}
+                          aria-label={t("refPane") + " · " + alongside.title}>
+                          <Columns2 size={14} />
+                          <span className="ellipsis">{t("unsaved")} · {alongside.title}</span>
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <span>
+                          <Kbd variant="light">Enter</Kbd>
+                          {t("enterHint")}
+                        </span>
+                        <span>
+                          <Kbd variant="light">Tab</Kbd>
+                          {t("block")}
+                        </span>
+                        <span>
+                          <Kbd variant="light">F2</Kbd>
+                          {t("speakerLabel")}
+                        </span>
+                      </>
+                    )}
                   </footer>
                 )}
               </div>
@@ -1024,6 +1182,10 @@ function SceneEditor({
                   <ScriptReferencePane
                     references={references} account={account} id={id} revision={revision}
                     draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
+                    alongside={{
+                      draft: alongside, dirty: otherEdited || saving || !!uncertain,
+                      paused: (saving || !!uncertain) && !savingPair, edit: editOther,
+                    }}
                     canLeave={!dirty && !saving} canEdit={!saving && !uncertain}
                   />
                 </Suspense>
@@ -1181,6 +1343,11 @@ function SceneEditor({
                   const speakers = { ...base.speakers, [r.character.id]: r.character.name }
                   const next = { ...base, id, speakers, revision: r.revision, updatedAt: r.updatedAt }
                   setBase(next)
+                  setCompanion((prior) => prior && ({
+                    ...prior,
+                    base: { ...prior.base, revision: r.revision, updatedAt: r.updatedAt,
+                      speakers: { ...prior.base.speakers, [r.character.id]: r.character.name } },
+                  }))
                   acknowledge(next)
                   setCast((old) => new Map(old).set(r.character.id, r.character))
                   create(undefined)
@@ -1251,7 +1418,12 @@ function SceneEditor({
                         ))}
                       </>
                     ) : (
-                      uncertain ? t("swUnconfirmed") : scene.title
+                      uncertain ? t("swUnconfirmed") : (
+                        <>
+                          {edited && <p>{scene.title}</p>}
+                          {otherEdited && <p>{alongside?.title}</p>}
+                        </>
+                      )
                     )}
                   </Modal.Body>
                   <Modal.Footer className="flex-wrap">
@@ -1308,6 +1480,31 @@ function SceneEditor({
               <SavedDifferences previous={notice.previous} current={notice.current} />
             </Popup>
           )}
+          {pairConflict && companion && (
+            <PairComparison
+              conflict={pairConflict}
+              base={base} scene={scene} companion={companion}
+              cast={cast} backup={backup}
+              cancel={() => reconcilePair(undefined)}
+              chooseMain={(mainDraft) => reconcilePair({ ...pairConflict, mainDraft })}
+              apply={(mainDraft, otherDraft) => {
+                const { main, other } = pairConflict
+                setBase(main)
+                notify(undefined)
+                reload(true)
+                updateRoster(cueRequest(main.revision, main.position, mainDraft))
+                if (mainDraft !== scene || !sameDraft(main.scene, base.scene))
+                  write(begin(mainDraft, mainDraft.blocks.some((b) => b.id === active) ? active : undefined))
+                setCompanion({
+                  base: other,
+                  sources: companion.sources,
+                  history: otherDraft === companion.history.frame.scene && sameDraft(other.scene, companion.base.scene)
+                    ? companion.history : begin(otherDraft),
+                })
+                reconcilePair(undefined)
+              }}
+            />
+          )}
           {remote && (
             <Compare
               base={base.scene}
@@ -1319,6 +1516,7 @@ function SceneEditor({
               backup={backup}
               apply={(next) => {
                 setBase(remote)
+                setCompanion(undefined)
                 notify(undefined)
                 reload(true)
                 updateRoster(cueRequest(remote.revision, remote.position ?? position, next))
@@ -1425,6 +1623,39 @@ const Paragraph = memo(function Paragraph({
   )
 })
 
+// Stage both decisions. Closing the second comparison leaves *both* drafts
+// and their original revision intact until the author accepts the merge.
+function PairComparison({
+  conflict, base, scene, companion, cast, backup, cancel, chooseMain, apply,
+}: {
+  conflict: PairConflict
+  base: Content
+  scene: Scene
+  companion: Companion
+  cast?: ReadonlyMap<string, Character>
+  backup: (scene: Scene, speakers: Content["speakers"]) => Promise<void>
+  cancel: () => void
+  chooseMain: (scene: Scene) => void
+  apply: (main: Scene, other: Scene) => void
+}) {
+  const { main, other, mainDraft } = conflict
+  const draft = companion.history.frame.scene
+  const showOther = !!mainDraft || (!main.scene.omitted && sameDraft(main.scene, base.scene))
+  const before = showOther ? companion.base : base
+  const mine = showOther ? draft : scene
+  return (
+    <Compare key={mine.id} base={before.scene} draft={mine}
+      remote={showOther ? other : main} cast={cast}
+      cancel={cancel} backup={() => backup(mine, before.speakers)}
+      apply={(merged) => {
+        if (showOther) apply(mainDraft ?? scene, merged)
+        else if (!other.scene.omitted && sameDraft(other.scene, companion.base.scene)) apply(merged, draft)
+        else chooseMain(merged)
+      }}
+    />
+  )
+}
+
 function Compare({
   base,
   previous,
@@ -1473,6 +1704,7 @@ function Compare({
             </Modal.Heading>
           </Modal.Header>
           <Modal.Body>
+            <strong>{draft.title}</strong>
             <p>{t(result ? "pgCombine" : "pgClash")}</p>
             {result?.conflicts.map((diff, i) => (
               <section key={i}>

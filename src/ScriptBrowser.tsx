@@ -1554,10 +1554,14 @@ export default function ScriptBrowser({
               focus={focus}
               initialPlace={writingPlace}
               initialUndo={sceneHistory(undo, current.scene.id)}
+              historyFor={(sceneId) => sceneHistory(undo, sceneId)}
               references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
               resume={resume}
-              close={(receipt, target, refresh, position, stack, fromRevision, destination) => {
-                if (stack) rememberUndo((prior) => rememberScene(prior, stack, fromRevision))
+              close={(receipt, target, refresh, position, stack, fromRevision, destination, otherStack) => {
+                if (stack || otherStack) rememberUndo((prior) => {
+                  const first = stack ? rememberScene(prior, stack, fromRevision) : prior
+                  return otherStack ? rememberScene(first, otherStack, stack?.revision ?? fromRevision) : first
+                })
                 else if (receipt || refresh) rememberUndo(undefined)
                 restoreCommand.current = !destination
                 write(false)

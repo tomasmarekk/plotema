@@ -25,6 +25,7 @@ import { call } from "./api"
 import { failure, Language, useT } from "./i18n"
 import { byline, operations, type Revision } from "./historyModel"
 import type { Project, Scene } from "./model"
+import { companionBase, ownsReference, type Alongside } from "./scenePair"
 import type { Wording } from "./referenceSceneModel"
 import { address, type Target } from "./navigation"
 import {
@@ -60,6 +61,7 @@ type Source =
         draft: Scene
         cast?: ReadonlyMap<string, { name: string; color: string }>
         edit: (field: Wording, text: string) => void
+        alongside: Alongside
         canLeave: boolean
         canEdit: boolean
       }
@@ -246,13 +248,25 @@ export function References(props: Props) {
     () => (!historical && project ? liveReference(project, active) : undefined),
     [project, active, historical],
   )
+  const second = paged?.alongside.draft
+  const companion = second && ownsReference(second, active) ? second : undefined
   const data =
-    paged && !historical ? draftReference(paged.draft, active, result?.data) : (live ?? result?.data)
+    paged && !historical ? draftReference(companion ?? paged.draft, active, result?.data) : (live ?? result?.data)
   const version = historical ? result?.data?.version : undefined
   const detail = data?.record ? ({ kind: active.kind, record: data.record } as Details) : undefined
   const stored = detail?.kind === "scene" ? detail.record : data?.context.scene
   const draft = paged && !historical && paged.draft.id === stored?.id ? paged.draft : undefined
-  const scene = draft ?? stored
+  const scene = draft ?? companion ?? stored
+  const origin = useMemo(() => paged && !draft && (!paged.alongside.dirty || companion)
+    ? companionBase(result?.data, paged.revision, active) : undefined,
+    [result?.data, paged?.revision, paged?.alongside.dirty, active, !!draft, !!companion],
+  )
+  const editable = !!(origin || companion) && !paged?.alongside.paused
+  const editOther = (field: Wording, text: string) => {
+    // When the revision advances, keep the mounted field live even before
+    // refreshed labels arrive. Its draft already has a verified base.
+    if (paged && (origin || companion)) paged.alongside.edit(origin, field, text)
+  }
   const canNavigate =
     !paged ||
     (active.kind === "character"
@@ -336,6 +350,7 @@ export function References(props: Props) {
       className="reference-pane"
       style={{ flexBasis: size }}
       data-historical={historical}
+      data-companion={editable ? scene?.id : undefined}
     >
       <div className="ref-strip row" ref={strip}>
         <Tabs
@@ -479,8 +494,8 @@ export function References(props: Props) {
                 labels={data.context.labels}
                 change={props.change}
                 lineHistory={props.lineHistory}
-                readOnly={historical || (!!paged && !draft)}
-                editDraft={draft ? paged?.edit : undefined}
+                readOnly={historical || (!!paged && !draft && !editable)}
+                editDraft={draft ? paged?.edit : editable ? editOther : undefined}
                 cast={draft ? paged?.cast : undefined}
                 open={related}
               />

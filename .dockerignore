@@ -714,6 +714,7 @@
 !src/SceneWriter.tsx
 !src/scene-writer.css
 !src/sceneDraft.ts
+!src/scenePair.ts
 !src/ScriptEditions.tsx
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx

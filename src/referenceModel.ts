@@ -103,6 +103,7 @@ export type ReferenceContext = {
   tags?: ProductionTag[]
   floors?: Floor[]
   ordinal?: number
+  scenePosition?: number
   calendarOrigin?: string
   truncated: boolean
 }

@@ -503,3 +503,255 @@ test("translated scene actions fit beside a reference and after stacking", async
       .toBeLessThanOrEqual(1)
   }
 })
+
+async function paired(page: Page) {
+  const project = await enter(page, example())
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  await expect(heading(page)).toHaveText("The Reef")
+  const main = writer.locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  const other = refLine(page, 0)
+  await main.fill("The lens freezes.")
+  await other.focus()
+  await expect(button(writer, "Undo")).toBeDisabled({ timeout: 3000 })
+  await other.press("Control+z")
+  await expect(main).toHaveValue("The lens freezes.")
+  const top = () => other.evaluate((node) => node.getBoundingClientRect().top)
+  const before = await top()
+  await other.fill("The light is gone.")
+  await expect.poll(top).toBeCloseTo(before, 0)
+  const stored = async (position: number, revision: number) => {
+    const sceneId = project.scenes[position].id
+    const saved = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+      id: project.id,
+      sceneId,
+      position,
+      revision,
+    })
+    return saved.scene.blocks[0].text
+  }
+  return { writer, main, other, project, stored }
+}
+
+test("paired drafts keep independent undo while hidden and publish one revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { writer, main, other, project, stored } = await paired(page)
+  await other.press("Control+z")
+  await expect(other).toHaveValue(project.scenes[4].blocks[0].text)
+  await expect(main).toHaveValue("The lens freezes.")
+  await other.press("Control+y")
+  await expect(other).toHaveValue("The light is gone.")
+  await main.press("Control+z")
+  await expect(main).toHaveValue(project.scenes[0].blocks[0].text)
+  await expect(other).toHaveValue("The light is gone.")
+  await main.press("Control+y")
+  await revision(page, 2)
+  await expect(side(page).getByRole("textbox")).toHaveCount(0)
+  await expect(side(page)).toContainText("wrong side of the reef")
+  await button(writer.locator(".sw-pair"), "References · The Reef").click()
+  await expect(other).toHaveValue("The light is gone.")
+  await other.press("Control+Backslash")
+  await expect(side(page)).toHaveCount(0)
+  await button(writer, "Read script").click()
+  const leave = page.getByRole("dialog", { name: "Unsaved changes" })
+  await expect(leave).toContainText("The Night Watch")
+  await expect(leave).toContainText("The Reef")
+  await button(leave, "Keep editing").click()
+  expect(await stored(4, 2)).toBe(project.scenes[4].blocks[0].text)
+  await main.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect(await stored(0, 3)).toBe("The lens freezes.")
+  expect(await stored(4, 3)).toBe("The light is gone.")
+  await main.press("Control+Backslash")
+  await expect(other).toHaveValue("The light is gone.")
+  await other.press("Control+z")
+  await expect(other).toHaveValue(project.scenes[4].blocks[0].text)
+  await expect(main).toHaveValue("The lens freezes.")
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await expect(other).toBeFocused()
+  expect(await stored(4, 4)).toBe(project.scenes[4].blocks[0].text)
+  expect(await stored(0, 4)).toBe("The lens freezes.")
+})
+
+test("paired drafts recover a lost receipt while later typing stays in both panes", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { writer, main, other, stored } = await paired(page)
+  let release!: () => void, committed!: () => void
+  const gate = new Promise<void>((done) => (release = done))
+  const pending = new Promise<void>((done) => (committed = done))
+  let writes = 0,
+    checks = 0
+  await page.route("**/api/call", async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === "checkScriptSceneSave") checks++
+    if (action !== "saveScriptScene" || ++writes > 1) return route.continue()
+    const saved = await route.fetch()
+    expect(saved.ok()).toBe(true)
+    committed()
+    await gate
+    await route.abort()
+  })
+  await other.press("Control+s")
+  await pending
+  try {
+    await main.fill("The lens rotates again.")
+    await other.fill("I can see the shore.")
+  } finally {
+    release()
+  }
+  await expect(writer.locator(".sw-head")).toContainText("Revision 3")
+  await expect(writer.locator(".sw-state")).toHaveText("Unsaved changes")
+  await expect(other).toBeFocused()
+  await expect(other).toHaveValue("I can see the shore.")
+  await expect(main).toHaveValue("The lens rotates again.")
+  expect(writes).toBe(1)
+  expect(checks).toBe(2)
+  expect(await stored(0, 3)).toBe("The lens freezes.")
+  expect(await stored(4, 3)).toBe("The light is gone.")
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect(await stored(0, 4)).toBe("The lens rotates again.")
+  expect(await stored(4, 4)).toBe("I can see the shore.")
+})
+
+test("paired drafts stage both conflicts and leave both untouched on cancel", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { writer, main, other, project, stored } = await paired(page)
+  for (const [position, revision, text] of [
+    [0, 2, "A knock."],
+    [4, 3, "Too late."],
+  ] as const) {
+    const scene = project.scenes[position]
+    await invoke(page, "saveParagraph", {
+      id: project.id,
+      revision,
+      position,
+      sceneId: scene.id,
+      lineId: scene.blocks[0].id,
+      text,
+    })
+  }
+  const compare = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  for (const cancel of [true, false]) {
+    await button(writer, "Save").click()
+    await expect(compare).toContainText("The Night Watch")
+    await expect(compare).toContainText("A knock.")
+    await button(compare, "Keep mine").click()
+    await button(compare, "Keep editing").click()
+    await expect(compare).toContainText("The Reef")
+    await expect(compare).toContainText("Too late.")
+    if (cancel) {
+      await button(compare, "Cancel").click()
+      await expect(main).toHaveValue("The lens freezes.")
+      await expect(other).toHaveValue("The light is gone.")
+      expect(await stored(0, 4)).toBe("A knock.")
+      expect(await stored(4, 4)).toBe("Too late.")
+    } else {
+      await button(compare, messages.ui.mergePickLatest.en).click()
+      await button(compare, "Keep editing").click()
+    }
+  }
+  await expect(main).toHaveValue("The lens freezes.")
+  await expect(other).toHaveValue("Too late.")
+  await button(writer, "Save").click()
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect(await stored(0, 5)).toBe("The lens freezes.")
+  expect(await stored(4, 5)).toBe("Too late.")
+})
+
+test("paired writing resolves the owning scene of a text hit and keeps it through a cast edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await enter(page, example())
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const main = writer.locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  await main.press("Control+Backslash")
+  await pickReference(page, "Script text", "wrong side of the reef", "The Reef")
+  const hit = side(page).locator('.rsheet-line[data-highlight="true"] textarea')
+  await hit.fill("We came in from the east.")
+  await main.fill("The lens freezes.")
+  await button(side(page), "Add a reference").click()
+  await pickReference(page, "Characters", "Eli", "Eli Ward")
+  await button(side(page), "Open in main view").click()
+  const cast = page.locator(".sk-catalog")
+  await cast.getByLabel("Name", { exact: true }).fill("Elias Ward")
+  await button(cast, "Save").click()
+  await expect(heading(page)).toHaveText("Elias Ward")
+  await button(writer.locator(".sw-pair"), "References · The Reef").click()
+  await expect(refLine(page, 0)).toHaveValue("We came in from the east.")
+  await expect(main).toHaveValue("The lens freezes.")
+  await refLine(page, 0).press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await button(writer, "Read script").click()
+  const saved = await invoke<{ scene: Project["scenes"][number]; speakers: Record<string, string> }>(
+    page,
+    "scriptScene",
+    { id: project.id, sceneId: "reef", position: 4, revision: 4 },
+  )
+  expect(saved.scene.blocks[0].text).toBe("We came in from the east.")
+  expect(saved.speakers.eli).toBe("Elias Ward")
+  const original = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: project.id,
+    sceneId: "watch",
+    position: 0,
+    revision: 4,
+  })
+  expect(original.scene.blocks[0].text).toBe("The lens freezes.")
+})
+
+test("paired receipt retry never repeats either save or overlooks a later peer edit", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { writer, main, other, project, stored } = await paired(page)
+  let writes = 0
+  const checks: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptScene" && ++writes === 1) {
+      expect((await route.fetch()).ok()).toBe(true)
+      return route.abort()
+    }
+    if (action === "checkScriptSceneSave") {
+      expect(payload).not.toHaveProperty("blocks")
+      checks.push(payload.sceneId)
+      if (checks.length === 2) return route.abort()
+    }
+    return route.continue()
+  })
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Unconfirmed")
+  await expect(button(writer, "Save")).toBeDisabled()
+  await other.fill("I see two lights.")
+  await invoke(page, "saveParagraph", {
+    id: project.id,
+    revision: 3,
+    sceneId: "reef",
+    position: 4,
+    lineId: project.scenes[4].blocks[0].id,
+    text: "The keeper has left.",
+  })
+  await button(writer, "Check save").click()
+  await expect(writer.locator(".sw-state")).toHaveText("Unsaved changes")
+  await expect(main).toHaveValue("The lens freezes.")
+  await expect(other).toHaveValue("I see two lights.")
+  expect(checks).toEqual(["watch", "reef", "watch", "reef"])
+  expect(writes).toBe(1)
+  await button(writer, "Save").click()
+  const compare = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(compare).toContainText("I see two lights.")
+  await expect(compare).toContainText("The keeper has left.")
+  expect(await stored(4, 4)).toBe("The keeper has left.")
+})

@@ -35,7 +35,7 @@ import { Workspace } from "./Workspace"
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type Destination = Opened & { palette?: PaletteShortcut }
+type Destination = Opened & { palette?: PaletteShortcut; place?: import("./scriptPlace").ScriptPlace }
 type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = {
   paged?: Entry
@@ -157,12 +157,13 @@ export function ManagedStudio({ user, settings }: Props) {
       expanded={(entry) => set({ paged: { ...entry, access } })}
       settings={settings}
       initialScene={view.sceneId}
+      initialPlace={view.place}
       initialReview={view.origin}
       initialPalette={view.palette}
-      open={(p, sceneId, granted, origin) =>
+      open={(p, sceneId, granted, origin, place) =>
         p
           ? enter(
-              { project: p, access: granted ?? (p.id === project.id ? access : "owner") },
+              { project: p, place, access: granted ?? (p.id === project.id ? access : "owner") },
               sceneId,
               origin,
             )
@@ -625,7 +626,8 @@ function Projects({
             if (!access || (access === "reviewer") !== (preview.access === "reviewer")) closePreview(true)
           }}
           close={() => closePreview()}
-          open={(project, sceneId, access) => enter({ project, access }, sceneId)}
+          resume={settings.prefs.resume}
+          open={(project, sceneId, access, place) => enter({ project, access, place }, sceneId)}
         />
       )}
       {dialog === "inbox" && (

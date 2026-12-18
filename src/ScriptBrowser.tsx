@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -34,6 +34,7 @@ import { failure, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
+import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
@@ -80,6 +81,7 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
   }
 }
 type Page = {
+  located?: string
   revision: number
   title: string
   total: number
@@ -97,6 +99,7 @@ type Place = {
   status?: Status
   offset: number
   locate?: string
+  writingPlace?: ScriptPlace
   fallbackToStart?: boolean
   index?: number
 }
@@ -106,12 +109,13 @@ type Props = {
   managed?: boolean
   user?: TeamUser
   readOnly?: boolean
+  resume?: boolean
   onAccess?: AccessCheck
   unsent?: { current: string }
   unsentEdits?: import("./sceneDraft").UnsentEdits
   updated?: (previous: number, saved: SavedParagraph) => void
   close: () => void
-  open: (project: Project, sceneId: string, access: Access) => void
+  open: (project: Project, sceneId: string, access: Access, place?: ScriptPlace) => void
 }
 
 function rowId(row: Row) {
@@ -138,6 +142,7 @@ export default function ScriptBrowser({
   managed,
   user,
   readOnly,
+  resume = false,
   onAccess,
   unsent,
   unsentEdits,
@@ -148,7 +153,26 @@ export default function ScriptBrowser({
   const t = useT()
   const id = entry.id
   const revision = useRef<number | undefined>(entry.initialScene ? entry.revision : undefined)
-  const [place, setPlace] = useState<Place>(() => ({ ...start, locate: entry.initialScene, fallbackToStart: true }))
+  const [place, setPlace] = useState<Place>(() => {
+    const writingPlace = entry.paged && !readOnly
+      ? entry.initialScene ? entry.initialPlace : pagedPlace(id, user?.username, resume)
+      : undefined
+    return { ...start, locate: entry.initialScene ?? writingPlace?.sceneId, writingPlace, fallbackToStart: true }
+  })
+  const autoWrite = useRef(entry.initialWriting ?? (!!place.writingPlace &&
+    matchMedia("(pointer: fine) and (min-width: 921px)").matches))
+  const [lastWritten, rememberWriting] = useState<ScriptPlace>()
+  // Slow first pages must not pull the writer away from search or a dialog.
+  useEffect(() => {
+    if (!autoWrite.current) return
+    const cancel = () => { autoWrite.current = false }
+    window.addEventListener("pointerdown", cancel, true)
+    window.addEventListener("keydown", cancel, true)
+    return () => {
+      window.removeEventListener("pointerdown", cancel, true)
+      window.removeEventListener("keydown", cancel, true)
+    }
+  }, [])
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
@@ -226,6 +250,8 @@ export default function ScriptBrowser({
   }, [t, issue, page?.title, page?.total, page?.revision, discussion, hasUpdate, readOnly])
 
   function visit(next: Place) {
+    autoWrite.current = false
+    rememberWriting(undefined)
     placed.current = undefined
     setPage(undefined)
     show(undefined)
@@ -302,6 +328,7 @@ export default function ScriptBrowser({
           status,
           offset,
           locate,
+          locateBlock: place.writingPlace?.blockId || undefined,
           lineFilter: lineRequest(place.lineFilter),
         })
           .then((next) => {
@@ -316,7 +343,7 @@ export default function ScriptBrowser({
               })
               return
             }
-            const row = locate ? next.rows.findIndex((r) => r.id === locate) : (place.index ?? 0)
+            const row = locate ? next.rows.findIndex((r) => r.id === (next.located ?? locate)) : (place.index ?? 0)
             select(Math.max(0, Math.min(row, next.rows.length - 1)))
             setPage(next)
           })
@@ -380,7 +407,20 @@ export default function ScriptBrowser({
     if (pending.insert) write(true)
   }, [id, current, updated])
   const choiceFocus = row?.line?.choice ? row.line.id : row?.id === place.locate ? place.choice : undefined
-  const focus = row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
+  const requested = row?.id === (page?.located ?? place.locate) ? place.writingPlace : undefined
+  const cursor = lastWritten && lastWritten.sceneId === row?.id && (!row.line || row.line.id === lastWritten.blockId)
+    ? lastWritten : requested
+  const writingPlace = useMemo(() => {
+    if (!cursor || !current || (cursor.blockId && !current.scene.blocks.some((b) => b.id === cursor.blockId))) return
+    return { ...cursor, sceneId: current.scene.id }
+  }, [cursor, current])
+  const focus = writingPlace ? writingPlace.blockId || undefined
+    : row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
+  useEffect(() => {
+    if (!current || !autoWrite.current) return
+    autoWrite.current = false
+    if (entry.paged && !readOnly && !row?.omitted && (writingPlace || (entry.initialWriting && !requested))) write(true)
+  }, [current, entry.paged, entry.initialWriting, readOnly, row, requested, writingPlace])
   useLayoutEffect(() => {
     if (current && focus && !listOnly) {
       sheet.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "center" })
@@ -441,7 +481,7 @@ export default function ScriptBrowser({
       if (access === "reviewer") throw { code: "forbidden" }
       if (project.revision !== current.revision || !project.scenes.some((s) => s.id === current.scene.id))
         throw { code: "conflict" }
-      open(project, current.scene.id, access)
+      open(project, current.scene.id, access, writingPlace)
     } catch (error) {
       if (mounted.current) {
         fail(error)
@@ -1150,7 +1190,7 @@ export default function ScriptBrowser({
               close={() => compact(false)}
               submit={async (requestId) => {
                 const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
-                if (mounted.current) open(project, current.scene.id, entry.access ?? "owner")
+                if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", writingPlace)
               }}
             />
           )}
@@ -1419,12 +1459,15 @@ export default function ScriptBrowser({
               position={row.position}
               current={current}
               focus={focus}
-              close={(receipt, target, refresh) => {
+              initialPlace={writingPlace}
+              resume={resume}
+              close={(receipt, target, refresh, position) => {
                 write(false)
                 if (refresh) {
                   revision.current = undefined
                   visit({ ...start, locate: current.scene.id, focus: target })
                 } else if (receipt) saved(current.revision, receipt, receipt.speakers, target)
+                rememberWriting(position)
               }}
             />
           )}

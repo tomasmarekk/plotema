@@ -77,16 +77,19 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
   const [drafts, showDrafts] = useState(false)
   const [paged, seedPaged] = useState<Summary>()
   const [initialScene, seedScene] = useState<string>()
+  const [initialPlace, seedPlace] = useState<import("./scriptPlace").ScriptPlace>()
   const [initialReview, seedReview] = useState<import("./WritingInbox").ReviewOrigin>()
   const open = (
     p: Project | null,
     sceneId?: string,
     _granted?: import("./projectAccess").Access,
     origin?: import("./WritingInbox").ReviewOrigin,
+    place?: import("./scriptPlace").ScriptPlace,
   ) => {
     seedPaged(undefined)
     seedReview(origin)
     seedScene(sceneId)
+    seedPlace(place)
     load(p)
     reset((k) => k + 1)
   }
@@ -102,6 +105,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         seedPaged(undefined)
         seedReview(undefined)
         seedScene(undefined)
+        seedPlace(undefined)
         load(undefined)
       }
       bindSession(s)
@@ -184,6 +188,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
             key={key}
             initial={initial}
             initialScene={initialScene}
+            initialPlace={initialPlace}
             expanded={(entry) => {
               open(null)
               seedPaged(entry)
@@ -196,7 +201,8 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
       ) : (
         !locked &&
         (initial === null ? (
-          <Library initialPreview={paged} open={open} user={settings.user} shared={!desktop && !settings.user} />
+          <Library initialPreview={paged} resume={prefs.resume} user={settings.user} shared={!desktop && !settings.user}
+            open={(p, sceneId, place) => open(p, sceneId, undefined, undefined, place)} />
         ) : (
           <div className="loading">
             {error ? (

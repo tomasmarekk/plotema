@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { caretOffset, parsePlace, rememberScene, scriptPlaceKey, startWriting } from "../src/scriptPlace.ts"
+import { caretOffset, decodePlace, parsePlace, rememberScene, scriptPlaceKey, startWriting } from "../src/scriptPlace.ts"
 
 const story = {
   id: "p",
@@ -22,6 +22,14 @@ test("places are local to the account and project, independent of tab sets", () 
   ]
   assert.equal(new Set(keys).size, keys.length)
   assert.equal(scriptPlaceKey("p", undefined), scriptPlaceKey("p"))
+})
+
+test("a paged resume hint contains only validated identifiers and selection offsets", () => {
+  assert.deepEqual(decodePlace(JSON.stringify({ ...caret, text: "private", notes: ["extra"] })), caret)
+  for (const patch of [
+    { sceneId: "outside/path" }, { blockId: "#input" }, { sceneId: "x".repeat(129) },
+    { blockId: "a".repeat(129) }, { direction: null }, { end: 1.5 },
+  ]) assert.equal(decodePlace(JSON.stringify({ ...caret, ...patch })), undefined)
 })
 
 test("paragraph IDs survive a move, with a scene-only fallback after deletion", () => {

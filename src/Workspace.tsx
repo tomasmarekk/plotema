@@ -118,7 +118,7 @@ import { SceneActivity } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace } from "./useWorkspace"
-import { rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
+import { rememberScene, startWriting, useScriptPlace, type ScriptPlace } from "./scriptPlace"
 import { call, desktop, download } from "./api"
 import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
@@ -287,9 +287,10 @@ type Props = {
   expanded: (entry: Summary) => void
   initial: Project
   initialScene?: string
+  initialPlace?: ScriptPlace
   initialReview?: ReviewOrigin
   initialPalette?: PaletteShortcut
-  open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin) => void
+  open: (p: Project | null, sceneId?: string, granted?: Access, origin?: ReviewOrigin, place?: ScriptPlace) => void
   settings: Omit<ComponentProps<typeof Settings>, "close">
 }
 const ProjectAccessDialog = lazy(() =>
@@ -316,7 +317,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, initialScene, initialReview, initialPalette, open, expanded, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, initialPlace, initialReview, initialPalette, open, expanded, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -398,7 +399,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
   const resume = settings.prefs.resume === true
   const [opening] = useState(() => {
     const start = startWriting(initial, settings.user?.username, resume)
-    return initialScene ? { ...start, sceneId: initialScene, place: undefined } : start
+    return initialScene ? { ...start, sceneId: initialScene, place: initialPlace } : start
   })
   const [selection, select] = useState(opening.sceneId)
   const [eventId, selectEvent] = useState("")
@@ -539,7 +540,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
   const lostBeats = dialog === "delete" ? lostBeatNames(project, scene.id) : []
   const canPlaySelection = !currentGroup || !!currentGroup.count
   const selected = scene.blocks.some((b) => b.id === blockId) ? blockId : (scene.blocks[0]?.id ?? "")
-  useScriptPlace(opening, scene.id, resume, page === "script" && !dialog && !busy && !error)
+  const writingPosition = useScriptPlace(opening, scene.id, resume, page === "script" && !dialog && !busy && !error)
   const close = () => setDialog(undefined)
   useEffect(() => {
     document.title = title + " — Plotema"
@@ -1053,7 +1054,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
     focusPassage(target, jump)
   }
   const incomingFocus = useRef<ReviewTarget | null>(
-    initialScene ? { kind: "scene", sceneId: initialScene, targetId: initialScene } : null,
+    initialScene && !initialPlace ? { kind: "scene", sceneId: initialScene, targetId: initialScene } : null,
   )
   // Wait for the new script tree to commit and the dialog to release focus.
   // A moved paragraph can still be mounted in its previous scene on adoption.
@@ -2820,10 +2821,15 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
         <ChangeFormat
           entry={project}
           draft={state === "saved" ? undefined : project}
+          writing={page === "script" && !scene.omitted ? capacity || resume : undefined}
           close={close}
-          submit={async (requestId) => {
+          submit={async (requestId, write) => {
+            const position = writingPosition.current
             const saved = await expand(project, requestId)
-            expanded({ ...saved, initialScene: scene.id })
+            expanded({
+              ...saved, initialScene: scene.id, initialWriting: write,
+              initialPlace: page === "script" && position?.sceneId === scene.id ? position : undefined,
+            })
           }}
         />
       )}
@@ -2883,9 +2889,10 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
           user={settings.user}
           shared={!desktop && !settings.user}
           active={project}
-          open={(p, to) => {
+          resume={resume}
+          open={(p, to, place) => {
             if (to && p?.id === project.id && p.revision === project.revision) go(to)
-            else open(p, to)
+            else open(p, to, undefined, undefined, place)
           }}
           inbox={() => setDialog("ibTitle")}
           close={close}

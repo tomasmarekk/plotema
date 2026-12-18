@@ -388,7 +388,10 @@ export interface Scene {
   choices: Choice[]
 }
 export interface Summary {
+  // Navigation hints for the local editor. Never attach these to a saved project.
   initialScene?: string
+  initialPlace?: import("./scriptPlace").ScriptPlace
+  initialWriting?: boolean
   paged?: boolean
   id: string
   title: string

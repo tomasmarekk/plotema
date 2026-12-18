@@ -66,6 +66,7 @@ import {
   type Difference,
 } from "./sceneDraft"
 import { keys } from "./shortcuts"
+import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
 import { paragraphKinds } from "./writingKeys"
 import { ScenePeers } from "./SceneActivity"
@@ -89,7 +90,9 @@ type Props = {
   unsentEdits?: UnsentEdits
   denied?: () => void
   focus?: string
-  close: (receipt?: Receipt, focus?: string, refresh?: boolean) => void
+  initialPlace?: ScriptPlace
+  resume?: boolean
+  close: (receipt?: Receipt, focus?: string, refresh?: boolean, place?: ScriptPlace) => void
 }
 const symbols = {
   action: AlignLeft,
@@ -109,6 +112,8 @@ export default function SceneWriter(props: Props) {
 function SceneEditor({
   id,
   position: initialPosition,
+  initialPlace,
+  resume,
   current,
   focus,
   close,
@@ -123,7 +128,7 @@ function SceneEditor({
   const position = base.position ?? initialPosition
   const [saved, acknowledge] = useState<Receipt>()
   const [history, write] = useState(() => {
-    if (!resumed) return begin(current.scene, focus)
+    if (!resumed) return begin(current.scene, initialPlace?.blockId || focus)
     const recovered = resumeScene(current.scene, resumed.script.scene)
     return begin(
       recovered,
@@ -178,6 +183,7 @@ function SceneEditor({
   const [cast, setCast] = useState<Map<string, Character>>()
   const [castError, report] = useState<unknown>()
   const [attempt, retry] = useState(0)
+  const place = useWritingPosition(scriptPlaceKey(id, account), scene.id, resume, true)
   const cueSelection = useRef<
     | {
         id: string
@@ -186,8 +192,8 @@ function SceneEditor({
         direction: HTMLTextAreaElement["selectionDirection"]
       }
     | undefined
-  >(undefined)
-  const caret = useRef<{ id: string; offset?: number } | undefined>({ id: active })
+  >(initialPlace && { ...initialPlace, id: initialPlace.blockId })
+  const caret = useRef<{ id: string; offset?: number } | undefined>({ id: initialPlace?.blockId ?? active })
   const layout = useMemo(() => dualLayout(blocks), [blocks])
   const edited = !sameDraft(scene, base.scene)
   const dirty = edited || !!uncertain
@@ -470,7 +476,9 @@ function SceneEditor({
     const target = caret.current
     if (!target || locked || picking || creating) return
     caret.current = undefined
-    const input = document.getElementById("scene-write-" + target.id)
+    const input = target.id
+      ? document.getElementById("scene-write-" + target.id)
+      : document.querySelector(".scene-writer .manuscript textarea.slug")
     if (!(input instanceof HTMLTextAreaElement)) return
     const offset = target.offset ?? input.value.length
     const selection = cueSelection.current
@@ -478,7 +486,7 @@ function SceneEditor({
     const restore = () => {
       input.focus({ preventScroll: true })
       if (selection?.id === target.id)
-        input.setSelectionRange(selection.start, selection.end, selection.direction)
+        input.setSelectionRange(caretOffset(input.value, selection.start), caretOffset(input.value, selection.end), selection.direction)
       else input.setSelectionRange(offset, offset)
     }
     restore()
@@ -496,7 +504,8 @@ function SceneEditor({
         if (input.isConnected && document.activeElement !== input) restore()
       })
     }
-    input.closest(".paragraph")?.scrollIntoView({ block: "nearest" })
+    const paragraph = input.closest(".paragraph") ?? input
+    paragraph.scrollIntoView({ block: selection ? "center" : "nearest" })
   })
 
   function accept(sent: SentScene, receipt: Receipt) {
@@ -605,7 +614,7 @@ function SceneEditor({
         return
       }
     }
-    close(saved, active, refresh)
+    close(saved, active, refresh, place.current)
   }
   function dismiss() {
     if (

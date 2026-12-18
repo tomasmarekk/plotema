@@ -65,6 +65,7 @@ export function NewProject(props: ComponentProps<typeof Creator>) {
 
 export function Library({
   initialPreview,
+  resume,
   open,
   close,
   active,
@@ -74,11 +75,12 @@ export function Library({
   updated,
 }: {
   initialPreview?: Summary
+  resume?: boolean
   updated?: ComponentProps<typeof Browser>["updated"]
   inbox?: () => void
   shared: boolean
   user?: TeamUser
-  open: (p: Project | null, sceneId?: string) => void
+  open: (p: Project | null, sceneId?: string, place?: import("./scriptPlace").ScriptPlace) => void
   close?: () => void
   active?: Project
 }) {
@@ -133,7 +135,8 @@ export function Library({
           read(undefined)
           if (preview.paged) reload((n) => n + 1)
         }}
-        open={open}
+        resume={resume}
+        open={(p, sceneId, _access, place) => open(p, sceneId, place)}
         updated={(previous, saved) => {
           updated?.(previous, saved)
           setList((rows) =>

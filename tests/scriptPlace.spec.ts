@@ -170,3 +170,153 @@ test("the resumed selection stays in view as a long continuous scene measures it
   await page.keyboard.press("Control+z")
   await expect(input).toHaveValue(paragraph.text)
 })
+
+const expand = "Switch to paged script"
+const compact = "Switch to full editor"
+const writer = (page: Page) => page.getByRole("dialog", { name: "Edit scene", exact: true })
+async function openFormat(page: Page) {
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  return page.getByRole("dialog", { name: expand })
+}
+async function toFull(page: Page) {
+  await button(page, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+}
+
+test("a live paragraph selection follows both format changes with resume disabled", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  const block = project.scenes[1].blocks[1]
+  const input = line(page, block.id)
+  await input.focus()
+  await input.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 12, "backward"))
+  const dialog = await openFormat(page)
+  const toggle = dialog.getByRole("checkbox", { name: "Resume writing" })
+  await expect(toggle).not.toBeChecked()
+  await toggle.press("Space")
+  await button(dialog, expand).click()
+  const paragraph = page.locator("#scene-write-" + block.id)
+  await expect(paragraph).toBeFocused()
+  await expect.poll(() => selection(paragraph)).toEqual([2, 12, "backward"])
+  expect(await savedPlace(page, project)).toBeNull()
+  await page.keyboard.type("ship")
+  await expect(paragraph).toHaveValue("A ship disappears.")
+  await page.keyboard.press("Control+s")
+  await expect(writer(page).locator("header")).toContainText("Saved")
+  await paragraph.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(2, 6, "forward"))
+  await page.keyboard.press("Escape")
+  await expect(writer(page)).toHaveCount(0)
+  await expect(page.locator('[data-current-line="true"]')).toContainText("A ship disappears.")
+  await toFull(page)
+  await expect(input).toBeFocused()
+  await expect.poll(() => selection(input)).toEqual([2, 6, "forward"])
+  expect(await savedPlace(page, project)).toBeNull()
+  const saved = await request(page, "get", { id: project.id })
+  expect(saved.revision).toBe(4)
+  expect(saved.scenes[1].blocks[1].text).toBe("A ship disappears.")
+  expect(Object.keys(saved).filter((key) => key.startsWith("initial"))).toEqual([])
+})
+
+test("paged resume follows a moved paragraph across pages and clamps the selection to new wording", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await resume(page, true)
+  await mark(page, project)
+  const moved = project.scenes[1].blocks.pop()!
+  const scene = makeScene("Dunes")
+  scene.blocks = [...Array.from({ length: 164 }, (_, i) => makeBlock("action", "Surf " + i)), {
+    ...moved, text: "A🌊B",
+  }]
+  project.scenes.push(...Array.from({ length: 82 }, (_, i) => makeScene("Station " + i)), scene)
+  await request(page, "expandScript", { id: project.id, revision: 1, project })
+  const actions: string[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) actions.push(req.postDataJSON().action)
+  })
+  await reopen(page, project)
+  const paragraph = page.locator("#scene-write-" + moved.id)
+  await expect(paragraph).toBeFocused()
+  await expectSettledPosition(paragraph)
+  await expect.poll(() => selection(paragraph)).toEqual([1, 4, "backward"])
+  await expect.poll(() => savedPlace(page, project)).toEqual({
+    sceneId: scene.id, blockId: moved.id, start: 1, end: 4, direction: "backward",
+  })
+  expect(actions).not.toContain("get")
+  expect(actions).not.toContain("scriptLineSnapshot")
+  expect(actions).not.toContain("saveScriptScene")
+  await page.keyboard.press("Escape")
+  await expect(page.locator('[data-current-line="true"]')).toContainText("A🌊B")
+  await toFull(page)
+  await expect(line(page, moved.id)).toBeFocused()
+  await expectSettledPosition(line(page, moved.id))
+  expect(await selection(line(page, moved.id))).toEqual([1, 4, "backward"])
+})
+
+test("the paged reader keeps the selected line until writing, with scene fallback for a deleted line", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await resume(page, true)
+  await mark(page, project)
+  const dialog = await openFormat(page)
+  const toggle = dialog.getByRole("checkbox", { name: "Resume writing" })
+  await expect(toggle).toBeChecked()
+  await toggle.press("Space")
+  await button(dialog, expand).click()
+  await expect(page.locator('[data-current-line="true"]')).toContainText("A lone skiff disappears.")
+  await expect(writer(page)).toHaveCount(0)
+  await button(page, "Edit scene").click()
+  const input = page.locator("#scene-write-" + project.scenes[1].blocks[1].id)
+  await expect(input).toBeFocused()
+  expect(await selection(input)).toEqual([2, 12, "backward"])
+  await page.keyboard.press("Escape")
+  await expect(writer(page)).toHaveCount(0)
+  const key = scriptPlaceKey(project.id, users.editor.username)
+  await page.evaluate((key) => {
+    const current = JSON.parse(localStorage.getItem(key)!)
+    localStorage.setItem(key, JSON.stringify({ ...current, blockId: "deleted" }))
+  }, key)
+  await reopen(page, project)
+  await expect(page.locator(".read-chapter")).toContainText("Surf.")
+  await expect(page.locator('[data-current-line="true"]')).toHaveCount(0)
+  await expect(writer(page)).toHaveCount(0)
+  await page.evaluate((key) => localStorage.setItem(key, "{bad data"), key)
+  await reopen(page, project)
+  await expect(page.locator(".read-chapter")).toBeVisible()
+  await expect(writer(page)).toHaveCount(0)
+})
+
+test("paged headings survive a round trip, and small screens wait for an explicit edit", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await resume(page, true)
+  const heading = page.locator(".manuscript textarea.slug")
+  await heading.fill("EXT. SEA WALL - NIGHT")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await heading.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(5, 13, "forward"))
+  const dialog = await openFormat(page)
+  await button(dialog, expand).click()
+  const slug = writer(page).locator("textarea.slug")
+  await expect(slug).toBeFocused()
+  expect(await selection(slug)).toEqual([5, 13, "forward"])
+  await expect.poll(() => savedPlace(page, project)).toEqual({
+    sceneId: project.scenes[1].id, blockId: "", start: 5, end: 13, direction: "forward",
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await reopen(page, project)
+  await expect(page.locator(".read-chapter")).toContainText("SEA WALL")
+  await expect(writer(page)).toHaveCount(0)
+  await button(page, "Edit scene").click()
+  await expect(slug).toBeFocused()
+  expect(await selection(slug)).toEqual([5, 13, "forward"])
+  await page.keyboard.press("Escape")
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await toFull(page)
+  await expect(heading).toBeFocused()
+  expect(await selection(heading)).toEqual([5, 13, "forward"])
+})

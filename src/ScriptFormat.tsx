@@ -140,17 +140,20 @@ function useFormatSize(entry: Summary, name: string, sameProject = false, draft?
 export function ChangeFormat({
   entry,
   draft,
+  writing,
   close,
   submit,
 }: {
   entry: Summary
   draft?: Project
+  writing?: boolean
   close: () => void
-  submit: (requestId: string) => Promise<void>
+  submit: (requestId: string, write: boolean) => Promise<void>
 }) {
   const t = useT()
   const locale = useContext(Language)
   const [requestId] = useState(() => crypto.randomUUID())
+  const [write, chooseWrite] = useState(!!writing)
   const { id, revision, updatedAt, paged, title: projectTitle } = entry
   const reference = useMemo(
     () => ({ id, revision, updatedAt, title: projectTitle, paged }),
@@ -162,7 +165,7 @@ export function ChangeFormat({
   const from = t(entry.paged ? "pgPaged" : "pgFullEditor")
   const to = t(entry.paged ? "pgFullEditor" : "pgPaged")
   return (
-    <Popup title={title} button={title} close={close} disabled={!!issue || !data || !!limit} submit={() => submit(requestId)}>
+    <Popup title={title} button={title} close={close} disabled={!!issue || !data || !!limit} submit={() => submit(requestId, write)}>
       <div className="sf-dialog">
         <div className="sf-source">
           {entry.paged ? <Folder size={16} /> : <BookOpen size={16} />}
@@ -187,7 +190,17 @@ export function ChangeFormat({
         ) : limit ? (
           <p className="sf-limit" role="alert">{t("pgOverLimit")} · {limit}</p>
         ) : (
-          <p>{t("pgKeepProject")}</p>
+          <>
+            <p>{t("pgKeepProject")}</p>
+            {writing !== undefined && (
+              <Checkbox className="pt-check" aria-label={t("drResumeScene")} isSelected={write} onChange={chooseWrite}>
+                <Checkbox.Content>
+                  <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
+                  <Label>{t("drResumeScene")}</Label>
+                </Checkbox.Content>
+              </Checkbox>
+            )}
+          </>
         )}
       </div>
     </Popup>

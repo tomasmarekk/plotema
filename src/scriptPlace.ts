@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react"
 import type { Project } from "./model.ts"
 
-type Place = {
+export type ScriptPlace = {
   sceneId: string
   blockId: string // Empty only for the scene heading.
   start: number
@@ -13,10 +13,7 @@ export function scriptPlaceKey(id: string, username?: string) {
   return "scriptPlace/v1/" + (username ? "user/" + encodeURIComponent(username) : "local") + "/" + id
 }
 
-export function parsePlace(
-  raw: string | null,
-  project: Project,
-): { sceneId: string; place?: Place } | undefined {
+export function decodePlace(raw: string | null): ScriptPlace | undefined {
   if (!raw || raw.length > 1024) return
   let value
   try {
@@ -28,8 +25,9 @@ export function parsePlace(
   const { sceneId, blockId, start, end, direction } = value
   if (
     typeof sceneId !== "string" ||
-    !sceneId ||
+    !/^[a-zA-Z0-9._-]{1,128}$/.test(sceneId) ||
     typeof blockId !== "string" ||
+    !/^[a-zA-Z0-9._-]{0,128}$/.test(blockId) ||
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
     start < 0 ||
@@ -37,12 +35,19 @@ export function parsePlace(
     !["forward", "backward", "none"].includes(direction)
   )
     return
+  return { sceneId, blockId, start, end, direction }
+}
+
+export function parsePlace(raw: string | null, project: Project): { sceneId: string; place?: ScriptPlace } | undefined {
+  const position = decodePlace(raw)
+  if (!position) return
+  const { sceneId, blockId } = position
   // Follow a moved paragraph even if its old scene no longer exists.
   // Never apply old offsets to a different paragraph.
   const saved = project.scenes.find((s) => s.id === sceneId)
   const scene = blockId ? project.scenes.find((s) => s.blocks.some((b) => b.id === blockId)) : saved
   if (!scene) return saved ? { sceneId } : undefined
-  return { sceneId: scene.id, place: { sceneId: scene.id, blockId, start, end, direction } }
+  return { sceneId: scene.id, place: { ...position, sceneId: scene.id } }
 }
 
 function read(key: string, session = false) {
@@ -51,6 +56,10 @@ function read(key: string, session = false) {
   } catch {
     return null
   }
+}
+
+export function pagedPlace(id: string, username: string | undefined, enabled: boolean) {
+  return enabled ? decodePlace(read(scriptPlaceKey(id, username))) : undefined
 }
 
 export function startWriting(project: Project, username: string | undefined, enabled: boolean) {
@@ -76,55 +85,51 @@ export function caretOffset(text: string, offset: number) {
 
 const manuscript = ".script-pane .page-scroll .manuscript .screenplay"
 
-export function useScriptPlace(
-  opening: ReturnType<typeof startWriting>,
-  sceneId: string,
-  enabled: boolean,
-  available: boolean,
-) {
-  const pending = useRef(opening.place)
-  const { key } = opening
+// Both editors retain only IDs and UTF-16 offsets. The live position crosses
+// a view change even when persistent resume is turned off.
+export function useWritingPosition(key: string, sceneId: string, enabled: boolean | undefined, paged = false) {
+  const position = useRef<ScriptPlace | undefined>(undefined)
   useLayoutEffect(() => {
-    if (!enabled) {
+    const scope = paged ? ".scene-writer .manuscript .screenplay" : manuscript
+    const prefix = paged ? "scene-write-" : "b-"
+    if (enabled === false) {
       try {
         localStorage.removeItem(key)
       } catch {
         // Writing must still work when local preferences are blocked.
       }
-      return
     }
-
-    // Keep selection traffic out of React, project edits and navigation history.
     let timer: number | undefined
-    let latest: Place | undefined
+    let pending = false
     function flush() {
       clearTimeout(timer)
-      if (!latest) return
+      if (!pending) return
+      pending = false
       try {
-        localStorage.setItem(key, JSON.stringify(latest))
+        localStorage.setItem(key, JSON.stringify(position.current))
       } catch {
         // This is an optional convenience, independent of saving the script.
       }
-      latest = undefined
     }
     function capture(e: Event) {
-      const input = e.target === document ? document.activeElement : e.target
-      if (!(input instanceof HTMLTextAreaElement) || !input.closest(manuscript)) return
+      // WebKit can unmount a textarea on Escape before it delivers the
+      // selectionchange or blur event. Sample before the closing gesture.
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return
+      const input = e.target === document || e.type === "pointerdown" ? document.activeElement : e.target
+      if (!(input instanceof HTMLTextAreaElement) || !input.closest(scope)) return
       if (e.type === "selectionchange" && input !== document.activeElement) return
-      const blockId = input.id.startsWith("b-") ? input.id.slice(2) : ""
+      const blockId = input.id.startsWith(prefix) ? input.id.slice(prefix.length) : ""
       if (!blockId && !input.classList.contains("slug")) return
-      latest = {
-        sceneId,
-        blockId,
-        start: input.selectionStart,
-        end: input.selectionEnd,
-        direction: input.selectionDirection,
+      position.current = {
+        sceneId, blockId, start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection,
       }
+      if (!enabled) return
+      pending = true
       clearTimeout(timer)
       if (e.type === "blur") flush()
       else timer = window.setTimeout(flush, 150)
     }
-    const events = ["focus", "input", "selectionchange", "blur"]
+    const events = ["focus", "input", "selectionchange", "blur", "keydown", "pointerdown"]
     for (const event of events) document.addEventListener(event, capture, true)
     window.addEventListener("pagehide", flush)
     document.addEventListener("visibilitychange", flush)
@@ -134,15 +139,25 @@ export function useScriptPlace(
       document.removeEventListener("visibilitychange", flush)
       flush()
     }
-  }, [key, sceneId, enabled])
+  }, [key, sceneId, enabled, paged])
+  return position
+}
 
+export function useScriptPlace(
+  opening: ReturnType<typeof startWriting>,
+  sceneId: string,
+  enabled: boolean,
+  available: boolean,
+) {
+  const pending = useRef(opening.place)
+  const position = useWritingPosition(opening.key, sceneId, enabled)
   useLayoutEffect(() => {
     const target = pending.current
     if (!target) return
     function cancel() {
       pending.current = undefined
     }
-    if (!enabled || !available || target.sceneId !== sceneId) return cancel()
+    if (!available || target.sceneId !== sceneId) return cancel()
     const events = ["pointerdown", "keydown", "wheel", "focusin"]
     function stopListening() {
       for (const event of events) window.removeEventListener(event, cancel, true)
@@ -176,4 +191,5 @@ export function useScriptPlace(
       stopListening()
     }
   }, [available, enabled, sceneId])
+  return position
 }

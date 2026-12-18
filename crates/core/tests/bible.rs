@@ -615,3 +615,82 @@ fn asset_ids_are_distinct_from_hashes_and_images_are_required_for_maps_and_portr
         );
     }
 }
+
+#[test]
+fn paged_media_matches_every_link_kind_in_the_full_workbench() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = library();
+    let picture = upload(&mut store);
+    let sound = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgQAAABXQVZF"}),
+        )
+        .unwrap();
+    for asset in p["assets"].as_array_mut().unwrap() {
+        let file = if matches!(asset["id"].as_str(), Some("sound" | "voice")) {
+            &sound
+        } else {
+            &picture
+        };
+        for key in ["hash", "bytes", "mime"] {
+            asset[key] = file[key].clone();
+        }
+    }
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut rows = |asset: &str| {
+        store
+            .call(
+                "scriptAssets",
+                json!({"id":"p","revision":1,"assetId":asset}),
+            )
+            .unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let images = rows("photo");
+    assert_eq!(
+        images
+            .iter()
+            .map(|r| r["ref"]["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "character",
+            "location",
+            "floor",
+            "entry",
+            "state",
+            "state",
+            "scene",
+            "panel"
+        ]
+    );
+    assert_eq!(images[0]["primary"], "cmPortrait");
+    assert_eq!(images[1]["primary"], "arMap");
+    assert_eq!(images[2]["label"], "South bridge · Roof");
+    assert_eq!(images[2]["context"], "bridge");
+    assert_eq!(images[3]["primary"], "arCover");
+    assert_eq!(images[3]["detail"], "Prop");
+    assert_eq!(images[4]["label"], "Custody · Lost");
+    assert_eq!(
+        images[5]["ref"],
+        json!({"kind":"state","owner":"stage","id":"found"})
+    );
+    assert_eq!(
+        images[7]["ref"],
+        json!({"kind":"panel","owner":"s","id":"a"})
+    );
+    assert_eq!(rows("final").len(), 2);
+    let audio = rows("sound");
+    assert_eq!(audio.len(), 2);
+    assert_eq!(
+        audio[1]["ref"],
+        json!({"kind":"cue","owner":"s","id":"reply"})
+    );
+    assert_eq!(audio[1]["offset"], 317);
+    assert_eq!(audio[1]["duration"], 1050);
+    assert!(rows("voice").is_empty());
+}

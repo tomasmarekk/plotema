@@ -5070,6 +5070,12 @@ fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_rev
         .unwrap();
     assert_eq!(result["matches"], 1);
     assert_eq!(result["rows"][0]["ref"]["owner"], "inn");
+    assert!(
+        result["rows"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .ends_with("Café")
+    );
     assert!(matches!(
         store.call("scriptAssets", usage("foreign", 0)),
         Err(Error::NotFound)

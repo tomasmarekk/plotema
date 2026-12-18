@@ -47,6 +47,7 @@ struct Usage {
     detail: String,
     offset: Option<i64>,
     duration: Option<i64>,
+    search: Option<Box<str>>,
 }
 
 impl Usage {
@@ -67,22 +68,45 @@ impl Usage {
         }
     }
 
-    fn matches(&self, query: &str) -> bool {
-        query.is_empty()
-            || fold(&format!(
-                "{} {} {} {}",
-                self.label(),
-                self.detail,
-                self.id,
-                self.owner.as_deref().unwrap_or_default()
-            ))
-            .contains(query)
+    fn search_text(&self) -> String {
+        fold(&format!(
+            "{} {} {} {}",
+            self.label(),
+            self.detail,
+            self.id,
+            self.owner.as_deref().unwrap_or_default()
+        ))
     }
 
-    fn row(&self) -> Value {
+    fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || match &self.search {
+                Some(text) => text.contains(query),
+                None => self.search_text().contains(query),
+            }
+    }
+
+    // Center a late match rather than presenting an unrelated first sentence.
+    fn context_excerpt(&self, query: &str) -> String {
+        if query.is_empty() || self.detail.chars().nth(320).is_none() {
+            return excerpt(&self.detail, 320);
+        }
+        let source = self.detail.nfc().collect::<String>();
+        let key = source.to_lowercase();
+        if let Some(at) = key.find(query) {
+            let start = key[..at].chars().count().saturating_sub(48);
+            if start > 0 {
+                let text: String = source.chars().skip(start).take(320).collect();
+                return format!("…{}", excerpt(&text, 319));
+            }
+        }
+        excerpt(&self.detail, 320)
+    }
+
+    fn row(&self, query: &str) -> Value {
         json!({
             "ref":{"kind":self.kind,"id":self.id,"owner":self.owner.as_deref()},
-            "label":self.label(),"detail":excerpt(&self.detail,320),
+            "label":self.label(),"detail":self.context_excerpt(query),
             "primary":self.primary,"context":self.context.as_deref(),
             "offset":self.offset,"duration":self.duration
         })
@@ -93,10 +117,24 @@ impl Usage {
 pub(super) struct Index {
     // IDs, not content hashes. Two records can point at the same file.
     uses: HashMap<String, Vec<Arc<Usage>>>,
+    search_bytes: usize,
 }
 
 impl Index {
-    fn add(&mut self, asset: &str, row: Arc<Usage>) {
+    fn add(&mut self, asset: &str, mut row: Arc<Usage>) {
+        // A repetitive cue can have thousands of different IDs. Normalize its
+        // text once, but cap the extra memory independently of script size.
+        // Shared gallery rows and overflow still participate in every search.
+        const LIMIT: usize = 48 * 1024 * 1024;
+        if self.search_bytes < LIMIT
+            && let Some(item) = Arc::get_mut(&mut row)
+        {
+            let text = item.search_text();
+            if text.len() <= LIMIT - self.search_bytes {
+                self.search_bytes += text.len();
+                item.search = Some(text.into_boxed_str());
+            }
+        }
         self.uses.entry(asset.to_owned()).or_default().push(row);
     }
 
@@ -285,7 +323,7 @@ impl Index {
                     continue;
                 }
                 if matches >= input.offset && rows.len() < PAGE {
-                    rows.push(row.row());
+                    rows.push(row.row(&query));
                 }
                 matches += 1;
             }
@@ -329,7 +367,7 @@ impl Index {
                     .or_else(|| uses.iter().find(|u| u.kind == filter))
                     .or_else(|| uses.first());
                 rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,"bytes":asset.bytes,"hash":asset.hash,
-                    "usage":uses.len(),"example":sample.map(|u|u.row()),"matchedUse":hit.is_some()}));
+                    "usage":uses.len(),"example":sample.map(|u|u.row(&query)),"matchedUse":hit.is_some()}));
             }
             matches += 1;
         }

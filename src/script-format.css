@@ -79,11 +79,11 @@
 .sf-dialog .radio small {
   font-weight: 400;
 }
-.sf-dialog .radio .sf-limit {
+.sf-dialog .sf-limit {
   color: var(--warning);
   font-weight: 550;
 }
-:root[data-theme="light"] .sf-dialog .radio .sf-limit {
+:root[data-theme="light"] .sf-dialog .sf-limit {
   color: color-mix(in srgb, var(--warning) 52%, var(--foreground));
 }
 .sf-dialog input {

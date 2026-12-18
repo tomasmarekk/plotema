@@ -154,6 +154,7 @@ export function ManagedStudio({ user, settings }: Props) {
     <Workspace
       key={instance}
       initial={project}
+      expanded={(entry) => set({ paged: { ...entry, access } })}
       settings={settings}
       initialScene={view.sceneId}
       initialReview={view.origin}

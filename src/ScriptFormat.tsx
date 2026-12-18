@@ -1,9 +1,9 @@
-import { useContext, useEffect, useState } from "react"
+import { useContext, useEffect, useMemo, useState } from "react"
 import { Button, Checkbox, Input, Label, Radio, RadioGroup, Spinner, TextField } from "@heroui/react"
 import { BookOpen, Folder, Copy } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, Language, useT } from "./i18n"
-import { type Summary } from "./model"
+import { type Project, type Summary } from "./model"
 import { validTitle } from "./outline"
 import { Popup } from "./ui"
 import "./script-format.css"
@@ -41,33 +41,21 @@ export function PagedOption({ value, change }: { value: boolean; change: (v: boo
   )
 }
 
-export function CopyProject({
-  entry,
-  close,
-  created,
-}: {
-  entry: Summary
-  close: () => void
-  created: (copy: Summary) => void
-}) {
+function useFormatSize(entry: Summary, name: string, sameProject = false, draft?: Project) {
   const t = useT()
   const locale = useContext(Language)
-  const suggested = entry.title + " – " + t("copyTitle")
-  const [title, rename] = useState(validTitle(suggested) ? suggested : entry.title)
-  const [paged, select] = useState(!!entry.paged)
-  const [data, receive] = useState<Size>()
+  const [measured, receive] = useState<Size>()
   const [issue, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
-  const [saving, wait] = useState(false)
   const [source, update] = useState(entry)
-  const { id, revision } = source
+  const { revision } = source
   useEffect(() => {
     let live = true
     let timer: number | undefined
     let current = entry
     async function load(step: number) {
       try {
-        if (attempt && !step) {
+        if (!sameProject && attempt && !step) {
           const list = await call<Summary[]>("list")
           if (!live) return
           const row = list.find((p) => p.id === entry.id)
@@ -79,6 +67,7 @@ export function CopyProject({
           id: current.id,
           revision: current.revision,
           background: step < 20,
+          sameProject: sameProject || undefined,
         })
         if (!live) return
         if ("pending" in response) {
@@ -93,13 +82,29 @@ export function CopyProject({
       live = false
       window.clearTimeout(timer)
     }
-  }, [entry, attempt])
+  }, [entry, attempt, sameProject])
   const size = (n: number) => {
     const megabytes = n >= 1024 * 1024
     const value = n / (megabytes ? 1024 * 1024 : 1024)
     return value.toLocaleString(locale, { maximumFractionDigits: 2 }) + (megabytes ? " MiB" : " KiB")
   }
-  const name = title.trim()
+  // After a failed save, include the pending changes in the size preview.
+  const data = useMemo(() => {
+    if (!draft || !measured) return measured
+    const encoder = new TextEncoder()
+    const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length
+    const { scenes, ...meta } = draft
+    const metadataBytes = bytes({ ...meta, revision: revision + 1, scenes: [] })
+    const rows = scenes.map(bytes)
+    return {
+      ...measured,
+      scenes: scenes.length,
+      entries: scenes.reduce((n, scene) => n + scene.blocks.length + scene.choices.length, 0),
+      bytes: metadataBytes + rows.reduce((n, size) => n + size, Math.max(0, scenes.length - 1)),
+      metadataBytes,
+      largeScene: rows.some((n) => n > measured.limits.sceneBytes),
+    }
+  }, [draft, measured, revision])
   const extra = new TextEncoder().encode(JSON.stringify(name)).length - 2
   const bytes = (data?.bytes ?? 0) + extra
   const metadata = (data?.metadataBytes ?? 0) + extra
@@ -124,6 +129,89 @@ export function CopyProject({
         : bytes > limits.pagedBytes
           ? size(limits.pagedBytes)
           : "")
+  function refresh() {
+    receive(undefined)
+    fail(undefined)
+    retry(attempt + 1)
+  }
+  return { source, data, issue, fail, refresh, regularProblem, pagedProblem, bytes, size }
+}
+
+export function ChangeFormat({
+  entry,
+  draft,
+  close,
+  submit,
+}: {
+  entry: Summary
+  draft?: Project
+  close: () => void
+  submit: () => Promise<void>
+}) {
+  const t = useT()
+  const locale = useContext(Language)
+  const { id, revision, updatedAt, paged, title: projectTitle } = entry
+  const reference = useMemo(
+    () => ({ id, revision, updatedAt, title: projectTitle, paged }),
+    [id, revision, updatedAt, projectTitle, paged],
+  )
+  const { data, issue, regularProblem, pagedProblem, bytes, size } = useFormatSize(reference, "", true, draft)
+  const limit = entry.paged ? regularProblem : pagedProblem
+  const title = t(entry.paged ? "pgCompact" : "pgExpand")
+  const from = t(entry.paged ? "pgPaged" : "pgFullEditor")
+  const to = t(entry.paged ? "pgFullEditor" : "pgPaged")
+  return (
+    <Popup title={title} button={title} close={close} disabled={!!issue || !data || !!limit} submit={submit}>
+      <div className="sf-dialog">
+        <div className="sf-source">
+          {entry.paged ? <Folder size={16} /> : <BookOpen size={16} />}
+          <strong className="ellipsis" dir="auto" title={entry.title}>{entry.title}</strong>
+          <small>{t("revision")} {entry.revision} → {entry.revision + 1}</small>
+          {data && (
+            <div className="sf-size">
+              <span>{t("scenes")} {data.scenes.toLocaleString(locale)}</span>
+              <span>{t("pgEntries")} {data.entries.toLocaleString(locale)}</span>
+              <span>{size(bytes)}</span>
+            </div>
+          )}
+        </div>
+        <div className="sf-option">
+          <strong>{from} → {to}</strong>
+          <small>{t(entry.paged ? "pgFullHint" : "pgModeHint")}</small>
+        </div>
+        {issue ? (
+          <p role="alert">{failure(t, issue)}</p>
+        ) : !data ? (
+          <Spinner size="sm" aria-label={t("loading")} />
+        ) : limit ? (
+          <p className="sf-limit" role="alert">{t("pgOverLimit")} · {limit}</p>
+        ) : (
+          <p>{t("pgKeep")}</p>
+        )}
+      </div>
+    </Popup>
+  )
+}
+
+export function CopyProject({
+  entry,
+  close,
+  created,
+}: {
+  entry: Summary
+  close: () => void
+  created: (copy: Summary) => void
+}) {
+  const t = useT()
+  const locale = useContext(Language)
+  const suggested = entry.title + " – " + t("copyTitle")
+  const [title, rename] = useState(validTitle(suggested) ? suggested : entry.title)
+  const [paged, select] = useState(!!entry.paged)
+  const name = title.trim()
+  const [saving, wait] = useState(false)
+  const { source, data, issue, fail, refresh, regularProblem, pagedProblem, bytes, size } =
+    useFormatSize(entry, name)
+  const { id, revision } = source
   const valid = !!data && validTitle(name) && !(paged ? pagedProblem : regularProblem)
   const conflict = (issue as Failure)?.code === "conflict"
   const options = [
@@ -222,11 +310,7 @@ export function CopyProject({
             <Button
               variant="secondary"
               size="sm"
-              onPress={() => {
-                receive(undefined)
-                fail(undefined)
-                retry(attempt + 1)
-              }}
+              onPress={refresh}
             >
               {t(conflict ? "latest" : "retry")}
             </Button>

@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  FolderOpen,
   Download,
   Languages,
   Layers3,
@@ -29,6 +30,7 @@ import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./
 import { failure, useT } from "./i18n"
 import { sceneLabel, type Choice, type Project, type Scene, type Status, type Summary } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
+import { ChangeFormat } from "./ScriptFormat"
 import SceneWriter from "./SceneWriter"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptThreads"
@@ -96,7 +98,7 @@ type Place = {
 }
 type Content = import("./draftJournal").SceneContent
 type Props = {
-  entry: Summary
+  entry: Summary & { access?: Access }
   managed?: boolean
   user?: TeamUser
   readOnly?: boolean
@@ -143,6 +145,7 @@ export default function ScriptBrowser({
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
   const [filtering, setFiltering] = useState(false)
+  const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
   const [taking, record] = useState(false)
   const [translating, translate] = useState(false)
@@ -493,6 +496,7 @@ export default function ScriptBrowser({
         busy ||
         filtering ||
         taking ||
+        compacting ||
         studio ||
         translating ||
         !!editing ||
@@ -511,6 +515,7 @@ export default function ScriptBrowser({
           !busy &&
           !filtering &&
           !taking &&
+          !compacting &&
           !studio &&
           !translating &&
           !editing &&
@@ -545,6 +550,11 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Icon label={t("pgCompact")} disabled={busy || !current} run={() => compact(true)}>
+                <FolderOpen />
+              </Icon>
+            )}
             {!issue && desktop && !managed && (
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
@@ -1039,6 +1049,16 @@ export default function ScriptBrowser({
               initial={place.lineFilter}
               apply={applyLines}
               close={() => setFiltering(false)}
+            />
+          )}
+          {compacting && canBranch && page && current && (
+            <ChangeFormat
+              entry={{ ...entry, revision: page.revision, title: page.title }}
+              close={() => compact(false)}
+              submit={async () => {
+                const project = await call<Project>("compactScript", { id, revision: page.revision })
+                if (mounted.current) open(project, current.scene.id, entry.access ?? "owner")
+              }}
             />
           )}
           {studio && canBranch && page && (

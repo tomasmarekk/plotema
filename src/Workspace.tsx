@@ -139,6 +139,7 @@ import { Icon, Popup, Menu, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
 import { WritingKeySettings } from "./WritingKeySettings"
+import { ChangeFormat } from "./ScriptFormat"
 import { Library, NewProject, WritingInbox } from "./Library"
 import { Checks, Playback } from "./Review"
 import { Script, type ScriptAction } from "./Script"
@@ -220,6 +221,7 @@ type Dialog =
   | "newProject"
   | "ptSave"
   | "library"
+  | "pgExpand"
   | { kind: "paged"; entry: Summary }
   | "backupTitle"
   | "drTitle"
@@ -282,6 +284,7 @@ type Props = {
     openPaged: (entry: Summary & { access?: Access }) => void
     onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
   }
+  expanded: (entry: Summary) => void
   initial: Project
   initialScene?: string
   initialReview?: ReviewOrigin
@@ -313,7 +316,7 @@ function estimatedWords(block: { text: string }) {
   counts.set(block, value)
   return value
 }
-export function Workspace({ initial, initialScene, initialReview, initialPalette, open, settings, managed }: Props) {
+export function Workspace({ initial, initialScene, initialReview, initialPalette, open, expanded, settings, managed }: Props) {
   const t = useT()
   const [languageView, setLanguageView] = useState<{ locale?: string; key?: string; serial?: number }>({})
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
@@ -382,6 +385,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
     applyReview,
     applyOrder,
     applyMerge,
+    expand,
     error,
     journalProblem,
     retireDraft,
@@ -781,6 +785,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
     if (
       [
         "library",
+        "pgExpand",
         "history",
         "saTitle",
         "edArchive",
@@ -880,6 +885,9 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
       case "newProject":
         if (unsentText(reviews, t)) setDialog("leaveForNew")
         else afterSave(key)
+        break
+      case "pgExpand":
+        setDialog("pgExpand")
         break
       case "library":
         if (managed && unsentText(reviews, t)) setDialog("leaveReviews")
@@ -1620,6 +1628,16 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
   const showBottom = bottom && !focused && page === "script" && !(split && stacked)
   const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
   const report = issue || error || (journalProblem && { code: "drUnavailable" }) || (sets.unavailable && { code: "vsLocal" })
+  const canExpand =
+    project.revision > 0 && !busy && state !== "saving" && !unsentText(reviews, t)
+  const capacity = useMemo(() => {
+    if ((error as { code?: string })?.code !== "invalid") return false
+    return (
+      scenes.length > 10000 ||
+      scenes.reduce((n, scene) => n + scene.blocks.length + scene.choices.length, 0) > 100000 ||
+      new TextEncoder().encode(JSON.stringify(project)).length > 8 * 1024 * 1024
+    )
+  }, [error, project, scenes])
   const canMerge = (error as { code?: string })?.code === "conflict" && project.revision > 0
   const item = (id: Key, icon?: React.ReactNode, disabled = false): Item => ({
     id,
@@ -1655,6 +1673,7 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
         ...(desktop ? [item("drTitle", <FileDiff />), item("backupTitle", <HardDrive />)] : []),
         ...(managed?.access === "owner" ? [item("projectAccess", <UserRoundCog />)] : []),
         item("save", <Save />),
+        item("pgExpand", <BookOpen />, !canExpand),
         item("ptSave", <FilePlus2 />),
         item("history", <Clock />),
         item("cdTitle", <FileDiff />),
@@ -1863,6 +1882,12 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
             <span>{canMerge && !issue ? t("mergeConflictHint") : failure(t, report)}</span>
             {!!error && (
               <>
+                {capacity && (
+                  <Button size="sm" isDisabled={!canExpand} onPress={() => doAction("pgExpand")}>
+                    <BookOpen size={15} />
+                    {t("pgExpand")}
+                  </Button>
+                )}
                 {canMerge && (
                   <Button
                     size="sm"
@@ -1887,21 +1912,23 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
                 >
                   {t("retry")}
                 </Button>
-                <Button
-                  size="sm"
-                  variant={canMerge ? "secondary" : "primary"}
-                  onPress={() =>
-                    void task(async () => {
-                      const saved = await call<Project>("save", {
-                        project: asCopy(project, title + " – " + t("copyTitle")),
+                {!capacity && (
+                  <Button
+                    size="sm"
+                    variant={canMerge ? "secondary" : "primary"}
+                    onPress={() =>
+                      void task(async () => {
+                        const saved = await call<Project>("save", {
+                          project: asCopy(project, title + " – " + t("copyTitle")),
+                        })
+                        await retireDraft()
+                        open(saved)
                       })
-                      await retireDraft()
-                      open(saved)
-                    })
-                  }
-                >
-                  {t("copy")}
-                </Button>
+                    }
+                  >
+                    {t("copy")}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
@@ -2787,6 +2814,17 @@ export function Workspace({ initial, initialScene, initialReview, initialPalette
           }}
           go={go}
           close={() => play(undefined)}
+        />
+      )}
+      {dialog === "pgExpand" && (
+        <ChangeFormat
+          entry={project}
+          draft={state === "saved" ? undefined : project}
+          close={close}
+          submit={async () => {
+            const saved = await expand(project)
+            expanded({ ...saved, initialScene: scene.id })
+          }}
         />
       )}
       {(dialog === "leaveReviews" || dialog === "leaveForNew" || dialog === "leaveForDrafts") && (

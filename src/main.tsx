@@ -12,7 +12,7 @@ import { Library } from "./Library"
 import { Workspace } from "./Workspace"
 import { initialProject } from "./useWorkspace"
 import { Field, Popup } from "./ui"
-import type { Project } from "./model"
+import type { Project, Summary } from "./model"
 import "./style.css"
 import "./workspace.css"
 
@@ -75,6 +75,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
   const [key, reset] = useState(0)
   const [recovery, showRecovery] = useState(false)
   const [drafts, showDrafts] = useState(false)
+  const [paged, seedPaged] = useState<Summary>()
   const [initialScene, seedScene] = useState<string>()
   const [initialReview, seedReview] = useState<import("./WritingInbox").ReviewOrigin>()
   const open = (
@@ -83,6 +84,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     _granted?: import("./projectAccess").Access,
     origin?: import("./WritingInbox").ReviewOrigin,
   ) => {
+    seedPaged(undefined)
     seedReview(origin)
     seedScene(sceneId)
     load(p)
@@ -97,6 +99,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
         s.user?.username === auth?.user?.username &&
         s.user?.role === auth?.user?.role
       if (!sameUser) {
+        seedPaged(undefined)
         seedReview(undefined)
         seedScene(undefined)
         load(undefined)
@@ -181,6 +184,10 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
             key={key}
             initial={initial}
             initialScene={initialScene}
+            expanded={(entry) => {
+              open(null)
+              seedPaged(entry)
+            }}
             initialReview={initialReview}
             open={open}
             settings={settings}
@@ -189,7 +196,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
       ) : (
         !locked &&
         (initial === null ? (
-          <Library open={open} user={settings.user} shared={!desktop && !settings.user} />
+          <Library initialPreview={paged} open={open} user={settings.user} shared={!desktop && !settings.user} />
         ) : (
           <div className="loading">
             {error ? (

@@ -495,16 +495,49 @@
       "ja": "執筆、構成、制作のすべてのツールが使えます。",
       "ko": "집필, 기획, 제작 도구를 모두 사용할 수 있습니다."
     },
+    "pgExpand": {
+      "en": "Switch to paged script",
+      "cs": "Přejít na stránkovaný scénář",
+      "de": "Zum seitenweisen Skript wechseln",
+      "es": "Cambiar a guion paginado",
+      "fr": "Passer au scénario paginé",
+      "pt-BR": "Mudar para roteiro paginado",
+      "zh-CN": "切换到分页剧本",
+      "ja": "ページ単位の脚本に切り替え",
+      "ko": "페이지 단위 대본으로 전환"
+    },
+    "pgCompact": {
+      "en": "Switch to full editor",
+      "cs": "Přejít do plného editoru",
+      "de": "Zum vollständigen Editor wechseln",
+      "es": "Cambiar al editor completo",
+      "fr": "Passer à l’éditeur complet",
+      "pt-BR": "Mudar para o editor completo",
+      "zh-CN": "切换到完整编辑器",
+      "ja": "フルエディターに切り替え",
+      "ko": "전체 편집기로 전환"
+    },
+    "pgKeep": {
+      "en": "Save a new revision of this project for everyone. History, comments, assignments and access stay with the project.",
+      "cs": "Uloží novou revizi tohoto projektu pro všechny. Historie, komentáře, přiřazení a přístupová práva zůstanou zachována.",
+      "de": "Speichert für alle eine neue Revision dieses Projekts. Verlauf, Kommentare, Aufgaben und Zugriffsrechte bleiben erhalten.",
+      "es": "Guarda una nueva revisión de este proyecto para todos. Se conservan el historial, los comentarios, las asignaciones y los permisos.",
+      "fr": "Enregistre une nouvelle révision du projet pour toute l’équipe. L’historique, les commentaires, les affectations et les droits d’accès sont conservés.",
+      "pt-BR": "Salva uma nova revisão deste projeto para todos. O histórico, os comentários, as atribuições e as permissões são mantidos.",
+      "zh-CN": "为所有人保存此项目的新修订版。历史记录、评论、任务分配和访问权限都会保留。",
+      "ja": "全員に適用される新しいリビジョンを保存します。履歴、コメント、担当、アクセス権は保持されます。",
+      "ko": "모든 사용자에게 적용되는 새 리비전을 저장합니다. 기록, 댓글, 담당자 배정 및 접근 권한은 유지됩니다."
+    },
     "pgModeHint": {
-      "en": "For large scripts. Edit scenes, choices and characters and review comments. Other tools require a copy that fits the full editor.",
-      "cs": "Pro rozsáhlé scénáře. Upravujte scény, volby a postavy a čtěte komentáře. Další nástroje vyžadují kopii, která se vejde do plného editoru.",
-      "de": "Für große Skripte. Szenen, Entscheidungen und Figuren bearbeiten und Kommentare prüfen. Weitere Werkzeuge erfordern eine Kopie, die in den vollständigen Editor passt.",
-      "es": "Para guiones grandes. Edita escenas, opciones y personajes y revisa comentarios. Las demás herramientas requieren una copia que quepa en el editor completo.",
-      "fr": "Pour les longs scénarios. Modifiez les scènes, les choix et les personnages et consultez les commentaires. Les autres outils nécessitent une copie compatible avec les limites de l’éditeur complet.",
-      "pt-BR": "Para roteiros grandes. Edite cenas, escolhas e personagens e revise comentários. Outras ferramentas exigem uma cópia que caiba no editor completo.",
-      "zh-CN": "适用于大型剧本。可编辑场景、选项和角色并查看评论。使用其他工具需要创建符合完整编辑器容量限制的副本。",
-      "ja": "大規模な脚本向けです。シーン、選択肢、登場人物を編集し、コメントを確認できます。他のツールにはフルエディターの制限内に収まるコピーが必要です。",
-      "ko": "대규모 대본용입니다. 장면, 선택지, 등장인물을 편집하고 댓글을 검토할 수 있습니다. 다른 도구를 쓰려면 전체 편집기의 크기 제한에 맞는 사본이 필요합니다."
+      "en": "Work scene by scene on large scripts. Some planning and production tools are only available in the full editor.",
+      "cs": "U velkých scénářů pracujte po scénách. Některé nástroje pro plánování a produkci jsou dostupné jen v plném editoru.",
+      "de": "Große Skripte Szene für Szene bearbeiten. Einige Planungs- und Produktionswerkzeuge sind nur im vollständigen Editor verfügbar.",
+      "es": "Trabaja escena por escena en guiones extensos. Algunas herramientas de planificación y producción solo están disponibles en el editor completo.",
+      "fr": "Travaillez scène par scène sur les longs scénarios. Certains outils de planification et de production nécessitent l’éditeur complet.",
+      "pt-BR": "Trabalhe cena a cena em roteiros grandes. Algumas ferramentas de planejamento e produção estão disponíveis apenas no editor completo.",
+      "zh-CN": "按场景处理大型剧本。部分策划和制作工具仅在完整编辑器中提供。",
+      "ja": "大規模な脚本をシーン単位で編集します。一部の企画・制作ツールはフルエディターでのみ使用できます。",
+      "ko": "긴 대본을 장면 단위로 편집합니다. 일부 기획 및 제작 도구는 전체 편집기에서만 사용할 수 있습니다."
     },
     "pgCopyHint": {
       "en": "Copies the saved revision and its media links. History, comments, assignments and access settings stay with the original.",

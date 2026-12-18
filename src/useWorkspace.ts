@@ -262,6 +262,33 @@ export function useWorkspace(
     })()
     return pending.current
   }
+  async function expand(snapshot: Project) {
+    if (pending.current || applying.current || current.current.project !== snapshot || unconfirmed.current)
+      throw { code: "staleEdit" }
+    clearTimeout(timer.current)
+    applying.current = true
+    setState("saving")
+    const request = call<Summary>("expandScript", {
+      id: snapshot.id,
+      revision: snapshot.revision,
+      project: dirty.current ? snapshot : undefined,
+    })
+    pending.current = request.then(async () => {
+      dirty.current = false
+      await journal?.clear()
+      return snapshot
+    })
+    try {
+      await pending.current
+      return await request
+    } catch (error) {
+      setState(dirty.current ? "unsaved" : "saved")
+      throw error
+    } finally {
+      applying.current = false
+      pending.current = null
+    }
+  }
   // These commands check the expected head inside their transaction. Treat the
   // resulting revision as a single undo step without another autosave.
   function applyRecording(sessionId: string, version: number, revision: number, lineIds: string[]) {
@@ -500,6 +527,7 @@ export function useWorkspace(
       ),
     change,
     applyMerge,
+    expand,
     receiveParagraph,
     applyRecording,
     applyAudio,

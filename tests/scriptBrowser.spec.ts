@@ -654,6 +654,7 @@ test.describe("paragraph filters", () => {
             const controls = Array.from(el.querySelectorAll("button")).filter((b) => b.offsetWidth)
             return (
               controls.length >= 8 &&
+              el.querySelector("strong")!.clientWidth >= Math.min(108, el.querySelector("strong")!.scrollWidth) &&
               controls.every((b) => {
                 const box = b.getBoundingClientRect()
                 return (
@@ -670,6 +671,11 @@ test.describe("paragraph filters", () => {
         )
         .toBe(true)
       await expect(edit).toBeFocused()
+      if (width <= 390) {
+        const tools = page.locator(".pg-tools")
+        await expect.poll(() => tools.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(1)
+        await capture(page, "toolbar-" + width)
+      }
     }
   })
 

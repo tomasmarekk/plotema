@@ -39,7 +39,7 @@ type Props = {
   wait: (busy: boolean) => void
   fail: (e: unknown) => void
   visit: (scene: SceneRow) => void
-  shared: (peerId: string) => ReactNode
+  shared: (person: Pick<Character, "id" | "name">) => ReactNode
   saved: (r: Receipt) => void
 }
 
@@ -463,7 +463,7 @@ export default function ScriptRelationships({
           <small>{t("relSceneHelp")}</small>
         </>
       ) : count > 0 ? (
-        shared(peer.id)
+        shared(peer)
       ) : (
         <p className="sk-empty">{t("relMapEmpty")}</p>
       )}

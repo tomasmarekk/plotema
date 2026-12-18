@@ -352,6 +352,83 @@
       "ja": "保存すると、この版から選択した段落と制作データが削除されます。",
       "ko": "저장하면 이 버전에서 선택한 단락과 제작 데이터가 삭제됩니다."
     },
+    "pgLineFilters": {
+      "en": "Paragraph filters",
+      "cs": "Filtry odstavců",
+      "de": "Absatzfilter",
+      "es": "Filtros de párrafo",
+      "fr": "Filtres de paragraphes",
+      "pt-BR": "Filtros de parágrafo",
+      "zh-CN": "段落筛选",
+      "ja": "段落フィルター",
+      "ko": "문단 필터"
+    },
+    "pgBothWays": {
+      "en": "Include replies in the other direction",
+      "cs": "Zahrnout i repliky v opačném směru",
+      "de": "Auch die Gegenrichtung anzeigen",
+      "es": "Incluir respuestas en sentido inverso",
+      "fr": "Inclure les répliques dans les deux sens",
+      "pt-BR": "Incluir respostas no sentido inverso",
+      "zh-CN": "包含对方的回应",
+      "ja": "逆方向の台詞も含める",
+      "ko": "반대 방향의 대사도 포함"
+    },
+    "pgCueHint": {
+      "en": "The listener must be assigned to the line to match a listener filter.",
+      "cs": "Filtr adresáta najde jen repliky s uvedeným adresátem.",
+      "de": "Der Zuhörerfilter findet nur Zeilen mit eingetragener Zielperson.",
+      "es": "El filtro de oyente solo incluye líneas con un oyente asignado.",
+      "fr": "Le filtre de destinataire exige un destinataire attribué à la réplique.",
+      "pt-BR": "O filtro de ouvinte só inclui falas com um ouvinte atribuído.",
+      "zh-CN": "只有标明听者的台词才会匹配听者筛选条件。",
+      "ja": "聞き手で絞り込むと、聞き手が指定された台詞だけが対象になります。",
+      "ko": "청자 필터는 청자가 지정된 대사만 찾습니다."
+    },
+    "pgTake": {
+      "en": "Recording status",
+      "cs": "Stav nahrávky",
+      "de": "Aufnahmestatus",
+      "es": "Estado de grabación",
+      "fr": "État de l’enregistrement",
+      "pt-BR": "Status de gravação",
+      "zh-CN": "录音状态",
+      "ja": "収録状況",
+      "ko": "녹음 상태"
+    },
+    "pgTakeNote": {
+      "en": "This status applies to the saved wording. Editing a recorded line flags it for a pickup.",
+      "cs": "Stav se vztahuje na uložené znění. Po změně textu bude nahranou repliku třeba znovu nahrát.",
+      "de": "Der Status gilt für den gespeicherten Wortlaut. Änderungen an einer aufgenommenen Zeile erfordern eine Nachaufnahme.",
+      "es": "El estado corresponde al texto guardado. Editar una línea grabada la marca para volver a grabar.",
+      "fr": "Cet état concerne le texte enregistré. Modifier une réplique déjà enregistrée la marque pour une reprise.",
+      "pt-BR": "O status vale para o texto salvo. Editar uma fala gravada a marca para regravação.",
+      "zh-CN": "此状态适用于已保存的文本。修改已录制的台词会将其标记为需要补录。",
+      "ja": "保存した文面に対する状態です。収録済みの台詞を変更すると、再収録の対象になります。",
+      "ko": "저장된 대사의 녹음 상태입니다. 녹음한 대사를 수정하면 재녹음 대상으로 표시됩니다."
+    },
+    "pgReadLines": {
+      "en": "Read dialogue",
+      "cs": "Přečíst dialogy",
+      "de": "Dialog lesen",
+      "es": "Leer diálogos",
+      "fr": "Lire les répliques",
+      "pt-BR": "Ler falas",
+      "zh-CN": "阅读台词",
+      "ja": "台詞を読む",
+      "ko": "대사 읽기"
+    },
+    "pgConversation": {
+      "en": "Read conversation",
+      "cs": "Přečíst rozhovor",
+      "de": "Gespräch lesen",
+      "es": "Leer conversación",
+      "fr": "Lire la conversation",
+      "pt-BR": "Ler conversa",
+      "zh-CN": "阅读对话",
+      "ja": "会話を読む",
+      "ko": "대화 읽기"
+    },
     "pgHits": {
       "en": "Matching paragraphs",
       "cs": "Nalezené odstavce",

@@ -167,6 +167,15 @@ In **Projects** select a project labeled **Paged script** to start reading. Use 
 - To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
 - For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
 
+#### Read one character's dialogue or review a recording queue
+
+Open **Script text → Paragraph filters** (the sliders button beside the scene status). You can leave the search box empty. Choose a paragraph type, or narrow dialogue by **Speaker**, **Listener** and **Recording**. **Show results** lists up to 40 paragraphs per page in script order. Omitted scenes are excluded. The search field matches the source text within that selection. **Clear filters** keeps the search text and scene status.
+
+- To read a conversation, choose the speaker and listener. Search the cast by name, alias or ID and press Enter for the first result. When two people share a name, check the ID. Enable **Include replies in the other direction** to see both sides. A listener must be assigned explicitly. Being present in the scene does not count as listening.
+- From a saved character profile in a paged script, **Appearances → Read dialogue** opens that character's lines. Under **Relationships**, choose a second character and use **Read conversation** in **Shared scenes**. **Back** restores the earlier reading position.
+- Choose **Recording → Pickup** to check lines that need another take. Select a result to read the surrounding scene. Choose the microphone button above the scene, verify the current wording and direction, and change **Recording** to **Recorded**. **Save changes** saves the status in a new revision. The completed line leaves the pickup list and the next matching line takes its place when available. Lines without an explicit recording status count as **Pending**.
+- This changes the status only. Attach audio separately. If another editor changed the scene, load the latest revision and review the line before confirming it. Changing recorded dialogue flags it for a pickup again. Reviewers can filter by paragraph type and recording status, but cannot open the cast catalogue or change the status.
+
 Use **Script order** to insert or move a scene. Editors can do this in the desktop reader and in the browser.
 
 - **Insert scene** starts after the selected scene. Enter a title and optionally a heading and a unique production number. Choose **Before** or **After**, or **Choose another scene** to search the directory. Check the two scenes in the preview. **Insert** saves a new draft scene and opens its first action paragraph for writing. Closing that editor leaves the new scene in the project.

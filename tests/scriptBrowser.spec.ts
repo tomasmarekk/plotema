@@ -538,3 +538,264 @@ test.describe("local library copies", () => {
     await expect(page.locator(".project-select")).toHaveText(active)
   })
 })
+
+test.describe("paragraph filters", () => {
+  const project = script()
+  project.characters.push(
+    { id: "b", name: "Mara", description: "", color: "#be8a58" },
+    { id: "c", name: "Mara", description: "", color: "#5c8e72" },
+  )
+  for (const [i, scene] of project.scenes.entries()) {
+    const line = scene.blocks[2]
+    line.speaker = i % 2 ? "b" : "a"
+    line.meta = {
+      voice: i < 3 ? "pickup" : "recorded",
+      listener: i === 96 ? "c" : i % 2 ? "a" : "b",
+      direction: "Through the radio, barely audible.",
+    }
+  }
+  const head = {
+    format: "plotema-script/1",
+    sceneCount: project.scenes.length,
+    project: { ...project, scenes: [] },
+  }
+  test.use({
+    managed: false,
+    pagedScript: [head, ...project.scenes].map((s) => JSON.stringify(s)).join("\n"),
+  })
+
+  const box = (p: Page, name: string) => p.getByRole("dialog", { name, exact: true })
+  const filters = (p: Page) => box(p, "Paragraph filters")
+  const recording = (p: Page) => box(p, "Recording status")
+  const active = (p: Page) => panel(p).locator(".read-block[data-current-line]")
+  async function begin(page: Page) {
+    await page.getByRole("button", { name: /^Tide Table Paged script/ }).click()
+    await expect(panel(page).locator(".read-chapter")).toContainText("channel 1?")
+    await panel(page).getByRole("tab", { name: "Script text" }).click()
+    await button(panel(page), "Paragraph filters").click()
+  }
+  async function pickVoice(page: Page, label: string, take = false) {
+    await (take ? recording(page) : filters(page)).locator(".select__trigger").last().click()
+    await page.getByRole("option", { name: label, exact: true }).click()
+  }
+
+  test("combine speaker and listener across pages and keep the conversation when returning", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const actions: string[] = []
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+    })
+    await begin(page)
+    await button(filters(page), "Speaker").click()
+    const search = box(page, "Speaker").getByRole("searchbox")
+    await search.fill("Dan")
+    await expect(box(page, "Speaker").getByRole("option")).toHaveCount(1)
+    await search.press("Enter")
+    await button(filters(page), "Listener").click()
+    const options = box(page, "Listener").getByRole("option")
+    await expect(options).toHaveCount(3)
+    await box(page, "Listener").getByRole("option", { name: "Mara · b", exact: true }).click()
+    await expect(box(page, "Listener")).toHaveCount(0)
+    await button(filters(page), "Show results").click()
+    const summary = panel(page).locator(".pagination")
+    await expect(summary).toContainText("/ 48")
+    await button(panel(page), "Paragraph filters").click()
+    await filters(page).getByText("Include replies in the other direction").click()
+    await capture(page, "line-filters")
+    await button(filters(page), "Show results").click()
+    await expect(summary).toContainText("/ 96")
+    const matches = panel(page).getByRole("option")
+    await expect(matches.nth(1)).toContainText("Mara")
+    await expect(matches.nth(1)).toContainText("Pickup")
+    await expect(matches.nth(1).locator("mark")).toHaveCount(0)
+    await capture(page, "conversation")
+    await button(panel(page), "Next page of scenes").click()
+    await expect(active(page)).toContainText("channel 41?")
+    await button(panel(page), "Previous page of scenes").click()
+    await button(panel(page), "Follow the signal").click()
+    await expect(panel(page).locator(".read-chapter")).toContainText("channel 87?")
+    await button(panel(page), "Back").click()
+    await expect(summary).toContainText("/ 96")
+    await panel(page).getByRole("searchbox").fill("channel 23?")
+    await expect(active(page)).toContainText("channel 23?")
+    await expect(matches).toHaveCount(1)
+    await button(panel(page), "Clear filters").click()
+    await expect(panel(page).getByRole("searchbox")).toHaveValue("channel 23?")
+    expect(actions).not.toContain("get")
+    expect(actions).not.toContain("openProject")
+    expect(actions).toContain("scriptCharacters")
+  })
+
+  test("translated reader commands fit at 1280px and keep keyboard focus when resizing", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await page.evaluate(() =>
+      localStorage.setItem("preferences", JSON.stringify({ theme: "light", language: "de" })),
+    )
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.reload()
+    await expect(page.locator("html")).toHaveAttribute("lang", "de")
+    await page.getByRole("button", { name: /^Tide Table/ }).click()
+    await expect(page.locator(".read-chapter")).toContainText("channel 1?")
+    const bar = page.locator(".pg-head")
+    const edit = bar.getByRole("button").last()
+    await edit.focus()
+    for (const width of [1280, 1024, 640, 390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 780 })
+      await expect
+        .poll(() =>
+          bar.evaluate((el) => {
+            const area = el.getBoundingClientRect()
+            const controls = Array.from(el.querySelectorAll("button")).filter((b) => b.offsetWidth)
+            return (
+              controls.length >= 8 &&
+              controls.every((b) => {
+                const box = b.getBoundingClientRect()
+                return (
+                  box.width >= 26 &&
+                  box.left >= area.left &&
+                  box.right <= area.right &&
+                  box.top >= area.top &&
+                  box.bottom <= area.bottom &&
+                  b.scrollWidth <= b.clientWidth + 1
+                )
+              })
+            )
+          }),
+        )
+        .toBe(true)
+      await expect(edit).toBeFocused()
+    }
+  })
+
+  test("a character or relationship opens its lines without losing a profile draft", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await page.getByRole("button", { name: /^Tide Table Paged script/ }).click()
+    const reader = panel(page)
+    const cast = box(page, "Characters")
+    await button(reader, "Characters").click()
+    const name = cast.getByLabel("Name", { exact: true })
+    await expect(name).toHaveValue("Dan")
+    await name.fill("Daniel")
+    await cast.getByRole("tab", { name: "Appearances" }).click()
+    await button(cast, "Read dialogue").click()
+    await button(box(page, "Unsaved changes"), "Cancel").click()
+    await cast.getByRole("tab", { name: "Profile", exact: true }).click()
+    await expect(name).toHaveValue("Daniel")
+    await name.fill("Dan")
+    await cast.getByRole("tab", { name: "Appearances" }).click()
+    await button(cast, "Read dialogue").click()
+    await expect(reader.locator(".pagination")).toContainText("/ 49")
+    await expect(reader.getByRole("option").nth(1)).toContainText("channel 3?")
+    await button(reader, "Back").click()
+    await button(reader, "Characters").click()
+    await cast.getByRole("tab", { name: "Relationships" }).click()
+    await button(cast, "Read conversation").click()
+    await expect(reader.locator(".pagination")).toContainText("/ 96")
+    await expect(reader.getByRole("option").nth(1)).toContainText("channel 2?")
+    await button(reader, "Back").click()
+    await expect(reader.getByRole("tab", { name: "Scenes", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+  })
+
+  test("reviewers can inspect pickups without retrieving the cast or changing a take", async ({
+    page,
+    signIn,
+  }) => {
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) requests.push(req.postDataJSON().action)
+    })
+    await signIn(page, "reviewer")
+    await expect(active(page)).toHaveCount(0)
+    await expect(panel(page).locator(".read-chapter")).toContainText("channel 1?")
+    await panel(page).getByRole("tab", { name: "Script text" }).click()
+    await button(panel(page), "Paragraph filters").click()
+    await expect(button(filters(page), "Speaker")).toHaveCount(0)
+    await pickVoice(page, "Pickup")
+    await button(filters(page), "Show results").click()
+    await expect(panel(page).getByRole("option")).toHaveCount(3)
+    await expect(panel(page).locator(".pg-take-bar")).toContainText("Pickup")
+    await expect(button(panel(page), "Recording status")).toHaveCount(0)
+    await expect(button(panel(page), "Edit scene")).toHaveCount(0)
+    expect(requests).not.toContain("scriptCharacters")
+    expect(requests).not.toContain("saveParagraph")
+  })
+
+  test("a stale recording decision reloads the changed wording in the same queue", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    await begin(page)
+    await pickVoice(page, "Pickup")
+    await button(filters(page), "Show results").click()
+    await button(panel(page), "Recording status").click()
+    await pickVoice(page, "Recorded", true)
+    const { origin } = new URL(page.url())
+    const next = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: {
+        username: users.editor.username,
+        action: "saveParagraph",
+        payload: {
+          id: project.id,
+          sceneId: project.scenes[0].id,
+          lineId: project.scenes[0].blocks[2].id,
+          revision: 1,
+          position: 0,
+          text: "The frequency changed.",
+        },
+      },
+    })
+    expect(next.status()).toBe(200)
+    await button(recording(page), "Save changes").click()
+    await expect(panel(page).getByRole("alert")).toContainText("The script changed")
+    await button(panel(page), "Load latest").click()
+    await expect(active(page)).toContainText("The frequency changed.")
+    await expect(panel(page).getByRole("option")).toHaveCount(3)
+    await expect(button(panel(page), "Recording status")).toContainText("Pickup")
+    await expect(panel(page).locator(".pg-head")).toContainText("Revision 2")
+  })
+
+  test("record a pickup, advance the queue and flag new wording again", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    await begin(page)
+    await pickVoice(page, "Pickup")
+    await button(filters(page), "Show results").click()
+    const matches = panel(page).getByRole("option")
+    await expect(matches).toHaveCount(3)
+    await button(panel(page), "Recording status").click()
+    await expect(recording(page)).toContainText("barely audible")
+    await pickVoice(page, "Recorded", true)
+    await capture(page, "recording-status")
+    await button(recording(page), "Save changes").click()
+    await expect(matches).toHaveCount(2)
+    await expect(active(page)).toContainText("channel 2?")
+    await button(panel(page), "Paragraph filters").click()
+    await pickVoice(page, "Recorded")
+    await button(filters(page), "Show results").click()
+    await expect(active(page)).toContainText("channel 1?")
+    await button(active(page), "Edit paragraph · 3").click()
+    await correction(page).getByRole("textbox").fill("Can you hear the siren?")
+    await button(correction(page), "Save changes").click()
+    await expect(active(page)).toContainText("siren")
+    await button(panel(page), "Back").click()
+    await expect(active(page)).toContainText("channel 4?")
+    await button(panel(page), "Paragraph filters").click()
+    await pickVoice(page, "Pickup")
+    await button(filters(page), "Show results").click()
+    await expect(matches).toHaveCount(3)
+    await expect(active(page)).toContainText("siren")
+  })
+})

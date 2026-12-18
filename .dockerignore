@@ -660,6 +660,7 @@
 !src/ScriptCapture.tsx
 !src/ScriptCast.tsx
 !src/ScriptFormat.tsx
+!src/ScriptLineFilters.tsx
 !src/ScriptPlayback.tsx
 !src/ScriptRelationships.tsx
 !src/ScriptRoster.tsx

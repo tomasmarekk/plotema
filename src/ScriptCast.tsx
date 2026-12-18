@@ -51,6 +51,7 @@ type Destination = {
   listed: boolean
 }
 type Target = Pick<Destination, "scene" | "first">
+type Person = Pick<Character, "id" | "name">
 type Appearances = { rows: Destination[]; total: number; lines: number; listening: number; pageSize: number }
 type Props = {
   id: string
@@ -60,6 +61,7 @@ type Props = {
   create?: string
   unsentEdits?: UnsentEdits
   saved: (r: Receipt) => void
+  dialogue?: (speaker: Person, listener?: Person) => void
   close: (reload: boolean, target?: Target) => void
 }
 const tabs = [
@@ -84,6 +86,7 @@ function AppearancesList({
   revision,
   characterId,
   peerId,
+  dialogue,
   visit,
   fail,
 }: {
@@ -91,6 +94,7 @@ function AppearancesList({
   revision: number
   characterId: string
   peerId?: string
+  dialogue?: () => void
   visit: (row: Destination) => void
   fail: (e: unknown) => void
 }) {
@@ -131,6 +135,11 @@ function AppearancesList({
     <>
       <div className="row sk-counts">
         {t("scenes")} {data.total} · {t("lines")} {data.lines} · {t("listener")} {data.listening}
+        {dialogue && (peerId || data.lines > 0) && (
+          <Button size="sm" variant="secondary" onPress={dialogue}>
+            <Mic size={14} /> {t(peerId ? "pgConversation" : "pgReadLines")}
+          </Button>
+        )}
       </div>
       <ListBox
         aria-label={t(peerId ? "relMapShared" : "castAppearances")}
@@ -164,7 +173,11 @@ function AppearancesList({
   )
 }
 
-type Intent = { kind: "close" } | { kind: "choose"; personId?: string } | { kind: "visit"; target: Target }
+type Intent =
+  | { kind: "close" }
+  | { kind: "choose"; personId?: string }
+  | { kind: "visit"; target: Target }
+  | { kind: "dialogue"; peer?: Person }
 
 export default function ScriptCast({
   id,
@@ -174,6 +187,7 @@ export default function ScriptCast({
   create,
   unsentEdits,
   saved,
+  dialogue,
   close,
 }: Props) {
   const t = useT()
@@ -241,6 +255,10 @@ export default function ScriptCast({
   async function perform(next: Intent) {
     ask(undefined)
     if (next.kind === "visit") return close(true, next.target)
+    if (next.kind === "dialogue") {
+      if (base && !stale) dialogue?.({ id: base.id, name: base.name }, next.peer)
+      return
+    }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
     switching(true)
@@ -643,13 +661,18 @@ export default function ScriptCast({
                       character={base}
                       current={current}
                       {...details}
-                      shared={(peerId) => (
+                      shared={(peer) => (
                         <AppearancesList
-                          key={peerId}
+                          key={peer.id}
                           id={id}
                           revision={book.revision}
                           characterId={base.id}
-                          peerId={peerId}
+                          peerId={peer.id}
+                          dialogue={
+                            dialogue && !stale
+                              ? () => request({ kind: "dialogue", peer: { id: peer.id, name: peer.name } })
+                              : undefined
+                          }
                           visit={(target) => request({ kind: "visit", target })}
                           fail={fail}
                         />
@@ -670,6 +693,7 @@ export default function ScriptCast({
                       id={id}
                       revision={book.revision}
                       characterId={draft.id}
+                      dialogue={dialogue ? () => request({ kind: "dialogue" }) : undefined}
                       visit={(target) => request({ kind: "visit", target })}
                       fail={fail}
                     />

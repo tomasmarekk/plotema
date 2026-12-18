@@ -20,6 +20,8 @@ import {
   Pencil,
   Undo2,
   UsersRound,
+  SlidersHorizontal,
+  X,
 } from "lucide-react"
 import { call, desktop, latestScene, prepareScriptEdit, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
@@ -31,6 +33,14 @@ import { ScriptThreads, type ThreadLocation, type ThreadSearch } from "./ScriptT
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
+import {
+  ScriptLineFilters,
+  RecordingStatus,
+  RecordingReview,
+  useLineLabel,
+  lineRequest,
+  type LineFilter,
+} from "./ScriptLineFilters"
 import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import "./script-browser.css"
 
@@ -40,6 +50,8 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
   line?: {
     id: string
     index: number
+    name?: string
+    voice?: import("./model").Voice
     excerpt: { before: string; match: string; after: string; left: boolean; right: boolean }
   }
 }
@@ -55,6 +67,7 @@ type Page = {
 type Place = {
   query: string
   text?: boolean
+  lineFilter?: LineFilter
   focus?: string
   choice?: string
   status?: Status
@@ -108,6 +121,9 @@ export default function ScriptBrowser({
   const [place, setPlace] = useState<Place>(() => ({ ...start, locate: entry.initialScene }))
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(false)
+  const [filtering, setFiltering] = useState(false)
+  const [taking, record] = useState(false)
+  const filterLabel = useLineLabel(place.lineFilter)
   const [trail, remember] = useState<Place[]>([])
   const [page, setPage] = useState<Page>()
   const [index, select] = useState(0)
@@ -131,6 +147,7 @@ export default function ScriptBrowser({
   const sheet = useRef<HTMLDivElement>(null)
   const [listOnly, list] = useState(false)
   const sidebar = useRef<HTMLElement>(null)
+  const header = useRef<HTMLElement>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -138,6 +155,37 @@ export default function ScriptBrowser({
       mounted.current = false
     }
   }, [])
+
+  // Measure the actual translated labels. Keep the buttons mounted while
+  // fitting the toolbar so a keyboard user never loses the focused command.
+  const hasUpdate = !!page && page.revision === syncedRevision
+  useLayoutEffect(() => {
+    const bar = header.current
+    if (!bar) return
+    let active = true
+    const fit = () => {
+      if (!active || !bar.clientWidth) return
+      const title = bar.querySelector("strong")
+      for (const level of ["full", "less", "compact", "icons"]) {
+        bar.dataset.fit = level
+        if (
+          bar.scrollWidth <= bar.clientWidth &&
+          (!title || title.clientWidth >= Math.min(title.scrollWidth, 108))
+        )
+          return
+      }
+      bar.dataset.fit = "narrow"
+    }
+    fit()
+    // This dialog always fills the window. Observing the toolbar itself
+    // would react to its own changes in padding and wrapping in WebKit.
+    window.addEventListener("resize", fit)
+    void document.fonts.ready.then(fit)
+    return () => {
+      active = false
+      window.removeEventListener("resize", fit)
+    }
+  }, [t, issue, page?.title, page?.total, page?.revision, discussion, hasUpdate, readOnly])
 
   function visit(next: Place) {
     placed.current = undefined
@@ -148,13 +196,19 @@ export default function ScriptBrowser({
   }
   function filter(query: string, status?: Status, text = textScope) {
     remember([])
-    visit({ query, status, text, offset: 0 })
+    visit({ query, status, text, lineFilter: text ? place.lineFilter : undefined, offset: 0 })
+  }
+  function applyLines(lineFilter?: LineFilter) {
+    setFiltering(false)
+    remember([])
+    visit({ query: place.query, status: place.status, text: true, lineFilter, offset: 0 })
   }
   function turn(direction: number, index = 0) {
     if (!page) return
     visit({
       query: place.query,
       text: textScope,
+      lineFilter: place.lineFilter,
       status: place.status,
       offset: page.offset + direction * page.pageSize,
       index,
@@ -170,7 +224,14 @@ export default function ScriptBrowser({
     if (!page || !target) return
     remember([
       ...trail.slice(-31),
-      { query: place.query, text: textScope, status: place.status, offset: page.offset, index },
+      {
+        query: place.query,
+        text: textScope,
+        status: place.status,
+        lineFilter: place.lineFilter,
+        offset: page.offset,
+        index,
+      },
     ])
     visit({ ...start, locate: target })
   }
@@ -184,7 +245,8 @@ export default function ScriptBrowser({
   function reload() {
     revision.current = undefined
     fail(undefined)
-    filter("")
+    if (place.lineFilter) visit({ ...place, index })
+    else filter("")
   }
 
   // Pin the first successful page. Slow searches and scene reads must not
@@ -194,7 +256,16 @@ export default function ScriptBrowser({
     const { query, text, status, offset, locate } = place
     const timer = window.setTimeout(
       () => {
-        void call<Page>("scriptPage", { id, revision: revision.current, query, text, status, offset, locate })
+        void call<Page>("scriptPage", {
+          id,
+          revision: revision.current,
+          query,
+          text,
+          status,
+          offset,
+          locate,
+          lineFilter: lineRequest(place.lineFilter),
+        })
           .then((next) => {
             if (!active) return
             revision.current = next.revision
@@ -281,6 +352,8 @@ export default function ScriptBrowser({
   }, [current, focus, listOnly, place, row?.id])
 
   const canBranch = entry.paged && !readOnly
+  const hit = row?.line && current?.scene.blocks[row.line.index]
+  const dialogue = hit?.id === row?.line?.id && hit?.kind === "dialogue" ? hit : undefined
 
   function saved(
     previous: number,
@@ -381,12 +454,25 @@ export default function ScriptBrowser({
       isOpen
       isDismissable={false}
       isKeyboardDismissDisabled={
-        busy || !!editing || writing || !!placing || !!branch || playing || characters || planning || assigning || exporting
+        busy ||
+        filtering ||
+        taking ||
+        !!editing ||
+        writing ||
+        !!placing ||
+        !!branch ||
+        playing ||
+        characters ||
+        planning ||
+        assigning ||
+        exporting
       }
       onOpenChange={(visible) => {
         if (
           !visible &&
           !busy &&
+          !filtering &&
+          !taking &&
           !editing &&
           !writing &&
           !placing &&
@@ -402,7 +488,7 @@ export default function ScriptBrowser({
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-browser" aria-label={t("pgBrowse")}>
-          <header className="pg-head row">
+          <header ref={header} className="pg-head row">
             <Icon label={t("projects")} disabled={busy} run={close}>
               <ArrowLeft />
             </Icon>
@@ -417,7 +503,7 @@ export default function ScriptBrowser({
                 {t("revision")} {page.revision} · {t("scenes")} {page.total}
               </small>
             )}
-            {!issue && page && page.revision === syncedRevision && <SceneUpdates />}
+            {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
             {!issue && desktop && !managed && (
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
@@ -557,7 +643,7 @@ export default function ScriptBrowser({
                     if (value === "notePanel") return
                     const text = value === "bdScript"
                     // Empty modes share the same directory, selection and loaded scene.
-                    if (!place.query.trim()) setTextScope(text)
+                    if (!place.query.trim() && !place.lineFilter) setTextScope(text)
                     else filter(place.query, place.status, text)
                   }}
                 >
@@ -601,7 +687,9 @@ export default function ScriptBrowser({
                       </SearchField.Group>
                     </SearchField>
                     <div className="row pg-filters">
-                      <strong>{t(textScope && place.query.trim() ? "pgHits" : "scenes")}</strong>
+                      <strong className="ellipsis">
+                        {t(textScope && (place.query.trim() || place.lineFilter) ? "pgHits" : "scenes")}
+                      </strong>
                       <div className="spacer" />
                       <Menu
                         label={t("status")}
@@ -619,7 +707,33 @@ export default function ScriptBrowser({
                         {t(status)}
                         <ChevronDown size={14} />
                       </Menu>
+                      {textScope && (
+                        <Icon
+                          label={t("pgLineFilters")}
+                          disabled={busy || !page}
+                          run={() => setFiltering(true)}
+                        >
+                          <SlidersHorizontal />
+                        </Icon>
+                      )}
                     </div>
+                    {place.lineFilter && (
+                      <div className="row pg-active-filter">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={busy || !page}
+                          onPress={() => setFiltering(true)}
+                        >
+                          <span className="ellipsis" title={filterLabel}>
+                            {filterLabel}
+                          </span>
+                        </Button>
+                        <Icon label={t("findReset")} disabled={busy} run={() => applyLines()}>
+                          <X />
+                        </Icon>
+                      </div>
+                    )}
                     {page?.rows.length ? (
                       <ListBox
                         aria-label={t("scenes")}
@@ -641,6 +755,7 @@ export default function ScriptBrowser({
                               r.line
                                 ? [
                                     r.title,
+                                    ...(r.line.name ? [r.line.name] : []),
                                     r.line.index + 1,
                                     r.line.excerpt.before + r.line.excerpt.match + r.line.excerpt.after,
                                   ].join(" · ")
@@ -660,11 +775,17 @@ export default function ScriptBrowser({
                                 {r.line && <span className="pg-line-no">¶ {r.line.index + 1}</span>}
                                 {r.omitted ? t("spOmitted") : r.title}
                               </strong>
+                              {r.line?.voice && (
+                                <small className="pg-cue-detail">
+                                  <span className="ellipsis">{r.line.name || t("psNone")}</span>
+                                  <RecordingStatus voice={r.line.voice} />
+                                </small>
+                              )}
                               {r.line ? (
                                 <small className="pg-excerpt">
                                   {r.line.excerpt.left && "…"}
                                   {r.line.excerpt.before}
-                                  <mark>{r.line.excerpt.match}</mark>
+                                  {r.line.excerpt.match && <mark>{r.line.excerpt.match}</mark>}
                                   {r.line.excerpt.after}
                                   {r.line.excerpt.right && "…"}
                                 </small>
@@ -738,6 +859,31 @@ export default function ScriptBrowser({
                     <ChevronRight />
                   </Icon>
                 </div>
+                {dialogue && current && (
+                  <div className="pg-take-bar row">
+                    <strong className="ellipsis">{current.speakers[dialogue.speaker] || t("psNone")}</strong>
+                    {dialogue.meta?.direction && (
+                      <span className="ellipsis" title={dialogue.meta.direction}>
+                        {dialogue.meta.direction}
+                      </span>
+                    )}
+                    <span className="spacer" />
+                    {readOnly || !dialogue.text.trim() ? (
+                      <RecordingStatus voice={dialogue.meta?.voice ?? "pending"} />
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={t("pgTake")}
+                        isDisabled={busy}
+                        onPress={() => record(true)}
+                      >
+                        <RecordingStatus voice={dialogue.meta?.voice ?? "pending"} />
+                        <ChevronDown size={13} />
+                      </Button>
+                    )}
+                  </div>
+                )}
                 {current && row ? (
                   <div
                     ref={sheet}
@@ -817,6 +963,48 @@ export default function ScriptBrowser({
               </div>
             </div>
           )}
+          {filtering && page && (
+            <ScriptLineFilters
+              source={readOnly ? undefined : { id, revision: page.revision }}
+              initial={place.lineFilter}
+              apply={applyLines}
+              close={() => setFiltering(false)}
+            />
+          )}
+          {taking && !readOnly && dialogue && current && row && (
+            <RecordingReview
+              speaker={current.speakers[dialogue.speaker]}
+              line={dialogue}
+              close={() => record(false)}
+              save={async (recording) => {
+                try {
+                  const receipt = await call<SavedParagraph>("saveParagraph", {
+                    id,
+                    revision: current.revision,
+                    position: row.position,
+                    sceneId: current.scene.id,
+                    lineId: dialogue.id,
+                    text: dialogue.text,
+                    recording,
+                    reconcile: entry.paged || undefined,
+                  })
+                  if (!mounted.current) return
+                  record(false)
+                  updated?.(current.revision, receipt)
+                  revision.current = receipt.revision
+                  setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
+                  committed.current = { ...receipt, speakers: current.speakers }
+                  // A completed take drops out of a pending queue. Keep its
+                  // ordinal so the next match becomes the current paragraph.
+                  visit({ ...place, index })
+                } catch (error) {
+                  if ((error as { code?: string })?.code !== "conflict") throw error
+                  record(false)
+                  fail(error)
+                }
+              }}
+            />
+          )}
           {exporting && page && (
             <Popup
               title={t("export") + " · .jsonl"}
@@ -892,7 +1080,19 @@ export default function ScriptBrowser({
                 id={id}
                 revision={current.revision}
                 current={row}
-                initial={current.scene.blocks.find((b) => b.speaker)?.speaker}
+                initial={dialogue?.speaker || current.scene.blocks.find((b) => b.speaker)?.speaker}
+                dialogue={(speaker, listener) => {
+                  showCast(false)
+                  setThreadMode(false)
+                  remember([...trail.slice(-31), { ...place, index }])
+                  list(false)
+                  revision.current = undefined
+                  visit({
+                    ...start,
+                    text: true,
+                    lineFilter: { kind: "dialogue", speaker, listener, bothWays: !!listener },
+                  })
+                }}
                 unsentEdits={unsentEdits}
                 saved={(r) =>
                   updated?.(r.revision - 1, {

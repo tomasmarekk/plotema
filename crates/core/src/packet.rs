@@ -14,7 +14,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const MAX_READS: usize = 2_000;
+pub(crate) const MAX_READS: usize = 2_000;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -89,7 +89,7 @@ struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
-    fn new(project: &'a Project) -> Self {
+    fn new(project: &'a Project, positions: &[usize]) -> Self {
         let mut blocks = HashMap::new();
         for (i, scene) in project.scenes.iter().enumerate() {
             let mut parenthetical = "";
@@ -98,7 +98,7 @@ impl<'a> Index<'a> {
                     block.id.as_str(),
                     Located {
                         scene_id: &scene.id,
-                        number: i + 1,
+                        number: positions.get(i).copied().unwrap_or(i) + 1,
                         block,
                         parenthetical,
                     },
@@ -154,7 +154,7 @@ fn json_bytes(value: &impl Serialize) -> Result<usize> {
         .map_err(|_| Invalid("Cannot encode recording session"))
 }
 
-fn check_plan(plan: &Plan) -> Result<()> {
+pub(crate) fn check_plan(plan: &Plan) -> Result<()> {
     if plan.reads.len() > MAX_READS {
         return Err(Invalid("A session can contain up to 2,000 reads"));
     }
@@ -204,7 +204,7 @@ fn check_plan(plan: &Plan) -> Result<()> {
 // references still have to belong to the same project.
 pub(crate) fn validate_draft(project: &Project, plan: &Plan) -> Result<()> {
     check_plan(plan)?;
-    let index = Index::new(project);
+    let index = Index::new(project, &[]);
     for read in &plan.reads {
         if !read.line_id.is_empty() {
             index.line(&read.line_id)?;
@@ -271,7 +271,12 @@ fn words<'a>(block: &'a Block, locale: &str) -> Result<&'a str> {
     Ok(text)
 }
 
-pub(crate) fn project(project: &Project, plan: &Plan) -> Result<Packet> {
+#[cfg(test)]
+fn project(project: &Project, plan: &Plan) -> Result<Packet> {
+    project_at(project, &[], plan)
+}
+
+pub(crate) fn project_at(project: &Project, positions: &[usize], plan: &Plan) -> Result<Packet> {
     check_plan(plan)?;
     if plan.alias.trim().is_empty() || plan.role.trim().is_empty() || plan.reads.is_empty() {
         return Err(Invalid("Provide an alias, role and at least one read"));
@@ -292,7 +297,7 @@ pub(crate) fn project(project: &Project, plan: &Plan) -> Result<Packet> {
         revision: project.revision,
         reads: Vec::with_capacity(plan.reads.len()),
     };
-    let index = Index::new(project);
+    let index = Index::new(project, positions);
     let mut speaker = None;
     let mut variants = HashSet::new();
     let mut size = json_bytes(&packet)?;
@@ -374,14 +379,23 @@ fn listener(block: &Block) -> &str {
 
 // Compare the two script snapshots, independently of any direction, role or
 // listener the director chose to disclose in the issued packet.
-pub(crate) fn changes(
+#[cfg(test)]
+fn changes(
     original: &Project,
     current: &Project,
     plan: &Plan,
 ) -> Result<BTreeMap<String, Vec<String>>> {
+    changes_at((original, &[]), (current, &[]), plan)
+}
+
+pub(crate) fn changes_at(
+    original: (&Project, &[usize]),
+    current: (&Project, &[usize]),
+    plan: &Plan,
+) -> Result<BTreeMap<String, Vec<String>>> {
     check_plan(plan)?;
-    let old = Index::new(original);
-    let new = Index::new(current);
+    let old = Index::new(original.0, original.1);
+    let new = Index::new(current.0, current.1);
     let renamed = |a: &str, b: &str| a != b || old.names.get(a) != new.names.get(b);
     let mut result = BTreeMap::new();
     let mut directions = HashMap::new();

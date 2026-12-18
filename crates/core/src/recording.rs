@@ -43,6 +43,8 @@ pub(super) fn handles(action: &str) -> bool {
         "recordingList"
             | "recordingGet"
             | "recordingPreview"
+            | "recordingSource"
+            | "recordingQueue"
             | "recordingIssue"
             | "recordingExport"
             | "recordingLog"
@@ -114,9 +116,31 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Queue {
+    pub(crate) speaker: String,
+    pub(crate) scene_id: Option<String>,
+    pub(crate) locale: String,
+    pub(crate) voice: Option<Voice>,
+    pub(crate) query: String,
+    pub(crate) offset: usize,
+    pub(crate) limit: usize,
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "command", rename_all_fields = "camelCase", deny_unknown_fields)]
 enum Request {
     List,
+    Queue {
+        revision: i64,
+        selection: Queue,
+    },
+    Source {
+        revision: i64,
+        line_ids: Vec<String>,
+        locale: String,
+        speaker: Option<String>,
+    },
     Preview {
         revision: i64,
         plan: Plan,
@@ -488,9 +512,15 @@ fn check_text(text: &str, limit: usize) -> Result<()> {
 }
 
 impl Session {
-    fn differences(&self, store: &Store, head: &Project) -> Result<BTreeMap<String, Vec<String>>> {
-        let original = store.snapshot(&head.id, Some(self.summary.revision), true)?;
-        packet::changes(&original, head, &self.issue.plan)
+    fn differences(
+        &self,
+        store: &Store,
+        head: &Project,
+        positions: &[usize],
+    ) -> Result<BTreeMap<String, Vec<String>>> {
+        let (original, prior) =
+            store.recording_script(&head.id, self.summary.revision, &self.issue.plan)?;
+        packet::changes_at((&original, &prior), (head, positions), &self.issue.plan)
     }
 
     fn response(&self, store: &Store, id: &str, current: i64, logs: Logs) -> Result<Value> {
@@ -501,8 +531,8 @@ impl Session {
                 .map(|r| (r.read_id.clone(), vec![]))
                 .collect()
         } else {
-            let head = store.snapshot(id, None, true)?;
-            self.differences(store, &head)?
+            let (head, positions) = store.recording_script(id, current, &self.issue.plan)?;
+            self.differences(store, &head, &positions)?
         };
         Ok(json!({
             "summary":self.summary, "plan":plan, "packet":self.issue.packet, "speaker":self.issue.speaker,
@@ -539,7 +569,7 @@ impl Session {
         let differences = if self.summary.revision == head.revision {
             None
         } else {
-            Some(self.differences(store, head)?)
+            Some(self.differences(store, head, &[])?)
         };
         let logs = logs(&store.0, &head.id, &self.summary.session_id)?;
         let mut outcomes = HashMap::new();
@@ -836,13 +866,33 @@ impl Store {
             )
             .optional()?
             .ok_or(NotFound)?;
-        let head = |revision: i64| {
+        let check_revision = |revision: i64| {
             if current != revision {
                 return Err(Conflict);
             }
-            self.snapshot(id, None, true)
+            Ok(())
+        };
+        let source = |revision: i64, plan: &Plan| {
+            check_revision(revision)?;
+            self.recording_script(id, revision, plan)
         };
         match request {
+            Request::Queue {
+                revision,
+                selection,
+            } => {
+                check_revision(revision)?;
+                self.recording_queue(id, revision, &selection)
+            }
+            Request::Source {
+                revision,
+                line_ids,
+                locale,
+                speaker,
+            } => {
+                check_revision(revision)?;
+                self.recording_source(id, revision, &line_ids, &locale, speaker.as_deref())
+            }
             Request::List => list(db, id, false),
             Request::DraftList => list(db, id, true),
             Request::DraftGet { draft_id } => get_draft(db, id, &uuid(&draft_id)?),
@@ -867,7 +917,7 @@ impl Store {
                 if draft_version(db, id, &draft_id)? != version {
                     return Err(RecordingConflict);
                 }
-                let project = head(revision)?;
+                let (project, _) = source(revision, &plan)?;
                 if !speaker.is_empty() && !project.characters.iter().any(|c| c.id == speaker) {
                     return Err(Invalid("Unknown draft speaker"));
                 }
@@ -891,7 +941,8 @@ impl Store {
                 )
             }
             Request::Preview { revision, plan } => {
-                Ok(json!(packet::project(&head(revision)?, &plan)?))
+                let (project, positions) = source(revision, &plan)?;
+                Ok(json!(packet::project_at(&project, &positions, &plan)?))
             }
             Request::Issue {
                 session_id,
@@ -905,8 +956,8 @@ impl Store {
                     }
                     return existing.response(self, id, current, logs(db, id, &key)?);
                 }
-                let original = head(revision)?;
-                let packet = packet::project(&original, &plan)?;
+                let (original, positions) = source(revision, &plan)?;
+                let packet = packet::project_at(&original, &positions, &plan)?;
                 let speaker = original
                     .scenes
                     .iter()
@@ -978,7 +1029,8 @@ impl Store {
                 if session.summary.version != version {
                     return Err(RecordingConflict);
                 }
-                session.export_audio(self, &head(revision)?, read_ids)
+                let (project, positions) = source(revision, &session.issue.plan)?;
+                session.export_audio(self, &project, &positions, read_ids)
             }
             Request::AudioLink {
                 session_id,
@@ -1005,7 +1057,8 @@ impl Store {
                 if session.summary.version != version {
                     return Err(RecordingConflict);
                 }
-                let mut project = head(revision)?;
+                check_revision(revision)?;
+                let mut project = self.snapshot(id, None, true)?;
                 session.apply(self, &mut project, line_ids)?;
                 self.write(project, Commit::Recording(session.summary.revision), caller)
             }

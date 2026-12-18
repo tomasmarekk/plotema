@@ -18,6 +18,7 @@ impl Session {
         &self,
         store: &Store,
         head: &Project,
+        positions: &[usize],
         read_ids: Vec<String>,
     ) -> Result<Vec<(&packet::Row, String)>> {
         if read_ids.is_empty() || read_ids.len() > MAX_FILES {
@@ -28,7 +29,7 @@ impl Session {
             return Err(Invalid("Duplicate recording read"));
         }
         let changes = (self.summary.revision != head.revision)
-            .then(|| self.differences(store, head))
+            .then(|| self.differences(store, head, positions))
             .transpose()?;
         let mut query = store.0.prepare(
             "SELECT m.read_id,m.chosen,length(a.data) FROM recording_marks m
@@ -82,9 +83,10 @@ impl Session {
         &self,
         store: &Store,
         head: &Project,
+        positions: &[usize],
         read_ids: Vec<String>,
     ) -> Result<Value> {
-        let selection = self.selected_audio(store, head, read_ids)?;
+        let selection = self.selected_audio(store, head, positions, read_ids)?;
         let mut zip = Archive::default();
         for (row, take) in selection {
             let data = audio::clean(&store.0, &head.id, &self.summary.session_id, &take)?;

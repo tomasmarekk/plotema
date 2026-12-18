@@ -1,6 +1,6 @@
 //! Literal paragraph search. One connection keeps a projection of at most one
 //! script. Only verified immutable groups can be reused after a scene save.
-use super::{Directory, Key, PAGE, PageRequest, translations::visible};
+use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
 use crate::{
     Error::{Corrupt, Invalid},
     Result, Store,
@@ -349,6 +349,173 @@ fn excerpt(text: &str, at: Option<usize>, len: usize) -> Value {
 }
 
 impl TextIndex {
+    fn prepare(
+        &mut self,
+        store: &Store,
+        manifest: &Manifest,
+        id: &str,
+        revision: i64,
+        locale: Option<String>,
+    ) -> Result<()> {
+        let db = &store.0;
+        let local = store.script_changes();
+        let external = db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
+        if self.project != id
+            || self.locale != locale
+            || (self.revision == revision && self.local != local)
+        {
+            self.groups.clear();
+        }
+        let keys: HashSet<_> = manifest.keys().collect();
+        self.groups.retain(|key, _| keys.contains(key));
+        // A save on the server's writer connection changes data_version
+        // for this reader. Recheck every referenced row in this snapshot.
+        // Only identical bytes under an already verified key may skip
+        // decompression and parsing. A missing row is still corruption.
+        let mut lengths = if self.external == external {
+            self.groups.iter().map(|(k, g)| (*k, g.bytes)).collect()
+        } else {
+            HashMap::new()
+        };
+        let checked = manifest.visit_stored(db, id, &mut lengths, |key, stored, limit| {
+            let stored_hash: Key = Sha256::digest(stored).into();
+            if let Some(group) = self.groups.get(key)
+                && group.stored_hash == stored_hash
+            {
+                return Ok((group.bytes, true));
+            }
+            let bytes = super::super::decode_scene(stored, key, limit)?;
+            let data = [b"[".as_slice(), &bytes, b"]"].concat();
+            let mut scenes: Vec<Passage> = if locale.is_some() {
+                type Tracks<'a> = BTreeMap<&'a str, TranslationData<Borrowed<'a>>>;
+                let group: Vec<SceneData<Tracks<'_>>> =
+                    serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+                group
+                    .iter()
+                    .map(|scene| Passage::project(scene, locale.as_deref()))
+                    .collect()
+            } else {
+                serde_json::from_slice(&data).map_err(|_| Corrupt)?
+            };
+            if !(1..=super::GROUP_LIMIT).contains(&scenes.len()) {
+                return Err(Corrupt);
+            }
+            for scene in &mut scenes {
+                scene.prepare();
+            }
+            self.groups.insert(
+                *key,
+                Group {
+                    stored_hash,
+                    bytes: bytes.len(),
+                    scenes,
+                },
+            );
+            Ok((bytes.len(), true))
+        });
+        if let Err(error) = checked {
+            self.groups.clear();
+            return Err(error);
+        }
+        self.project = id.to_owned();
+        self.locale = locale;
+        self.external = external;
+        self.local = local;
+        self.revision = revision;
+        Ok(())
+    }
+
+    pub(super) fn recording_queue(
+        &mut self,
+        store: &Store,
+        manifest: &Manifest,
+        id: &str,
+        revision: i64,
+        selection: &crate::recording::Queue,
+    ) -> Result<Value> {
+        let translated = !selection.locale.is_empty();
+        self.prepare(
+            store,
+            manifest,
+            id,
+            revision,
+            translated.then(|| selection.locale.to_ascii_lowercase()),
+        )?;
+        let needle = fold(&selection.query.trim().nfc().collect::<String>());
+        let mut line_ids = Vec::new();
+        let mut total = 0;
+        let mut unapproved = 0;
+        let mut first = None;
+        let mut last = None;
+        for (position, key) in manifest.keys().enumerate() {
+            let [scene] = self.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
+                return Err(Corrupt);
+            };
+            if scene.omitted
+                || selection
+                    .scene_id
+                    .as_ref()
+                    .is_some_and(|id| id != &scene.id)
+            {
+                continue;
+            }
+            for line in &scene.blocks {
+                if line.kind != Kind::Dialogue
+                    || line.speaker.as_ref() != selection.speaker
+                    || !visible(&line.text)
+                    || selection
+                        .voice
+                        .is_some_and(|v| v.label() != line.voice().label())
+                {
+                    continue;
+                }
+                let target = line.target.as_deref();
+                if !needle.is_empty()
+                    && !line.folded.contains(&needle)
+                    && !target.is_some_and(|t| t.folded.contains(&needle))
+                {
+                    continue;
+                }
+                if translated && target.is_none_or(|t| t.status != Status::Final) {
+                    unapproved += 1;
+                    continue;
+                }
+                if total >= selection.offset && line_ids.len() < selection.limit {
+                    first.get_or_insert(position);
+                    last = Some(position);
+                    line_ids.push(&line.id);
+                }
+                total += 1;
+            }
+        }
+        Ok(
+            json!({"lineIds":line_ids,"total":total,"unapproved":unapproved,"first":first,"last":last}),
+        )
+    }
+
+    // Locate stable line IDs without materializing every language. Paged
+    // manifests always have one scene per group, even after a reorder.
+    pub(super) fn recording_positions(
+        &mut self,
+        store: &Store,
+        manifest: &Manifest,
+        id: &str,
+        revision: i64,
+        wanted: &HashSet<&str>,
+    ) -> Result<Vec<(usize, String)>> {
+        self.prepare(store, manifest, id, revision, self.locale.clone())?;
+        let mut locations = Vec::new();
+        for (position, key) in manifest.keys().enumerate() {
+            let [scene] = self.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
+                return Err(Corrupt);
+            };
+            if !scene.omitted && scene.blocks.iter().any(|b| wanted.contains(b.id.as_ref())) {
+                locations.push((position, scene.id.clone()));
+            }
+        }
+        Ok(locations)
+    }
+
     pub(super) fn search(
         &mut self,
         store: &Store,
@@ -377,72 +544,7 @@ impl TextIndex {
                 inline.iter().collect()
             }
             Directory::Shared { manifest, .. } => {
-                let local = store.script_changes();
-                let external =
-                    db.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0))?;
-                if self.project != req.id
-                    || self.locale != locale
-                    || (self.revision == revision && self.local != local)
-                {
-                    self.groups.clear();
-                }
-                let keys: HashSet<_> = manifest.keys().collect();
-                self.groups.retain(|key, _| keys.contains(key));
-                // A save on the server's writer connection changes data_version
-                // for this reader. Recheck every referenced row in this snapshot.
-                // Only identical bytes under an already verified key may skip
-                // decompression and parsing. A missing row is still corruption.
-                let mut lengths = if self.external == external {
-                    self.groups.iter().map(|(k, g)| (*k, g.bytes)).collect()
-                } else {
-                    HashMap::new()
-                };
-                let checked =
-                    manifest.visit_stored(db, &req.id, &mut lengths, |key, stored, limit| {
-                        let stored_hash: Key = Sha256::digest(stored).into();
-                        if let Some(group) = self.groups.get(key)
-                            && group.stored_hash == stored_hash
-                        {
-                            return Ok((group.bytes, true));
-                        }
-                        let bytes = super::super::decode_scene(stored, key, limit)?;
-                        let data = [b"[".as_slice(), &bytes, b"]"].concat();
-                        let mut scenes: Vec<Passage> = if locale.is_some() {
-                            type Tracks<'a> = BTreeMap<&'a str, TranslationData<Borrowed<'a>>>;
-                            let group: Vec<SceneData<Tracks<'_>>> =
-                                serde_json::from_slice(&data).map_err(|_| Corrupt)?;
-                            group
-                                .iter()
-                                .map(|scene| Passage::project(scene, locale.as_deref()))
-                                .collect()
-                        } else {
-                            serde_json::from_slice(&data).map_err(|_| Corrupt)?
-                        };
-                        if !(1..=super::GROUP_LIMIT).contains(&scenes.len()) {
-                            return Err(Corrupt);
-                        }
-                        for scene in &mut scenes {
-                            scene.prepare();
-                        }
-                        self.groups.insert(
-                            *key,
-                            Group {
-                                stored_hash,
-                                bytes: bytes.len(),
-                                scenes,
-                            },
-                        );
-                        Ok((bytes.len(), true))
-                    });
-                if let Err(error) = checked {
-                    self.groups.clear();
-                    return Err(error);
-                }
-                self.project.clone_from(&req.id);
-                self.locale = locale;
-                self.external = external;
-                self.local = local;
-                self.revision = revision;
+                self.prepare(store, manifest, &req.id, revision, locale)?;
                 let mut order = Vec::with_capacity(directory.count());
                 for key in manifest.keys() {
                     order.extend(&self.groups.get(key).ok_or(Corrupt)?.scenes);

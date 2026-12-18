@@ -12,6 +12,7 @@ mod paragraph;
 mod playback;
 mod reading;
 pub(crate) mod receipts;
+mod recording;
 mod relationships;
 mod roster;
 mod screenplay_edit;

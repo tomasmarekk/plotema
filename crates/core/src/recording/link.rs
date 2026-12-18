@@ -32,7 +32,7 @@ pub(super) fn apply(
     if !session.issue.plan.locale.is_empty() {
         return Err(Invalid("Only source audio can be linked to the script"));
     }
-    let selection = session.selected_audio(store, &project, read_ids)?;
+    let selection = session.selected_audio(store, &project, &[], read_ids)?;
     let reads: HashMap<_, _> = session
         .issue
         .plan

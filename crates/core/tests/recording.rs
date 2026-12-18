@@ -645,9 +645,17 @@ fn translated_sessions_never_apply_to_the_source_even_with_matching_words() {
     assert_eq!(call(&mut store, "get", json!({"id":"p"}))["revision"], 1);
 }
 
-fn requests() -> [(&'static str, Value); 17] {
+fn requests() -> [(&'static str, Value); 19] {
     [
         ("recordingList", json!({"id":"p"})),
+        (
+            "recordingQueue",
+            json!({"id":"p","revision":1,"selection":{"speaker":"a","locale":"","query":"","limit":20,"offset":0}}),
+        ),
+        (
+            "recordingSource",
+            json!({"id":"p","revision":1,"locale":"fr","lineIds":["source_line"]}),
+        ),
         (
             "recordingPreview",
             json!({"id":"p","revision":1,"plan":plan()}),
@@ -1258,6 +1266,180 @@ fn delivery_checks_each_selected_read_and_both_versions_before_exporting() {
         &mut store,
         "recordingAudioExport",
         batch(3, 6, &[READ]),
+        "invalid",
+    );
+}
+
+fn paged_recording(store: &mut Store) {
+    let mut p = script();
+    let mut scene = p["scenes"][0].take();
+    p["scenes"] = json!([]);
+    let mut rows = vec![json!({"format":"plotema-script/1","sceneCount":84,"project":p})];
+    for n in 0..83 {
+        rows.push(
+            json!({"id":format!("prior{n}"),"title":"Long crossing","notes":"Private notes",
+            "heading":"","synopsis":"","status":"draft","choices":[],"blocks":[
+                {"kind":"dialogue","id":format!("early{n}"),"speaker":"a","text":"Listen."}
+            ]}),
+        );
+    }
+    scene["blocks"][1]["meta"]["translations"]["de"] = json!({"text":"Fast.","status":"draft"});
+    scene["blocks"].as_array_mut().unwrap().insert(
+        1,
+        json!({"kind":"parenthetical","id":"aside","text":"Softly","speaker":"a"}),
+    );
+    rows.push(scene);
+    let script = rows
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    store.import_paged(script.as_bytes()).unwrap();
+}
+
+#[test]
+fn paged_sessions_keep_script_positions_and_revalidate_the_whole_audio_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("session.db");
+    let mut store = Store::open(&path).unwrap();
+    paged_recording(&mut store);
+    let scope =
+        json!({"id":"p","revision":1,"lineIds":["early0","source_line","cue"],"locale":"FR"});
+    let view = call(&mut store, "recordingSource", scope.clone());
+    assert_eq!(view["positions"], json!([0, 83]));
+    assert_eq!(view["ordinals"], json!([[0], [0, 1, 2]]));
+    assert_eq!(view["scenes"][1]["blocks"][1]["id"], "aside");
+    assert!(!view.to_string().contains("Internal notes"));
+    assert!(!view.to_string().contains("Fast."));
+    assert_eq!(
+        view["scenes"][1]["blocks"][2]["meta"]["translations"]["fr"]["text"],
+        "Presque."
+    );
+    let mut setup = draft();
+    setup["plan"]["locale"] = json!("FR");
+    let saved = call(&mut store, "recordingDraftSave", setup);
+    let preview = call(
+        &mut store,
+        "recordingPreview",
+        json!({"id":"p","revision":1,"plan":saved["plan"]}),
+    );
+    assert_eq!(preview["reads"][0]["scene"], 84);
+    assert_eq!(preview["reads"][0]["cue"], "On y est ?");
+    let mut issued = issue();
+    issued["plan"] = saved["plan"].clone();
+    let session = call(&mut store, "recordingIssue", issued);
+    assert_eq!(session["packet"], preview);
+    call(&mut store, "recordingAudioAdd", attach(1));
+    call(&mut store, "recordingLog", choose(2, TAKE));
+    let csv = export(&mut store, "csv");
+    assert!(csv.contains("Presque."));
+    assert!(!csv.contains("Secret speaker"));
+    assert!(!csv.contains("Original direction"));
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    call(
+        &mut store,
+        "saveParagraph",
+        json!({"id":"p","sceneId":"prior80","position":80,"revision":1,"lineId":"early80","text":"Stand by."}),
+    );
+    reject(&mut store, "recordingSource", scope, "conflict");
+    let clean = call(&mut store, "recordingGet", reference());
+    assert_eq!(clean["changes"][READ], json!([]));
+    call(&mut store, "recordingAudioExport", batch(2, 3, &[READ]));
+    call(
+        &mut store,
+        "saveScriptTranslations",
+        json!({"id":"p","revision":2,"position":83,"sceneId":"s","locale":"fr",
+        "changes":[{"lineId":"source_line","source":"Almost.","text":"Tout près.","status":"final"}]}),
+    );
+    let review = call(&mut store, "recordingGet", reference());
+    assert_eq!(review["changes"][READ], json!(["translation"]));
+    assert_eq!(review["changes"][OTHER], json!(["translation"]));
+    assert_eq!(review["packet"], preview);
+    assert_eq!(csv, export(&mut store, "csv"));
+    reject(
+        &mut store,
+        "recordingAudioExport",
+        batch(3, 3, &[READ]),
+        "invalid",
+    );
+    call(
+        &mut store,
+        "saveParagraph",
+        json!({"id":"p","sceneId":"s","position":83,"revision":3,"lineId":"aside","text":"Urgently"}),
+    );
+    let review = call(&mut store, "recordingGet", reference());
+    assert_eq!(review["changes"][READ], json!(["translation", "direction"]));
+}
+
+#[test]
+fn paged_recording_rejects_invalid_selection_and_unsigned_translations() {
+    let mut store = Store::open(":memory:").unwrap();
+    paged_recording(&mut store);
+    for (field, value) in [
+        ("lineIds", json!(vec!["cue"; 4001])),
+        ("locale", json!("en_GB")),
+        ("speaker", json!("")),
+    ] {
+        let mut source = json!({"id":"p","revision":1,"lineIds":["source_line"],"locale":"fr"});
+        source[field] = value;
+        reject(&mut store, "recordingSource", source, "invalid");
+    }
+    let mut unapproved = issue();
+    unapproved["plan"]["locale"] = json!("de");
+    unapproved["plan"]["reads"][0]["cueId"] = json!("");
+    reject(&mut store, "recordingIssue", unapproved, "invalid");
+    assert_eq!(
+        call(&mut store, "recordingList", json!({"id":"p"})),
+        json!([])
+    );
+    let mut session = issue();
+    session["plan"]["reads"][0]["lineId"] = json!("early41");
+    let first = call(&mut store, "recordingIssue", session);
+    assert_eq!(first["packet"]["reads"][0]["scene"], 42);
+    assert_eq!(first["packet"]["reads"][1]["scene"], 84);
+    call(
+        &mut store,
+        "saveParagraph",
+        json!({"id":"p","sceneId":"s","position":83,"revision":1,"lineId":"cue","text":"Still waiting?"}),
+    );
+    let next = call(&mut store, "recordingGet", reference());
+    assert_eq!(next["changes"][READ], json!(["cue"]));
+    assert_eq!(next["changes"][OTHER], json!(["cue"]));
+}
+
+#[test]
+fn recording_ranges_count_only_eligible_readings_and_can_start_in_later_scenes() {
+    let mut store = Store::open(":memory:").unwrap();
+    paged_recording(&mut store);
+    let queue = |store: &mut Store, args: Value| {
+        call(
+            store,
+            "recordingQueue",
+            json!({"id":"p","revision":1,"selection":args}),
+        )
+    };
+    let mut selection =
+        json!({"speaker":"a","locale":"","query":"","voice":"pending","offset":81,"limit":2});
+    assert_eq!(
+        queue(&mut store, selection.clone()),
+        json!({"total":84,"unapproved":0,"first":81,"last":82,"lineIds":["early81","early82"]})
+    );
+    selection["offset"] = json!(0);
+    selection["locale"] = json!("FR");
+    assert_eq!(
+        queue(&mut store, selection.clone()),
+        json!({"total":1,"unapproved":83,"first":83,"last":83,"lineIds":["source_line"]})
+    );
+    selection["query"] = json!("PRESQUE");
+    assert_eq!(queue(&mut store, selection.clone())["total"], 1);
+    selection["sceneId"] = json!("prior1");
+    assert_eq!(queue(&mut store, selection.clone())["total"], 0);
+    selection["limit"] = json!(2001);
+    reject(
+        &mut store,
+        "recordingQueue",
+        json!({"id":"p","revision":1,"selection":selection}),
         "invalid",
     );
 }

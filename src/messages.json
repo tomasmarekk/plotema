@@ -42053,6 +42053,61 @@
       "ja": "Word 文書を保存",
       "ko": "Word 문서 저장"
     },
+    "wrLayout": {
+      "en": "Document layout",
+      "cs": "Rozvržení dokumentu",
+      "de": "Dokumentlayout",
+      "es": "Diseño del documento",
+      "fr": "Mise en page",
+      "pt-BR": "Layout do documento",
+      "zh-CN": "文档布局",
+      "ja": "文書レイアウト",
+      "ko": "문서 레이아웃"
+    },
+    "wrManuscript": {
+      "en": "Prose manuscript",
+      "cs": "Rukopis prózy",
+      "de": "Prosamanuskript",
+      "es": "Manuscrito en prosa",
+      "fr": "Manuscrit en prose",
+      "pt-BR": "Manuscrito em prosa",
+      "zh-CN": "散文手稿",
+      "ja": "小説原稿",
+      "ko": "산문 원고"
+    },
+    "wrBook": {
+      "en": "Whole manuscript",
+      "cs": "Celý rukopis",
+      "de": "Gesamtes Manuskript",
+      "es": "Manuscrito completo",
+      "fr": "Manuscrit entier",
+      "pt-BR": "Manuscrito completo",
+      "zh-CN": "完整手稿",
+      "ja": "原稿全体",
+      "ko": "전체 원고"
+    },
+    "wrProseHelp": {
+      "en": "Chapter titles and speaker names appear in the copy. Scenes are separated by #. Empty and omitted scenes, scene headings, choices and notes stay in Plotema.",
+      "cs": "Kopie obsahuje názvy kapitol a jména mluvčích. Scény odděluje znak #. Prázdné a vyřazené scény, záhlaví scén, volby a poznámky zůstanou v Plotemě.",
+      "de": "Die Kopie enthält Kapiteltitel und Sprechernamen. # trennt Szenen. Leere und ausgelassene Szenen, Szenenüberschriften, Entscheidungen und Notizen bleiben in Plotema.",
+      "es": "La copia incluye títulos de capítulo y nombres de hablantes. El signo # separa las escenas. Las escenas vacías y omitidas, los encabezados de escena, las opciones y las notas se quedan en Plotema.",
+      "fr": "La copie contient les titres des chapitres et les noms des intervenants. Le signe # sépare les scènes. Les scènes vides ou omises, les en-têtes de scène, les choix et les notes restent dans Plotema.",
+      "pt-BR": "A cópia inclui títulos de capítulos e nomes de quem fala. O sinal # separa as cenas. Cenas vazias e omitidas, cabeçalhos de cena, escolhas e notas ficam no Plotema.",
+      "zh-CN": "副本包含章节标题和说话人姓名，场景之间用 # 分隔。空场景、已省略的场景、场景标题、选项和笔记仅保留在 Plotema 中。",
+      "ja": "章のタイトルと話者名を記載し、シーンは # で区切ります。空のシーン、省略したシーン、シーン見出し、選択肢、メモは Plotema にのみ残ります。",
+      "ko": "사본에는 장 제목과 화자 이름이 포함되며 장면은 #으로 구분됩니다. 빈 장면과 생략된 장면, 장면 머리글, 선택지, 메모는 Plotema에만 남습니다."
+    },
+    "wrNoProse": {
+      "en": "Choose a range with text in at least one included scene.",
+      "cs": "Vyberte rozsah s textem alespoň v jedné zahrnuté scéně.",
+      "de": "Wähle einen Bereich mit Text in mindestens einer enthaltenen Szene.",
+      "es": "Elige un rango con texto en al menos una escena incluida.",
+      "fr": "Choisissez une plage contenant du texte dans au moins une scène incluse.",
+      "pt-BR": "Escolha um intervalo com texto em pelo menos uma cena incluída.",
+      "zh-CN": "选择至少有一个场景包含正文的范围。",
+      "ja": "本文があるシーンを少なくとも1つ含む範囲を選んでください。",
+      "ko": "본문이 있는 장면이 하나 이상 포함된 범위를 선택하세요."
+    },
     "wrRange": {
       "en": "Scene range",
       "cs": "Rozsah scén",

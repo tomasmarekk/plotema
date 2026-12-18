@@ -19,6 +19,8 @@ import {
 } from "lucide-react"
 import { call, desktop, download } from "./api"
 import { WorkbookScope } from "./WorkbookScope"
+import { GroupField } from "./GroupDialogs"
+import { Windowed } from "./Windowed"
 import { useT, failure, type Key } from "./i18n"
 import { fileBase64 } from "./media"
 import { wordChanges } from "./mergeModel"
@@ -31,7 +33,9 @@ import {
   addReady,
   filters,
   findEdits,
+  manuscriptSummary,
   needsReview,
+  reviewChapters,
   resolveEdits,
   sceneRange,
   selectable,
@@ -487,6 +491,13 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
   const readAction = workbook ? "workbookPreview" : "wordPreview"
   const invalidFile = workbook ? "xrBad" : "wrBadFile"
   const [paper, format] = useState("letter")
+  const [layout, setLayout] = useState("screenplay")
+  const chapters = useMemo(() => (workbook ? [] : reviewChapters(project)), [project, workbook])
+  const [chapterId, setChapter] = useState("")
+  const chapter =
+    chapters.find((entry) => entry.group.id === chapterId) ??
+    chapters.find(({ start, count }) => start <= index && index < start + count) ??
+    chapters[0]
   const [from, start] = useState(String(index + 1))
   const [to, end] = useState(String(project.scenes.length))
   const [busy, work] = useState(false)
@@ -507,8 +518,16 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
     if (!busy && document.activeElement === document.body)
       document.querySelector<HTMLElement>(".wr-dialog")?.focus({ preventScroll: true })
   }, [busy, current, chosen, leave])
-  const range = sceneRange(mode, index, project.scenes.length, from, to)
-  const canWrite = batch ? batch.visible.length > 0 && batch.visible.length <= 20000 : range.valid
+  const range = sceneRange(mode, index, project.scenes.length, from, to, chapter)
+  const manuscript = layout === "manuscript"
+  const summary = useMemo(
+    () =>
+      manuscript && range.valid ? manuscriptSummary(project, chapters, range.first, range.last) : undefined,
+    [manuscript, project, chapters, range.valid, range.first, range.last],
+  )
+  const canWrite = batch
+    ? batch.visible.length > 0 && batch.visible.length <= 20000
+    : range.valid && summary?.scenes !== 0
   const line = (n: number) => project.scenes[n - 1]
   const { id, revision } = project
   const stale = outdated || (!!current && current.revision !== revision)
@@ -593,8 +612,24 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
           if (await download(name, "xlsx", data)) report(name + ".xlsx")
           return
         }
-        const data = await call<string>("wordExport", { id, revision, first, last, a4: paper === "a4" })
-        const name = project.title.slice(0, 89) + " - r" + revision + " (" + first + "-" + last + ")"
+        const data = await call<string>("wordExport", {
+          id,
+          revision,
+          first,
+          last,
+          a4: paper === "a4",
+          layout,
+        })
+        const name =
+          project.title.slice(0, 89) +
+          (manuscript ? " - Manuscript" : "") +
+          " - r" +
+          revision +
+          " (" +
+          first +
+          "-" +
+          last +
+          ")"
         if (await download(name, "docx", data)) report(name + ".docx")
       },
       workbook ? "xrLimit" : "wrTooBig",
@@ -799,14 +834,13 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                       />
                     ) : (
                       <>
-                        <p>{t("wrOutHelp")}</p>
                         <div className="wr-options">
                           <Picker
-                            label={t("wrRange")}
-                            options={{ all: t("wrAll"), current: t("wrThis"), range: t("wrSelection") }}
-                            value={mode}
+                            label={t("wrLayout")}
+                            options={{ screenplay: t("spEdition"), manuscript: t("wrManuscript") }}
+                            value={layout}
                             change={(v) => {
-                              scope(v)
+                              setLayout(v)
                               report("")
                             }}
                           />
@@ -819,6 +853,35 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                               report("")
                             }}
                           />
+                        </div>
+                        <p>{t(manuscript ? "wrProseHelp" : "wrOutHelp")}</p>
+                        <div className={"wr-options" + (mode === "chapter" ? " wr-chapter" : " wr-scope")}>
+                          <Picker
+                            label={t("wrRange")}
+                            options={{
+                              all: t(manuscript ? "wrBook" : "wrAll"),
+                              current: t("wrThis"),
+                              ...(chapters.length ? { chapter: t("chapter") } : {}),
+                              range: t("wrSelection"),
+                            }}
+                            value={mode}
+                            change={(v) => {
+                              scope(v)
+                              report("")
+                            }}
+                          />
+                          {mode === "chapter" && chapter && (
+                            <GroupField
+                              root={false}
+                              label={t("chapter")}
+                              choices={chapters}
+                              value={chapter.group.id}
+                              select={(id) => {
+                                setChapter(id)
+                                report("")
+                              }}
+                            />
+                          )}
                         </div>
                         {mode === "range" && (
                           <div className="wr-options">
@@ -842,20 +905,52 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                             ))}
                           </div>
                         )}
-                        <div className="wr-span">
-                          {range.valid ? (
-                            [range.first, ...(range.last !== range.first ? [range.last] : [])].map((n) => (
-                              <div key={n}>
-                                <b>{String(n).padStart(2, "0")}</b>
-                                <span>{line(n).title}</span>
-                              </div>
-                            ))
-                          ) : (
-                            <span className="wr-warn">
-                              {t("wrRange")} · 1–{project.scenes.length}
-                            </span>
-                          )}
-                        </div>
+                        {summary ? (
+                          <div className="wr-manuscript">
+                            <div className="wr-totals" role="status">
+                              <span>
+                                {t("ptChapters")} <b>{summary.headings.length}</b>
+                              </span>
+                              <span>
+                                {t("scenes")} <b>{summary.scenes}</b>
+                              </span>
+                              <span>
+                                {t("psParagraphs")} <b>{summary.paragraphs}</b>
+                              </span>
+                            </div>
+                            {!summary.scenes && <p className="wr-warn">{t("wrNoProse")}</p>}
+                            <Windowed
+                              key={range.first + "-" + range.last}
+                              items={summary.headings}
+                              label={t("ptChapters")}
+                              size={5}
+                            >
+                              {({ id, title, first, last }) => (
+                                <div key={id} className="wr-heading">
+                                  <span dir="auto">{title}</span>
+                                  <small>
+                                    {t(first === last ? "scene" : "scenes")} {first === last ? first : first + "–" + last}
+                                  </small>
+                                </div>
+                              )}
+                            </Windowed>
+                          </div>
+                        ) : (
+                          <div className="wr-span">
+                            {range.valid ? (
+                              [range.first, ...(range.last !== range.first ? [range.last] : [])].map((n) => (
+                                <div key={n}>
+                                  <b>{String(n).padStart(2, "0")}</b>
+                                  <span>{line(n).title}</span>
+                                </div>
+                              ))
+                            ) : (
+                              <span className="wr-warn">
+                                {t("wrRange")} · 1–{project.scenes.length}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div className="wr-guide">
                           <FilePenLine />
                           <p>{t("wrEditHelp")}</p>

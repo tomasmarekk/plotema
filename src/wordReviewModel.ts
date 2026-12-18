@@ -1,4 +1,5 @@
 import type { Block, Kind, Project, Scene } from "./model"
+import { groupIndex, outlineTree, type GroupEntry } from "./outline.ts"
 
 export type Change = {
   id: string
@@ -18,7 +19,17 @@ export type Change = {
   tracked?: boolean
   recheck: boolean
   context?: [
-    "text" | "heading" | "parenthetical" | "listener" | "direction" | "speaker" | "scene" | "kind",
+    (
+      | "text"
+      | "heading"
+      | "parenthetical"
+      | "listener"
+      | "direction"
+      | "speaker"
+      | "scene"
+      | "kind"
+      | "chapter"
+    ),
     string,
     string,
   ][]
@@ -130,7 +141,43 @@ export function selection(rows: Change[], chosen: Set<string>) {
     recheck: new Set(included.filter((r) => r.recheck).map((r) => r.cell?.lineId ?? r.id)).size,
   }
 }
-export function sceneRange(mode: string, index: number, total: number, from: string, to: string) {
+// The outermost chapter owns nested working groups. Match the DOCX writer,
+// including legacy section runs, without rescanning the tree for every scene.
+export function reviewChapters(project: Project) {
+  let end = 0
+  const chapters = groupIndex(outlineTree(project)).filter(({ group, start, count }) => {
+    if (group.kind !== "chapter" || !count || start < end) return false
+    end = start + count
+    return true
+  })
+  // Two parts can both contain a chapter called "Interlude". Disambiguate
+  // identical picker labels without changing the headings sent to Word.
+  const paths = new Map<string, number>()
+  for (const chapter of chapters) {
+    const label = chapter.path.join(" / ")
+    paths.set(label, (paths.get(label) ?? 0) + 1)
+  }
+  for (const { path, start, count } of chapters) {
+    if (paths.get(path.join(" / ")) === 1) continue
+    const range = count === 1 ? String(start + 1) : start + 1 + "–" + (start + count)
+    path[0] = range + " · " + path[0]
+  }
+  return chapters
+}
+
+export function sceneRange(
+  mode: string,
+  index: number,
+  total: number,
+  from: string,
+  to: string,
+  chapter?: GroupEntry,
+) {
+  if (mode === "chapter") {
+    const first = (chapter?.start ?? -1) + 1
+    const last = first + (chapter?.count ?? 0) - 1
+    return { first, last, valid: first > 0 && last >= first && last <= total }
+  }
   const first = mode === "all" ? 1 : mode === "current" ? index + 1 : Number(from)
   const last = mode === "all" ? total : mode === "current" ? index + 1 : Number(to)
   return {
@@ -138,6 +185,27 @@ export function sceneRange(mode: string, index: number, total: number, from: str
     last,
     valid: Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= total,
   }
+}
+
+export function manuscriptSummary(project: Project, chapters: GroupEntry[], first: number, last: number) {
+  const headings: { id: string; title: string; first: number; last: number }[] = []
+  let scenes = 0
+  let paragraphs = 0
+  let cursor = 0
+  for (let i = first - 1; i < last; i++) {
+    const scene = project.scenes[i]
+    if (scene.omitted || !scene.blocks.some((b) => b.text.trim())) continue
+    scenes++
+    paragraphs += scene.blocks.length
+    while (cursor < chapters.length && chapters[cursor].start + chapters[cursor].count <= i) cursor++
+    const chapter = chapters[cursor]
+    if (!chapter || chapter.start > i) continue
+    const { id, title } = chapter.group
+    const prior = headings.at(-1)
+    if (prior?.id === id) prior.last = i + 1
+    else headings.push({ id, title, first: i + 1, last: i + 1 })
+  }
+  return { headings, scenes, paragraphs }
 }
 
 export type WorkbookBatch = { ids?: string[]; selected?: boolean }

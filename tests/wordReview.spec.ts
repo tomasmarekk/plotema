@@ -98,6 +98,102 @@ async function apply(form: Locator) {
   await expect(form).toBeHidden()
 }
 
+test("write a novel across chapters, share an excerpt and return a manuscript edit to its paragraph", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(75000)
+  await signIn(page, "editor")
+  await button(page, "New project").click()
+  const desk = page.getByRole("dialog", { name: "New project" })
+  await button(desk, "Novel").click()
+  for (const [name, value] of [
+    ["Chapters", "3"],
+    ["Scenes per chapter", "2"],
+  ]) {
+    const input = desk.getByRole("textbox", { name, exact: true })
+    await input.fill(value)
+    await input.press("Tab")
+  }
+  await desk.getByRole("textbox", { name: "Title" }).fill("The Signal")
+  await button(desk, "First scene").click()
+  await desk.getByLabel("Scene name").fill("Working title")
+  await desk.getByLabel("Synopsis").fill("Private outline")
+  await desk.getByLabel("Opening action").fill("The first light came at dawn.")
+  await button(desk, "Create").click()
+  const paragraph = page.locator(".manuscript textarea[id^='b-']").first()
+  await expect(paragraph).toHaveValue("The first light came at dawn.")
+  const write = async (ordinal: number, text: string) => {
+    await page.keyboard.press("Control+g")
+    const search = page.getByRole("textbox", { name: "Go to" })
+    await search.fill("#" + ordinal)
+    await search.press("Enter")
+    await expect(paragraph).toHaveValue("")
+    await paragraph.fill(text)
+    await page.keyboard.press("Control+s")
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+  }
+  await write(2, "The tide left a key in the sand.")
+  await write(3, "A door opened in the cliff.")
+  const link = await paragraph.getAttribute("id")
+  await open(page)
+  const form = modal(page)
+  const option = async (name: string) => page.getByRole("option", { name, exact: true }).click()
+  const save = async () => {
+    const event = page.waitForEvent("download")
+    await button(form, "Save Word document").click()
+    const download = await event
+    expect(download.suggestedFilename()).toContain("Manuscript")
+    return readFile(await download.path())
+  }
+  await form.locator(".wr-options .select__trigger").first().click()
+  await option("Prose manuscript")
+  await expect(form.locator(".wr-heading")).toHaveCount(2)
+  await expect(form.locator(".wr-totals b")).toHaveText(["2", "3", "3"])
+  await form.locator(".wr-scope .select__trigger").click()
+  await option("Chapter")
+  await expect(form.locator(".wr-heading")).toHaveText(/Chapter 2/)
+  await expect(form.locator(".wr-heading small")).toHaveText("Scene 3")
+  const chapter = form.getByRole("combobox", { name: "Chapter" })
+  await chapter.fill("Chapter 3")
+  await option("Chapter 3")
+  await expect(button(form, "Save Word document")).toBeDisabled()
+  await chapter.fill("Chapter 2")
+  await option("Chapter 2")
+  const excerpt = returned(await save(), (xml) => {
+    expect(xml).toContain("Chapter 2")
+    expect(xml).toContain("A door opened in the cliff.")
+    expect(xml).not.toMatch(/Chapter 1|Chapter 3|The tide|SceneBreak/)
+    return xml.replace("A door opened in the cliff.", "A red door opened in the cliff.")
+  })
+  await form.locator(".wr-chapter .select__trigger").click()
+  await option("Whole manuscript")
+  const edited = returned(await save(), (xml) => {
+    expect(xml).not.toMatch(/Private outline|Working title|Chapter 3|SceneHeading/)
+    expect(xml.match(/w:val="Heading1"/g)).toHaveLength(2)
+    expect(xml.match(/w:val="SceneBreak"/g)).toHaveLength(1)
+    expect(xml).toContain("The tide left a key in the sand.")
+    return xml.replace("A door opened in the cliff.", "A green door opened in the cliff.")
+  })
+  await compare(page, edited)
+  await expect(form.locator(".wr-row")).toHaveCount(1)
+  await button(form, "Select ready edits").click()
+  await apply(form)
+  await expect(paragraph).toHaveAttribute("id", link!)
+  await expect(paragraph).toHaveValue("A green door opened in the cliff.")
+  await page.keyboard.press("Control+z")
+  await expect(paragraph).toHaveValue("A door opened in the cliff.")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await open(page)
+  await compare(page, excerpt)
+  await expect(form.locator(".wr-row")).toHaveCount(1)
+  await button(form, "Select ready edits").click()
+  await apply(form)
+  await expect(paragraph).toHaveAttribute("id", link!)
+  await expect(paragraph).toHaveValue("A red door opened in the cliff.")
+})
+
 test("read tracked wording, apply only selected paragraphs as one revision and undo together", async ({
   page,
   signIn,

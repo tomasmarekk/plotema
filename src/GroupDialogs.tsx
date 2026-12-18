@@ -43,7 +43,7 @@ export function GroupField({
   value,
   select,
 }: {
-  root?: string
+  root?: string | false
   label?: string
   choices: GroupEntry[]
   value: string
@@ -51,7 +51,7 @@ export function GroupField({
 }) {
   const t = useT()
   const items = [
-    { id: "+", name: root ?? t("groupRoot") },
+    ...(root === false ? [] : [{ id: "+", name: root ?? t("groupRoot") }]),
     ...choices.map(({ group, path }) => ({ id: group.id, name: path.join(" / ") })),
   ]
   return (
@@ -60,7 +60,7 @@ export function GroupField({
       defaultItems={items}
       value={value || "+"}
       onChange={(v) => {
-        if (v !== null) select(v === "+" ? "" : String(v))
+        if (v !== null) select(root !== false && v === "+" ? "" : String(v))
       }}
     >
       <Label>{label ?? t("parentGroup")}</Label>

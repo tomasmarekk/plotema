@@ -198,6 +198,60 @@
   min-width: 0;
   border-radius: 7px;
 }
+.wr-setup .wr-scope {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wr-setup .wr-chapter {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+}
+.wr-options :is(.combo-box, .select, .select__value) {
+  min-width: 0;
+}
+.wr-options .combo-box__input-group {
+  height: 36px;
+  border-radius: 7px;
+}
+.wr-manuscript {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--wr-soft);
+}
+.wr-totals,
+.wr-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 18px;
+}
+.wr-totals {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--wr-muted);
+}
+.wr-totals b {
+  font-weight: 600;
+  color: var(--foreground);
+  margin-inline-start: 3px;
+}
+.wr-heading {
+  color: var(--foreground);
+  border-top: var(--hair);
+  padding-top: 8px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.wr-heading small {
+  color: var(--wr-muted);
+  flex-shrink: 0;
+  font-size: 12px;
+}
+@media (max-width: 540px) {
+  .wr-setup .wr-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .wr-span {
   padding: 10px 14px;
   display: grid;

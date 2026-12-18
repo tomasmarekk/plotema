@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { addReady, findEdits, resolveEdits, sceneRange, selection } from "../src/wordReviewModel.ts"
+import {
+  addReady,
+  findEdits,
+  manuscriptSummary,
+  resolveEdits,
+  reviewChapters,
+  sceneRange,
+  selection,
+} from "../src/wordReviewModel.ts"
 
 const change = (id, state, proposed) => ({
   id,
@@ -82,4 +90,76 @@ test("export ranges use one-based inclusive scene positions and reject incomplet
     ["1.5", "3"],
   ])
     assert.equal(sceneRange("range", 0, 9, a, b).valid, false)
+})
+
+test("an excerpt counts only written scenes and keeps the enclosing chapter across nested groups", () => {
+  const scenes = ["One", "Two", "Quiet", " ", "Five", "Six"].map((text, i) => ({
+    id: "s" + i,
+    blocks: [{ text }],
+    omitted: i === 2,
+  }))
+  scenes[1].blocks.push({ text: "After dark." })
+  const leaf = (i) => ({ type: "scene", id: scenes[i].id })
+  const group = (id, ...children) => ({
+    type: "group",
+    kind: "chapter",
+    id,
+    title: id,
+    children,
+  })
+  const novel = {
+    scenes,
+    outline: [
+      group("A", leaf(0), group("nested", leaf(1), leaf(2))),
+      group("empty"),
+      group("B", leaf(3)),
+      leaf(4),
+      group("C", leaf(5)),
+    ],
+  }
+  const chapters = reviewChapters(novel)
+  assert.deepEqual(
+    chapters.map((c) => c.group.id),
+    ["A", "B", "C"],
+  )
+  assert.deepEqual(sceneRange("chapter", 1, 6, "", "", chapters[0]), {
+    first: 1,
+    last: 3,
+    valid: true,
+  })
+  assert.equal(sceneRange("chapter", 1, 6, "", "").valid, false)
+  assert.deepEqual(manuscriptSummary(novel, chapters, 2, 6), {
+    headings: [
+      { id: "A", title: "A", first: 2, last: 2 },
+      { id: "C", title: "C", first: 6, last: 6 },
+    ],
+    scenes: 3,
+    paragraphs: 4,
+  })
+  assert.deepEqual(manuscriptSummary(novel, chapters, 3, 4), {
+    headings: [],
+    scenes: 0,
+    paragraphs: 0,
+  })
+})
+
+test("a repeated legacy chapter title starts a new run after an ungrouped scene", () => {
+  const novel = {
+    scenes: [" Dawn ", "Dawn", "", "Dawn"].map((section, i) => ({
+      id: String(i),
+      section,
+      blocks: [{ text: "Words" }],
+    })),
+  }
+  const chapters = reviewChapters(novel)
+  const { headings } = manuscriptSummary(novel, chapters, 1, 4)
+  assert.deepEqual(
+    headings.map((h) => [h.title, h.first, h.last]),
+    [
+      ["Dawn", 1, 2],
+      ["Dawn", 4, 4],
+    ],
+  )
+  assert.deepEqual(chapters.map((c) => c.path), [["1–2 · Dawn"], ["4 · Dawn"]])
+  assert.notEqual(headings[0].id, headings[1].id)
 })

@@ -1204,14 +1204,18 @@ Use smaller batches if the workbook exceeds 8 MiB, 20,000 lines or the XML or co
 
 ### Reviewing wording in Word
 
-1. Open **File → Word review** in a project you can edit. Choose the whole script, the current scene or an inclusive range by outline position. Choose A4 or US Letter and save the DOCX. Share it yourself.
+1. Open **File → Word review** in a project you can edit. Choose **Screenplay** or **Prose manuscript** under **Document layout**. Select the whole work, a chapter, the current scene or an inclusive range by outline position. Choose A4 or US Letter and save the DOCX. Share it yourself.
 2. Ask the reader to edit inside each paragraph and keep the title, bookmarks and paragraph breaks intact. They can turn on Track Changes and add comments to words within a single paragraph.
 3. In the same project, open **Review returned edits**, choose the returned DOCX and click **Compare wording**. Plotema reads the final wording of tracked insertions and deletions. It compares each linked paragraph with the exported revision and the current draft. The original revision must still exist in this workspace.
 4. Search the versions by text, scene or speaker. Select a result and use the up and down arrows to move between edits. **Select ready edits** adds all eligible matches across pages and keeps previous selections. **Clear selection** clears the entire batch. Nothing is selected initially.
 5. Check competing changes one at a time. A change to a speaker, listener, scene or direction can affect how an unchanged line reads. Changes to the document's cues, headings or paragraph order require individual confirmation throughout the copy. Missing links, removed lines, empty replacements and unsupported edits cannot overwrite script text.
 6. Choose **Review selection** to see all selected paragraphs, then **Apply selected edits**. Changes keep the existing line IDs and create one revision. Review affected approvals, translations and recording pickups. Use **Undo** in the script to revert the batch. If another writer saved first, **Load latest and compare** clears local undo history and the selection before comparing again.
 
-The copy contains the project title, revision, scene numbers and headings, speaker names and script paragraphs in reading order. Paired speeches appear in sequence. Omitted scenes retain only their number and an omission label. Choices, notes, profile fields, contact details, translations and media stay in the workspace.
+Both layouts include the project title, revision, speaker names and paragraphs in outline order. Paired speeches appear in sequence. Choices, notes, profile fields, contact details, translations and media stay in the workspace.
+
+**Screenplay** includes scene numbers and headings. Omitted scenes retain only their number and an omission label.
+
+**Prose manuscript** uses double-spaced paragraphs with first-line indents. Start with the **Novel** template or group scenes into chapters in the outline. Write narrative paragraphs as **Action**. Check the chapter list and paragraph count before saving. The outermost chapter titles appear as navigable Word headings. Later chapters start on a new page. A centered `#` marks a scene break within a chapter. Empty and omitted scenes, working titles and scene headings stay out of the manuscript. Selecting a chapter includes its nested scenes. When a paragraph changes chapters or its chapter is renamed in Plotema, review its returned edits and comments individually.
 
 Resolve new, split, moved or merged paragraphs in the editor. Formatting stays in Word. Use a smaller range for large scripts. A review file can be up to 8 MiB, with up to 32 MiB of main document XML and a 16 MiB comparison report.
 

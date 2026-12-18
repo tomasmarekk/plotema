@@ -90,3 +90,22 @@
   width: 100%;
   min-width: 0;
 }
+
+.modal__dialog:has(.sf-dialog) .modal__heading {
+  max-width: calc(100% - 32px);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .dialog-form:has(.sf-dialog) .modal__footer .button {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 40px;
+    padding: 8px 12px;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}

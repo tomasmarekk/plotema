@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test"
+import messages from "../src/messages.json" with { type: "json" }
 import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
 import { scriptPlaceKey } from "../src/scriptPlace"
 import { button, test, users } from "./accountServer"
@@ -372,4 +373,35 @@ test("undo and redo follow scene wording across sizes without saving a draft int
   await page.keyboard.press("Control+Shift+z")
   await expect(input).toHaveValue(final)
   expect(await savedPlace(page, project)).toBeNull()
+})
+
+test("localized format actions fit a narrow dialog without covering the heading", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await open(page)
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "de", theme: "light" })))
+  await reopen(page, project)
+  const { file, pgExpand, close, drResumeScene } = messages.ui
+  await button(page, file.de).click()
+  await page.getByRole("menuitem", { name: pgExpand.de }).click()
+  const dialog = page.getByRole("dialog", { name: pgExpand.de })
+  const toggle = dialog.getByRole("checkbox", { name: drResumeScene.de })
+  await toggle.press("Space")
+  await expect(toggle).toBeChecked()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.evaluate(() => document.fonts.ready)
+  const submit = button(dialog, pgExpand.de)
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  const dismiss = await button(dialog, close.de).boundingBox()
+  expect(dismiss).toBeTruthy()
+  const overlap = await dialog.getByRole("heading").evaluate((title, box) => {
+    const range = document.createRange()
+    range.selectNodeContents(title)
+    return Array.from(range.getClientRects()).some(
+      (r) => r.right > box.x && r.left < box.x + box.width && r.top < box.y + box.height && r.bottom > box.y,
+    )
+  }, dismiss!)
+  expect(overlap).toBe(false)
+  expect(await submit.evaluate((el) => el.offsetWidth <= el.parentElement!.clientWidth)).toBe(true)
+  await button(dialog, close.de).click()
+  await expect(dialog).toHaveCount(0)
 })

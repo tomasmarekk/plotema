@@ -586,6 +586,9 @@
   .alt-compose {
     overflow: visible;
   }
+  .alt-compose textarea.alt-wording {
+    scroll-margin-block-start: min(112px, 20vh);
+  }
   .alt-stack,
   .alt-compose {
     border-inline-start: none;

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { Button, Input, Label, TextField, TextArea } from "@heroui/react"
 import {
   ChevronDown,
@@ -192,9 +192,14 @@ export function AlternateForm({
 }) {
   const t = useT()
   const input = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.select()
+  useLayoutEffect(() => {
+    const field = input.current
+    if (!field) return
+    // At narrow widths the preview moves below this form. WebKit can
+    // otherwise retain the scroll offset of the New alternate button.
+    field.focus({ preventScroll: true })
+    field.select()
+    field.scrollIntoView({ block: "nearest", inline: "nearest" })
   }, [])
   const { value } = edit
   const update = (patch: Partial<Draft>) => set({ ...edit, value: { ...value, ...patch } })

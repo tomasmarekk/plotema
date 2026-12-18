@@ -129,6 +129,7 @@ test("pasting a long reading in a narrow scene preview keeps the writing area in
   await button(editor(page), "New alternate").click()
   const input = wording(page)
   await expect(input).toBeFocused()
+  await expect(input).toBeInViewport({ ratio: 0.99 })
   const reading = "North Point, can you hear us? ".repeat(100).trimEnd()
   await input.fill(reading)
   await expect(editor(page).locator(".alt-page .focus p")).toHaveText(reading)

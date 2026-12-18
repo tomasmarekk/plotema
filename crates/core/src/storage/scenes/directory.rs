@@ -5,6 +5,7 @@ mod arcs;
 mod characters;
 mod choices;
 mod edit;
+mod follow;
 mod library;
 mod metadata;
 mod paragraph;

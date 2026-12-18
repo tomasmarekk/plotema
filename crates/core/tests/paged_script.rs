@@ -3587,3 +3587,140 @@ fn speaker_pages_rank_the_whole_cast_but_open_only_the_scene_and_recovered_cues(
         ));
     }
 }
+
+#[test]
+fn a_following_reader_gets_only_the_selected_scene_and_follows_outline_moves() {
+    let temp = tempdir().unwrap();
+    let mut writer = Store::open(temp.path().join("follow.db")).unwrap();
+    writer.import_paged(stream(&story())).unwrap();
+    let mut reader = writer.script_reader().unwrap().unwrap();
+    let changes = |rev, pos, scene: &str| json!({"id":"harbor","revision":rev,"position":pos,"sceneId":scene});
+    let check = "scriptSceneChanges";
+    assert_eq!(
+        reader.call(check, changes(1, 0, "pier")).unwrap(),
+        json!({"revision":1})
+    );
+    assert!(matches!(
+        reader.call(check, changes(2, 0, "pier")),
+        Err(Error::Conflict)
+    ));
+    let mut bad = changes(1, 0, "pier");
+    bad["text"] = json!("never send a draft");
+    assert!(reader.call(check, bad).is_err());
+
+    writer.call("saveParagraph", edit()).unwrap();
+    let other = reader.call(check, changes(1, 1, "inn")).unwrap();
+    assert_eq!(other["revision"], 2);
+    assert_eq!(other["position"], 1);
+    assert_eq!(other["review"], false);
+    assert!(other.get("scene").is_none() && other.get("speakers").is_none());
+    assert!(other.to_string().len() < 160);
+    let next = reader.call(check, changes(1, 0, "pier")).unwrap();
+    assert_eq!(next["scene"]["id"], "pier");
+    assert_eq!(next["scene"]["blocks"][0]["text"], "Keep watch.");
+    assert_eq!(next["speakers"]["ren"], "Ren");
+    assert_eq!(next["review"], false);
+    assert!(!next.to_string().contains("A storm begins."));
+    assert_eq!(next["author"]["kind"], "desktop");
+    assert!(matches!(
+        reader.call(check, changes(1, 1, "unknown")),
+        Err(Error::NotFound)
+    ));
+
+    writer
+        .call(
+            "placeScriptScene",
+            placement(2, "inn", false, json!({"move":"pier"})),
+        )
+        .unwrap();
+    let moved = reader.call(check, changes(2, 0, "pier")).unwrap();
+    assert_eq!(moved["revision"], 3);
+    assert_eq!(moved["position"], 1);
+    assert_eq!(moved["review"], false);
+    assert!(moved.get("scene").is_none());
+    let both = reader.call(check, changes(1, 0, "pier")).unwrap();
+    assert_eq!(both["position"], 1);
+    assert_eq!(both["scene"], next["scene"]);
+    assert_eq!(reader.call("list", json!({})).unwrap()[0]["revision"], 3);
+}
+
+#[test]
+fn follow_rechecks_managed_access_for_every_read_including_idle_checks() {
+    let temp = tempdir().unwrap();
+    let mut writer = Store::open(temp.path().join("team.db")).unwrap();
+    writer.import_paged(stream(&story())).unwrap();
+    writer.enable_project_access().unwrap();
+    let mut reader = writer.script_reader().unwrap().unwrap();
+    let users = [
+        ("admin", Role::Admin),
+        ("dan", Role::Editor),
+        ("jo", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let watch = |reader: &mut Store, i: usize, revision: i64| {
+        reader.managed_call(
+            &users[i],
+            &users,
+            "scriptSceneChanges",
+            json!({"id":"harbor","sceneId":"pier","position":0,"revision":revision}),
+        )
+    };
+    let set = |writer: &mut Store, version: i64, role: &str| {
+        writer
+            .managed_call(
+                &users[0],
+                &users,
+                "updateProjectAccess",
+                json!({"id":"harbor","owner":"admin","version":version,"members":[
+                    {"username":"dan","access":role},{"username":"jo","access":"reviewer"}
+                ]}),
+            )
+            .unwrap()
+    };
+    assert!(matches!(watch(&mut reader, 1, 1), Err(Error::Forbidden)));
+    set(&mut writer, 0, "editor");
+    assert!(matches!(watch(&mut reader, 2, 1), Err(Error::Forbidden)));
+    assert_eq!(watch(&mut reader, 1, 1).unwrap()["revision"], 1);
+    writer
+        .managed_call(&users[0], &users, "saveParagraph", edit())
+        .unwrap();
+    assert_eq!(
+        watch(&mut reader, 1, 1).unwrap()["author"]["username"],
+        "admin"
+    );
+    set(&mut writer, 1, "reviewer");
+    assert!(matches!(watch(&mut reader, 1, 2), Err(Error::Forbidden)));
+    assert!(matches!(watch(&mut reader, 1, 1), Err(Error::Forbidden)));
+}
+
+#[test]
+fn following_regular_scripts_requires_review_across_project_context_changes() {
+    let mut store = Store::open(":memory:").unwrap();
+    let rows = story();
+    let mut book = rows[0]["project"].clone();
+    book["scenes"] = json!(rows[1..]);
+    let first = store.call("save", json!({"project":book})).unwrap();
+    let mut second = first;
+    second["scenes"][0]["blocks"][0]["text"] = json!("Wait for Ren.");
+    let mut third = store.call("save", json!({"project":second})).unwrap();
+    let check = |store: &mut Store, revision: i64| {
+        store
+            .call(
+                "scriptSceneChanges",
+                json!({"id":"harbor","sceneId":"pier","position":0,"revision":revision}),
+            )
+            .unwrap()
+    };
+    let incoming = check(&mut store, 1);
+    assert_eq!(incoming["review"], false);
+    assert_eq!(incoming["scene"]["blocks"][0]["text"], "Wait for Ren.");
+    third["characters"][0]["name"] = json!("Renamed");
+    store.call("save", json!({"project":third})).unwrap();
+    let context = check(&mut store, 2);
+    assert_eq!(context["review"], true);
+    assert_eq!(context["speakers"]["ren"], "Renamed");
+}

@@ -28,7 +28,7 @@ pub(in crate::storage) fn check_edit(old: &Scene, next: &Scene) -> Result<()> {
     Ok(())
 }
 
-fn check_metadata(mut base: Project, head: Project) -> Result<()> {
+pub(super) fn check_metadata(mut base: Project, head: Project) -> Result<()> {
     if !base.scenes.is_empty() || !head.scenes.is_empty() {
         return Err(Corrupt);
     }
@@ -137,7 +137,12 @@ pub(in crate::storage) fn incoming(
     Ok(incoming)
 }
 
-fn original_document(store: &Store, id: &str, base: i64, revision: i64) -> Result<Vec<u8>> {
+pub(super) fn original_document(
+    store: &Store,
+    id: &str,
+    base: i64,
+    revision: i64,
+) -> Result<Vec<u8>> {
     // Never write through a restore, an archive cycle or an incomplete history.
     if base < 1
         || base >= revision
@@ -177,7 +182,22 @@ pub(super) fn paged_scene(
         .keys()
         .position(|key| key == original)
         .ok_or(Conflict)?;
-    let mut prior = metadata(id, base, &before)?;
+    compatible_headers(store, id, base, revision, &before, head)?;
+    Ok(current)
+}
+
+// A changed scene can still be compared in the editor if both revisions
+// use the same character and story definitions. Writes also require the
+// original scene digest above.
+pub(super) fn compatible_headers(
+    store: &Store,
+    id: &str,
+    base: i64,
+    revision: i64,
+    before: &Manifest,
+    head: &Manifest,
+) -> Result<()> {
+    let mut prior = metadata(id, base, before)?;
     let latest = metadata(id, revision, head)?;
     // Reordering can make the old implicit start explicit. Verify that the
     // same scene still starts the story before accepting that transition.
@@ -202,6 +222,5 @@ pub(super) fn paged_scene(
         prior.variables = None;
         latest.variables = None;
     }
-    check_metadata(prior, latest)?;
-    Ok(current)
+    check_metadata(prior, latest)
 }

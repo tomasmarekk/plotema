@@ -376,6 +376,7 @@ impl Store {
         match action {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
+            "scriptSceneChanges" => self.script_scene_changes(payload),
             "scriptCast" => self.script_cast(payload),
             "scriptCharacterArcs" => self.script_character_arcs(payload),
             "saveScriptArc" => self.save_script_arc(payload, caller),

@@ -51,13 +51,30 @@ function hex(digest: ArrayBuffer) {
 export async function uploadMedia(project: Project, files: File[]) {
   const assets = [...(project.assets ?? [])]
   const attached: string[] = []
+  const created: string[] = []
   for (const file of files) {
     const mime = fileType(file)
     const base64 = await fileBase64(file)
     const key = await upload({ mime, base64 })
     let item = assets.find((a) => a.hash === key.hash)
     if (!item) {
-      item = { ...key, id: crypto.randomUUID(), name: file.name, description: "" }
+      // The paged cast knows only the files attached to the open profile.
+      const existing = project.paged
+        ? (
+            await call<{ asset: Asset | null }>("scriptCharacters", {
+              id: project.id,
+              revision: project.revision,
+              view: { kind: "file", hash: key.hash },
+            })
+          ).asset
+        : null
+      item = existing ?? {
+        ...key,
+        id: crypto.randomUUID(),
+        name: file.name,
+        description: "",
+      }
+      if (!existing) created.push(item.id)
       assets.push(item)
     }
     if (!attached.includes(item.id)) attached.push(item.id)
@@ -66,7 +83,7 @@ export async function uploadMedia(project: Project, files: File[]) {
   // The paged cast holds only a metadata projection. Its attachment list
   // is checked against the actual revision in saveScriptCharacter.
   if (!project.paged) await call("validate", { project: next })
-  return { next, attached }
+  return { next, attached, created }
 }
 
 export type AssetWave = { durationMs: number; sampleRate: number; channels: number; peaks: number[] }

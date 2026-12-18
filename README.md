@@ -180,7 +180,11 @@ Open **Storylines** in the script toolbar to plan a thread across scenes. On a n
 
 Each save checks the current project revision. If another writer saved first, export the draft before loading the new revision. Existing setups and payoffs stay attached to their beats. Use the full editor to change those rules. A beat required by a payoff stays protected, and only an empty storyline without references can be deleted.
 
-Open **Characters** to edit the cast. The profile opens on the first speaker in the current scene when available. Find another character by name, alias, role, occupation, actor or ID. Use **New character** to add someone. The profile can include custom fields, a biography, voice direction and attached images or audio. In **Assets**, use the star to set the portrait. Save the profile before switching characters.
+Open **Characters** to edit the cast. The profile opens on the first speaker in the current scene when available. The list shows up to 40 people per page. The microphone marks an assigned voice actor and the image icon marks a portrait. On a narrow screen, choose **Toggle character list** to switch between the list and the profile.
+
+- Search across all pages by name, alias, role, occupation, actor or ID. Combine words from different fields. For example, `lea pilot` finds a pilot voiced by Léa. Press **Enter** to open the first match on the displayed page.
+- Open **All characters** to filter the list. **In this scene** includes speakers, listeners and listed cast members. **No actor assigned** and **No portrait** help you find unfinished profiles. The search also works within these filters.
+- Use **New character** to add a role. Each profile can include custom fields, a biography, voice direction and attached images or audio. In **Assets**, select **Choose from library** to search by name or description. Use the star to set the portrait. Uploading an identical file reuses the existing project file. Save the profile before switching characters.
 
 - **Appearances** lists scenes in script order. It includes speaking parts, listeners and characters listed in the scene cast. Select a scene to jump to the first relevant paragraph or to the scene itself for a nonspeaking appearance.
 - While writing dialogue, press **F2**, type a name and choose **New character**. **Save and assign** adds the character to the project immediately. The speaker change belongs to your scene draft. Undo can revert that assignment while keeping the new profile. Save the scene to publish the line.

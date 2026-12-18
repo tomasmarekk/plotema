@@ -66,17 +66,26 @@ export function Lookup({
   selected,
   change,
   scene,
+  remote,
 }: {
   label: string
   items: Option[]
   selected: string
   change: (id: string) => void
   scene?: boolean
+  remote?: {
+    current: Option
+    query: string
+    loading: boolean
+    search: (value: string) => void
+    more: () => void
+  }
 }) {
   const t = useT()
   const [query, search] = useState("")
   const [count, show] = useState(batch)
   const { visible, current } = useMemo(() => {
+    if (remote) return { current: remote.current, visible: items }
     const current = items.find((item) => item.id === selected)
     const term = query.trim().toLocaleLowerCase()
     const visible: Option[] = []
@@ -90,19 +99,21 @@ export function Lookup({
     }
     if (!term && current && !visible.includes(current)) visible.unshift(current)
     return { visible, current }
-  }, [items, selected, query, count])
+  }, [items, selected, query, count, remote])
   return (
     <div className="re-lookup">
       <ComboBox
         fullWidth
         allowsEmptyCollection
         items={visible}
+        inputValue={remote?.query}
         value={selected || null}
-        isDisabled={!items.length}
+        isDisabled={!remote && !items.length}
         isInvalid={current?.occupied}
         onOpenChange={(open) => {
           if (!open) {
-            search("")
+            if (remote) remote.search("")
+            else search("")
             show(batch)
           }
         }}
@@ -114,10 +125,13 @@ export function Lookup({
         <ComboBox.InputGroup>
           {current?.color && <i className="re-dot" aria-hidden style={{ background: current.color }} />}
           <Input
-            placeholder={t(scene ? "relUnplaced" : "castSearch")}
+            placeholder={remote?.current.name ?? t(scene ? "relUnplaced" : "castSearch")}
+            aria-description={remote?.current.name}
             autoComplete="off"
             onFocus={(event) => event.target.select()}
+            maxLength={remote ? 160 : undefined}
             onInput={(event) => {
+              if (remote) return remote.search(event.currentTarget.value)
               search(event.currentTarget.value)
               show(batch)
             }}
@@ -130,11 +144,13 @@ export function Lookup({
           className="re-options"
           onScrollCapture={(event) => {
             const el = event.target as HTMLElement
-            if (el.scrollHeight - el.scrollTop - el.clientHeight < 60)
-              show((n) => Math.min(items.length, n + batch))
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) {
+              if (remote) remote.more()
+              else show((n) => Math.min(items.length, n + batch))
+            }
           }}
         >
-          <ListBox<Option> renderEmptyState={() => t("noResults")}>
+          <ListBox<Option> renderEmptyState={() => t(remote?.loading ? "loading" : "noResults")}>
             {(option) => (
               <ListBox.Item id={option.id} textValue={option.name} isDisabled={option.occupied}>
                 {option.color && <i className="re-dot" aria-hidden style={{ background: option.color }} />}

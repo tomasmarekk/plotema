@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Button,
   ColorSwatchPicker,
@@ -6,7 +6,6 @@ import {
   Label,
   ListBox,
   Modal,
-  SearchField,
   Spinner,
   Tabs,
   TextArea,
@@ -16,9 +15,6 @@ import {
   ArrowUpRight,
   BookOpen,
   ChartSpline,
-  Check,
-  ChevronLeft,
-  ChevronRight,
   Download,
   Images,
   Link2,
@@ -41,11 +37,19 @@ import type { SceneRow } from "./SceneLookup"
 import ScriptArcs from "./ScriptArcs"
 import ScriptRelationships from "./ScriptRelationships"
 import { Icon, Popup } from "./ui"
+import { Pager, RosterList, RosterFiles, useDuplicate, type Roster } from "./ScriptRoster"
 import "./script-cast.css"
 
-type Roster = Pick<Project, "id" | "title" | "revision" | "updatedAt" | "characters"> & { assets: Asset[] }
-type Receipt = Pick<Project, "id" | "revision" | "updatedAt"> & { character: Character }
-type Destination = { scene: SceneRow; first?: string; lines: number; listening: number; listed: boolean }
+type Receipt = Pick<Project, "id" | "revision" | "updatedAt"> & {
+  character: Character
+}
+type Destination = {
+  scene: SceneRow
+  first?: string
+  lines: number
+  listening: number
+  listed: boolean
+}
 type Target = Pick<Destination, "scene" | "first">
 type Appearances = { rows: Destination[]; total: number; lines: number; listening: number; pageSize: number }
 type Props = {
@@ -68,56 +72,12 @@ const tabs = [
   ["castAppearances", ListTree],
 ] as const
 type Tab = (typeof tabs)[number][0]
-const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim()
 const empty = (name: string, n: number): Character => ({
   id: "",
   name,
   description: "",
   color: palette[n % palette.length],
 })
-
-function Pager({
-  roster,
-  offset,
-  step,
-  count,
-  move,
-}: {
-  roster?: boolean
-  offset: number
-  step: number
-  count: number
-  move: (offset: number) => void
-}) {
-  const t = useT()
-  if (!count) return null
-  return (
-    <div className="row sk-page">
-      <small>
-        {offset + 1}–{Math.min(count, offset + step)} / {count}
-      </small>
-      {count > step && (
-        <>
-          <span className="spacer" />
-          <Icon
-            label={t(roster ? "findPrevPage" : "readerPrevPage")}
-            disabled={!offset}
-            run={() => move(offset - step)}
-          >
-            <ChevronLeft />
-          </Icon>
-          <Icon
-            label={t(roster ? "findNextPage" : "readerNextPage")}
-            disabled={offset + step >= count}
-            run={() => move(offset + step)}
-          >
-            <ChevronRight />
-          </Icon>
-        </>
-      )}
-    </div>
-  )
-}
 
 function AppearancesList({
   id,
@@ -204,96 +164,7 @@ function AppearancesList({
   )
 }
 
-function RosterList({
-  book,
-  selected,
-  choose,
-}: {
-  book: Roster
-  selected: string
-  choose: (person: Character) => void
-}) {
-  const t = useT()
-  const [query, search] = useState("")
-  const [start, move] = useState(
-    () =>
-      Math.floor(
-        Math.max(
-          0,
-          book.characters.findIndex((c) => c.id === selected),
-        ) / 40,
-      ) * 40,
-  )
-  const matches = useMemo(() => {
-    const terms = fold(query).split(/\s+/).filter(Boolean)
-    if (!terms.length) return book.characters
-    return book.characters.filter((c) => {
-      const p = c.profile
-      const text = fold([c.name, p?.aliases, p?.role, p?.actor, p?.occupation, c.id].join(" "))
-      return terms.every((s) => text.includes(s))
-    })
-  }, [query, book.characters])
-  const offset = Math.min(start, Math.max(0, Math.ceil(matches.length / 40) - 1) * 40)
-  const rows = matches.slice(offset, offset + 40)
-  return (
-    <>
-      <SearchField
-        autoFocus
-        aria-label={t("castSearch")}
-        value={query}
-        onChange={(q) => {
-          search(q)
-          move(0)
-        }}
-      >
-        <SearchField.Group>
-          <SearchField.SearchIcon />
-          <SearchField.Input placeholder={t("castSearch")} />
-          <SearchField.ClearButton aria-label={t("clear")} />
-        </SearchField.Group>
-      </SearchField>
-      {rows.length ? (
-        <ListBox
-          key={offset}
-          className="sk-list"
-          aria-label={t("characters")}
-          onAction={(key) => {
-            const row = rows.find((r) => r.id === key)
-            if (row) choose(row)
-          }}
-        >
-          {rows.map((c) => (
-            <ListBox.Item
-              key={c.id}
-              id={c.id}
-              textValue={c.name}
-              aria-current={c.id === selected || undefined}
-              data-current={c.id === selected}
-            >
-              <i aria-hidden style={{ backgroundColor: c.color }} />
-              <div className="sk-name">
-                <strong className="ellipsis">{c.name}</strong>
-                <small className="ellipsis">
-                  {c.profile?.role ||
-                    c.profile?.occupation ||
-                    c.profile?.aliases ||
-                    c.profile?.actor ||
-                    t("character")}
-                </small>
-              </div>
-              {c.id === selected && <Check size={14} />}
-            </ListBox.Item>
-          ))}
-        </ListBox>
-      ) : (
-        <p className="sk-empty">{t("noResults")}</p>
-      )}
-      <Pager roster offset={offset} count={matches.length} step={40} move={move} />
-    </>
-  )
-}
-
-type Intent = { kind: "close" } | { kind: "choose"; person: Character } | { kind: "visit"; target: Target }
+type Intent = { kind: "close" } | { kind: "choose"; personId?: string } | { kind: "visit"; target: Target }
 
 export default function ScriptCast({
   id,
@@ -313,13 +184,15 @@ export default function ScriptCast({
   const [tab, open] = useState<Tab>("castProfile")
   const [issue, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
-  const [busy, wait] = useState(false)
+  const [saving, wait] = useState(false)
+  const [opening, switching] = useState(false)
+  const busy = saving || opening
+  const uploads = useRef(new Set<string>())
   const [intent, ask] = useState<Intent>()
   const [listOnly, list] = useState(false)
   const [stored, mark] = useState(false)
   const [detailBackup] = useState<{ current?: object }>({})
-  const [defaultNew, origin] = useState<Character>()
-  const base = draft?.id ? book?.characters.find((c) => c.id === draft.id) : defaultNew
+  const [base, origin] = useState<Character>()
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(base)
   const stale = (issue as Failure)?.code === "conflict"
   const profile = draft?.profile ?? {}
@@ -330,10 +203,10 @@ export default function ScriptCast({
     !/[\u0000-\u001f\u007f-\u009f]/.test(draft.name) &&
     new TextEncoder().encode(draft.name).length <= 1024
   const canSave = book && valid && !stale && !busy && (dirty || !draft?.id)
-  const repeated =
-    draft &&
-    draft.name.trim() &&
-    book?.characters.some((c) => c.id !== draft.id && fold(c.name) === fold(draft.name))
+  const repeated = useDuplicate(book, draft, valid, fail)
+  const linked = new Set([...(profile.assetIds ?? []), ...(profile.portrait ? [profile.portrait] : [])])
+  const local = assets.filter((a) => uploads.current.has(a.id))
+  const available = !!book && book.fileCount + local.length > linked.size
   const patch = (fields: Partial<Character>) => {
     mark(false)
     set((c) => (c ? { ...c, ...fields } : c))
@@ -342,12 +215,15 @@ export default function ScriptCast({
 
   useEffect(() => {
     let live = true
-    void call<Roster>("scriptCharacters", { id, revision })
+    void call<Roster>("scriptCharacters", {
+      id,
+      revision,
+      view: assigning ? { kind: "create" } : { kind: "profile", characterId: initial },
+    })
       .then((data) => {
         if (!live) return
-        const first = assigning
-          ? empty(create, data.characters.length)
-          : (data.characters.find((c) => c.id === initial) ?? data.characters[0] ?? empty("", 0))
+        const first = data.character ?? empty(create ?? "", data.total)
+        uploads.current.clear()
         receive(data)
         link(data.assets)
         set(first)
@@ -362,23 +238,40 @@ export default function ScriptCast({
     }
   }, [id, revision, initial, create, assigning, attempt])
 
-  function perform(next: Intent) {
+  async function perform(next: Intent) {
     ask(undefined)
     if (next.kind === "visit") return close(true, next.target)
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
-    if (!book) return
-    set(next.person)
-    origin(next.person)
-    link(book.assets)
-    if (!stale) fail(undefined)
-    mark(false)
-    open("castProfile")
-    list(false)
+    if (!book || stale) return
+    switching(true)
+    try {
+      const data = next.personId
+        ? await call<Roster>("scriptCharacters", {
+            id,
+            revision: book.revision,
+            view: { kind: "profile", characterId: next.personId },
+          })
+        : { ...book, character: null, duplicate: false, assets: [] }
+      const person = data.character ?? empty("", data.total)
+      uploads.current.clear()
+      receive(data)
+      set(person)
+      origin(person)
+      link(data.assets)
+      fail(undefined)
+      mark(false)
+      open("castProfile")
+      list(false)
+    } catch (e) {
+      fail(e)
+    } finally {
+      switching(false)
+    }
   }
   function request(next: Intent) {
     if (busy || intent) return
     if (dirty) ask(next)
-    else perform(next)
+    else void perform(next)
   }
 
   useLayoutEffect(() => {
@@ -436,8 +329,7 @@ export default function ScriptCast({
     fail(undefined)
     try {
       const { id: characterId, ...fields } = draft
-      const linked = new Set([profile.portrait, ...(profile.assetIds ?? [])])
-      const added = assets.slice(book.assets.length).filter((a) => linked.has(a.id))
+      const added = local.filter((a) => linked.has(a.id))
       const r = await call<Receipt>("saveScriptCharacter", {
         id,
         revision: book.revision,
@@ -449,11 +341,15 @@ export default function ScriptCast({
         ...book,
         revision: r.revision,
         updatedAt: r.updatedAt,
-        assets: book.assets.concat(added),
-        characters: characterId
-          ? book.characters.map((c) => (c.id === characterId ? r.character : c))
-          : book.characters.concat(r.character),
+        assets: assets.filter((a) => linked.has(a.id)),
+        character: r.character,
+        duplicate: r.character.name === book.character?.name ? book.duplicate : undefined,
+        fileCount: book.fileCount + added.length,
+        offset: characterId ? book.offset : Math.floor(book.total / book.pageSize) * book.pageSize,
+        total: book.total + (characterId ? 0 : 1),
       }
+      uploads.current.clear()
+      origin(r.character)
       receive(next)
       link(next.assets)
       set(r.character)
@@ -530,18 +426,20 @@ export default function ScriptCast({
                     size="sm"
                     variant="secondary"
                     isDisabled={stale}
-                    onPress={() => request({ kind: "choose", person: empty("", book.characters.length) })}
+                    onPress={() => request({ kind: "choose" })}
                   >
                     <Plus size={15} />
                     {t("newCharacter")}
                   </Button>
                   <RosterList
-                    key={book.characters.length}
+                    key={book.total}
+                    current={current}
+                    fail={fail}
                     book={book}
                     selected={draft.id}
-                    choose={(person) => {
-                      if (person.id === draft.id) list(false)
-                      else request({ kind: "choose", person })
+                    choose={(personId) => {
+                      if (personId === draft.id) list(false)
+                      else if (!stale) request({ kind: "choose", personId })
                     }}
                   />
                 </aside>
@@ -705,7 +603,30 @@ export default function ScriptCast({
                     <>
                       <strong>{t("castMedia")}</strong>
                       <AssetPicker
-                        project={{ ...book, scenes: [], assets, paged: true }}
+                        project={{
+                          id,
+                          revision: book.revision,
+                          updatedAt: book.updatedAt,
+                          title: book.title,
+                          characters: [draft],
+                          scenes: [],
+                          assets,
+                          paged: true,
+                        }}
+                        uploaded={(ids) => ids.forEach((id) => uploads.current.add(id))}
+                        library={
+                          available
+                            ? (select) => (
+                                <RosterFiles
+                                  book={book}
+                                  select={select}
+                                  local={local}
+                                  exclude={[...linked]}
+                                  fail={fail}
+                                />
+                              )
+                            : undefined
+                        }
                         change={(p) => link(p.assets ?? [])}
                         ids={profile.assetIds ?? []}
                         portrait={profile.portrait ?? ""}
@@ -785,7 +706,15 @@ export default function ScriptCast({
                 )}
                 <div className="row sk-footer">
                   <small role="status">
-                    {busy ? t("saving") : dirty ? t("unsaved") : stored ? t("saved") : ""}
+                    {opening
+                      ? t("loading")
+                      : saving
+                        ? t("saving")
+                        : dirty
+                          ? t("unsaved")
+                          : stored
+                            ? t("saved")
+                            : ""}
                   </small>
                   <span className="spacer" />
                   <Button size="sm" variant="ghost" onPress={() => request({ kind: "close" })}>

@@ -3,7 +3,7 @@ import { useWorld } from "./WorldLinks"
 import { withoutWorldAsset } from "./worldModel"
 import { detachPlanAsset } from "./floorModel"
 import { unlinkAudio } from "./timing"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Button, Input } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -32,6 +32,8 @@ type Attachment = {
   ids: string[]
   portrait?: string
   map?: boolean
+  library?: (select: (asset: Asset) => void) => ReactNode
+  uploaded?: (created: string[]) => void
   apply: (next: Project, ids: string[], cover: string) => void
 }
 function UploadDialog({
@@ -40,7 +42,7 @@ function UploadDialog({
   close,
 }: {
   project: Project
-  done: (p: Project, ids: string[]) => void
+  done: (p: Project, ids: string[], created: string[]) => void
   close: () => void
 }) {
   const t = useT()
@@ -51,8 +53,8 @@ function UploadDialog({
       close={close}
       disabled={!selection.length}
       submit={async () => {
-        const { next, attached } = await uploadMedia(project, selection)
-        done(next, attached)
+        const { next, attached, created } = await uploadMedia(project, selection)
+        done(next, attached, created)
         close()
       }}
       button={t("add") + " · " + selection.length}
@@ -74,7 +76,7 @@ function UploadDialog({
     </Popup>
   )
 }
-export function AssetPicker({ project, ids, portrait, map, apply }: Props & Attachment) {
+export function AssetPicker({ project, ids, portrait, map, apply, library, uploaded }: Props & Attachment) {
   const t = useT()
   const [popup, show] = useState<"library" | "upload">()
   const assets = project.assets ?? []
@@ -98,7 +100,7 @@ export function AssetPicker({ project, ids, portrait, map, apply }: Props & Atta
           <Upload />
           {t("addAsset")}
         </Button>
-        <Icon label={t("libraryLink")} disabled={!other.length} run={() => show("library")}>
+        <Icon label={t("libraryLink")} disabled={!other.length && !library} run={() => show("library")}>
           <Library />
         </Icon>
       </div>
@@ -134,10 +136,25 @@ export function AssetPicker({ project, ids, portrait, map, apply }: Props & Atta
           {!image(a) && <AssetMedia asset={a} />}
         </div>
       ))}
-      {popup === "upload" && <UploadDialog project={project} done={assign} close={() => show(undefined)} />}
+      {popup === "upload" && (
+        <UploadDialog
+          project={project}
+          done={(next, ids, created) => {
+            uploaded?.(created)
+            assign(next, ids)
+          }}
+          close={() => show(undefined)}
+        />
+      )}
       {popup === "library" && (
         <Popup title={t("libraryLink")} close={() => show(undefined)}>
-          <AssetList assets={other} select={(a) => assign(project, [a.id])} />
+          {library ? (
+            library((asset) =>
+              assign(byId.has(asset.id) ? project : { ...project, assets: [...assets, asset] }, [asset.id]),
+            )
+          ) : (
+            <AssetList assets={other} select={(a) => assign(project, [a.id])} />
+          )}
         </Popup>
       )}
     </div>

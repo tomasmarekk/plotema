@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight, BookOpen, Pencil, Plus } from "lucide-react"
 import { call, type Failure } from "./api"
 import { Portrait } from "./CastPortrait"
 import { useT } from "./i18n"
-import type { Character, Project, Relationship, RelationshipTurn } from "./model"
+import type { Asset, Character, Project, Relationship, RelationshipTurn } from "./model"
 import { Lookup, RelationshipEditor, type RelationshipEdit } from "./RelationshipEditor"
 import { currentTurn, toneColors, toneKeys } from "./relationshipModel"
 import type { SceneRow } from "./SceneLookup"
@@ -12,16 +12,25 @@ import { Icon } from "./ui"
 import { Windowed } from "./Windowed"
 import "./script-relationships.css"
 
+type PeerOption = Pick<Character, "id" | "name" | "color"> & {
+  detail: string
+  links: number
+  shared: number
+}
+type Options = { rows: PeerOption[]; matches: number; offset: number }
 type Sheet = {
   revision: number
   peerId: string | null
-  peers: { id: string; links: number; shared: number }[]
+  options: Options
+  peer?: Character
+  portrait?: Asset
+  shared?: number
   relationships: Relationship[]
   scenes: SceneRow[]
 }
 type Receipt = Pick<Project, "revision" | "updatedAt"> & { relationshipId: string; turnId?: string }
 type Props = {
-  book: Pick<Project, "id" | "revision" | "updatedAt" | "title" | "characters" | "assets">
+  book: Pick<Project, "id" | "revision" | "updatedAt" | "title" | "assets">
   character: Character
   current: SceneRow
   backup: { current?: object }
@@ -54,6 +63,101 @@ function mutation(edit: RelationshipEdit, person: string, link?: Relationship, t
   }
 }
 
+function PeerPicker({
+  id,
+  revision,
+  characterId,
+  peer,
+  first,
+  change,
+  fail,
+}: {
+  id: string
+  revision: number
+  characterId: string
+  peer: Character
+  first: Options
+  change: (id: string) => void
+  fail: Props["fail"]
+}) {
+  const t = useT()
+  const [list, show] = useState(first)
+  const [request, load] = useState<{ query: string; offset: number }>()
+  const [term, search] = useState("")
+  useEffect(() => {
+    if (!request) return
+    let live = true
+    const timer = window.setTimeout(
+      () => {
+        void call<{ options: Options }>("scriptRelationships", {
+          id,
+          revision,
+          characterId,
+          peerId: peer.id,
+          picker: { ...request, only: true },
+        })
+          .then(({ options }) => {
+            if (!live) return
+            show((old) => ({
+              ...options,
+              rows: options.offset ? [...old.rows, ...options.rows] : options.rows,
+            }))
+            load(undefined)
+          })
+          .catch((e) => {
+            if (live) {
+              load(undefined)
+              fail(e)
+            }
+          })
+      },
+      request.offset ? 0 : 110,
+    )
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [request, id, revision, characterId, peer.id, fail])
+  const items = list.rows.map((c) => ({
+    ...c,
+    detail: [
+      c.links ? t("castRelationships") + " " + c.links : "",
+      c.shared ? t("relMapShared") + " " + c.shared : "",
+      c.detail,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }))
+  const current = {
+    id: peer.id,
+    name: peer.name,
+    color: peer.color,
+    detail: "",
+  }
+  const choices = !term && !items.some((c) => c.id === peer.id) ? [current, ...items] : items
+  return (
+    <Lookup
+      label={t("relPeers")}
+      selected={peer.id}
+      items={choices}
+      change={change}
+      remote={{
+        current,
+        query: term,
+        loading: !!request,
+        search: (query) => {
+          search(query)
+          show(query ? { rows: [], matches: 0, offset: 0 } : first)
+          load(query ? { query, offset: 0 } : undefined)
+        },
+        more: () => {
+          if (!request && list.rows.length < list.matches) load({ query: term, offset: list.rows.length })
+        },
+      }}
+    />
+  )
+}
+
 export default function ScriptRelationships({
   book,
   character,
@@ -68,7 +172,7 @@ export default function ScriptRelationships({
   saved,
 }: Props) {
   const t = useT()
-  const { id, revision, characters } = book
+  const { id, revision } = book
   const characterId = character.id
   const [data, show] = useState<Sheet>()
   const [peerId, choose] = useState<string>()
@@ -87,6 +191,7 @@ export default function ScriptRelationships({
           revision,
           characterId,
           peerId,
+          picker: {},
           background: attempt < 20,
         })
         if (!live) return
@@ -103,26 +208,11 @@ export default function ScriptRelationships({
       window.clearTimeout(timer)
     }
   }, [id, revision, characterId, peerId, fail])
-  const portraits = useMemo(() => new Map(book.assets?.map((a) => [a.id, a])), [book.assets])
-  const people = useMemo(() => {
-    const index = new Map(characters.map((c) => [c.id, c]))
-    const counts = new Map(data?.peers.map((p) => [p.id, p]))
-    const items = [
-      ...(data?.peers ?? []).map((p) => index.get(p.id)!),
-      ...characters.filter((c) => c.id !== characterId && !counts.has(c.id)),
-    ].map((c) => {
-      const pair = counts.get(c.id)
-      const detail = [
-        pair?.links ? t("castRelationships") + " " + pair.links : "",
-        pair?.shared ? t("relMapShared") + " " + pair.shared : "",
-        c.profile?.role,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-      return { id: c.id, name: c.name, color: c.color, detail }
-    })
-    return { items, index, counts }
-  }, [data, characters, characterId, t])
+  const portraits = useMemo(() => {
+    const files = new Map(book.assets?.map((a) => [a.id, a]))
+    if (data?.portrait) files.set(data.portrait.id, data.portrait)
+    return files
+  }, [book.assets, data?.portrait])
   const link = data?.relationships.find((r) => r.id === selected) ?? data?.relationships[0]
   const locations = useMemo(
     () => new Map([...(data?.scenes ?? []), current].map((row) => [row.id, row])),
@@ -147,9 +237,9 @@ export default function ScriptRelationships({
   }, [query, turns, locations])
   if (!data || data.revision !== revision || (peerId && data.peerId !== peerId))
     return <Spinner size="sm" aria-label={t("loading")} />
-  const peer = data.peerId ? people.index.get(data.peerId) : undefined
+  const peer = data.peer
   if (!peer) return <p className="sk-empty">{t("castRelationHint")}</p>
-  const count = people.counts.get(peer.id)?.shared ?? 0
+  const count = data.shared ?? 0
   const history = !!link && (!together || !count)
   const active = now ?? link
   const from = link?.from === peer.id ? peer : character,
@@ -208,10 +298,14 @@ export default function ScriptRelationships({
   return (
     <section className="sr-relationships" aria-label={t("castRelationships")}>
       <div className="sr-pick">
-        <Lookup
-          label={t("relPeers")}
-          items={people.items}
-          selected={peer.id}
+        <PeerPicker
+          key={peer.id + "/" + revision}
+          id={id}
+          revision={revision}
+          characterId={characterId}
+          peer={peer}
+          first={data.options}
+          fail={fail}
           change={(id) => {
             if (id !== peer.id) {
               choose(id)
@@ -236,7 +330,10 @@ export default function ScriptRelationships({
           items={data.relationships.map((r) => ({
             id: r.id,
             name: r.label,
-            detail: people.index.get(r.from)?.name + " → " + people.index.get(r.to)?.name,
+            detail:
+              r.from === characterId
+                ? character.name + " → " + peer.name
+                : peer.name + " → " + character.name,
           }))}
           change={changeLink}
         />
@@ -372,7 +469,16 @@ export default function ScriptRelationships({
       )}
       {edit && (
         <RelationshipEditor
-          project={{ ...book, scenes: [], characters: [character, peer], relationships: data.relationships }}
+          project={{
+            id,
+            revision,
+            title: book.title,
+            updatedAt: book.updatedAt,
+            assets: Array.from(portraits.values()),
+            scenes: [],
+            characters: [character, peer],
+            relationships: data.relationships,
+          }}
           edit={edit}
           paged={{ current, locations, backup, stale, busy }}
           close={() => open(undefined)}

@@ -151,40 +151,7 @@ export function AssetList({
         </div>
       )}
       <div className="ar-list" key={filter + "/" + query}>
-        <Windowed
-          items={matches}
-          size={12}
-          label={t("assets")}
-          initialIndex={matches.findIndex((a) => a.id === selected)}
-        >
-          {(a) => (
-            <Button
-              className="ar-file"
-              variant="ghost"
-              key={a.id}
-              onPress={() => select(a)}
-              aria-pressed={a.id === selected}
-            >
-              <Thumbnail asset={a} />
-              <span className="ar-file-label">
-                <strong className="ellipsis" dir="auto" title={a.name}>
-                  {a.name}
-                </strong>
-                <small>
-                  {a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
-                </small>
-              </span>
-              {index && (
-                <span
-                  className="ar-total"
-                  aria-label={t("usage") + " · " + (index.uses.get(a.id)?.length ?? 0)}
-                >
-                  {index.uses.get(a.id)?.length ?? 0}
-                </span>
-              )}
-            </Button>
-          )}
-        </Windowed>
+        <AssetResults matches={matches} select={select} selected={selected} index={index} />
         {!matches.length && (
           <div className="ar-none">
             <small>{t("noResults")}</small>
@@ -197,5 +164,52 @@ export function AssetList({
         )}
       </div>
     </div>
+  )
+}
+
+export function AssetResults({
+  matches,
+  select,
+  selected,
+  index,
+}: {
+  matches: Asset[]
+  select: (asset: Asset) => void
+  selected?: string
+  index?: AssetIndex
+}) {
+  const t = useT()
+  return (
+    <Windowed
+      items={matches}
+      size={12}
+      label={t("assets")}
+      initialIndex={matches.findIndex((a) => a.id === selected)}
+    >
+      {(a) => (
+        <Button
+          className="ar-file"
+          variant="ghost"
+          key={a.id}
+          onPress={() => select(a)}
+          aria-pressed={a.id === selected}
+        >
+          <Thumbnail asset={a} />
+          <span className="ar-file-label">
+            <strong className="ellipsis" dir="auto" title={a.name}>
+              {a.name}
+            </strong>
+            <small>
+              {a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
+            </small>
+          </span>
+          {index && (
+            <span className="ar-total" aria-label={t("usage") + " · " + (index.uses.get(a.id)?.length ?? 0)}>
+              {index.uses.get(a.id)?.length ?? 0}
+            </span>
+          )}
+        </Button>
+      )}
+    </Windowed>
   )
 }

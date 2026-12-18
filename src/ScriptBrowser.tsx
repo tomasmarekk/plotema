@@ -1119,8 +1119,8 @@ export default function ScriptBrowser({
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptAssets id={id} title={page.title} revision={page.revision} unsentEdits={unsentEdits}
                 saved={(next) => {
-                  // Only the asset metadata changed. Keep the current script
-                  // selection and refresh the scene against the new revision.
+                  // Media edits preserve scene order and line IDs. Keep the
+                  // current position and load the new references on this revision.
                   committed.current = undefined
                   revision.current = next
                   setPage({ ...page, revision: next })

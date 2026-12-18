@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from "react"
+import { useMemo, useState, useRef, useEffect } from "react"
 import { Button, Modal, Spinner, Input } from "@heroui/react"
 import { ArrowRight, Check, CircleAlert, FileAudio, Image, Link2, Replace, Upload, X } from "lucide-react"
 import { useT, failure, type Key } from "./i18n"
@@ -21,6 +21,9 @@ import {
   type MediaUse,
   type LinkKind,
 } from "./assetIndex"
+import { PagedCandidates, usePagedLinks, type PagedLinks } from "./PagedLinks"
+import { Pager } from "./ScriptRoster"
+import type { CatalogItem } from "./mediaCheckModel"
 import "./assetLinks.css"
 
 function CompareFile({
@@ -30,7 +33,7 @@ function CompareFile({
   audio,
   report,
 }: {
-  asset?: Asset
+  asset?: CatalogItem
   label: string
   file?: File
   audio?: boolean
@@ -65,23 +68,18 @@ function CompareFile({
   )
 }
 
-export function AssetLinks({
-  project,
-  asset,
-  index,
-  replace,
-  close,
-  finish,
-}: {
-  project: Project
-  asset: Asset
-  index: AssetIndex
+type Assets = {
+  asset: CatalogItem
   replace: boolean
   close: () => void
-  finish: (project: Project, target: string) => void
-}) {
+} & (
+  | { project: Project; index: AssetIndex; finish: (project: Project, target: string) => void; paged?: undefined }
+  | { paged: PagedLinks; project?: undefined; index?: undefined; finish?: undefined }
+)
+
+export function AssetLinks({ project, asset, index, replace, close, finish, paged }: Assets) {
   const t = useT()
-  const [targetId, choose] = useState("")
+  const [picked, choose] = useState<CatalogItem>()
   const picker = useRef<HTMLInputElement>(null)
   const [local, preview] = useState<{ asset: Asset; file: File }>()
   const [reading, read] = useState(false)
@@ -94,18 +92,18 @@ export function AssetLinks({
   const [busy, wait] = useState(false)
   const title = t(replace ? "arReplace" : "arAttach")
   const candidates = useMemo(
-    () => (project.assets ?? []).filter((a) => compatible(asset, a)),
-    [project.assets, asset],
+    () => (project?.assets ?? []).filter((a) => compatible(asset, a)),
+    [project?.assets, asset],
   )
-  const target = replace ? (local?.asset ?? candidates.find((a) => a.id === targetId)) : asset
-  function selectFile(id: string) {
+  const target = replace ? (local?.asset ?? picked) : asset
+  function selectFile(file?: CatalogItem) {
     preview(undefined)
     duplicate(false)
-    choose(id)
+    choose(file)
     warn(undefined)
   }
   async function loadFile(file: File) {
-    selectFile("")
+    selectFile()
     read(true)
     try {
       const next = await localReplacement(file, asset)
@@ -113,8 +111,12 @@ export function AssetLinks({
         duplicate(true)
         return
       }
-      const match = candidates.find((a) => a.hash === next.hash)
-      if (match) choose(match.id)
+      const match = paged
+        ? (await call<{ asset?: Asset }>("scriptCharacters", {
+            id: paged.id, revision: paged.revision, view: { kind: "file", hash: next.hash },
+          })).asset
+        : candidates.find((a) => a.hash === next.hash)
+      if (match) choose(match)
       else preview({ file, asset: next })
     } catch (e) {
       warn(e)
@@ -122,38 +124,59 @@ export function AssetLinks({
       read(false)
     }
   }
+  const remote = usePagedLinks(paged, asset.id, replace, target, local, query, kind, only)
+  const { page } = remote
+  useEffect(() => {
+    if (only && page?.selected === 0 && !remote.pending) limit(false)
+  }, [only, page, remote.pending])
   const rows = useMemo(
-    () => (replace ? (index.uses.get(asset.id) ?? []) : unlinked(index, asset.id)),
+    () => !index ? [] : (replace ? (index.uses.get(asset.id) ?? []) : unlinked(index, asset.id)),
     [index, replace, asset.id],
   )
   const known = useMemo(
-    () => new Set(index.uses.get(target?.id ?? "")?.map((r) => refKey(r.ref))),
-    [index, target],
+    () => new Set(page ? page.rows.filter((r) => r.known).map((r) => refKey(r.ref)) :
+      index?.uses.get(target?.id ?? "")?.map((r) => refKey(r.ref))),
+    [index, target, page],
   )
   const chosen = rows.filter((r) => selected.has(refKey(r.ref)))
-  const hasPlans = chosen.some((r) => r.ref.kind === "floor" || r.primary === "arMap")
-  const hasCues = chosen.some((r) => r.ref.kind === "cue")
+  const count = page?.selected ?? chosen.length
+  const total = page?.total ?? rows.length
+  const hasPlans = page?.plans ?? chosen.some((r) => r.ref.kind === "floor" || r.primary === "arMap")
+  const hasCues = page ? page.maxStart != null : chosen.some((r) => r.ref.kind === "cue")
   const [length, measure] = useState<Meter>()
   const tooShort = (row: MediaUse) =>
     !!length &&
     length.hash === target?.hash &&
-    row.offset !== undefined &&
+    row.offset != null &&
     (row.offset >= length.duration || row.offset + (row.duration ?? 0) > length.duration)
-  const short = chosen.filter(tooShort).length
+  const duration = length?.hash === target?.hash ? length?.duration : undefined
+  const pastEnd = duration != null && (page
+    ? page.maxStart != null && page.maxStart >= duration
+    : chosen.some((row) => row.offset != null && row.offset >= duration))
+  const short = page ? !!duration && (pastEnd || page.maxEnd > duration) : chosen.filter(tooShort).length
   const filters = useMemo(() => {
     const values: Partial<Record<LinkKind | "all", Key>> = { all: "all" }
+    for (const key of page?.kinds ?? []) values[key] = linkKinds[key]
+    if (kind !== "all") values[kind] = linkKinds[kind]
     for (const { ref } of rows) values[ref.kind] = linkKinds[ref.kind]
     return values
-  }, [rows])
-  const term = query.toLowerCase().trim()
-  const visible = rows.filter(
+  }, [rows, page, kind])
+  const term = query.normalize("NFC").toLowerCase().trim()
+  const visible = page?.rows ?? rows.filter(
     (row) =>
       (!only || selected.has(refKey(row.ref))) &&
       (kind === "all" || row.ref.kind === kind) &&
       (!term || usesText(row).includes(term) || t(linkKinds[row.ref.kind]).toLowerCase().includes(term)),
   )
-  const marked = visible.filter((row) => selected.has(refKey(row.ref))).length
+  const matches = page?.matches ?? visible.length
+  const marked = page?.marked ?? visible.filter((row) => selected.has(refKey(row.ref))).length
+  const selectedKeys = page ? new Set(page.rows.filter((row) => row.selected).map((row) => refKey(row.ref))) : selected
   const mark = (group: MediaUse[], value: boolean) => {
+    if (paged) {
+      warn(undefined)
+      remote.mark(group[0].ref, value)
+      return
+    }
     const next = new Set(selected)
     for (const row of group) {
       const k = refKey(row.ref)
@@ -169,12 +192,13 @@ export function AssetLinks({
     filter("all")
     limit(false)
   }
-  const canSave = !busy && !reading && !!target && !!chosen.length
+  const canSave = !busy && !reading && !!target && !!count && !pastEnd && !remote.pending && !remote.error
   async function apply() {
     if (!canSave || !target) return
     wait(true)
     warn(undefined)
     try {
+      if (paged) return await remote.apply()
       let draft = project,
         targetId = target.id
       if (local) {
@@ -196,6 +220,7 @@ export function AssetLinks({
     }
   }
   const Mark = replace ? Replace : Link2
+  const issue = error ?? remote.error
   return (
     <Modal.Backdrop
       className="proof-layer"
@@ -257,8 +282,10 @@ export function AssetLinks({
                     </Button>
                   </div>
                   {same && <p role="alert">{t("arSame")}</p>}
-                  {candidates.length ? (
-                    <AssetList assets={candidates} selected={target?.id} select={(a) => selectFile(a.id)} />
+                  {paged ? (
+                    <PagedCandidates pin={paged} excludeId={asset.id} selected={target?.id} choose={selectFile} />
+                  ) : candidates.length ? (
+                    <AssetList assets={candidates} selected={target?.id} select={selectFile} />
                   ) : (
                     <p>{t("fileTypes")}</p>
                   )}
@@ -271,20 +298,20 @@ export function AssetLinks({
               <div className="ar-controls">
                 <div className="row">
                   <strong>
-                    {t(replace ? "usage" : "arDest")} · {rows.length}
+                    {t(replace ? "usage" : "arDest")} · {total}
                   </strong>
                   <span className="spacer" />
                   <Button
                     size="sm"
                     variant={only ? "secondary" : "ghost"}
                     aria-pressed={only}
-                    isDisabled={!chosen.length}
+                    isDisabled={!count}
                     onPress={() => {
                       reset()
                       limit(!only)
                     }}
                   >
-                    {t("cnSelected")} <b>{chosen.length}</b>
+                    {t("cnSelected")} <b>{count}</b>
                   </Button>
                 </div>
                 <div className="row ar-fields">
@@ -298,38 +325,41 @@ export function AssetLinks({
                 </div>
               </div>
               <div className="row ar-batch">
-                {!!visible.length && (
+                {!!matches && (!paged || !only) && (
                   <SelectionMark
                     label={t("arPick")}
-                    checked={marked === visible.length}
-                    partial={!!marked && marked < visible.length}
-                    set={(v) => mark(visible, v)}
+                    checked={marked === matches}
+                    partial={!!marked && marked < matches}
+                    set={(v) => paged ? remote.markMatches(v) : mark(visible, v)}
                     caption
                   />
                 )}
-                <small>{visible.length}</small>
+                {page && matches > page.pageSize ? (
+                  <Pager roster step={page.pageSize} offset={remote.offset} count={matches} move={remote.move} />
+                ) : <small>{matches}</small>}
+                {remote.pending && <Spinner size="sm" aria-label={t("loading")} />}
                 <span className="spacer" />
-                {!!chosen.length && (
-                  <Button size="sm" variant="ghost" onPress={() => mark(chosen, false)}>
+                {!!count && (
+                  <Button size="sm" variant="ghost" onPress={() => { if (paged) { remote.clear(); limit(false) } else mark(chosen, false) }}>
                     {t("cbClear")}
                   </Button>
                 )}
               </div>
-              <div className="ar-scroll" key={kind + "/" + query + "/" + only}>
-                {!visible.length && (
+              <div className="ar-scroll" key={kind + "/" + query + "/" + only + "/" + remote.offset}>
+                {!visible.length && !remote.pending && !remote.error && (
                   <div className="ar-none">
-                    <p>{t(rows.length ? "noResults" : "arNone")}</p>
-                    {!!rows.length && (
+                    <p>{t(total ? "noResults" : "arNone")}</p>
+                    {!!total && (
                       <Button size="sm" variant="tertiary" onPress={reset}>
                         {t("ctClear")}
                       </Button>
                     )}
                   </div>
                 )}
-                <Windowed items={visible} size={30} label={t("usage")}>
+                <Windowed items={visible} size={paged ? 40 : 30} label={t("usage")}>
                   {(row) => {
                     const key = refKey(row.ref),
-                      active = selected.has(key)
+                      active = selectedKeys.has(key)
                     const label = t(linkKinds[row.ref.kind]) + " · " + row.label
                     return (
                       <div className="ar-use" key={key} data-mark={active}>
@@ -345,11 +375,11 @@ export function AssetLinks({
                           <span className="ar-label">
                             <strong dir="auto">{row.label}</strong>
                             {row.detail && <small dir="auto">{row.detail}</small>}
-                            {row.offset !== undefined && (
+                            {row.offset != null && (
                               <small>
                                 <FileAudio />
                                 {t("arOffset")} · {(row.offset / 1000).toFixed(3)} s
-                                {row.duration !== undefined &&
+                                {row.duration != null &&
                                   " · " + t("eventDuration") + " " + (row.duration / 1000).toFixed(3) + " s"}
                               </small>
                             )}
@@ -374,21 +404,22 @@ export function AssetLinks({
               </div>
             </section>
           </div>
-          {!!error && (
+          {!!issue && (
             <div role="alert" className="ar-issue">
               <CircleAlert />
-              {failure(t, error)}
+              {failure(t, issue)}
             </div>
           )}
           <Modal.Footer className="row ar-footer">
             <div>
               <strong>
-                {t("findChosen")} · {chosen.length} / {rows.length}
+                {t("findChosen")} · {count} / {total}
               </strong>
               <p>
+                {!!page?.merging && <span>{t("arMerge")} · {page.merging} · </span>}
                 {short ? (
                   <span className="ar-short">
-                    {t("arShort")} · {short}
+                    {t("arShort")}{typeof short === "number" && " · " + short}
                   </span>
                 ) : (
                   t(hasPlans ? "arMapHint" : hasCues ? "arCueHint" : replace ? "arKeep" : "arAttachHint")
@@ -406,7 +437,7 @@ export function AssetLinks({
               aria-label={t(replace ? "arApply" : "attach")}
             >
               {busy ? <Spinner size="sm" /> : <Check />}
-              {t(replace ? "arApply" : "attach")} · {chosen.length}
+              {t(replace ? "arApply" : "attach")} · {count}
             </Button>
           </Modal.Footer>
         </Modal.Dialog>

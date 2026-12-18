@@ -599,6 +599,7 @@
 !src/OpeningCast.tsx
 !src/OutlinePanel.tsx
 !src/PagePreview.tsx
+!src/PagedLinks.tsx
 !src/Panels.tsx
 !src/Paper.tsx
 !src/PassLines.tsx

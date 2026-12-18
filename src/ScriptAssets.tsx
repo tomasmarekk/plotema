@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { ArrowLeft, FileCheck2, Images, Pencil, Redo2, Undo2, X } from "lucide-react"
+import { ArrowLeft, FileCheck2, Images, Link2, Pencil, Replace, Redo2, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision } from "./api"
 import { uid } from "./model"
 import { failure, useT } from "./i18n"
 import { AssetPreview, AssetResults, KindFilter, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
 import { mediaSize, refKey, type AssetFilter, type MediaUse } from "./assetIndex"
+import { AssetLinks } from "./AssetLinks"
+import type { SavedLinks } from "./PagedLinks"
 import MediaCheck from "./MediaCheck"
 import { Pager } from "./ScriptRoster"
 import { Field, Icon, Popup } from "./ui"
@@ -49,8 +51,8 @@ function usePage<T>({ id, revision, query, offset, filter, assetId }: Request): 
 }
 
 function Usage({
-  id, revision, asset, initial, navigate,
-}: Pin & Pick<Props, "navigate"> & { asset: ListedAsset; initial: string }) {
+  id, revision, asset, initial, navigate, links,
+}: Pin & Pick<Props, "navigate"> & { asset: ListedAsset; initial: string; links: (mode: LinkMode) => void }) {
   const t = useT()
   const [selection, select] = useState<Selection>({ query: initial, offset: 0 })
   const { page, error } = usePage<MediaUse>({ id, revision, assetId: asset.id, ...selection })
@@ -58,6 +60,16 @@ function Usage({
   useEffect(() => { if (list.current) list.current.scrollTop = 0 }, [page])
   return (
     <aside className="media-info">
+      <div className="ar-actions">
+        <Button size="sm" variant="secondary" onPress={() => links("attach")}>
+          <Link2 />{t("arAttach")}
+        </Button>
+        {asset.usage > 0 && (
+          <Button size="sm" variant="secondary" onPress={() => links("replace")}>
+            <Replace />{t("arReplace")}
+          </Button>
+        )}
+      </div>
       <h2>{t("usage")} · {asset.usage}</h2>
       {(asset.usage > 1 || selection.query) && (
         <WorldSearch label={t("arFind")} value={selection.query}
@@ -83,6 +95,8 @@ function Usage({
   )
 }
 
+type LinkMode = "attach" | "replace"
+type LinkChange = SavedLinks & { source: ListedAsset; redo: boolean }
 type Details = { name: string; description: string }
 type Change = { asset: ListedAsset; before: Details; redo: boolean }
 type Draft = Pick<Props, "unsentEdits"> & Pin & {
@@ -199,19 +213,47 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const [checking, check] = useState(false)
   const [editing, edit] = useState<"details" | "reverse">()
   const [last, remember] = useState<Change>()
+  const [linkMode, links] = useState<LinkMode>()
+  const [linkChange, mark] = useState<LinkChange>()
+  const [undoing, confirm] = useState(false)
+  const undoId = useRef(uid())
+  const nested = checking || !!editing || !!linkMode || undoing
   const { page, error } = usePage<ListedAsset>({ id, revision, ...selection })
   // A rename can remove the selected item from the current search. Keep
   // its detail and undo action until the author changes the selection.
-  const retained = last?.asset.id === active ? last.asset : undefined
+  const retained = last?.asset.id === active ? last.asset :
+    linkChange?.source.id === active ? linkChange.source : undefined
   const asset = page?.rows.find((a) => a.id === active) ?? retained ?? page?.rows[0]
+  const undo = linkChange?.source.id === asset?.id ? linkChange : undefined
+  function commitLinks(change: SavedLinks, source: ListedAsset, redo = false) {
+    // All changes are scoped to this source. Keep its inspector available
+    // even if the last use matching the current search has just gone away.
+    const delta = change.replace ? -change.count : change.count
+    const usage = source.usage + (redo ? -delta : delta)
+    mark({ ...change, source: { ...source, usage }, redo })
+    remember(undefined)
+    links(undefined)
+    confirm(false)
+    pick(source.id)
+    saved(change.revision)
+  }
+  async function reverse(change: LinkChange) {
+    // The pair of snapshots differs only in this reviewed edit. A write
+    // from anyone else invalidates the revision guard and prevents undo.
+    const result = await commitScriptRevision<{ revision: number }>("restoreScriptRevision", {
+      id, revision: change.revision, fromRevision: change.revision - 1, requestId: undoId.current,
+    })
+    if (result.revision !== change.revision + 1) throw { code: "conflict" }
+    commitLinks({ ...change, revision: result.revision }, change.source, !change.redo)
+  }
   const update = (patch: Partial<typeof selection>) => {
     select({ ...selection, offset: 0, ...patch })
     pick("")
     showDetail(false)
   }
   return (
-    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={checking || !!editing}
-      onOpenChange={(v) => { if (!v && !checking && !editing) close() }}>
+    <Modal.Backdrop isOpen isDismissable={false} isKeyboardDismissDisabled={nested}
+      onOpenChange={(v) => { if (!v && !nested) close() }}>
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="pg-media-dialog" aria-label={t("assets")}>
           <header className="pg-media-bar row">
@@ -267,6 +309,11 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
                     </Button>
                     <strong className="ellipsis" dir="auto" title={asset.name}>{asset.name}</strong>
                     <Icon label={t("edit") + " · " + asset.name} run={() => edit("details")}><Pencil /></Icon>
+                    {undo && (
+                      <Icon label={t(undo.redo ? "redo" : "undo")} run={() => { undoId.current = uid(); confirm(true) }}>
+                        {undo.redo ? <Redo2 /> : <Undo2 />}
+                      </Icon>
+                    )}
                     {last && last.asset.id === asset.id && (
                       <Icon label={t(last.redo ? "redo" : "undo")} run={() => edit("reverse")}>
                         {last.redo ? <Redo2 /> : <Undo2 />}
@@ -277,7 +324,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
                   </div>
                   <div className="media-preview"><AssetPreview asset={asset} /></div>
                 </div>
-                <Usage id={id} revision={revision} key={asset.id} asset={asset} navigate={navigate}
+                <Usage id={id} revision={revision} key={asset.id + "/" + revision} asset={asset} navigate={navigate} links={links}
                   initial={asset.matchedUse && asset.usage > 1 ? selection.query : ""} />
               </>
             ) : <div className="media-empty"><Images size={32} /><strong>{t("assets")}</strong></div>}
@@ -287,10 +334,25 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
               reverse={editing === "reverse" ? last : undefined} cancel={() => edit(undefined)}
               saved={(change, next) => {
                 remember(change)
+                mark(undefined)
                 pick(change.asset.id)
                 edit(undefined)
                 saved(next)
               }} />
+          )}
+          {linkMode && asset && (
+            <AssetLinks asset={asset} replace={linkMode === "replace"} close={() => links(undefined)}
+              paged={{ id, revision, finish: (changes) => commitLinks(changes, asset) }} />
+          )}
+          {undoing && undo && (
+            <Popup title={t(undo.redo ? "redo" : "undo")} button={t(undo.redo ? "redo" : "undo")}
+              close={() => confirm(false)} submit={() => reverse(undo)}>
+              <strong>{t(undo.replace ? "arReplace" : "arAttach")} · {undo.count}</strong>
+              <p className="pg-media-note">
+                <bdi>{undo.source.name}</bdi>
+                {undo.replace && <> → <bdi>{undo.target.name}</bdi></>}
+              </p>
+            </Popup>
           )}
           {checking && <MediaCheck id={id} revision={revision} close={() => check(false)} />}
         </Modal.Dialog>

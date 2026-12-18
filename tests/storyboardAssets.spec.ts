@@ -403,3 +403,206 @@ test("media links preview local art without uploading until confirmed, reuse exi
   await expect.poll(async () => (await read()).assets).toEqual(saved.assets)
   expect((await read()).scenes).toEqual(saved.scenes)
 })
+
+async function captureLinks(page: Page, name: string) {
+  if (!process.env.PLOTEMA_PAGE_SHOTS) return
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/" + name + ".png", animations: "disabled" })
+}
+
+test("paged media links select across pages, merge references and recover the same revision after a lost reply", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night train", "Harbor")
+  const source = await image(page, "boards", 48)
+  const target = await image(page, "sunrise", 96)
+  project.assets = [source, ...Array.from({ length: 42 }, (_, i) => ({
+    ...source, id: "extra" + i, name: "Study " + i + ".png",
+  })), target]
+  project.characters = [{ id: "lee", name: "Lee", description: "", color: "#bfa655" }]
+  project.scenes = Array.from({ length: 97 }, (_, i) => makeScene("Harbor " + (i + 1)))
+  project.scenes[1].assetIds = [target.id]
+  const { id } = await request(page, "createPagedScript", { project })
+  const writes: string[] = []
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "saveScriptLinks") {
+      writes.push(payload.requestId)
+      expect(payload.project).toBeUndefined()
+      if (writes.length === 1) {
+        expect(payload.expected).toBe(96)
+        expect(payload.selection.picks).toHaveLength(1)
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        expect((await response.json()).revision).toBe(2)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const modal = page.locator(".pg-media-dialog")
+  const info = modal.locator(".media-info")
+  const revision = modal.locator(".pg-media-bar")
+  const dialog = (name: string) => page.getByRole("dialog", { name, exact: true })
+  const changes = async (label: string, version: number) => {
+    await button(modal, label).click()
+    await button(dialog(label), label).click()
+    await expect(revision).toContainText("Revision " + version)
+  }
+  await button(info, "Attach to records").click()
+  const attach = dialog("Attach to records")
+  const visible = attach.locator(".ar-use")
+  await expect(visible).toHaveCount(40)
+  await attach.locator(".ar-fields input").fill("Harbor")
+  await expect(attach.locator(".ar-batch")).toContainText("1–40 / 97")
+  await attach.locator(".ar-batch .checkbox__control").click()
+  await expect(attach.locator(".ar-footer")).toContainText("97 / 98")
+  await button(attach, "Next page of matches").click()
+  await expect(visible.first()).toContainText("Harbor 41")
+  await visible.first().getByRole("button").click()
+  await expect(attach.locator(".ar-footer")).toContainText("96 / 98")
+  await attach.getByRole("button", { name: /Selected only/ }).click()
+  await expect(attach.locator(".ar-batch")).toContainText("1–40 / 96")
+  await captureLinks(page, "link-records")
+  await button(attach, "Attach").click()
+  await expect(revision).toContainText("Revision 2")
+  await expect(info.getByRole("heading")).toContainText("96")
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+  await button(info, "Replace references").click()
+  const replace = dialog("Replace references")
+  const candidates = replace.locator(".ar-candidates")
+  await expect(candidates.locator(".ar-file")).toHaveCount(40)
+  await button(candidates, "Next page of matches").click()
+  await candidates.getByRole("button", { name: /sunrise.png/ }).click()
+  await expect(replace.locator(".ar-sample img").last()).toHaveJSProperty("naturalWidth", 96)
+  const rows = replace.locator(".ar-use")
+  await expect(rows.nth(1)).toContainText("Already attached")
+  await rows.nth(1).getByRole("button").click()
+  await expect(replace.locator(".ar-footer")).toContainText("Already attached")
+  await replace.locator(".ar-fields input").fill("Harbor 97")
+  await expect(rows).toHaveCount(1)
+  await rows.first().getByRole("button").click()
+  await expect(replace.locator(".ar-footer")).toContainText("2 / 96")
+  await replace.getByRole("button", { name: /Selected only/ }).click()
+  await expect(rows).toHaveCount(2)
+  await captureLinks(page, "replace-uses")
+  await button(replace, "Replace selected").click()
+  await expect(revision).toContainText("Revision 3")
+  await expect(info.getByRole("heading")).toContainText("94")
+  await changes("Undo", 4)
+  await expect(info.getByRole("heading")).toContainText("96")
+  await changes("Redo", 5)
+  await expect(info.getByRole("heading")).toContainText("94")
+  expect(actions).not.toContain("get")
+  expect(actions).not.toContain("save")
+  expect(actions).not.toContain("putAsset")
+  expect(actions).not.toContain("scriptMediaPage")
+  const result = await request(page, "compactScript", { id, revision: 5 })
+  expect(result.id).toBe(id)
+  expect(result.assets).toEqual(project.assets)
+  expect(result.characters).toEqual(project.characters)
+  const scenes = structuredClone(project.scenes)
+  scenes.forEach((s, i) => {
+    if (i !== 40) s.assetIds = [i === 1 || i === 96 ? target.id : source.id]
+  })
+  expect(result.scenes).toEqual(scenes)
+})
+
+test("paged media links preview local WAVs privately, block impossible offsets and undo a new file", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = (length: number, tag: number) => {
+    const data = Buffer.from(wave(), "base64").subarray(0, length * 16000 + 44)
+    data.writeUInt32LE(data.length - 8, 4)
+    data.writeUInt32LE(data.length - 44, 40)
+    data[122] = tag
+    return data
+  }
+  const key = async (data: Buffer) => request<Pick<Asset, "hash" | "bytes" | "mime">>(page, "putAsset", {
+    mime: "audio/wav", base64: data.toString("base64"),
+  })
+  const original = await key(file(3, 0))
+  const short = file(1, 1)
+  const fresh = file(2, 2)
+  project.assets = [
+    { ...original, name: "Original.wav", id: "original", description: "" },
+    { ...await key(short), name: "Short.wav", id: "short", description: "" },
+  ]
+  project.scenes[0].blocks[2].timing = { audioId: "original", gapMs: 120, offsetMs: 100, durationMs: 420 }
+  project.scenes[0].blocks[4].timing = { audioId: "original", gapMs: 200, offsetMs: 1350, durationMs: 480 }
+  const { id } = await request(page, "createPagedScript", { project })
+  const { origin } = new URL(page.url())
+  const invalid = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { action: "saveScriptLinks", username: users.editor.username, payload: {
+      id, revision: 1, assetId: "original", target: "short", expected: 2,
+      selection: { groups: [{ filter: { kind: "cue" }, checked: true }] },
+    } },
+  })
+  expect((await invalid.json()).code).toBe("invalid")
+  let puts = 0
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call") && req.postDataJSON().action === "putAsset") puts++
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const main = page.locator(".pg-media-dialog")
+  const open = button(main, "Replace references")
+  await open.click()
+  const dialog = page.getByRole("dialog", { name: "Replace references" })
+  const pick = async (buffer: Buffer) => {
+    const choose = page.waitForEvent("filechooser")
+    await button(dialog, "Choose file").click()
+    await (await choose).setFiles({ name: "Return.wav", mimeType: "audio/wav", buffer })
+  }
+  await pick(short)
+  const right = dialog.locator(".ar-sample").last()
+  await expect(right).toContainText("Short.wav")
+  await expect(right).toContainText("1.000 s")
+  await dialog.locator(".ar-batch .checkbox__control").click()
+  const apply = button(dialog, "Replace selected")
+  await expect(dialog.locator(".ar-footer")).toContainText("Recording too short")
+  await expect(apply).toBeDisabled()
+  await captureLinks(page, "blocked-offset")
+  await pick(fresh)
+  await expect(right).toContainText("Return.wav")
+  expect(puts).toBe(0)
+  await button(dialog, "Cancel").click()
+  await expect(dialog).toBeHidden()
+  expect(puts).toBe(0)
+  await open.click()
+  await pick(fresh)
+  await expect(right).toContainText("Return.wav")
+  await dialog.locator(".ar-use").last().getByRole("button").click()
+  await expect(apply).toBeEnabled()
+  await captureLinks(page, "replace-recording")
+  await apply.click()
+  await expect(main.locator(".pg-media-bar")).toContainText("Revision 2")
+  expect(puts).toBe(1)
+  await expect(main.locator(".media-info h2")).toContainText("1")
+  await expect(main.locator(".ar-file")).toHaveCount(3)
+  await button(main, "Undo").click()
+  await button(page.getByRole("dialog", { name: "Undo" }), "Undo").click()
+  await expect(main.locator(".ar-file")).toHaveCount(2)
+  await expect(main.locator(".media-info h2")).toContainText("2")
+  await button(main, "Redo").click()
+  await button(page.getByRole("dialog", { name: "Redo" }), "Redo").click()
+  await expect(main.locator(".ar-file")).toHaveCount(3)
+  const result = await request(page, "compactScript", { id, revision: 4 })
+  expect(result.assets!.slice(0, 2)).toEqual(project.assets)
+  expect(result.assets![2].name).toBe("Return.wav")
+  const expected = structuredClone(project.scenes)
+  expected[0].blocks[4].timing!.audioId = result.assets![2].id
+  expect(result.scenes).toEqual(expected)
+  expect(puts).toBe(1)
+})

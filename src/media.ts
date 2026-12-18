@@ -35,7 +35,7 @@ function fileType(file: File) {
 }
 
 // Inspect a replacement on the client. Only a confirmed edit stores its bytes.
-export async function localReplacement(file: File, original: Asset): Promise<Asset> {
+export async function localReplacement(file: File, original: Pick<Asset, "mime">): Promise<Asset> {
   const mime = fileType(file)
   if (mime.startsWith("image/") !== original.mime.startsWith("image/")) throw { code: "fileTypes" }
   const raw = atob(await fileBase64(file))

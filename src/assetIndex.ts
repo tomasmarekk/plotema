@@ -25,7 +25,7 @@ export type MediaUse = {
 }
 export const refKey = ({ kind, id, owner }: MediaRef) => [kind, owner, id].join(":")
 export const isImage = (a: Pick<Asset, "mime">) => a.mime.startsWith("image/")
-export const compatible = (a: Asset, b: Asset) => a.id !== b.id && isImage(a) === isImage(b)
+export const compatible = (a: Pick<Asset, "id" | "mime">, b: Asset) => a.id !== b.id && isImage(a) === isImage(b)
 export const mediaSize = (n: number) =>
   n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : (n / 1024).toFixed(1) + " KiB"
 const normalized = (s: string) => s.normalize("NFC").toLowerCase()

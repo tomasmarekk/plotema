@@ -883,3 +883,168 @@ test("paired receipt retry never repeats either save or overlooks a later peer e
   await expect(compare).toContainText("The keeper has left.")
   expect(await stored(4, 4)).toBe("The keeper has left.")
 })
+
+for (const mode of ["full", "paged"]) {
+  test(mode + " reference paragraphs split and move across the page boundary without disturbing the manuscript", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const seed = example()
+    const reef = seed.scenes[4]
+    const before = reef.blocks.length
+    while (reef.blocks.length < 36) {
+      const i = reef.blocks.length
+      reef.blocks.push({ id: "at" + i, text: "Weather report " + i, kind: "action", speaker: "" })
+    }
+    const project = await enter(page, seed)
+    await alongside(page, "#5")
+    if (mode === "paged") await writeInPages(page)
+    const main = mode === "paged"
+      ? pagedWriter(page).locator("#scene-write-" + project.scenes[0].blocks[0].id)
+      : line(page, 0)
+    await main.fill("No signal.")
+    const tail = side(page).locator('[data-line-id="at31"] textarea')
+    await tail.focus()
+    await tail.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(7, 8))
+    await tail.press("Enter")
+    const added = refLine(page, 0)
+    await expect(added).toHaveValue("report 31")
+    await expect(added).toBeFocused()
+    const newId = await side(page).locator(".rsheet-line").first().getAttribute("data-line-id")
+    expect(newId).toBeTruthy()
+    await added.press("Alt+ArrowUp")
+    await expect(refLine(page, 31)).toHaveValue("report 31")
+    await expect(refLine(page, 31)).toBeFocused()
+    await refLine(page, 31).press("Control+z")
+    await expect(added).toHaveValue("report 31")
+    await expect(added).toBeFocused()
+    await added.press("Control+z")
+    await expect(tail).toHaveValue("Weather report 31")
+    await expect(tail).toBeFocused()
+    await tail.press("Control+Shift+z")
+    await expect(added).toHaveValue("report 31")
+    await expect(added).toBeFocused()
+    await expect(main).toHaveValue("No signal.")
+    await added.press("Control+s")
+    if (mode === "paged") {
+      await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+      const read = async (position: number) => (await invoke<{ scene: Project["scenes"][number] }>(
+        page, "scriptScene", { id: project.id, sceneId: project.scenes[position].id, revision: 3, position },
+      )).scene
+      expect((await read(0)).blocks[0].text).toBe("No signal.")
+      const stored = await read(4)
+      expect(stored.blocks).toHaveLength(37)
+      expect(stored.blocks[31]).toMatchObject({ id: "at31", text: "Weather" })
+      expect(stored.blocks[32]).toMatchObject({ id: newId, text: "report 31" })
+      expect(stored.blocks.slice(0, before)).toEqual(project.scenes[4].blocks.slice(0, before))
+    }
+    await button(side(page), "Swap views").click()
+    await expect(mode === "full" ? page.locator("#b-" + newId) : page.locator("#scene-write-" + newId)).toHaveValue("report 31")
+    await expect(refLine(page, 0)).toHaveValue("No signal.")
+  })
+}
+
+async function referenceAction(p: Page, i: number, name: string) {
+  await side(p).locator(".rsheet-line .rsheet-tools").nth(i).click()
+  await p.getByRole("menuitem", { name, exact: true }).click()
+}
+
+for (const mode of ["full", "paged"]) {
+  test(mode + " keeps direction, timing and translation history on the original half of a split cue", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const seed = example()
+    const lines = seed.scenes[4].blocks
+    const index = lines.length
+    const timing = { durationMs: 1800 }
+    lines.push({
+      id: "return", text: "Wait.🌊Now!", kind: "dialogue", speaker: "mara", cueExtension: "(V.O.)",
+      emphasis: [{ start: 0, end: 5, bold: true }, { start: 5, end: 11, italic: true }], timing,
+      meta: {
+        direction: "Whisper", status: "final", voice: "recorded",
+        translations: { it: { text: "Aspetta.", status: "final" } },
+      },
+    })
+    const project = await enter(page, seed)
+    await alongside(page, "#5")
+    if (mode === "paged") await writeInPages(page)
+    const source = refLine(page, index)
+    await source.focus()
+    await source.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(5, 5))
+    await source.press("Enter")
+    const next = refLine(page, index + 1)
+    await expect(next).toBeFocused()
+    await expect(next).toHaveValue("🌊Now!")
+    await expect(side(page).locator(".rsheet-cue").getByText("(V.O.)", { exact: true })).toHaveCount(2)
+    const read = async (revision: number) => mode === "paged"
+      ? (await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+          id: project.id, sceneId: project.scenes[4].id, revision, position: 4,
+        })).scene
+      : (await invoke(page, "get", { id: project.id })).scenes[4]
+    const wait = async (revision: number, count: number) => {
+      if (mode === "paged") await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+      await expect.poll(async () => (await read(revision)).blocks.length).toBe(count)
+      return (await read(revision)).blocks
+    }
+    await next.press("Control+s")
+    const saved = await wait(3, index + 2)
+    expect(saved[index]).toMatchObject({
+      id: "return", text: "Wait.", timing, cueExtension: "(V.O.)", emphasis: [{ start: 0, end: 5, bold: true }],
+      meta: { direction: "Whisper", voice: "pickup", translations: { it: { text: "Aspetta.", status: "review" } } },
+    })
+    const tail = saved[index + 1]
+    expect(tail).toMatchObject({
+      text: "🌊Now!", kind: "dialogue", speaker: "mara", cueExtension: "(V.O.)",
+      emphasis: [{ start: 0, end: 6, italic: true }],
+    })
+    expect(tail.id).not.toBe("return")
+    expect(tail.timing).toBeUndefined()
+    expect(tail.meta?.voice).toBeUndefined()
+    expect(tail.meta?.translations).toBeUndefined()
+    expect(tail.meta?.direction).toBeUndefined()
+
+    await referenceAction(page, index, "Delete")
+    await expect(source).toHaveValue("🌊Now!")
+    await expect(refLine(page, index - 1)).toBeFocused()
+    await page.keyboard.press("Control+s")
+    if (mode === "paged") {
+      const confirm = page.getByRole("dialog", { name: "Delete", exact: true })
+      await expect(confirm).toContainText("Wait.")
+      await button(confirm, "Keep editing").click()
+      await expect(confirm).toHaveCount(0)
+      expect((await read(3)).blocks).toEqual(saved)
+      await source.press("Control+s")
+      await button(confirm, "Save changes").click()
+    }
+    const cut = await wait(4, index + 1)
+    expect(cut[index]).toEqual(tail)
+    await source.press("Control+z")
+    await expect(source).toHaveValue("Wait.")
+    await source.press("Control+s")
+    const restored = await wait(5, index + 2)
+    expect(restored).toEqual(saved)
+  })
+
+  test(mode + " can start and rebuild an empty companion from the paragraph menu", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const seed = example()
+    seed.scenes[4].blocks = []
+    await enter(page, seed)
+    await alongside(page, "#5")
+    if (mode === "paged") await writeInPages(page)
+    await button(side(page), "Add paragraph").click()
+    const first = refLine(page, 0)
+    await expect(first).toBeFocused()
+    await first.fill("The door opens.")
+    await referenceAction(page, 0, "Add paragraph")
+    const second = refLine(page, 1)
+    await expect(second).toBeFocused()
+    await second.press("ArrowUp")
+    await expect(first).toBeFocused()
+    await first.press("ArrowDown")
+    await expect(second).toBeFocused()
+    await second.press("Backspace")
+    await expect(first).toBeFocused()
+    await referenceAction(page, 0, "Delete")
+    await expect(button(side(page), "Add paragraph")).toBeVisible()
+    await side(page).locator(".rsheet-heading textarea").press("Control+z")
+    await expect(first).toHaveValue("The door opens.")
+  })
+}

@@ -1,5 +1,5 @@
 import type { Block, Project, Scene } from "./model"
-import type { ParagraphSource, ParagraphSources } from "./sceneDraft.ts"
+import { insertedFormat, type ParagraphSource, type ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 
@@ -23,7 +23,7 @@ export type SceneContent = {
   speakers: Record<string, string>
 }
 export type LocalScene = Pick<Scene, "id" | "title" | "heading" | "synopsis" | "notes"> & {
-  blocks: Pick<Block, "id" | "kind" | "speaker" | "text">[]
+  blocks: Pick<Block, "id" | "kind" | "speaker" | "text" | "cueExtension" | "emphasis">[]
 }
 export type SceneCheckpoint = {
   position: number
@@ -43,9 +43,11 @@ export function resumeScene(base: Scene, draft: LocalScene): Scene {
   if (base.id !== draft.id) throw Error("Unrelated scene")
   const original = new Map(base.blocks.map((b) => [b.id, b]))
   const { title, heading, synopsis, notes } = draft
-  const blocks = draft.blocks.map(({ id, kind, speaker, text }) => {
+  const blocks = draft.blocks.map(({ id, kind, speaker, text, emphasis, cueExtension }) => {
     const block = original.get(id)
-    return block ? { ...block, kind, speaker, ...reword(block, text) } : { id, kind, speaker, text }
+    return block
+      ? { ...block, kind, speaker, ...reword(block, text) }
+      : { id, kind, speaker, text, ...insertedFormat({ emphasis, cueExtension }) }
   })
   return { ...base, title, heading, synopsis, notes, blocks }
 }
@@ -135,7 +137,11 @@ export function draftJournal(
       // Project only when the write is due. Typing never serializes a scene
       // full of translations or queues a series of intermediate copies.
       schedule(() => {
-        const blocks = scene.blocks.map(({ id, kind, speaker, text }) => ({ id, kind, speaker, text }))
+        const original = new Set(base.scene.blocks.map((b) => b.id))
+        const blocks = scene.blocks.map(({ id, kind, speaker, text, emphasis, cueExtension }) => ({
+          id, kind, speaker, text,
+          ...(original.has(id) || sources?.has(id) ? {} : insertedFormat({ emphasis, cueExtension })),
+        }))
         const local = {
           id: scene.id,
           title: scene.title,

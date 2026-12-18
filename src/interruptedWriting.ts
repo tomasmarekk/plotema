@@ -1,6 +1,6 @@
 import type { Block, Scene } from "./model.ts"
 import type { SavedReference } from "./referenceModel.ts"
-import { begin, sceneEdits, type ParagraphSources } from "./sceneDraft.ts"
+import { begin, insertedFormat, sceneEdits, type ParagraphSources } from "./sceneDraft.ts"
 import { companionBase, type Companion, type PositionedScene } from "./scenePair.ts"
 import { resumeScene } from "./draftJournal.ts"
 
@@ -52,7 +52,7 @@ function apply(base: Scene, patch: Patch) {
     const speaker = edit?.speaker ?? saved?.speaker
     if (!kind || text === undefined || speaker === undefined || !!saved === !!edit?.insert)
       throw { code: "conflict" }
-    return { id, kind, speaker, text }
+    return { id, kind, speaker, text, ...(edit?.insert ? insertedFormat(edit) : {}) }
   })
   return resumeScene(base, { ...base, ...patch.fields, blocks })
 }

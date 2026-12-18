@@ -1,7 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { makeBlock, makeChoice, makeProject, makeScene } from "../src/model.ts"
-import { editReference, referenceSceneNames } from "../src/referenceSceneModel.ts"
+import { dualLayout } from "../src/dualDialogue.ts"
+import { patchScene } from "../src/patchScene.ts"
+import { editLine, editReference, referenceSceneNames } from "../src/referenceSceneModel.ts"
 import { acknowledgeSave, localEdit, workspaceChange } from "../src/workspaceChange.ts"
 
 const line = { kind: "block", targetId: "spoken" }
@@ -156,4 +158,73 @@ test("historical names use only their own revision, including collisions across 
   assert.equal(saved.scenes.get("removed"), "Earlier ending")
   assert.equal(saved.scenes.has("beta"), false)
   assert.equal(referenceSceneNames([]).cast.has("alpha"), false)
+})
+
+test("splitting a reference keeps the original cue and gives only the continuation its clipped marks", () => {
+  const p = fixture()
+  const scene = p.scenes[1]
+  const source = scene.blocks[2]
+  source.cueExtension = "(V.O.)"
+  source.text = "Stay 🌊 here."
+  source.emphasis = [{ start: 2, end: 9, bold: true }]
+  const layout = dualLayout(scene.blocks)
+  const split = (start, end = start) => editLine(scene, layout, new Map(), 2, { start, end })
+  assert.equal(split(6), undefined)
+  assert.equal(split(2, 6), undefined)
+  const before = split(0)
+  assert.equal(before.blocks[3], source)
+  assert.equal(before.blocks[2].kind, "action")
+  const cut = split(4, 5)
+  assert.equal(cut.active, cut.blocks[3].id)
+  assert.equal(cut.offset, 0)
+  assert.deepEqual(cut.blocks[2], {
+    ...source, text: "Stay", emphasis: [{ start: 2, end: 4, bold: true }],
+  })
+  assert.deepEqual(cut.blocks[3], {
+    id: cut.active, kind: "dialogue", speaker: "alpha", text: "🌊 here.", cueExtension: "(V.O.)",
+    emphasis: [{ start: 0, end: 4, bold: true }],
+  })
+  assert.equal(scene.blocks.length, 3)
+  assert.equal(source.text, "Stay 🌊 here.")
+})
+
+test("moving a paragraph preserves links and deleting it detaches only its own anchors", () => {
+  const p = fixture()
+  const scene = p.scenes[1]
+  p.facts = [{ events: [{ blockId: "action" }, { blockId: "spoken" }] }]
+  p.worldTracks = [{ events: [{ blockId: "action" }, { blockId: "spoken" }] }]
+  p.storylines = [{ beats: [
+    { sceneId: scene.id, anchor: { kind: "line", id: "action" } },
+    { sceneId: scene.id, anchor: { kind: "line", id: "spoken" } },
+  ] }]
+  const run = (op) => editLine(scene, dualLayout(scene.blocks), new Map(), 0, op)
+  const next = patchScene(p, scene, { blocks: run("down").blocks })
+  assert.deepEqual(next.storylines, p.storylines)
+  assert.equal(next.scenes[1].blocks[1], scene.blocks[0])
+  const cut = patchScene(p, scene, { blocks: run("delete").blocks })
+  assert.equal(cut.scenes[0], p.scenes[0])
+  for (const key of ["facts", "worldTracks"]) {
+    assert.equal(cut[key][0].events[0].blockId, undefined)
+    assert.equal(cut[key][0].events[1].blockId, "spoken")
+    assert.equal(p[key][0].events[0].blockId, "action")
+  }
+  assert.equal(cut.storylines[0].beats[0].anchor, undefined)
+  assert.equal(cut.storylines[0].beats[1].anchor.id, "spoken")
+})
+
+test("paragraph commands cannot separate simultaneous dialogue", () => {
+  const scene = makeScene("Interruption")
+  const left = makeBlock("dialogue", "Wait!", "a")
+  const right = { ...makeBlock("dialogue", "No!", "b"), dualWith: left.id }
+  scene.blocks = [makeBlock(), left, right, makeBlock()]
+  const layout = dualLayout(scene.blocks)
+  assert.equal(layout.pairs.length, 1)
+  const run = (i, op) => editLine(scene, layout, new Map(), i, op)
+  for (const [i, op] of [[0, "down"], [1, "add"], [2, "delete"], [3, "up"]])
+    assert.equal(run(i, op), undefined)
+  assert.deepEqual(run(2, "add").blocks.slice(1, 3), [left, right])
+  assert.deepEqual(run(1, { start: 0, end: 0 }).blocks.slice(2, 4), [left, right])
+  assert.deepEqual(run(2, { start: 3, end: 3 }).blocks.slice(1, 3), [left, right])
+  assert.equal(run(2, { start: 2, end: 2 }), undefined)
+  assert.equal(run(1, { start: 5, end: 5 }), undefined)
 })

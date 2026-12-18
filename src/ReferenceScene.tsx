@@ -20,7 +20,8 @@ import {
 import { useT } from "./i18n"
 import { number, type Emphasis, type LineMeta, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
-import { editReference, referenceSceneNames, type ReferenceLabel, type Wording } from "./referenceSceneModel"
+import { editReference, referenceSceneNames, type LineEdit, type ReferenceLabel, type Wording } from "./referenceSceneModel"
+import { useReferenceLines, type ParagraphTools } from "./ReferenceLines"
 import { Menu, StatusIcon, WritingArea } from "./ui"
 import { useAlternateLinks } from "./AlternateLinks"
 import { Windowed } from "./Windowed"
@@ -32,6 +33,7 @@ type Props = {
   labels: ReferenceLabel[]
   project?: Project
   cast?: ReadonlyMap<string, { name: string; color: string }>
+  restructure?: (edit: LineEdit) => void
   editDraft?: (field: Wording, text: string) => void
   change?: (next: Project, key?: string) => void
   lineHistory?: (id: string) => void
@@ -49,7 +51,9 @@ function LineTools({
   text,
   history,
   jump,
+  tools,
 }: {
+  tools?: ParagraphTools
   id: string
   alternates: ReturnType<typeof useAlternateLinks>
   label: string
@@ -82,12 +86,14 @@ function LineTools({
           { id: "copy", label: t("refCopyText"), icon: <Copy />, disabled: !text },
           ...(alternates?.items ?? []),
           ...(history ? [{ id: "history", label: t("revLine"), icon: <History /> }] : []),
+          ...(tools?.items ?? []),
         ]}
         select={(action) => {
           if (action === "alternates") alternates?.open(id)
           if (action === "history") history?.()
           if (action === "jump") jump?.()
           if (action === "copy") void copy()
+          tools?.select(action)
         }}
       >
         <Ellipsis />
@@ -139,6 +145,7 @@ export function ReferenceScene({
   change,
   lineHistory,
   editDraft,
+  restructure,
   cast,
   readOnly,
   open,
@@ -156,6 +163,9 @@ export function ReferenceScene({
   const choiceIndex =
     focus.kind === "choice" ? (current?.choices.findIndex((c) => c.id === focus.targetId) ?? -1) : -1
   const jump = focus.kind + "/" + focus.targetId
+  const lines = useReferenceLines(
+    current ?? scene, project, cast ?? names.cast, dual, prefix, blockIndex, readOnly ? undefined : restructure,
+  )
 
   // Reveal the pinned paragraph without taking focus from the main editor.
   // Scroll only the companion, including when it sits inside a narrow overlay.
@@ -168,10 +178,10 @@ export function ReferenceScene({
       pane.scrollTop += top - pane.clientHeight * 0.22
     })
     return () => cancelAnimationFrame(frame)
-  }, [jump, blockIndex, choiceIndex, scene.id])
+  }, [jump, scene.id])
 
   if (!current) return null
-  function wording(field: Wording, label: string, value: string, hint: string, emphasis?: Emphasis[]) {
+  function wording(field: Wording, label: string, value: string, hint: string, emphasis?: Emphasis[], index?: number) {
     if (readOnly || (editDraft && typeof field !== "string" && field.kind === "choice")) {
       if (!value && typeof field !== "string" && field.kind === "block")
         return <small>{t("emptyBlock")}</small>
@@ -194,7 +204,9 @@ export function ReferenceScene({
           const edit = editReference(project, scene.id, field, text)
           if (edit) change(edit.next, edit.key)
         }}
+        focus={typeof field !== "string" && field.kind === "block" ? () => lines.focus(field.targetId, index!) : undefined}
         keys={
+          index !== undefined ? (e) => lines.keys(e, index) :
           field === "heading"
             ? (e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) e.preventDefault()
@@ -271,13 +283,17 @@ export function ReferenceScene({
         {(heading || !readOnly) && (
           <div className="rsheet-heading">{wording("heading", t("heading"), heading, t("heading"))}</div>
         )}
-        {!blocks.length && <small>{t("cbNoScript")}</small>}
+        {lines.warning}
+        {!blocks.length && (
+          restructure && !readOnly
+            ? <Button size="sm" variant="secondary" onPress={lines.add}>{t("paragraph")}</Button>
+            : <small>{t("cbNoScript")}</small>
+        )}
         <Windowed
           items={blocks}
           size={blockLimit}
           label={t("lines")}
-          initialIndex={blockIndex}
-          key={"blocks/" + jump + "/" + Math.floor(blockIndex / blockLimit)}
+          cursor={lines.cursor}
         >
           {(b, i) => {
             const speaker = cast?.get(b.speaker) ?? names.cast.get(b.speaker)
@@ -324,6 +340,7 @@ export function ReferenceScene({
                       ) : (
                         <small>{t("rtSpeaker")}</small>
                       )}
+                      {b.cueExtension && <small>{b.cueExtension}</small>}
                       {listener && b.meta?.listener && (
                         <span className="rsheet-listener">
                           <ArrowRight size={13} />
@@ -337,11 +354,12 @@ export function ReferenceScene({
                       {b.meta.direction}
                     </p>
                   )}
-                  {wording(target, label, b.text, t(b.kind), b.emphasis ?? [])}
+                  {wording(target, label, b.text, t(b.kind), b.emphasis ?? [], i)}
                   {b.meta && <Progress meta={b.meta} />}
                 </div>
                 <LineTools
                   id={b.id}
+                  tools={lines.tools(i)}
                   alternates={alternates}
                   label={label}
                   text={b.text}

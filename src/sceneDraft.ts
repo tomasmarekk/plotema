@@ -7,18 +7,27 @@ export type SceneField = (typeof sceneFields)[number]
 export type ParagraphSource = { revision: number; position: number }
 export type ParagraphSources = ReadonlyMap<string, ParagraphSource>
 
+// Only a genuinely new paragraph needs its author formatting on the wire.
+// Existing and restored lines inherit the server's production record.
+export function insertedFormat({ emphasis, cueExtension }: Pick<Block, "emphasis" | "cueExtension">) {
+  return {
+    ...(emphasis?.length ? { emphasis } : {}),
+    ...(cueExtension ? { cueExtension } : {}),
+  }
+}
+
 export function scenePayload(
   id: string, position: number, revision: number, base: Scene, draft: Scene, sources?: ParagraphSources,
 ) {
   const original = new Set(base.blocks.map((b) => b.id))
-  const blocks = draft.blocks.map(({ id, text, kind, speaker }) => ({
+  const blocks = draft.blocks.map(({ id, text, kind, speaker, emphasis, cueExtension }) => ({
     id,
     text,
     kind,
     speaker,
     ...(original.delete(id)
       ? { insert: undefined }
-      : { insert: true, ...(sources?.has(id) ? { restore: sources.get(id) } : {}) }),
+      : { insert: true, ...(sources?.has(id) ? { restore: sources.get(id) } : insertedFormat({ emphasis, cueExtension })) }),
   }))
   const { title, heading, synopsis, notes } = draft
   return {
@@ -85,6 +94,7 @@ export function sceneEdits(id: string, position: number, revision: number, base:
         id,
         line: index + 1,
         insert: prior ? undefined : true,
+        ...(!prior ? insertedFormat(draft.blocks[index]) : {}),
         kind: prior?.kind === kind ? undefined : kind,
         speaker: prior?.speaker === speaker ? undefined : speaker,
         text: prior?.text === text ? undefined : text,

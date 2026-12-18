@@ -1,7 +1,7 @@
 import type { SceneContent } from "./draftJournal.ts"
 import type { Scene } from "./model.ts"
 import type { ScriptPlace } from "./scriptPlace.ts"
-import type { Wording } from "./referenceSceneModel.ts"
+import type { LineEdit, Wording } from "./referenceSceneModel.ts"
 import type { ReferenceTab, SavedReference } from "./referenceModel.ts"
 import { change, compareDraft, sameDraft, type History, type ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
@@ -13,6 +13,7 @@ export type Alongside = {
   draft?: Scene
   dirty: boolean
   paused: boolean
+  restructure: (base: PositionedScene | undefined, scene: Scene, edit: LineEdit) => void
   focus: (base: PositionedScene) => void
   edit: (base: PositionedScene | undefined, field: Wording, text: string) => void
 }

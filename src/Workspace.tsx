@@ -2,9 +2,9 @@ import { recastLine } from "./dualDialogue"
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
 import type { Summary, TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
-import { detachBeatTargets, lostBeatNames } from "./beatAnchors"
-import { detachTrackBlocks } from "./worldTrackModel"
-import { detachFactBlocks, factCharacterUses, removeFactCharacter } from "./knowledgeModel"
+import { lostBeatNames } from "./beatAnchors"
+import { patchScene } from "./patchScene"
+import { factCharacterUses, removeFactCharacter } from "./knowledgeModel"
 import "./navigator.css"
 import "./references.css"
 import { AlternateContext } from "./AlternateLinks"
@@ -663,25 +663,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     }
   }
   function update(patch: Partial<Scene>, field?: string) {
-    let next = project
-    if (
-      patch.blocks &&
-      (project.facts?.length || project.worldTracks?.length || project.storylines?.length) &&
-      (patch.blocks.length < scene.blocks.length ||
-        patch.blocks.some((b, i) => scene.blocks[i] && scene.blocks[i].id !== b.id))
-    ) {
-      const removed = new Set(scene.blocks.map((b) => b.id))
-      for (const b of patch.blocks) removed.delete(b.id)
-      next = detachBeatTargets(
-        detachTrackBlocks(detachFactBlocks(project, removed), removed),
-        "line",
-        removed,
-      )
-    }
-    change(
-      { ...next, scenes: scenes.map((s) => (s === scene ? { ...s, ...patch } : s)) },
-      field ? JSON.stringify([scene.id, field]) : undefined,
-    )
+    change(patchScene(project, scene, patch), field ? JSON.stringify([scene.id, field]) : undefined)
   }
   const task = async (fn: () => Promise<void>) => {
     block(true)

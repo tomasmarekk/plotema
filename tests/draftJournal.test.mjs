@@ -176,7 +176,7 @@ test("an unavailable disk cannot release a resumed draft or acknowledge newer un
     token,
   )
   const scene = base.scenes[0]
-  journal.captureScene(base.id, base.title, base, 1, "", scene)
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, "", scene)
   assert.equal(await journal.keep(), false)
   assert.deepEqual(
     calls.map((r) => r.kind),
@@ -184,7 +184,7 @@ test("an unavailable disk cannot release a resumed draft or acknowledge newer un
   )
   assert.deepEqual(warnings, [true])
   full = false
-  journal.captureScene(base.id, base.title, base, 1, "", { ...scene, notes: "Last words" })
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, "", { ...scene, notes: "Last words" })
   assert.equal(await journal.keep(), true)
   assert.deepEqual(
     calls.map((r) => r.kind),
@@ -228,10 +228,10 @@ test("a late scene receipt cannot erase edits queued against a newer base", asyn
     () => {},
   )
   const scene = base.scenes[0]
-  journal.captureScene(base.id, base.title, base, 1, "", scene)
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, "", scene)
   const pending = journal.commit()
   void journal.clear()
-  journal.captureScene(base.id, base.title, { ...base, revision: 9, updatedAt: 2468 }, 1, "", {
+  journal.captureScene(base.id, base.title, { ...base, scene, revision: 9, updatedAt: 2468 }, 1, "", {
     ...scene,
     notes: "Still writing",
   })
@@ -260,5 +260,24 @@ test("a resumed cut records the returning line's location without copying produc
   const { script } = calls[0].draft.change
   assert.deepEqual(script.restore, { back: source })
   assert(!JSON.stringify(script).includes("private"))
+  await journal.clear()
+})
+
+test("the scene journal keeps formatting only for newly written lines", async () => {
+  const calls = []
+  const journal = draftJournal(async (r) => { calls.push(r) }, () => {})
+  const marks = [{ start: 0, end: 3, italic: true }]
+  const prior = { id: "first", kind: "action", text: "The waves.", speaker: "", emphasis: marks }
+  const scene = { ...base.scenes[0], blocks: [prior] }
+  const newLine = {
+    id: "second", kind: "dialogue", text: "You heard?", speaker: "a", emphasis: marks, cueExtension: "(V.O.)",
+  }
+  const dirty = { ...scene, blocks: [prior, { ...newLine, meta: { voice: "recorded" }, timing: { durationMs: 2000 } }] }
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, newLine.id, dirty)
+  await journal.commit()
+  const draft = calls[0].draft.change.script.scene
+  assert.equal(draft.blocks[0].emphasis, undefined)
+  assert.deepEqual(draft.blocks[1], newLine)
+  assert.deepEqual(resumeScene(scene, draft).blocks, [prior, newLine])
   await journal.clear()
 })

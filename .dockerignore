@@ -631,6 +631,7 @@
 !src/ReconnectPaths.tsx
 !src/Recordings.tsx
 !src/ReferenceDetails.tsx
+!src/ReferenceLines.tsx
 !src/ReferenceScene.tsx
 !src/References.tsx
 !src/RelationshipContext.tsx
@@ -962,6 +963,7 @@
 !src/passageModel.ts
 !src/paste.css
 !src/pasteModel.ts
+!src/patchScene.ts
 !src/path-planner.css
 !src/pathChoices.css
 !src/pathComparison.css

@@ -1,4 +1,7 @@
-import type { Project } from "./model"
+import { makeBlock, type Block, type Project, type Scene } from "./model.ts"
+import type { DualLayout } from "./dualDialogue.ts"
+import { clip } from "./emphasis.ts"
+import { speakerAfter } from "./speakerModel.ts"
 import type { TargetKind } from "./navigation"
 
 export type ReferenceLabel = { kind: TargetKind; targetId: string; title: string }
@@ -52,4 +55,64 @@ export function editReference(project: Project, sceneId: string, field: Wording,
     scenes[index] = { ...scene, choices }
   }
   return { next: { ...project, scenes }, key: prefix + field.kind + "/" + field.targetId }
+}
+
+export type LineEdit = { blocks: Block[]; active: string; offset?: number }
+export type LineCommand = "add" | "up" | "down" | "delete" | { start: number; end: number }
+
+// Moving either half of a simultaneous speech would invalidate the pair.
+// Insertion is safe on the outside edges, including at the very first cue.
+export function lineAllowed(layout: DualLayout, length: number, i: number, op: LineCommand) {
+  if (i === -1) return op === "add" && length === 0
+  if (i < 0 || i >= length) return false
+  const pair = layout.paired[i]
+  if (op === "add") return !pair || i + 1 === pair.end
+  if (pair && typeof op === "object") return (i === pair.start && !op.end) || i + 1 === pair.end
+  if (op === "up") return i > 0 && !pair && !layout.paired[i - 1]
+  if (op === "down") return i + 1 < length && !pair && !layout.paired[i + 1]
+  return !pair
+}
+
+export function editLine(
+  scene: Scene, layout: DualLayout, cast: ReadonlyMap<string, unknown>, i: number, op: LineCommand,
+): LineEdit | undefined {
+  if (!lineAllowed(layout, scene.blocks.length, i, op)) return
+  const blocks = scene.blocks.slice()
+  const b = blocks[i]
+  if (op === "delete") {
+    blocks.splice(i, 1)
+    return { blocks, active: blocks[Math.max(0, i - 1)]?.id ?? "" }
+  }
+  if (op === "up" || op === "down") {
+    blocks.splice(i, 1)
+    blocks.splice(i + (op === "up" ? -1 : 1), 0, b)
+    return { blocks, active: b.id }
+  }
+  const insert = (index: number, line: Block) => {
+    blocks.splice(index, 0, line)
+    return { blocks, active: line.id, offset: 0 }
+  }
+  if (op === "add") return insert(i + 1, makeBlock())
+  const { start, end } = op
+  if (start < 0 || start > end || end > b.text.length) return
+  // A caret can be positioned programmatically between UTF-16 surrogates.
+  for (const at of [start, end]) {
+    if (at && /[\uD800-\uDBFF]/.test(b.text[at - 1]) && /[\uDC00-\uDFFF]/.test(b.text[at])) return
+  }
+  if (layout.paired[i]) {
+    if (!end && i === layout.paired[i].start) return insert(i, makeBlock())
+    if (start === b.text.length) return insert(i + 1, makeBlock())
+    return
+  }
+  if (!end && b.text) return insert(i, makeBlock())
+  const tail = b.text.slice(end)
+  const kind = tail ? b.kind : b.kind === "dialogue" || b.kind === "parenthetical" ? "dialogue" : "action"
+  const speaker = tail ? b.speaker : kind === "dialogue" ? speakerAfter(scene, i, cast) : ""
+  const line = makeBlock(kind, tail, speaker)
+  if (start < b.text.length) {
+    blocks[i] = { ...b, text: b.text.slice(0, start), emphasis: clip(b.emphasis, 0, start) }
+    if (b.emphasis && tail) line.emphasis = clip(b.emphasis, end, b.text.length)
+    if (b.cueExtension && tail) line.cueExtension = b.cueExtension
+  }
+  return insert(i + 1, line)
 }

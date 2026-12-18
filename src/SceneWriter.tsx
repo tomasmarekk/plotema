@@ -85,7 +85,7 @@ import {
 } from "./scenePair"
 import { localChanges, type Rejoined, type SentScene } from "./interruptedWriting"
 import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
-import type { Wording } from "./referenceSceneModel"
+import { editLine, type LineEdit, type Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import "./scene-writer.css"
 
@@ -523,13 +523,10 @@ function SceneEditor({
     caret.current = { id: next.frame.active }
     write(next)
   }
-  function insert(at: number, kind: Kind, split?: { start: number; end: number }) {
+  function insert(at: number, kind: Kind) {
     const next = [...blocks]
-    const source = blocks[at]
-    const tail = split ? source.text.slice(split.end) : ""
-    const speaker = tail ? source.speaker : kind === "dialogue" && cast ? speakerAfter(scene, at, cast) : ""
-    const b = makeBlock(kind, tail, speaker)
-    if (split) next[at] = { ...source, ...reword(source, source.text.slice(0, split.start)) }
+    const speaker = kind === "dialogue" && cast ? speakerAfter(scene, at, cast) : ""
+    const b = makeBlock(kind, "", speaker)
     next.splice(at + 1, 0, b)
     caret.current = { id: b.id, offset: 0 }
     edit({ ...scene, blocks: next }, b.id)
@@ -578,17 +575,11 @@ function SceneEditor({
     else if (e.key === "Tab" && !fixed(i))
       convert(i, paragraphKinds[(paragraphKinds.indexOf(b.kind) + 1) % 4])
     else if (e.key === "Enter") {
-      if (!start && !end && b.text) insert(i - 1, "action")
-      else
-        insert(
-          i,
-          end < b.text.length
-            ? b.kind
-            : ["dialogue", "parenthetical"].includes(b.kind)
-              ? "dialogue"
-              : "action",
-          { start, end },
-        )
+      const next = editLine(scene, layout, cast ?? new Map(), i, { start, end })
+      if (next) {
+        caret.current = { id: next.active, offset: next.offset }
+        edit({ ...scene, blocks: next.blocks }, next.active)
+      }
     } else if (e.key === "Backspace" && !b.text && blocks.length > 1) remove(i)
     else if (e.key === "ArrowUp" && !end && i) go(blocks[i - 1].id)
     else if (e.key === "ArrowDown" && start === b.text.length && blocks[i + 1]) go(blocks[i + 1].id, 0)
@@ -741,7 +732,7 @@ function SceneEditor({
     }
     // Save becomes disabled, so neither the toolbar nor the deletion
     // dialog can own focus. Keyboard saves leave the active field alone.
-    if (allowCut || (fromToolbar && !inOther)) {
+    if ((allowCut || fromToolbar) && !inOther) {
       caret.current = { id: active }
       if (place.current?.blockId === active) cueSelection.current = { ...place.current, id: active }
     }
@@ -831,7 +822,7 @@ function SceneEditor({
     }
   }
 
-  function editOther(origin: PositionedScene | undefined, field: Wording, text: string) {
+  function updateOther(origin: PositionedScene | undefined, apply: (h: Companion["history"]) => Companion["history"]) {
     if (locked || (origin && origin.revision !== revision)) return
     if (origin && companion && origin.scene.id !== companion.base.scene.id && !saving && !uncertain)
       retain(rememberOther)
@@ -840,8 +831,20 @@ function SceneEditor({
       if (!existing && (!origin || changedCompanion(previous) || saving || uncertain)) return previous
       const draft = existing ? previous : origin && openCompanion(origin)
       if (!draft) return previous
-      return { ...draft, history: writeAlongside(draft.history, field, text) }
+      return { ...draft, history: apply(draft.history) }
     })
+  }
+  function editOther(origin: PositionedScene | undefined, field: Wording, text: string) {
+    updateOther(origin, (h) => writeAlongside(h, field, text))
+  }
+  function restructure(origin: PositionedScene | undefined, source: Scene, next: LineEdit) {
+    if (locked || saving || uncertain || notice?.held) return
+    const apply = (h: Companion["history"]) => {
+      if (h.frame.scene.id !== source.id || !sameDraft(h.frame.scene, source)) return h
+      return change(h, { scene: { ...h.frame.scene, blocks: next.blocks }, active: next.active })
+    }
+    if (source.id === sceneId) write(apply)
+    else updateOther(origin, apply)
   }
   function showOther() {
     if (!references || !alongside) return
@@ -1265,7 +1268,7 @@ function SceneEditor({
                     draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
                     alongside={{
                       draft: alongside, dirty: otherEdited || saving || !!uncertain,
-                      paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther,
+                      paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther, restructure,
                     }}
                     canLeave={!dirty && !saving} canEdit={!saving && !uncertain && !notice?.held}
                   />

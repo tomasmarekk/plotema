@@ -5,7 +5,7 @@ type Cast = ReadonlyMap<string, Character>
 
 // Only infer a speaker for a new cue. A split belongs to its original
 // speaker, including when that line deliberately has no speaker.
-export function speakerAfter(scene: Scene, at: number, cast: Cast): string {
+export function speakerAfter(scene: Scene, at: number, cast: ReadonlyMap<string, unknown>): string {
   const { blocks } = scene
   const before = blocks[at]
   if (before?.kind === "parenthetical") {

@@ -359,3 +359,24 @@ test("rejoining restores local structure and a separate pending attempt only aga
     { ...record, context: { ...record.context, ordinal: 1 } },
   ]) await assert.rejects(restoreWriting({ main }, async () => wrong), { code: "conflict" })
 })
+
+test("continuations preserve style during a loss of access without exporting voice data", async () => {
+  const saved = scene()
+  const base = { position: 11, scene: saved, revision: 3, updatedAt: 12, speakers: { dan: "Daniel" } }
+  const format = { emphasis: [{ start: 0, end: 2, italic: true }], cueExtension: "(V.O.)" }
+  const row = { ...makeBlock("dialogue", "🌊 Here.", "dan"), ...format }
+  const draft = { ...saved, blocks: [...saved.blocks, { ...row, meta: saved.blocks[1].meta, timing: { durationMs: 1200 } }] }
+  const main = localChanges("ferry", base, row.id, draft)
+  assert.doesNotMatch(JSON.stringify(main), /timing|recorded|translations|Hier\./)
+  const restored = await restoreWriting({ main }, async () => ({
+    record: saved, version: { revision: 3, updatedAt: 12 },
+    context: { ordinal: 12, labels: [], assets: [] },
+  }))
+  const recovered = restored.main.history.frame.scene
+  assert.deepEqual(recovered.blocks.at(-1), row)
+  const payload = (sources) => scenePayload("ferry", 11, 3, saved, recovered, sources).blocks.at(-1)
+  assert.deepEqual(payload(), { ...row, insert: true })
+  const restore = { revision: 1, position: 4 }
+  const { emphasis, cueExtension, ...identity } = row
+  assert.deepEqual(payload(new Map([[row.id, restore]])), { ...identity, insert: true, restore })
+})

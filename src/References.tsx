@@ -26,10 +26,11 @@ import { failure, Language, useT } from "./i18n"
 import { byline, operations, type Revision } from "./historyModel"
 import type { Project, Scene } from "./model"
 import { companionBase, ownsReference, type Alongside, type MainView } from "./scenePair"
-import type { Wording } from "./referenceSceneModel"
+import type { LineEdit, Wording } from "./referenceSceneModel"
 import { address, type Target } from "./navigation"
 import {
   closeReference,
+  openReference,
   liveReference,
   recordTitle,
   referenceNames,
@@ -43,6 +44,7 @@ import {
 import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { ReferenceDetails } from "./ReferenceDetails"
 import { ReferenceScene } from "./ReferenceScene"
+import { patchScene } from "./patchScene"
 
 type Source =
   | {
@@ -266,6 +268,17 @@ export function References(props: Props) {
     // When the revision advances, keep the mounted field live even before
     // refreshed labels arrive. Its draft already has a verified base.
     if (paged && (origin || companion)) paged.alongside.edit(origin, field, text)
+  }
+  function restructure(edit: LineEdit) {
+    if (historical || !scene || scene.omitted) return
+    if (paged) {
+      if (!paged.canEdit || (!draft && !editable)) return
+      paged.alongside.restructure(origin, scene, edit)
+    } else props.change(patchScene(project, scene, { blocks: edit.blocks }))
+    // A reference to a cut line must not fall through to the saved copy.
+    if (active.kind === "block" && !edit.blocks.some((b) => b.id === active.targetId)) {
+      set((s) => openReference(closeReference(s, key), { kind: "scene", targetId: scene.id, title: scene.title }))
+    }
   }
   const canNavigate =
     !paged ||
@@ -500,6 +513,8 @@ export function References(props: Props) {
                 lineHistory={props.lineHistory}
                 readOnly={historical || (!!paged && !draft && !editable)}
                 editDraft={draft ? paged?.edit : editable ? editOther : undefined}
+                restructure={scene.omitted || historical || (paged && (!paged.canEdit || (!draft && !editable)))
+                  ? undefined : restructure}
                 cast={draft ? paged?.cast : undefined}
                 open={related}
               />

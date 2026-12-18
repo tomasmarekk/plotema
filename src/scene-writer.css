@@ -518,8 +518,10 @@
 .sw-ref-tabs .tabs__tab {
   padding-inline: 10px;
 }
+.modal__dialog:has(.sw-ref-tabs) {
+  height: min(75dvh, 570px);
+}
 .fields:has(.sw-ref-tabs) {
-  height: min(60vh, 500px);
   gap: 12px;
 }
 .fields:has(.sw-ref-tabs) .sk-page {

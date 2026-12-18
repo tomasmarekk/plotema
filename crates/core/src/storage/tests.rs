@@ -1036,6 +1036,47 @@ fn discussions_preserve_prepared_edits_verified_saves_and_script_search() {
 }
 
 #[test]
+fn recording_drafts_preserve_search_without_masking_trigger_changes() {
+    use super::scenes::GROUP_READS;
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("script.sqlite3"));
+    let query = json!({"id":"coast","text":true,"query":"wait"});
+    assert_eq!(
+        store.call("scriptPage", query.clone()).unwrap()["matches"],
+        129
+    );
+    let draft = uuid::Uuid::new_v4().to_string();
+    let save = json!({"id":"coast","revision":1,"draftId":draft,"speaker":"","version":0,
+        "name":"Opening","plan":{"alias":"","role":"","brief":"","locale":"","fps":24,"picture":"","reads":[]}});
+    GROUP_READS.set(0);
+    store.call("recordingDraftSave", save.clone()).unwrap();
+    store
+        .call(
+            "recordingDraftDelete",
+            json!({"id":"coast","draftId":draft,"version":1}),
+        )
+        .unwrap();
+    assert_eq!(
+        store.call("scriptPage", query.clone()).unwrap()["matches"],
+        129
+    );
+    assert_eq!(
+        GROUP_READS.get(),
+        0,
+        "draft edits discarded the dialogue index"
+    );
+    store.0.execute_batch(
+        "CREATE TEMP TRIGGER change_script AFTER INSERT ON recording_drafts
+         BEGIN UPDATE scene_versions SET content=x'00' WHERE rowid=(SELECT max(rowid) FROM scene_versions); END;"
+    ).unwrap();
+    store.call("recordingDraftSave", save).unwrap();
+    assert!(matches!(
+        store.call("scriptPage", query),
+        Err(Error::Corrupt)
+    ));
+}
+
+#[test]
 fn story_test_writes_reuse_verified_routes_and_search_but_not_after_trigger_changes() {
     use super::scenes::GROUP_READS;
     let dir = tempfile::tempdir().unwrap();

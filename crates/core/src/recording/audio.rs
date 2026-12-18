@@ -1,8 +1,8 @@
 //! Private studio originals. They become project media only through an
 //! explicit link. All changes share the take log's transaction and version.
 use super::{
-    Corrupt, Invalid, Logs, MAX_WAVE, NotFound, RecordingConflict, Result, Session, compact, logs,
-    uuid, wave,
+    Corrupt, Invalid, Logs, MAX_WAVE, NotFound, RecordingConflict, Result, Session, Store, compact,
+    logs, uuid, wave,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -153,7 +153,8 @@ fn quota(db: &Connection, id: &str, additional: i64) -> Result<()> {
 }
 
 impl Session {
-    pub(super) fn add_audio(&mut self, db: &Connection, id: &str, request: Add) -> Result<Logs> {
+    pub(super) fn add_audio(&mut self, store: &Store, id: &str, request: Add) -> Result<Logs> {
+        let db = &store.0;
         let Add {
             version,
             read_id,
@@ -212,7 +213,7 @@ impl Session {
         quota(db, id, data.len() as i64)?;
         if existing.is_none() {
             self.append_take(
-                db,
+                store,
                 id,
                 &read_id,
                 &take_id,
@@ -223,17 +224,17 @@ impl Session {
         // The envelope can be recreated on demand. Keep it out of the
         // ordinary session log and its byte budget.
         audio.peaks.clear();
-        db.execute(
+        store.recording_row(
             "INSERT INTO recording_audio(project_id,session_id,take_id,read_id,version,hash,metadata,bytes,data)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![id,key,take_id,read_id,version,audio.hash,compact(&audio)?,data.len() as i64,data],
         )?;
-        self.changed(db, id)
+        self.changed(store, id)
     }
 
     pub(super) fn remove_audio(
         &mut self,
-        db: &Connection,
+        store: &Store,
         id: &str,
         version: i64,
         take_id: &str,
@@ -241,7 +242,7 @@ impl Session {
     ) -> Result<Logs> {
         let key = &self.summary.session_id;
         if version != self.summary.version
-            || db.execute(
+            || store.recording_row(
                 "DELETE FROM recording_audio
              WHERE project_id=?1 AND session_id=?2 AND take_id=?3 AND hash=?4",
                 params![id, key, take_id, hash],
@@ -249,11 +250,11 @@ impl Session {
         {
             return Err(RecordingConflict);
         }
-        db.execute(
+        store.recording_row(
             "UPDATE recording_marks SET chosen=NULL
              WHERE project_id=?1 AND session_id=?2 AND chosen=?3",
             params![id, key, take_id],
         )?;
-        self.changed(db, id)
+        self.changed(store, id)
     }
 }

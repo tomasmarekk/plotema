@@ -101,7 +101,8 @@ impl Store {
 
     // SQLite's total_changes includes trigger and foreign key side effects.
     // Exclude only direct row counts returned by execute for reviews,
-    // membership, scene receipts and story tests. Both counters include rolled-back statements.
+    // membership, scene receipts, recordings and story tests. Both counters
+    // include rolled-back statements.
     // Neither the text index nor a verified script holds permission decisions.
     pub(super) fn record_non_script_rows(&self, count: usize) {
         let rows = &self.1.non_script_rows;

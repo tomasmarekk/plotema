@@ -373,7 +373,8 @@ fn draft_version(db: &Connection, id: &str, key: &str) -> Result<i64> {
         .unwrap_or(0))
 }
 
-fn save_draft(db: &Connection, id: &str, draft: Draft) -> Result<Value> {
+fn save_draft(store: &Store, id: &str, draft: Draft) -> Result<Value> {
+    let db = &store.0;
     let summary = &draft.summary;
     if summary.name.is_empty()
         || summary.name.contains(char::is_control)
@@ -382,7 +383,7 @@ fn save_draft(db: &Connection, id: &str, draft: Draft) -> Result<Value> {
         return Err(Invalid("Invalid recording draft name"));
     }
     let body = compact(&draft)?;
-    db.execute(
+    store.recording_row(
         "INSERT INTO recording_drafts(project_id,draft_id,revision,version,updated_at,summary,body,bytes)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
          ON CONFLICT(project_id,draft_id) DO UPDATE SET
@@ -436,7 +437,8 @@ fn load(db: &Connection, id: &str, key: &str) -> Result<Option<Session>> {
     Ok(Some(Session { summary, issue }))
 }
 
-fn create(db: &Connection, id: &str, key: String, issue: Issue) -> Result<Session> {
+fn create(store: &Store, id: &str, key: String, issue: Issue) -> Result<Session> {
+    let db = &store.0;
     let plan = &issue.plan;
     let summary = Summary {
         session_id: key,
@@ -451,7 +453,7 @@ fn create(db: &Connection, id: &str, key: String, issue: Issue) -> Result<Sessio
         pickups: 0,
     };
     let body = compact(&issue)?;
-    db.execute(
+    store.recording_row(
         "INSERT INTO recording_sessions(project_id,session_id,revision,summary,body,bytes)
          VALUES (?1,?2,?3,?4,?5,?6)",
         params![
@@ -676,16 +678,17 @@ impl Session {
 
     fn append_take(
         &self,
-        db: &Connection,
+        store: &Store,
         id: &str,
         read_id: &str,
         take_id: &str,
         actual: &str,
         note: &str,
     ) -> Result<()> {
+        let db = &store.0;
         check_text(actual, 16 * 1024)?;
         check_text(note, 4096)?;
-        db.execute(
+        store.recording_row(
             "INSERT INTO recording_takes(project_id,session_id,take_id,read_id,version,actual,note,created_at)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
             params![id,self.summary.session_id,uuid(take_id)?,read_id,self.summary.version,actual,note,timestamp(db)?],
@@ -693,7 +696,8 @@ impl Session {
         Ok(())
     }
 
-    fn change(&mut self, db: &Connection, id: &str, request: LogRequest) -> Result<Logs> {
+    fn change(&mut self, store: &Store, id: &str, request: LogRequest) -> Result<Logs> {
+        let db = &store.0;
         let LogRequest {
             read_id,
             version,
@@ -735,7 +739,7 @@ impl Session {
                 actual,
                 note,
             } => {
-                self.append_take(db, id, &read_id, &take_id, &actual, &note)?;
+                self.append_take(store, id, &read_id, &take_id, &actual, &note)?;
             }
             Change::Choose { take_id } => {
                 let chosen = if take_id.is_empty() {
@@ -749,7 +753,7 @@ impl Session {
                     }
                     Some(take_id)
                 };
-                db.execute(
+                store.recording_row(
                     "INSERT INTO recording_marks(project_id,session_id,read_id,chosen,pickup)
                      VALUES (?1,?2,?3,?4,'')
                      ON CONFLICT(project_id,session_id,read_id) DO UPDATE SET chosen=excluded.chosen",
@@ -758,7 +762,7 @@ impl Session {
             }
             Change::Pickup { reason } => {
                 check_text(&reason, 4096)?;
-                db.execute(
+                store.recording_row(
                     "INSERT INTO recording_marks(project_id,session_id,read_id,pickup)
                      VALUES (?1,?2,?3,?4)
                      ON CONFLICT(project_id,session_id,read_id) DO UPDATE SET pickup=excluded.pickup",
@@ -766,10 +770,11 @@ impl Session {
                 )?;
             }
         }
-        self.changed(db, id)
+        self.changed(store, id)
     }
 
-    fn changed(&mut self, db: &Connection, id: &str) -> Result<Logs> {
+    fn changed(&mut self, store: &Store, id: &str) -> Result<Logs> {
+        let db = &store.0;
         let key = &self.summary.session_id;
         // Validate the resulting log before committing any change. An overflow
         // rolls back the append and its idempotency receipt in the same row.
@@ -784,7 +789,7 @@ impl Session {
         self.summary.version += 1;
         self.summary.selected = logs.values().filter(|log| !log.chosen.is_empty()).count();
         self.summary.pickups = logs.values().filter(|log| !log.pickup.is_empty()).count();
-        db.execute(
+        store.recording_row(
             "UPDATE recording_sessions SET summary=?3, log_bytes=?4 WHERE project_id=?1 AND session_id=?2",
             params![id,key,compact(&self.summary)?,bytes as i64],
         )?;
@@ -836,6 +841,14 @@ impl Session {
 }
 
 impl Store {
+    // Drafts, issued sides and takes live outside the manuscript. Account for
+    // direct writes only, so a trigger changing the script still invalidates it.
+    fn recording_row(&self, sql: &str, params: impl rusqlite::Params) -> Result<usize> {
+        let count = self.0.execute(sql, params)?;
+        self.record_non_script_rows(count);
+        Ok(count)
+    }
+
     pub(super) fn recording(
         &self,
         action: &str,
@@ -897,7 +910,7 @@ impl Store {
             Request::DraftList => list(db, id, true),
             Request::DraftGet { draft_id } => get_draft(db, id, &uuid(&draft_id)?),
             Request::DraftDelete { draft_id, version } => {
-                if db.execute(
+                if self.recording_row(
                     "DELETE FROM recording_drafts WHERE project_id=?1 AND draft_id=?2 AND version=?3",
                     params![id,uuid(&draft_id)?,version]
                 )?!=1 {
@@ -931,7 +944,7 @@ impl Store {
                     total: plan.reads.len(),
                 };
                 save_draft(
-                    db,
+                    self,
                     id,
                     Draft {
                         summary,
@@ -971,7 +984,7 @@ impl Store {
                     plan,
                     packet,
                 };
-                create(db, id, key, issue)?.response(self, id, current, Logs::new())
+                create(self, id, key, issue)?.response(self, id, current, Logs::new())
             }
             Request::Get { session_id } => {
                 let key = uuid(&session_id)?;
@@ -995,7 +1008,7 @@ impl Store {
             Request::Log(request) => {
                 let key = uuid(&request.session_id)?;
                 let mut session = load(db, id, &key)?.ok_or(NotFound)?;
-                let logs = session.change(db, id, request)?;
+                let logs = session.change(self, id, request)?;
                 session.response(self, id, current, logs)
             }
             Request::AudioCheck { base64 } => audio::check(base64),
@@ -1006,7 +1019,7 @@ impl Store {
             } => audio::get(db, id, &uuid(&session_id)?, &uuid(&take_id)?, format),
             Request::AudioAdd(request) => {
                 let mut session = load(db, id, &uuid(&request.session_id)?)?.ok_or(NotFound)?;
-                let logs = session.add_audio(db, id, request)?;
+                let logs = session.add_audio(self, id, request)?;
                 session.response(self, id, current, logs)
             }
             Request::AudioRemove {
@@ -1016,7 +1029,7 @@ impl Store {
                 hash,
             } => {
                 let mut session = load(db, id, &uuid(&session_id)?)?.ok_or(NotFound)?;
-                let logs = session.remove_audio(db, id, version, &uuid(&take_id)?, &hash)?;
+                let logs = session.remove_audio(self, id, version, &uuid(&take_id)?, &hash)?;
                 session.response(self, id, current, logs)
             }
             Request::AudioExport {

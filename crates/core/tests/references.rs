@@ -583,6 +583,67 @@ fn current_editor_grant_required_for_historical_records_version_metadata_and_med
 }
 
 #[test]
+fn asset_links_continue_past_a_truncated_gallery_and_keep_script_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let original = setup(&mut db);
+    let mut doc = script();
+    doc["revision"] = json!(1);
+    let mut other = original["assets"][1].clone();
+    other["id"] = json!("poster");
+    doc["assets"] = json!([original["assets"][0], original["assets"][1], other]);
+    let mut scenes = Vec::new();
+    for n in 0..300 {
+        let mut row = scene(&format!("shot{}", 300 - n));
+        row["assetIds"] = if n < 256 {
+            json!(["guide", "poster"])
+        } else {
+            json!(["guide"])
+        };
+        if n == 1 || n == 299 {
+            row["shots"] = json!([{"id":"close","title":"","framing":"","movement":"","lens":"",
+                "setup":"","notes":"","minutes":1,"castIds":[],"panels":[
+                {"id":"p","action":"","durationMs":1000,"imageId":"portrait"}]}]);
+        }
+        if n == 1 {
+            row["assetIds"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("portrait"));
+        }
+        if n == 2 {
+            row["blocks"] = json!([{"id":"line","kind":"action","speaker":"","text":"Wait.",
+                "timing":{"audioId":"guide","durationMs":1000}}]);
+        }
+        scenes.push(row);
+    }
+    doc["scenes"] = json!(scenes);
+    let saved = db.call("save", json!({"project":doc})).unwrap();
+    let ids = ["guide", "portrait", "poster"];
+    let expected = ids.map(|id| read(&mut db, "asset", id)["context"].clone());
+    assert_eq!(expected[0]["truncated"], true);
+    assert_eq!(expected[0]["labels"].as_array().unwrap().len(), 256);
+    assert_eq!(expected[0]["labels"][255]["targetId"], "shot45");
+    assert_eq!(
+        expected[1]["labels"],
+        json!([
+            {"kind":"scene","targetId":"shot299","title":"shot299"},
+            {"kind":"scene","targetId":"shot1","title":"shot1"}
+        ])
+    );
+    assert_eq!(expected[2]["truncated"], false);
+    assert_eq!(expected[2]["labels"], expected[0]["labels"]);
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":2,"project":saved,
+        "requestId":uuid::Uuid::new_v4().to_string()}),
+    )
+    .unwrap();
+    for (id, context) in ids.into_iter().zip(expected) {
+        assert_eq!(read(&mut db, "asset", id)["context"], context, "{id}");
+    }
+}
+
+#[test]
 fn paged_and_full_references_match_across_moved_lines_and_compaction() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Store::open(dir.path().join("writing.db")).unwrap();
@@ -645,6 +706,11 @@ fn paged_and_full_references_match_across_moved_lines_and_compaction() {
     doc["scenes"][1]["title"] = json!("Horizon");
     doc["characters"][0]["name"] = json!("Ash");
     expand(&mut db, &doc);
+    let audio = read(&mut reader, "asset", "guide");
+    assert_eq!(
+        audio["context"]["labels"],
+        json!([{"kind":"scene","targetId":"open","title":"Horizon"}])
+    );
     let now = read(&mut reader, "block", "line");
     assert_eq!(now["context"]["scene"]["id"], "open");
     label(&now, "character", "port", "Ash");

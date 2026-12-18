@@ -433,21 +433,8 @@ fn record<'a>(
                 .iter()
                 .find(|row| row.id == id)
                 .ok_or(NotFound)?;
-            source.visit(|scene| {
-                if scene.asset_ids.iter().flatten().any(|key| key == id)
-                    || scene
-                        .shots
-                        .iter()
-                        .flat_map(|s| &s.panels)
-                        .any(|p| p.image_id.as_deref() == Some(id))
-                    || scene
-                        .blocks
-                        .iter()
-                        .filter_map(|b| b.timing.as_ref())
-                        .any(|t| t.audio_id.as_deref() == Some(id))
-                {
-                    c.named(Kind::Scene, &scene.id, &scene.title);
-                }
+            source.asset_scenes(id, |scene_id, title| {
+                c.named(Kind::Scene, scene_id, title);
                 c.full()
             })?;
             for person in &p.characters {

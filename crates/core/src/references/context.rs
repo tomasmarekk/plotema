@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-pub(super) const MAX_LINKS: usize = 256;
+pub(crate) const MAX_LINKS: usize = 256;
 const MAX_ASSETS: usize = 64;
 
 #[derive(Serialize)]

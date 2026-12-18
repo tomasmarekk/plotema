@@ -284,6 +284,70 @@ mod tests {
     }
 
     #[test]
+    fn different_asset_tabs_share_one_verified_pass_until_the_database_changes() {
+        use crate::storage::scenes::GROUP_DECODES;
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Store::open(dir.path().join("writing.db")).unwrap();
+        let mut reader = writer.script_reader().unwrap().unwrap();
+        let file = writer
+            .call(
+                "putAsset",
+                json!({"mime":"audio/wav","base64":"UklGRgAAAABXQVZF"}),
+            )
+            .unwrap();
+        let assets: Vec<_> = (0..24)
+            .map(|i| {
+                json!({
+                    "id":format!("a{i}"),"name":format!("Take {i}"),"description":"",
+                    "hash":file["hash"],"bytes":file["bytes"],"mime":file["mime"]
+                })
+            })
+            .collect();
+        let head = json!({"format":"plotema-script/1","sceneCount":48,
+            "project":{"id":"port","title":"Pilot","revision":0,"updatedAt":0,
+                "assets":assets,"scenes":[],"characters":[]}});
+        let mut input = format!("{head}\n");
+        for i in 0..48 {
+            let scene = json!({"id":format!("s{i}"),"title":format!("Scene {i}"),"heading":"",
+                "notes":"","synopsis":"","status":"draft","blocks":[],"choices":[],
+                "assetIds":[format!("a{}",i%24)]});
+            input.push_str(&format!("{scene}\n"));
+        }
+        writer.import_paged(input.as_bytes()).unwrap();
+        let read = |db: &mut Store, n: usize| {
+            db.call(
+                "referenceRead",
+                json!({"id":"port","kind":"asset","targetId":format!("a{n}")}),
+            )
+        };
+        let before = GROUP_DECODES.get();
+        let first = read(&mut reader, 0).unwrap();
+        let once = GROUP_DECODES.get();
+        assert_eq!(once - before, 48);
+        for n in 1..24 {
+            let result = read(&mut reader, n).unwrap();
+            assert_eq!(
+                result["context"]["labels"],
+                json!([
+                    {"kind":"scene","targetId":format!("s{n}"),"title":format!("Scene {n}")},
+                    {"kind":"scene","targetId":format!("s{}",n+24),"title":format!("Scene {}",n+24)}
+                ])
+            );
+        }
+        // Exceed the small per-tab projection cache and reopen an evicted item.
+        assert_eq!(read(&mut reader, 0).unwrap(), first);
+        assert_eq!(GROUP_DECODES.get(), once);
+        writer
+            .0
+            .execute(
+                "UPDATE scene_versions SET content=x'00' WHERE project_id='port'",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(read(&mut reader, 0), Err(Corrupt)));
+    }
+
+    #[test]
     fn reference_tabs_reuse_only_small_results_from_an_unchanged_revision() {
         use crate::storage::scenes::GROUP_DECODES;
         let dir = tempfile::tempdir().unwrap();

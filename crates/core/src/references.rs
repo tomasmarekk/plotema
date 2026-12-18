@@ -34,9 +34,38 @@ struct Read {
     revision: Option<i64>,
 }
 
+/// Scene galleries, storyboard panels and recordings share the same namespace.
+pub(crate) fn scene_assets(scene: &Scene) -> impl Iterator<Item = &str> + Clone {
+    scene
+        .asset_ids
+        .iter()
+        .flatten()
+        .map(String::as_str)
+        .chain(
+            scene
+                .shots
+                .iter()
+                .flat_map(|s| &s.panels)
+                .filter_map(|p| p.image_id.as_deref()),
+        )
+        .chain(
+            scene
+                .blocks
+                .iter()
+                .filter_map(|b| b.timing.as_ref()?.audio_id.as_deref()),
+        )
+}
+
+pub(crate) use context::MAX_LINKS;
+
 pub(crate) trait SceneSource {
     /// Stop once no more links are needed.
     fn visit(&self, inspect: impl FnMut(&Scene) -> bool) -> Result<()>;
+    fn asset_scenes(&self, id: &str, mut inspect: impl FnMut(&str, &str) -> bool) -> Result<()> {
+        self.visit(|scene| {
+            scene_assets(scene).any(|key| key == id) && inspect(&scene.id, &scene.title)
+        })
+    }
     fn heading(&self, _id: &str) -> Option<&str> {
         None
     }

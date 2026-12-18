@@ -15,7 +15,7 @@ use serde_json::{Value, json, value::RawValue};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -53,6 +53,44 @@ pub(in crate::storage) struct Index {
     rows: Vec<Row>,
     positions: HashMap<String, usize>,
     fields: BTreeMap<String, Key>,
+    assets: Mutex<AssetScenes>,
+}
+
+// Keep only positions in an authenticated prefix. The next request can
+// continue after an early stop (a frequently reused take) or scan the
+// uncached suffix directly when the index would exceed its budget.
+#[derive(Default)]
+struct AssetScenes {
+    positions: HashMap<Box<str>, Vec<usize>>,
+    links: usize,
+    scanned: usize,
+}
+
+impl AssetScenes {
+    fn extend(&mut self, position: usize, scene: &Scene) {
+        if self.scanned != position {
+            return;
+        }
+        let ids = references::scene_assets(scene);
+        // Reserve conservatively for a whole scene. A partially indexed
+        // scene could appear twice or disappear from another asset's list.
+        let count = ids.clone().count();
+        if self.links + count > 1_000_000 || self.positions.len() + count > 32_768 {
+            return;
+        }
+        for id in ids {
+            let positions = match self.positions.get_mut(id) {
+                Some(positions) => positions,
+                None => self.positions.entry(id.into()).or_default(),
+            };
+            // One extra distinct scene signals truncation to the caller.
+            if positions.len() <= references::MAX_LINKS && positions.last() != Some(&position) {
+                positions.push(position);
+                self.links += 1;
+            }
+        }
+        self.scanned += 1;
+    }
 }
 
 // Only retain small, already authorized projections, never the head,
@@ -130,6 +168,32 @@ impl SceneSource for ReferencePages<'_> {
         for row in &self.index.rows {
             if inspect(&self.scene(&mut lookup, row)?) {
                 break;
+            }
+        }
+        Ok(())
+    }
+
+    fn asset_scenes(&self, id: &str, mut inspect: impl FnMut(&str, &str) -> bool) -> Result<()> {
+        let mut assets = self.index.assets.lock().map_err(|_| Corrupt)?;
+        for &position in assets.positions.get(id).into_iter().flatten() {
+            let entry = &self.index.rows[position].entry;
+            if inspect(&entry.id, &entry.title) {
+                return Ok(());
+            }
+        }
+        if assets.scanned < self.index.rows.len() {
+            let mut lookup = self.store.0.prepare_cached(LOOKUP)?;
+            for (position, row) in self.index.rows.iter().enumerate().skip(assets.scanned) {
+                let scene = self.scene(&mut lookup, row)?;
+                if scene.title != row.entry.title {
+                    return Err(Corrupt);
+                }
+                assets.extend(position, &scene);
+                if references::scene_assets(&scene).any(|key| key == id)
+                    && inspect(&scene.id, &scene.title)
+                {
+                    break;
+                }
             }
         }
         Ok(())
@@ -296,6 +360,7 @@ impl Store {
             rows,
             positions,
             fields: fields(&header)?,
+            assets: Mutex::default(),
         });
         if cache.len() == 2 {
             cache.remove(0);

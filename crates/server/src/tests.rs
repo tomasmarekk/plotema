@@ -808,6 +808,57 @@ async fn enabling_project_access_is_persistent_and_closes_old_sessions_to_unscop
 }
 
 #[tokio::test]
+async fn catalog_reader_rechecks_the_head_and_membership_after_serving_a_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = managed(tmp.path());
+    let (admin, _) = sign_in(&server, "", "admin", PASSWORD).await;
+    let (writer, _) = sign_in(&server, "", "writer", PASSWORD).await;
+    let manage = |action, payload| command(&admin, "admin", action, payload);
+    let edit = |action, payload| command(&writer, "Writer", action, payload);
+    let ok = |request| send(&server, request, StatusCode::OK);
+    let mut project = script();
+    project["project"]["scenes"][0]["blocks"] = json!([{
+        "id":"b1","kind":"action","speaker":"","text":"Wait."
+    }]);
+    ok(manage("createPagedScript", project)).await;
+    let catalog = |revision| edit("scriptAssets", json!({"id":"a","revision":revision}));
+    let external = || {
+        edit(
+            "scriptMediaPage",
+            json!({"id":"a","revision":2,"offset":0,"withCues":true}),
+        )
+    };
+    send(&server, catalog(1), StatusCode::FORBIDDEN).await;
+    ok(manage(
+        "updateProjectAccess",
+        json!({
+            "id":"a","version":1,"owner":"admin","members":[{"username":"Writer","access":"editor"}]
+        }),
+    ))
+    .await;
+    assert_eq!(read(ok(catalog(1)).await).await["total"], 0);
+    ok(edit(
+        "saveParagraph",
+        json!({
+            "id":"a","revision":1,"sceneId":"s1","position":0,"lineId":"b1","text":"Hurry."
+        }),
+    ))
+    .await;
+    send(&server, catalog(1), StatusCode::CONFLICT).await;
+    ok(catalog(2)).await;
+    ok(external()).await;
+    ok(manage(
+        "updateProjectAccess",
+        json!({
+            "id":"a","version":2,"owner":"admin","members":[]
+        }),
+    ))
+    .await;
+    send(&server, catalog(2), StatusCode::FORBIDDEN).await;
+    send(&server, external(), StatusCode::FORBIDDEN).await;
+}
+
+#[tokio::test]
 async fn managed_authorization_uses_the_session_and_rechecks_project_membership_on_every_call() {
     let tmp = tempfile::tempdir().unwrap();
     let server = managed(tmp.path());

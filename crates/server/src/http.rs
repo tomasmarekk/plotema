@@ -117,6 +117,34 @@ impl CallSlots {
 
 type CallSlot = Extension<Arc<OwnedSemaphorePermit>>;
 
+// A cold usage index can read every scene. Keep catalog requests off both
+// the manuscript reader and the writer serving edits and recording sessions.
+// In-memory and non-WAL workspaces still dispatch through their original store.
+struct Readers {
+    script: Option<Mutex<Store>>,
+    media: Option<Mutex<Store>>,
+}
+
+impl Readers {
+    fn open(store: &Store) -> Result<Self, plotema_core::Error> {
+        Ok(Self {
+            script: store.script_reader()?.map(Mutex::new),
+            media: store.script_reader()?.map(Mutex::new),
+        })
+    }
+
+    fn for_action(&self, action: &str) -> Option<&Mutex<Store>> {
+        match action {
+            "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
+            | "scriptCharacters" => self.script.as_ref(),
+            "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
+                self.media.as_ref()
+            }
+            _ => None,
+        }
+    }
+}
+
 struct Workspace {
     origin: String,
     cookie: Cookie,
@@ -127,7 +155,7 @@ struct Workspace {
     login_slots: Arc<Semaphore>,
     call_slots: CallSlots,
     store: Arc<Mutex<Store>>,
-    reader: Option<Mutex<Store>>,
+    readers: Readers,
 }
 
 type App = Arc<Workspace>;
@@ -141,7 +169,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             "This database requires PLOTEMA_ACCOUNTS with at least one admin",
         ));
     }
-    let reader = store.script_reader()?.map(Mutex::new);
+    let readers = Readers::open(&store)?;
     let store = Arc::new(Mutex::new(store));
     store
         .lock()
@@ -164,7 +192,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
             config.queue_metrics.then(queue_log).transpose()?,
         ),
         store,
-        reader,
+        readers,
     });
 
     // Release abandoned temporary text even when every tab has gone away.
@@ -466,13 +494,12 @@ async fn call(
     spawn_blocking(move || {
         // An HTTP client can leave while its write is still running.
         let _slot = slot;
-        // Keep the same admission, session and per-project checks for both
-        // connections. Membership and content are read in one SQLite snapshot.
-        let connection = match command.action.as_str() {
-            "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
-            | "scriptCharacters" => app.reader.as_ref().unwrap_or(&app.store),
-            _ => &app.store,
-        };
+        // Recheck identity after admission and lock acquisition. Every connection
+        // reads membership and project data in the same SQLite snapshot.
+        let connection = app
+            .readers
+            .for_action(&command.action)
+            .unwrap_or(&app.store);
         let mut store = connection.lock().unwrap();
         // Check the token again after reading the body and waiting for the store.
         let Some(actor) = app.actor(&headers) else {
@@ -580,6 +607,35 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
 #[cfg(test)]
 mod capacity {
     use super::*;
+
+    #[test]
+    fn catalog_reads_share_one_connection_without_serializing_writing_and_voice_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let writer = Store::open(temp.path().join("workspace.sqlite3")).unwrap();
+        let readers = Readers::open(&writer).unwrap();
+        let catalog = readers.for_action("scriptAssets").unwrap().lock().unwrap();
+        for action in ["scriptAsset", "scriptMediaPage", "scriptLinkPage"] {
+            assert!(readers.for_action(action).unwrap().try_lock().is_err());
+        }
+        assert!(readers.for_action("scriptPage").unwrap().try_lock().is_ok());
+        for action in [
+            "recordingQueue",
+            "recordingIssue",
+            "recordingAudioLink",
+            "saveScriptLinks",
+            "saveScriptAsset",
+            "addScriptAssets",
+            "removeScriptAsset",
+            "saveScriptScene",
+            "updateProjectAccess",
+        ] {
+            assert!(readers.for_action(action).is_none(), "{action}");
+        }
+        drop(catalog);
+        let local = Readers::open(&Store::open(":memory:").unwrap()).unwrap();
+        assert!(local.for_action("scriptAssets").is_none());
+        assert!(local.for_action("scriptScene").is_none());
+    }
 
     #[tokio::test]
     async fn only_rejections_before_dispatch_can_be_retried_automatically() {

@@ -197,6 +197,58 @@ fn correct_paragraph(window: &WebviewWindow, paged: bool) {
     window.close().unwrap();
 }
 
+fn recast_dialogue(window: &WebviewWindow) {
+    wait(
+        window,
+        "Boolean(document.querySelector('.scene-writer .dialogue .speaker:enabled'))",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const line = document.querySelector('.scene-writer .dialogue textarea')
+        line.focus()
+        line.setSelectionRange(1, 6, 'backward')
+        line.dispatchEvent(new KeyboardEvent("keydown", {key:"F2", bubbles:true, cancelable:true}))
+        return true
+    })()"#
+    ));
+    wait(
+        window,
+        "document.querySelectorAll('.speaker-dialog .speaker-match').length === 40",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const search = document.querySelector('.speaker-dialog input')
+        search.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search, 'lookout')
+        search.dispatchEvent(new Event("input",{bubbles:true}))
+        return true
+    })()"#
+    ));
+    wait(
+        window,
+        "document.querySelector('.speaker-dialog .speaker-match strong')?.textContent === 'Pilot 84'",
+    );
+    assert!(evaluate(
+        window,
+        r#"(() => {
+        const search = document.querySelector('.speaker-dialog input')
+        search.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}))
+        return true
+    })()"#
+    ));
+    wait(
+        window,
+        r#"(() => {
+        const line = document.querySelector('.scene-writer .dialogue textarea')
+        return document.querySelector('.scene-writer .dialogue .speaker')?.textContent.trim() === 'Pilot 84'
+            && document.activeElement === line && line.selectionStart === 1 && line.selectionEnd === 6
+            && line.selectionDirection === 'backward'
+    })()"#,
+    );
+}
+
 fn write_scene(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
     click(window, ".script-browser button[aria-label='Edit scene']");
@@ -234,6 +286,7 @@ fn write_scene(window: &WebviewWindow) {
         window,
         "document.querySelector('.sw-state')?.textContent === 'Unsaved changes'",
     );
+    recast_dialogue(window);
     window.close().unwrap();
     click(
         window,
@@ -1070,6 +1123,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
             ),
             matches!(stages, ["choice"] | ["arc"]),
             matches!(stages, ["relationship"]),
+            matches!(stages, ["writing"]),
         )
     });
     for &stage in stages {
@@ -1318,6 +1372,8 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     "logic":{"mode":"all","tests":[{"variable":variable,"op":"eq","value":0}],"effects":[]}
                 }]);
             } else if stage == "writing" {
+                expected[0]["blocks"][1]["speaker"] = json!("pilot84");
+                expected[0]["blocks"][1]["meta"]["voice"] = json!("pickup");
                 let inserted = db
                     .call(
                         "scriptScene",
@@ -1381,7 +1437,13 @@ fn check_workspace(large: bool, stages: &[&str]) {
 
 // Exercise the shared scene format in the actual WebView. The default
 // welcome project above also covers first launch and inline storage.
-fn seed_script(dir: &Path, paged: bool, with_turn: bool, with_relationship: bool) -> Value {
+fn seed_script(
+    dir: &Path,
+    paged: bool,
+    with_turn: bool,
+    with_relationship: bool,
+    with_cues: bool,
+) -> Value {
     let scenes: Vec<_> = (0..96)
         .map(|i| {
             let blocks: Vec<_> = (0..24)
@@ -1404,6 +1466,16 @@ fn seed_script(dir: &Path, paged: bool, with_turn: bool, with_relationship: bool
         "id": "coast", "revision": 0, "updatedAt": 0,
         "title": "The coast", "characters": [], "scenes": scenes
     });
+    if with_cues {
+        script["characters"] = Value::Array((0..85).map(|i| json!({
+            "id":format!("pilot{i}"),"name":format!("Pilot {i}"),"description":"","color":"#225588"
+        })).collect());
+        script["characters"][84]["profile"] = json!({"aliases":"Lookout"});
+        let line = &mut script["scenes"][0]["blocks"][1];
+        line["kind"] = json!("dialogue");
+        line["speaker"] = json!("pilot0");
+        line["meta"] = json!({"voice":"recorded"});
+    }
     if with_relationship {
         script["characters"] = json!([
             {"id":"lee","name":"Lee","color":"#225588","description":""},

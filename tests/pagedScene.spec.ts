@@ -2342,6 +2342,7 @@ test.describe("paged cast", () => {
     const dialog = writer(page)
     const line = dialog.getByLabel("Dialogue 2", { exact: true })
     await line.fill("Did you hear the bell?")
+    await line.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 8, "backward"))
     await line.press("F2")
     const search = page.getByLabel("Find a speaker by name, alias or ID")
     await search.fill("Beatrice")
@@ -2351,6 +2352,10 @@ test.describe("paged cast", () => {
     await panel.getByLabel("Aliases").fill("Bea")
     await button(panel, "Save and assign").click()
     await expect(button(dialog, "Beatrice")).toBeVisible()
+    await expect(line).toBeFocused()
+    expect(
+      await line.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection]),
+    ).toEqual([4, 8, "backward"])
     await expect(line).toHaveValue("Did you hear the bell?")
     expect((await read(page, 2)).scene.blocks[1]).toMatchObject({
       speaker: "dan",
@@ -3457,5 +3462,180 @@ test.describe("play a paged script", () => {
     await button(view, "Load latest").click()
     await expect(view).toHaveCount(0)
     await expect(page.locator(".pg-scroll .read-chapter")).toContainText("A second ship appears.")
+  })
+})
+
+test.describe("paged speaker picker", () => {
+  const [header, quay, deck] = script.split("\n").map((line) => JSON.parse(line))
+  const cast = Array.from({ length: 94 }, (_, index) => ({
+    id: "pilot" + index,
+    name: index === 93 ? "Dániel" : "Pilot " + index,
+    color: "#926dcc",
+    description: "Long biography. ".repeat(160),
+    profile: { aliases: index === 93 ? "Chief|Zoë Noël、North Star" : "Alternate " + index },
+  }))
+  header.project.characters.push(...cast)
+  quay.blocks[1].meta.listener = "pilot81"
+  quay.castIds = ["pilot77"]
+  test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  const picker = (page: Page) => page.getByRole("dialog", { name: "Change speaker" })
+  const search = (page: Page) => picker(page).getByRole("textbox")
+  const dialogue = (page: Page) => writer(page).getByLabel("Dialogue 2", { exact: true })
+  const range = (page: Page) =>
+    dialogue(page).evaluate((e: HTMLTextAreaElement) => [
+      e.selectionStart,
+      e.selectionEnd,
+      e.selectionDirection,
+    ])
+
+  test("narrow the editor without covering dialogue or interrupting scene notes", async ({
+    page,
+    signIn,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    const line = dialogue(page)
+    const notes = dialog.getByLabel("Notes", { exact: true })
+    const details = button(dialog, "Scene details")
+    await notes.fill("Wait for the coast guard")
+    await line.focus()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(details).toHaveAttribute("aria-pressed", "false")
+    await button(dialog, "Daniel").click()
+    await expect(search(page)).toBeFocused()
+    await search(page).press("Escape")
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(notes).toHaveValue("Wait for the coast guard")
+    await notes.focus()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(notes).toBeFocused()
+    await notes.press("End")
+    await notes.press("!")
+    await expect(notes).toHaveValue("Wait for the coast guard!")
+    await details.click()
+    await expect(notes).not.toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(notes).toHaveValue("Wait for the coast guard!")
+    await details.click()
+    await page.setViewportSize({ width: 720, height: 640 })
+    await details.click()
+    await expect(notes).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(notes).not.toBeVisible()
+  })
+
+  test("page suggestions, keep same-name cues distinct and restore the backward selection", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    const views: string[] = []
+    page.on("request", (r) => {
+      if (!r.url().endsWith("/api/call")) return
+      const { action, payload } = r.postDataJSON()
+      if (action === "scriptCast") views.push("full")
+      if (action === "scriptCharacters") views.push(payload.view?.kind ?? "full")
+    })
+    await open(page)
+    const dialog = writer(page)
+    const line = dialogue(page)
+    await expect(button(dialog, "Daniel")).toBeEnabled()
+    await line.focus()
+    await line.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 9, "backward"))
+    await line.press("F2")
+    const panel = picker(page)
+    const rows = panel.locator(".speaker-match")
+    await expect(rows).toHaveCount(40)
+    await expect(rows.nth(0)).toHaveAccessibleName("Daniel · dan · Current speaker")
+    await expect(panel.getByRole("group", { name: "Current speaker" })).toBeVisible()
+    await expect(rows.nth(0).locator("svg")).toBeVisible()
+    await expect(panel.locator(".speaker-count")).toHaveText("40 / 96")
+    await expect(rows.nth(1)).toContainText("Pilot 77")
+    await expect(rows.nth(2)).toContainText("Pilot 81")
+    await panel.getByRole("menuitem", { name: "Show more characters" }).click()
+    await expect(rows).toHaveCount(80)
+    await expect(search(page)).toBeFocused()
+    await search(page).press("Escape")
+    await expect(line).toBeFocused()
+    expect(await range(page)).toEqual([3, 9, "backward"])
+    await line.press("F2")
+    await search(page).fill("zoe noel")
+    await search(page).press("Enter")
+    await expect(button(dialog, "Dániel")).toBeVisible()
+    await expect(line).toBeFocused()
+    expect(await range(page)).toEqual([3, 9, "backward"])
+    await line.press("Control+z")
+    await expect(button(dialog, "Daniel")).toBeVisible()
+    await line.press("Control+y")
+    await expect(button(dialog, "Dániel")).toBeVisible()
+    await line.press("Control+s")
+    await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[1].speaker).toBe("pilot93")
+    await line.press("F2")
+    await expect(rows.first()).toHaveAccessibleName("Dániel · pilot93 · Current speaker")
+    await search(page).fill("Pilot 81")
+    await search(page).press("Enter")
+    await expect(button(dialog, "Pilot 81")).toBeVisible()
+    expect(views).toContain("cues")
+    expect(views).toContain("speakers")
+    expect(views).not.toContain("full")
+  })
+
+  test("a late search, a failed search and retry never auto-create or replace the wrong cue", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    await expect(button(dialog, "Daniel")).toBeEnabled()
+    const line = dialogue(page)
+    await line.fill("A signal just came through.")
+    let resume!: () => void
+    const held = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    let fail = true
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action === "scriptCharacters" && payload.view?.kind === "speakers") {
+        if (payload.view.query === "pilot90") await held
+        if (payload.view.query === "pilot91" && fail) {
+          fail = false
+          return route.abort()
+        }
+      }
+      await route.continue()
+    })
+    await line.press("F2")
+    const sent = page.waitForRequest(
+      (r) => r.url().endsWith("/api/call") && r.postDataJSON().payload?.view?.query === "pilot90",
+    )
+    const field = search(page)
+    await field.fill("pilot90")
+    await sent
+    await field.press("Enter")
+    await field.fill("pilot91")
+    await field.press("Enter")
+    const retry = button(picker(page), "Try again")
+    await expect(retry).toBeVisible()
+    resume()
+    const late = await (await sent).response()
+    expect(late?.ok()).toBe(true)
+    await late?.finished()
+    await expect(retry).toBeVisible()
+    await retry.click()
+    await expect(picker(page).locator(".speaker-match").first()).toContainText("Pilot 91")
+    await expect(field).toBeFocused()
+    await field.press("Enter")
+    await expect(button(dialog, "Pilot 91")).toBeVisible()
+    await expect(line).toHaveValue("A signal just came through.")
+    await line.press("End")
+    await line.press("Enter")
+    await expect(dialog.getByLabel("Dialogue 3", { exact: true })).toBeFocused()
+    await expect(button(dialog, "Pilot 81")).toBeVisible()
   })
 })

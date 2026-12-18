@@ -15,7 +15,7 @@ use serde_json::{Value, json, value::RawValue};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -53,6 +53,56 @@ pub(in crate::storage) struct Index {
     rows: Vec<Row>,
     positions: HashMap<String, usize>,
     fields: BTreeMap<String, Key>,
+}
+
+// Only retain small, already authorized projections, never the head,
+// checkpoint, grant or author. These are resolved again on every call.
+#[derive(Default)]
+pub(in crate::storage) struct References(Vec<Projection>);
+
+struct Projection {
+    revision: Weak<Index>,
+    kind: Kind,
+    target: String,
+    data: Box<[u8]>,
+}
+
+impl References {
+    fn get(&mut self, index: &Arc<Index>, kind: Kind, target: &str) -> Option<(Value, Value)> {
+        self.0.retain(|entry| entry.revision.strong_count() > 0);
+        let matches = |entry: &Projection| {
+            entry.kind == kind
+                && entry.target == target
+                && entry.revision.ptr_eq(&Arc::downgrade(index))
+        };
+        let pos = self.0.iter().position(matches)?;
+        let hit = self.0.remove(pos);
+        let result = serde_json::from_slice(&hit.data).ok()?;
+        self.0.push(hit);
+        Some(result)
+    }
+
+    fn keep(&mut self, index: &Arc<Index>, kind: Kind, target: &str, value: &(Value, Value)) {
+        // Limit serialized payloads to 1 MiB per connection. Never hold a
+        // revision index alive just because a tab used to refer to it.
+        const LIMIT: usize = 64 * 1024;
+        let mut bytes = vec![0; LIMIT];
+        let mut out = &mut bytes[..];
+        if serde_json::to_writer(&mut out, value).is_err() {
+            return;
+        }
+        let len = LIMIT - out.len();
+        bytes.truncate(len);
+        if self.0.len() == 16 {
+            self.0.remove(0);
+        }
+        self.0.push(Projection {
+            revision: Arc::downgrade(index),
+            kind,
+            target: target.into(),
+            data: bytes.into_boxed_slice(),
+        });
+    }
 }
 
 // Bind headings, ordered scene keys and reverse links to one revision. Only
@@ -125,6 +175,11 @@ impl Store {
             return references::read(&project, kind, target, &project);
         }
         let index = self.revision_index(id, revision, head)?;
+        // The index identity includes project, revision, manifest digest and
+        // connection stamp. A change to a backing row invalidates it too.
+        if let Some(result) = self.1.references.borrow_mut().get(&index, kind, target) {
+            return Ok(result);
+        }
         let source = ReferencePages {
             store: self,
             index: &index,
@@ -161,7 +216,12 @@ impl Store {
                 .scenes
                 .push(source.scene(&mut *self.0.prepare_cached(LOOKUP)?, row)?);
         }
-        references::read(&project, kind, target, &source)
+        let result = references::read(&project, kind, target, &source)?;
+        self.1
+            .references
+            .borrow_mut()
+            .keep(&index, kind, target, &result);
+        Ok(result)
     }
 
     fn revision_index(&self, id: &str, revision: i64, head: i64) -> Result<Arc<Index>> {

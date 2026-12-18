@@ -284,6 +284,54 @@ mod tests {
     }
 
     #[test]
+    fn reference_tabs_reuse_only_small_results_from_an_unchanged_revision() {
+        use crate::storage::scenes::GROUP_DECODES;
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Store::open(dir.path().join("writing.db")).unwrap();
+        let mut reader = writer.script_reader().unwrap().unwrap();
+        let head = json!({"format":"plotema-script/1","sceneCount":2,
+            "project":{"id":"port","title":"Pilot","revision":0,"updatedAt":0,"scenes":[],
+                "characters":[{"id":"a","name":"Pilot","color":"#123456","description":""}]}});
+        let make = |id: &str, notes: &str| {
+            json!({"id":id,"title":"Fog","heading":"","notes":notes,"synopsis":"",
+            "status":"draft","blocks":[],"choices":[],"castIds":["a"]})
+        };
+        let first = make("a", "");
+        let second = make("b", &"x".repeat(75_000));
+        writer
+            .import_paged(format!("{head}\n{first}\n{second}").as_bytes())
+            .unwrap();
+        let read = |db: &mut Store, kind: &str, target: &str| {
+            db.call(
+                "referenceRead",
+                json!({"id":"port","kind":kind,"targetId":target}),
+            )
+        };
+        let cast = read(&mut reader, "character", "a").unwrap();
+        assert_eq!(cast["context"]["labels"].as_array().unwrap().len(), 2);
+        let scene = read(&mut reader, "scene", "a").unwrap();
+        assert_eq!(scene["record"]["title"], "Fog");
+        let before = GROUP_DECODES.get();
+        assert_eq!(cast, read(&mut reader, "character", "a").unwrap());
+        assert_eq!(scene, read(&mut reader, "scene", "a").unwrap());
+        assert_eq!(GROUP_DECODES.get(), before);
+        for _ in 0..2 {
+            let count = GROUP_DECODES.get();
+            let large = read(&mut reader, "scene", "b").unwrap();
+            assert_eq!(large["record"]["notes"].as_str().unwrap().len(), 75_000);
+            assert!(GROUP_DECODES.get() > count);
+        }
+        writer
+            .0
+            .execute(
+                "UPDATE scene_versions SET content=x'00' WHERE project_id='port'",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(read(&mut reader, "character", "a"), Err(Corrupt)));
+    }
+
+    #[test]
     fn listing_defers_decoding_and_reads_share_only_an_unchanged_snapshot() {
         let mut store = Store::open(":memory:").unwrap();
         let head = json!({"format":"plotema-script/1","sceneCount":1,

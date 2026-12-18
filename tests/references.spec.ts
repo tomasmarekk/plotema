@@ -1218,3 +1218,213 @@ test("the localized paragraph menu fits a narrow reference after dismissing the 
   await expect(line).toHaveValue("Das Licht ist erloschen.")
   await expect(main).toHaveValue("Darkness.")
 })
+
+async function branchWriter(page: Page) {
+  const seed = example()
+  const main = seed.scenes[0].choices[0]
+  const second = seed.scenes[1].choices[0]
+  main.translations = { it: { status: "final", text: "Rispondi" } }
+  second.translations = { it: { status: "final", text: "Continua" } }
+  const project = await enter(page, seed)
+  await alongside(page, "#2")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const primary = writer.locator(".sw-choices textarea").first()
+  const other = side(page).locator(".rsheet-choice textarea").first()
+  const get = async (position: number, revision: number) =>
+    (await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+      id: project.id, revision, position, sceneId: project.scenes[position].id,
+    })).scene
+  return { writer, project, primary, other, get }
+}
+
+test("choice wording in both panes survives undo, swap, a lost reply and more typing", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { writer, project, primary, other, get } = await branchWriter(page)
+  await expect(primary).toHaveValue("Answer the call")
+  await expect(writer.locator(".sw-choices")).toContainText("A Familiar Voice")
+  await primary.fill("🌊 Answer at once")
+  await primary.press("Control+z")
+  await expect(primary).toHaveValue("Answer the call")
+  await expect(primary).toBeFocused()
+  await primary.press("Control+Shift+z")
+  await expect(primary).toHaveValue("🌊 Answer at once")
+  await other.fill("Descend the stairs")
+  const review = side(page).locator(".rsheet-choice .rsheet-progress")
+  await expect(review).toHaveText(messages.ui.rtReview.en + " · 1")
+  await other.press("Control+z")
+  await expect(review).toHaveCount(0)
+  await expect(other).toHaveValue(project.scenes[1].choices[0].label)
+  await expect(primary).toHaveValue("🌊 Answer at once")
+  await other.press("Control+Shift+z")
+  await button(side(page), "Swap views").click()
+  await expect(primary).toHaveValue("Descend the stairs")
+  await expect(other).toHaveValue("🌊 Answer at once")
+  await refLine(page, 0).fill("An incoming storm.")
+  const writes: { choiceLabels?: object[]; companion?: { choiceLabels?: object[] } }[] = []
+  let checks = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptScene") {
+      writes.push(payload)
+      if (writes.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort()
+      }
+    }
+    if (action === "checkScriptSceneSave" && ++checks === 2) return route.abort()
+    return route.continue()
+  })
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Unconfirmed")
+  await other.fill("Answer quietly")
+  await button(writer, "Check save").click()
+  await expect(writer.locator(".sw-state")).toHaveText("Unsaved changes")
+  await expect(other).toHaveValue("Answer quietly")
+  expect(writes).toHaveLength(1)
+  expect(writes[0].choiceLabels).toEqual([{ id: project.scenes[1].choices[0].id, label: "Descend the stairs" }])
+  expect(writes[0].companion?.choiceLabels).toEqual([{ id: project.scenes[0].choices[0].id, label: "🌊 Answer at once" }])
+  const first = await get(0, 3)
+  const second = await get(1, 3)
+  expect(first.blocks[0].text).toBe("An incoming storm.")
+  for (const [position, scene, label] of [[0, first, "🌊 Answer at once"], [1, second, "Descend the stairs"]] as const) {
+    const saved = project.scenes[position].choices[0]
+    expect(scene.choices[0]).toEqual({
+      ...saved, label, translations: { it: { ...saved.translations!.it, status: "review" } },
+    })
+  }
+  expect(first.choices[1]).toEqual(project.scenes[0].choices[1])
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  expect((await get(0, 4)).choices[0].label).toBe("Answer quietly")
+  expect(writes).toHaveLength(2)
+  await revision(page, 3)
+  await expect(side(page).locator(".rsheet-choice").first()).toContainText("🌊 Answer at once")
+  await expect(side(page).locator(".rsheet-choice textarea")).toHaveCount(0)
+})
+
+test("paired choice conflicts compare by ID after a peer reorder and apply both decisions together", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { project, writer, primary, other, get } = await branchWriter(page)
+  await primary.fill("My answer")
+  await other.fill("My next line")
+  for (const [position, label] of [[0, "Their answer"], [1, "Their next line"]] as const) {
+    const scene = project.scenes[position]
+    const { id, translations, ...fields } = scene.choices[0]
+    await invoke(page, "saveScriptChoice", {
+      id: project.id, revision: 2 + position, position, sceneId: scene.id,
+      change: { kind: "update", id, fields: { ...fields, label }, index: position === 0 ? 1 : 0 },
+    })
+  }
+  const compare = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  for (const cancel of [true, false]) {
+    await other.press("Control+s")
+    await expect(compare).toContainText(messages.ui.choiceLabel.en + " 2")
+    await expect(compare).toContainText("Their answer")
+    await expect(compare).toContainText("My answer")
+    await button(compare, "Keep mine").click()
+    await button(compare, "Keep editing").click()
+    await expect(compare).toContainText("Their next line")
+    if (cancel) {
+      await button(compare, "Cancel").click()
+      await expect(primary).toHaveValue("My answer")
+      await expect(other).toHaveValue("My next line")
+      expect((await get(0, 4)).choices[1].label).toBe("Their answer")
+    } else {
+      await button(compare, messages.ui.mergePickLatest.en).click()
+      await button(compare, "Keep editing").click()
+    }
+  }
+  await expect(primary).toHaveValue("Check the logbook")
+  await expect(writer.locator(".sw-choices textarea").nth(1)).toHaveValue("My answer")
+  await expect(other).toHaveValue("Their next line")
+  await button(writer, "Save").click()
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  const result = await get(0, 5)
+  expect(result.choices[1].id).toBe(project.scenes[0].choices[0].id)
+  expect(result.choices[1].label).toBe("My answer")
+  expect(result.choices[1].logic).toEqual(project.scenes[0].choices[0].logic)
+  expect((await get(1, 5)).choices[0].label).toBe("Their next line")
+})
+
+test("a full editor choice edit can be undone after growth and redone in the same project", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const original = seed.scenes[0].choices[0]
+  original.translations = { it: { status: "final", text: "Rispondi" } }
+  const project = await enter(page, seed)
+  await alongside(page, "#1")
+  const field = side(page).locator(".rsheet-choice textarea").first()
+  await field.fill("A new reply")
+  await field.press("Control+s")
+  await expect.poll(async () => (await invoke(page, "get", { id: project.id })).scenes[0].choices[0].label).toBe("A new reply")
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const choice = writer.locator(".sw-choices textarea").first()
+  await expect(choice).toHaveValue("A new reply")
+  await choice.press("Control+z")
+  await expect(choice).toHaveValue(original.label)
+  await expect(field).toHaveValue(original.label)
+  await choice.press("Control+Shift+z")
+  await expect(field).toHaveValue("A new reply")
+  await field.fill("The final reply")
+  await expect(choice).toHaveValue("The final reply")
+  await field.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  const { scene } = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: project.id, revision: 4, position: 0, sceneId: seed.scenes[0].id,
+  })
+  expect(scene.choices[0].label).toBe("The final reply")
+  expect(scene.choices[0].translations?.it.status).toBe("review")
+  expect(scene.choices[0].target).toBe(original.target)
+})
+
+test("choice targets follow only the current page and a hidden companion survives a destination jump", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const scene = seed.scenes[0]
+  for (let i = 2; i < 33; i++) scene.choices.push({
+    id: "route" + i, label: "Route " + i, target: seed.scenes[i === 32 ? 4 : 1].id, condition: "", effect: "",
+  })
+  const { id } = await enter(page, seed)
+  await alongside(page, "#2")
+  let release!: () => void
+  const pause = new Promise<void>((done) => { release = done })
+  const offsets: number[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "scriptChoiceContext" || payload.targetOffset === undefined) return route.continue()
+    offsets.push(payload.targetOffset)
+    if (payload.targetOffset === 16) {
+      const response = await route.fetch()
+      await pause
+      await route.fulfill({ response }).catch(() => {})
+    } else await route.continue()
+  })
+  await writeInPages(page)
+  const writer = pagedWriter(page)
+  const rows = writer.locator(".sw-choices")
+  const other = side(page).locator(".rsheet-choice textarea").first()
+  await expect(rows.locator("textarea")).toHaveCount(16)
+  await expect(rows).toContainText("A Familiar Voice")
+  await other.fill("Return to the deck")
+  await rows.getByRole("button", { name: /17–32/ }).click()
+  await expect.poll(() => offsets).toContain(16)
+  await rows.getByRole("button", { name: /33–33/ }).click()
+  await expect(rows.locator("textarea")).toHaveCount(1)
+  await expect(rows).toContainText("The Reef")
+  release()
+  await rows.locator("textarea").fill("Cross the reef")
+  await rows.getByRole("button", { name: /The Reef/ }).click()
+  await expect(heading(page)).toHaveText("The Reef")
+  await writer.locator(".sw-pair button").click()
+  await expect(other).toHaveValue("Return to the deck")
+  await expect(rows).toContainText("The Reef")
+  expect(offsets).toEqual([0, 16, 32])
+  await other.press("Control+s")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  const read = async (position: number) => (await invoke<{ scene: Project["scenes"][number] }>(page,
+    "scriptScene", { id, revision: 3, position, sceneId: seed.scenes[position].id })).scene
+  expect((await read(0)).choices[32].label).toBe("Cross the reef")
+  expect((await read(1)).choices[0].label).toBe("Return to the deck")
+})

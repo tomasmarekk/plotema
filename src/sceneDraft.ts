@@ -16,6 +16,28 @@ export function insertedFormat({ emphasis, cueExtension }: Pick<Block, "emphasis
   }
 }
 
+export type ChoiceLabel = Pick<Choice, "id" | "label">
+
+// Writing changes wording, never branch topology. Only send edits and keep
+// the authoritative targets, rules and translation records on the server.
+export function changedLabels(base: Scene, draft: Scene) {
+  if (base.choices === draft.choices) return
+  const edits: ChoiceLabel[] = []
+  for (const [i, choice] of draft.choices.entries()) {
+    if (choice.label !== base.choices[i].label) edits.push({ id: choice.id, label: choice.label })
+  }
+  return edits.length ? edits : undefined
+}
+
+// In an editor the current base owns the latest approval state. Older
+// undo frames can still carry approvals from before the last wording save.
+export function choiceReviews(choice: Choice, original?: Choice) {
+  const prior = original?.id === choice.id ? original : choice
+  return Object.values(prior.translations ?? {}).filter(
+    (entry) => entry.status === "review" || (entry.status === "final" && prior.label !== choice.label),
+  ).length
+}
+
 export function scenePayload(
   id: string, position: number, revision: number, base: Scene, draft: Scene, sources?: ParagraphSources,
 ) {
@@ -42,6 +64,7 @@ export function scenePayload(
     notes,
     blocks,
     removed: [...original],
+    choiceLabels: changedLabels(base, draft),
   }
 }
 
@@ -110,6 +133,7 @@ export function sceneEdits(id: string, position: number, revision: number, base:
     changes,
     order: sameOrder(base, draft) ? undefined : draft.blocks.map((b) => b.id),
     removed: [...original.keys()],
+    choiceLabels: changedLabels(base, draft),
   }
 }
 
@@ -125,6 +149,8 @@ export function sameDraft(a: Scene, b: Scene) {
   return (
     a === b ||
     (sceneFields.every((key) => a[key] === b[key]) &&
+      (a.choices === b.choices || (a.choices.length === b.choices.length &&
+        a.choices.every((c, i) => c.id === b.choices[i].id && c.label === b.choices[i].label))) &&
       sameOrder(a, b) &&
       a.blocks.every((block, i) => equal(block, b.blocks[i])))
   )
@@ -133,6 +159,7 @@ export function sameDraft(a: Scene, b: Scene) {
 export type Difference =
   | { key: SceneField; before: string; mine: string; latest: string }
   | { key: "line"; index: number; before: Block; mine: Block; latest: Block }
+  | { key: "choiceLabel"; id: string; index: number; before: string; mine: string; latest: string }
 
 // Start from the saved revision. Never copy approval, timing or other
 // production fields out of an older draft, even when a writer keeps a line.
@@ -172,6 +199,28 @@ export function compareDraft(base: Scene, mine: Scene, latest: Scene, keep = new
       return saved
     return { ...saved, kind: draft.kind, speaker: draft.speaker, ...reword(saved, draft.text) }
   })
+  // A colleague can reorder, insert or remove choices. Never transfer text
+  // by ordinal or recreate a missing route from a stale draft.
+  if (mine.choices !== base.choices) {
+    if (mine.choices.length !== base.choices.length ||
+      mine.choices.some((c, i) => c.id !== base.choices[i].id)) return
+    const edits = changedLabels(base, mine)
+    if (edits) {
+      const current = new Map(latest.choices.map((c, i) => [c.id, i]))
+      const original = new Map(base.choices.map((c) => [c.id, c.label]))
+      merged.choices = latest.choices.slice()
+      for (const { id, label } of edits) {
+        const index = current.get(id)
+        if (index === undefined) return
+        const saved = latest.choices[index]
+        if (saved.label === label) continue
+        const before = original.get(id)!
+        if (saved.label !== before &&
+          theirs({ key: "choiceLabel", id, index, before, mine: label, latest: saved.label })) continue
+        merged.choices[index] = { ...saved, label }
+      }
+    }
+  }
   return { merged, conflicts }
 }
 
@@ -250,6 +299,9 @@ export function followDraft(
     }
     if (count !== changed.size) return
     scene.blocks = blocks
+    // A changed branch was held for review by the context check above.
+    // Preserve each frame's own edits when only a paragraph changed.
+    scene.choices = draft.choices
     frames.push({ scene, active: frame.active })
   }
   return {
@@ -324,7 +376,7 @@ function appendDifferences<T extends { id: string }>(
 
 // Preview the same immediate parenthetical and approval rules as the Rust
 // writer. The committed receipt remains authoritative after a save.
-export function draftImpact(base: Scene, blocks: Block[]) {
+export function draftImpact(base: Scene, blocks: Block[], choices = base.choices) {
   const direction = (b?: Block) => (b?.kind === "parenthetical" ? b.text.trim() : "")
   const original = new Map(base.blocks.map((b, i) => [b.id, i]))
   const speakers = new Map<string, string[]>()
@@ -354,6 +406,14 @@ export function draftImpact(base: Scene, blocks: Block[]) {
     if ((prior.meta?.status ?? base.status) === "final") approvals++
     if (prior.meta?.voice === "recorded") pickups++
     translations += Object.values(prior.meta?.translations ?? {}).filter((v) => v.status === "final").length
+  }
+  if (choices !== base.choices) {
+    for (const [i, choice] of choices.entries()) {
+      const prior = base.choices[i]
+      if (choice.label === prior.label) continue
+      edited++
+      translations += Object.values(prior.translations ?? {}).filter((v) => v.status === "final").length
+    }
   }
   return { speakers, added, edited, pickups, approvals, translations }
 }

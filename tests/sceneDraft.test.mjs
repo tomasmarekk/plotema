@@ -8,6 +8,7 @@ import {
   change,
   choiceDeclarations,
   choiceEdits,
+  choiceReviews,
   compareDraft,
   draftImpact,
   followDraft,
@@ -379,4 +380,87 @@ test("continuations preserve style during a loss of access without exporting voi
   const restore = { revision: 1, position: 4 }
   const { emphasis, cueExtension, ...identity } = row
   assert.deepEqual(payload(new Map([[row.id, restore]])), { ...identity, insert: true, restore })
+})
+
+function branching() {
+  const page = scene()
+  page.choices = [
+    { id: "a", label: "Stay", target: "pier", condition: "watch", effect: "", once: true,
+      translations: { it: { status: "final", text: "Resta" } } },
+    { id: "b", label: "Sail", target: "sea", condition: "", effect: "sailed" },
+  ]
+  return page
+}
+
+test("choice wording shares undo and sparse saves while lost access keeps only local labels", async () => {
+  const page = branching()
+  const origin = { position: 11, scene: page, revision: 3, updatedAt: 12, speakers: {} }
+  const field = { kind: "choice", targetId: "a" }
+  const sent = writeAlongside(begin(page), field, "Wait here")
+  const local = writeAlongside(sent, field, "")
+  assert.equal(sameDraft(page, sent.frame.scene), false)
+  assert.equal(travel(local, false).frame.scene, page)
+  assert.equal(local.frame.scene.choices[0].label, "")
+  assert.equal(local.frame.scene.choices[1], page.choices[1])
+  const request = scenePayload("p", 11, 3, page, sent.frame.scene)
+  assert.deepEqual(request.choiceLabels, [{ id: "a", label: "Wait here" }])
+  assert.equal(scenePayload("p", 11, 3, page, page).choiceLabels, undefined)
+  const pending = { scene: sent.frame.scene, attempt: { editor: "writer", number: 7 } }
+  const main = localChanges("p", origin, "one", local.frame.scene, undefined, pending)
+  for (const data of [request, main]) assert.doesNotMatch(JSON.stringify(data), /translations|once|watch|pier|Sail|Resta|Stay/)
+  assert.deepEqual(main.patch.choiceLabels, [{ id: "a", label: "" }])
+  const record = { record: page, version: { revision: 3, updatedAt: 12 }, context: { ordinal: 12, labels: [] } }
+  const loaded = await restoreWriting({ main }, async () => record)
+  assert.deepEqual(loaded.main.history.frame.scene, local.frame.scene)
+  assert.deepEqual(loaded.uncertain.scene, sent.frame.scene)
+  const saved = structuredClone(sent.frame.scene)
+  saved.choices[0].translations.it.status = "review"
+  const accepted = acceptWording(local, sent.frame.scene, saved)
+  assert.equal(accepted.frame.scene.choices[0].label, "")
+  assert.equal(accepted.frame.scene.choices[0].translations.it.status, "review")
+  assert.equal(choiceReviews(page.choices[0], saved.choices[0]), 1)
+  assert.equal(choiceReviews(page.choices[0]), 0)
+  assert.equal(choiceReviews(sent.frame.scene.choices[0], page.choices[0]), 1)
+  const impact = draftImpact(page, page.blocks, sent.frame.scene.choices)
+  assert.equal(impact.edited, 1)
+  assert.equal(impact.translations, 1)
+})
+
+test("compare labels by identity after reordering and retain the new branch context and approvals", () => {
+  const base = branching()
+  const mine = structuredClone(base)
+  mine.choices[0].label = "Wait"
+  const latest = structuredClone(base)
+  latest.choices.reverse()
+  latest.choices[0].label = "Leave"
+  latest.choices[1].target = "elsewhere"
+  latest.choices[1].translations.it = { text: "Aspetta", status: "review" }
+  const first = compareDraft(base, mine, latest)
+  assert.deepEqual(first.conflicts, [])
+  assert.deepEqual(first.merged.choices, [latest.choices[0], { ...latest.choices[1], label: "Wait" }])
+  latest.choices[1].label = "Stop"
+  const result = compareDraft(base, mine, latest)
+  assert.deepEqual(result.conflicts, [
+    { key: "choiceLabel", id: "a", index: 1, before: "Stay", mine: "Wait", latest: "Stop" },
+  ])
+  assert.deepEqual(result.merged.choices, latest.choices)
+  assert.deepEqual(compareDraft(base, mine, latest, new Set([0])).merged.choices, first.merged.choices)
+  latest.choices.pop()
+  assert.equal(compareDraft(base, mine, latest), undefined)
+  assert.deepEqual(compareDraft(base, base, latest).merged.choices, latest.choices)
+})
+
+test("following remote paragraphs preserves choice text in both directions of local history", () => {
+  const base = branching()
+  const history = writeAlongside(begin(base), { kind: "choice", targetId: "a" }, "Wait")
+  const latest = structuredClone(base)
+  latest.blocks[0].text = "on deck"
+  const next = followDraft(base, history, latest)
+  assert.equal(next.frame.scene.choices[0].label, "Wait")
+  assert.equal(travel(next, false).frame.scene.choices[0].label, "Stay")
+  const withRedo = followDraft(base, travel(history, false), latest)
+  assert.equal(travel(withRedo, true).frame.scene.choices[0].label, "Wait")
+  assert.equal(travel(withRedo, true).frame.scene.blocks[0].text, "on deck")
+  latest.choices[0].label = "Stay on deck"
+  assert.equal(followDraft(base, history, latest), undefined)
 })

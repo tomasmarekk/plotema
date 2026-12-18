@@ -281,3 +281,24 @@ test("the scene journal keeps formatting only for newly written lines", async ()
   assert.deepEqual(resumeScene(scene, draft).blocks, [prior, newLine])
   await journal.clear()
 })
+
+test("paged recovery records only changed choice IDs and labels and refuses an unrelated choice", async () => {
+  const scene = { ...base.scenes[0], choices: [
+    { id: "turn", label: "Turn", target: "dock", effect: "fee", condition: "paid", once: true,
+      translations: { it: { status: "final", text: "Gira" } } },
+    { id: "wait", label: "Wait", target: "harbor" },
+  ] }
+  const draft = structuredClone(scene)
+  draft.choices[0].label = ""
+  const calls = []
+  const journal = draftJournal(async (r) => calls.push(r), () => {})
+  journal.captureScene(base.id, base.title, { scene, revision: 8, updatedAt: 1234 }, 0, "", draft)
+  await journal.commit()
+  const local = calls[0].draft.change.script.scene
+  assert.deepEqual(local.choiceLabels, [{ id: "turn", label: "" }])
+  assert.doesNotMatch(JSON.stringify(local), /Gira|Turn|Wait|paid|fee|Translations/)
+  assert.deepEqual(resumeScene(scene, local), draft)
+  assert.deepEqual(resumeScene(scene, { ...local, choiceLabels: undefined }), scene)
+  assert.throws(() => resumeScene(scene, { ...local, choiceLabels: [{ id: "gone", label: "" }] }))
+  assert.throws(() => resumeScene(scene, { ...local, choiceLabels: [...local.choiceLabels, ...local.choiceLabels] }))
+})

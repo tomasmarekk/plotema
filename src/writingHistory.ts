@@ -179,13 +179,22 @@ function apply(project: Project, index: number, draft: Scene): Project | undefin
 
 // Unchanged blocks and scene metadata share identity in the full editor.
 // Avoid repeatedly serializing long notes or an entire manuscript per step.
-function sameEdit(expected: Scene, actual: Scene) {
+function sameEdit(expected: Scene, actual: Scene, from: Scene) {
+  // A rebuilt choice list is eligible only when the projected wording
+  // actually changed it. Replacing a scene wholesale breaks the chain.
+  if (expected.choices === from.choices && actual.choices !== expected.choices) return false
   const keys = new Set([...Object.keys(expected), ...Object.keys(actual)] as (keyof Scene)[])
   for (const key of keys) {
-    if (key !== "blocks" && expected[key] !== actual[key]) return false
+    if (key !== "blocks" && key !== "choices" && expected[key] !== actual[key]) return false
   }
-  return expected.blocks.length === actual.blocks.length && expected.blocks.every((block, i) =>
-    block === actual.blocks[i] || JSON.stringify(block) === JSON.stringify(actual.blocks[i]))
+  // Both lists may be rebuilt by approval tracking. Compare their complete
+  // records so a rule or destination edit cannot masquerade as wording.
+  return (["blocks", "choices"] as const).every((key) => {
+    const rows = expected[key]
+    const saved = actual[key]
+    return rows === saved || (rows.length === saved.length && rows.every((row, i) =>
+      row === saved[i] || JSON.stringify(row) === JSON.stringify(saved[i])))
+  })
 }
 
 export function expandHistory(
@@ -204,8 +213,10 @@ export function expandHistory(
       const previous = source.scenes[index]
       if (scene.omitted || previous.omitted) return
       // Reject compound operations, even when they also changed some text.
-      const expected = redo ? apply(source, index, scene) : apply(candidate, index, previous)
-      if (!expected || !sameEdit(expected.scenes[index], redo ? scene : previous)) return
+      const from = redo ? previous : scene
+      const to = redo ? scene : previous
+      const expected = apply(redo ? source : candidate, index, to)
+      if (!expected || !sameEdit(expected.scenes[index], to, from)) return
       if (!heads.has(scene.id)) {
         const head = project.scenes[index]
         heads.set(scene.id, { scene: head, sources: new Map(), length: JSON.stringify(head).length })

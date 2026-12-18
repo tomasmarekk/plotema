@@ -47,6 +47,18 @@ export function SceneDraftPreview({ view }: { view: SceneDraftView }) {
   })
   for (const [id, { b, index }] of prior)
     rows.push({ id: "b/" + id, label: t("removed"), before: describe(b, index) })
+  if (after.choiceLabels?.length) {
+    const choices = new Map(before?.choices.map((choice, index) => [choice.id, { choice, index }]))
+    for (const { id, label } of after.choiceLabels) {
+      const prior = choices.get(id)
+      rows.push({
+        id: "choice/" + id,
+        label: t("choiceLabel") + " " + (prior ? prior.index + 1 : id),
+        before: prior && (prior.choice.label || t("continue")),
+        after: label || t("continue"),
+      })
+    }
+  }
   return (
     <div className="dr-scene">
       <h2>

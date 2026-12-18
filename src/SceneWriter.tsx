@@ -39,6 +39,7 @@ import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
 import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
+import { SceneChoices } from "./SceneChoices"
 import { SceneUpdates } from "./SceneUpdates"
 import { WriteTogether, type WritingTarget } from "./WriteTogether"
 import {
@@ -315,7 +316,7 @@ function SceneEditor({
       return removed.concat(removedParagraphs(companion.base.scene, companion.history.frame.scene.blocks))
     return removed
   }, [blocks, base, companion, otherEdited])
-  const impact = useMemo(() => draftImpact(base.scene, blocks), [base, blocks])
+  const impact = useMemo(() => draftImpact(base.scene, blocks, scene.choices), [base, blocks, scene.choices])
   const locked =
     closing || !!confirm || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
@@ -531,7 +532,9 @@ function SceneEditor({
     }
     const next = travel(history, redo)
     if (history === next) return
-    caret.current = { id: next.frame.active }
+    if (next.frame.scene.choices === scene.choices ||
+      !document.activeElement?.closest(".sw-choice, .rsheet-choice"))
+      caret.current = { id: next.frame.active }
     write(next)
   }
   function insert(at: number, kind: Kind) {
@@ -805,6 +808,8 @@ function SceneEditor({
     } else if (field.kind === "block") {
       const i = blocks.findIndex((b) => b.id === field.targetId)
       if (i >= 0) handlers.text(i, text)
+    } else {
+      write((h) => writeAlongside(h, field, text))
     }
   }
 
@@ -982,6 +987,7 @@ function SceneEditor({
             const name = cast?.get(b.speaker)?.name || speakers[b.speaker] || b.speaker
             return (name ? name.toUpperCase() + "\n" : "") + b.text
           }),
+          ...source.choices.map((choice, i) => t("choiceLabel") + " " + (i + 1) + "\n" + choice.label),
           source.notes,
         ].join("\n\n"),
       )
@@ -1227,6 +1233,15 @@ function SceneEditor({
                         </Button>
                       )}
                     </div>
+                    {!!scene.choices.length && (
+                      <SceneChoices key={scene.id}
+                        id={id} revision={revision} position={position} scene={scene} base={base.scene}
+                        change={(targetId, text) => editReference({ kind: "choice", targetId }, text)}
+                        open={references && ((target) => references.set((s) => openReference(s, {
+                          kind: "scene", targetId: target.id, title: target.title,
+                        })))}
+                      />
+                    )}
                   </div>
                 </div>
                 {following && canFollow && (notice || sync.offline) ? (
@@ -1282,6 +1297,7 @@ function SceneEditor({
                     draft={scene} cast={cast} edit={editReference} choose={() => choose(true)} mainView={mainView}
                     alongside={{
                       draft: alongside, dirty: otherEdited || saving || !!uncertain,
+                      original: (id) => id === sceneId ? base.scene : id === alongside?.id ? companion?.base.scene : undefined,
                       paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther, restructure,
                     }}
                     canLeave={!dirty && !saving} canEdit={!saving && !uncertain && !notice?.held}
@@ -1602,7 +1618,7 @@ function SceneEditor({
           {remote && (
             <Compare
               base={base.scene}
-              previous={notice?.held ? base : undefined}
+              previous={notice?.held || scene.choices !== base.scene.choices ? base : undefined}
               draft={scene}
               remote={remote}
               cast={cast}
@@ -1734,16 +1750,20 @@ function PairComparison({
 }) {
   const { main, other, mainDraft } = conflict
   const draft = companion.history.frame.scene
-  const showOther = !!mainDraft || (!main.scene.omitted && sameDraft(main.scene, base.scene))
+  // A peer can redirect a choice without editing its label. Retain the
+  // latest branch context in the comparison and in the merged draft.
+  const unchanged = (a: Scene, b: Scene) => !a.omitted && sameDraft(a, b) &&
+    JSON.stringify(a.choices) === JSON.stringify(b.choices)
+  const showOther = !!mainDraft || unchanged(main.scene, base.scene)
   const before = showOther ? companion.base : base
   const mine = showOther ? draft : scene
   return (
     <Compare key={mine.id} base={before.scene} draft={mine}
-      remote={showOther ? other : main} cast={cast}
+      previous={before} remote={showOther ? other : main} cast={cast}
       cancel={cancel} backup={() => backup(mine, before.speakers)}
       apply={(merged) => {
         if (showOther) apply(mainDraft ?? scene, merged)
-        else if (!other.scene.omitted && sameDraft(other.scene, companion.base.scene)) apply(merged, draft)
+        else if (unchanged(other.scene, companion.base.scene)) apply(merged, draft)
         else chooseMain(merged)
       }}
     />
@@ -1802,7 +1822,7 @@ function Compare({
             <p>{t(result ? "pgCombine" : "pgClash")}</p>
             {result?.conflicts.map((diff, i) => (
               <section key={i}>
-                <strong>{diff.key === "line" ? t("line") + " " + (diff.index + 1) : t(diff.key)}</strong>
+                <strong>{t(diff.key)}{"index" in diff ? " " + (diff.index + 1) : ""}</strong>
                 <p className="sw-original">
                   <span>{t("spBefore")}</span>
                   {describe(diff.before, previous?.speakers) || "—"}
@@ -1810,7 +1830,7 @@ function Compare({
                 <div>
                   {[true, false].map((mine) => (
                     <div key={String(mine)} data-selected={choices.get(i) === mine}>
-                      <p>{describe(mine ? diff.mine : diff.latest)}</p>
+                      <p dir="auto">{describe(mine ? diff.mine : diff.latest) || "—"}</p>
                       <Button
                         size="sm"
                         variant={choices.get(i) === mine ? "primary" : "secondary"}

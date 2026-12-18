@@ -26,10 +26,12 @@ import { useReferenceLines, type ParagraphTools } from "./ReferenceLines"
 import { Menu, StatusIcon, WritingArea } from "./ui"
 import { useAlternateLinks } from "./AlternateLinks"
 import { Windowed } from "./Windowed"
+import { choiceReviews } from "./sceneDraft"
 import "./reference-scene.css"
 
 type Props = {
   scene: Scene
+  original?: Scene
   focus: Target
   labels: ReferenceLabel[]
   project?: Project
@@ -142,6 +144,7 @@ function Progress({ meta }: { meta: LineMeta }) {
 
 export function ReferenceScene({
   scene,
+  original,
   focus,
   labels,
   project,
@@ -196,7 +199,7 @@ export function ReferenceScene({
 
   if (!current) return null
   function wording(field: Wording, label: string, value: string, hint: string, emphasis?: Emphasis[], index?: number) {
-    if (readOnly || (editDraft && typeof field !== "string" && field.kind === "choice")) {
+    if (readOnly) {
       if (!value && typeof field !== "string" && field.kind === "block")
         return <small>{t("emptyBlock")}</small>
       return (
@@ -409,6 +412,7 @@ export function ReferenceScene({
                 const destination = names.scenes.get(choice.target) ?? t("issueScene")
                 const target = { kind: "choice" as const, targetId: choice.id }
                 const label = t("choiceLabel") + " " + (i + 1)
+                const review = choiceReviews(choice, original?.choices[i])
                 return (
                   <div
                     className="rsheet-choice"
@@ -431,6 +435,11 @@ export function ReferenceScene({
                         <ArrowUpRight />
                         <span>{destination}</span>
                       </Button>
+                      {review > 0 && (
+                        <div className="rsheet-progress">
+                          <span><Languages size={13} /> {t("rtReview")} · {review}</span>
+                        </div>
+                      )}
                     </div>
                     <LineTools
                       id={choice.id}

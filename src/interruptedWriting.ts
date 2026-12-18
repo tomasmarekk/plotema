@@ -54,7 +54,7 @@ function apply(base: Scene, patch: Patch) {
       throw { code: "conflict" }
     return { id, kind, speaker, text, ...(edit?.insert ? insertedFormat(edit) : {}) }
   })
-  return resumeScene(base, { ...base, ...patch.fields, blocks })
+  return resumeScene(base, { ...base, ...patch.fields, blocks, choiceLabels: patch.choiceLabels })
 }
 
 // Fetch the original revision again with the signed-in user's current grants.

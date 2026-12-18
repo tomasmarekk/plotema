@@ -199,9 +199,10 @@ export function SavedDifferences({
     [previous, current, t],
   )
   // Conflicts already have a three-way comparison and a choice of wording.
-  const separate = new Set(conflicts?.map((c) => (c.key === "line" ? "line/" + c.before.id : c.key)))
+  const separate = new Set(conflicts?.map((c) =>
+    c.key === "line" ? "line/" + c.before.id : c.key === "choiceLabel" ? "choices/" + c.id : c.key))
   const rows = separate.size
-    ? changes.filter((c) => !separate.has(c.key === "line" ? "line/" + c.id : c.key))
+    ? changes.filter((c) => !separate.has(c.id ? c.key + "/" + c.id : c.key))
     : changes
   if (changes.length && !rows.length) return null
   return (

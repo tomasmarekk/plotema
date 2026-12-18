@@ -1,5 +1,5 @@
 import type { Block, Project, Scene } from "./model"
-import { insertedFormat, type ParagraphSource, type ParagraphSources } from "./sceneDraft.ts"
+import { changedLabels, insertedFormat, type ChoiceLabel, type ParagraphSource, type ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 
@@ -23,6 +23,7 @@ export type SceneContent = {
   speakers: Record<string, string>
 }
 export type LocalScene = Pick<Scene, "id" | "title" | "heading" | "synopsis" | "notes"> & {
+  choiceLabels?: ChoiceLabel[]
   blocks: Pick<Block, "id" | "kind" | "speaker" | "text" | "cueExtension" | "emphasis">[]
 }
 export type SceneCheckpoint = {
@@ -49,7 +50,19 @@ export function resumeScene(base: Scene, draft: LocalScene): Scene {
       ? { ...block, kind, speaker, ...reword(block, text) }
       : { id, kind, speaker, text, ...insertedFormat({ emphasis, cueExtension }) }
   })
-  return { ...base, title, heading, synopsis, notes, blocks }
+  let choices = base.choices
+  if (draft.choiceLabels?.length) {
+    const changes = new Map(draft.choiceLabels.map(({ id, label }) => [id, label]))
+    if (changes.size !== draft.choiceLabels.length) throw Error("Duplicate choice")
+    choices = choices.map((choice) => {
+      const label = changes.get(choice.id)
+      if (label === undefined) return choice
+      changes.delete(choice.id)
+      return { ...choice, label }
+    })
+    if (changes.size) throw Error("Unrelated choice")
+  }
+  return { ...base, title, heading, synopsis, notes, blocks, choices }
 }
 
 type Packet = Pick<Project, "id" | "revision" | "updatedAt" | "title"> & {
@@ -149,6 +162,7 @@ export function draftJournal(
           notes: scene.notes,
           synopsis: scene.synopsis,
           blocks,
+          choiceLabels: changedLabels(base.scene, scene),
         }
         return {
           id,

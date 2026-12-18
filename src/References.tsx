@@ -506,6 +506,7 @@ export function References(props: Props) {
             {scene && (
               <ReferenceScene
                 scene={scene}
+                original={historical ? undefined : paged?.alongside.original(scene.id)}
                 focus={active}
                 project={project}
                 labels={data.context.labels}

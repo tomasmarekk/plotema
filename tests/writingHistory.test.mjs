@@ -230,3 +230,27 @@ test("paged sessions evict old scene heads and keep the total step count bounded
   assert.equal(timeline.heads.size, 8)
   assert.equal(timeline.past.at(-1).scene.title, "Long 9")
 })
+
+test("choice wording travels both ways without carrying stale approvals or changing the route", () => {
+  const first = project()
+  const choice = { id: "board", label: "Leave", condition: "paid", effect: "", once: true,
+    target: first.scenes[1].id, translations: { it: { status: "final", text: "Partire" } } }
+  first.scenes[0].choices = [choice]
+  const update = (patch) => trackChanges(first, { ...first, scenes: [
+    { ...first.scenes[0], choices: [{ ...choice, ...patch }] }, first.scenes[1],
+  ] })
+  const second = update({ label: "Leave now" })
+  const id = first.scenes[0].id
+  const stack = sceneHistory(expandHistory(second, [first], [], 9), id)
+  const current = structuredClone(second.scenes[0])
+  const history = reopenHistory(stack, first.id, 9, current)
+  const older = travel(history, false)
+  const expected = { ...choice, translations: { it: { status: "review", text: "Partire" } } }
+  assert.deepEqual(older.frame.scene.choices[0], expected)
+  assert.deepEqual(travel(older, true).frame.scene.choices[0], current.choices[0])
+  const compact = { ...second, revision: 10, scenes: [current, second.scenes[1]] }
+  const returned = compactHistory(compact, rememberScene(undefined, { ...stack, history }))
+  assert.deepEqual(returned.past[0].scenes[0].choices[0], expected)
+  for (const patch of [{ once: false }, { target: id }, { condition: "new" }])
+    assert.equal(expandHistory(update({ label: "Go", ...patch }), [first], [], 9), undefined)
+})

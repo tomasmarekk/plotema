@@ -11,6 +11,7 @@ export type Companion = { base: PositionedScene; history: History; sources?: Par
 export type MainView = (tab: ReferenceTab, swap: boolean, scene?: Scene, origin?: PositionedScene) => void
 export type Alongside = {
   draft?: Scene
+  original: (sceneId: string) => Scene | undefined
   dirty: boolean
   paused: boolean
   restructure: (base: PositionedScene | undefined, scene: Scene, edit: LineEdit) => void
@@ -51,7 +52,13 @@ export function writeAlongside(history: History, field: Wording, text: string) {
     if (scene[field] === text) return history
     return change(history, { scene: { ...scene, [field]: text }, active }, field)
   }
-  if (field.kind !== "block") return history
+  if (field.kind === "choice") {
+    const index = scene.choices.findIndex((c) => c.id === field.targetId)
+    if (index < 0 || scene.choices[index].label === text) return history
+    const choices = scene.choices.slice()
+    choices[index] = { ...choices[index], label: text }
+    return change(history, { scene: { ...scene, choices }, active }, "choice/" + field.targetId)
+  }
   const blocks = scene.blocks.slice()
   const at = blocks.findIndex((b) => b.id === field.targetId)
   if (at < 0 || blocks[at].text === text) return history

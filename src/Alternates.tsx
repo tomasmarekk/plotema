@@ -1,6 +1,6 @@
 import { useEffect, useState, useContext, type RefObject } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { Layers2, FileDown, RefreshCw, X, ArrowRight } from "lucide-react"
+import { Layers2, Plus, FileDown, RefreshCw, X, ArrowRight } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { Language, failure, useT } from "./i18n"
 import { Icon, Popup, SelectionMark } from "./ui"
@@ -16,6 +16,7 @@ import {
   type Alternate,
   type AlternatePick,
 } from "./alternateModel"
+import { ScriptAlternatePicker } from "./ScriptAlternatePicker"
 import { comparisonSheet, includesAlternate } from "./alternateReport"
 import type { LineSource } from "./historyModel"
 import "./alternates.css"
@@ -27,7 +28,7 @@ type Props = {
   apply: (revision: number, picks: AlternatePick[]) => Promise<unknown>
   guard: RefObject<((finish: () => void) => boolean) | null>
   close: () => void
-  refresh: () => void
+  refresh?: () => void
   shared: boolean
   jump: (sceneId: string, lineId: string) => void
 }
@@ -43,18 +44,18 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
   const [inspected, inspect] = useState("")
   const [picked, stage] = useState(new Map<string, Alternate>())
   const [edit, compose] = useState<Editing>()
-  const [review, showReview] = useState(false)
-  const [add, showAdd] = useState(false)
+  const [review, showReview] = useState<Awaited<ReturnType<typeof library.prepare>>>()
+  const [add, showAdd] = useState<false | true | Alternate>(false)
   const [report, showReport] = useState(false)
   const [notes, include] = useState(false)
   const [deleting, confirmDelete] = useState<Alternate>()
   const [leave, confirmLeave] = useState<() => void>()
   const dirty = !!edit && !sameDraft(edit.value, edit.initial)
-  const overlay = add || report || !!deleting || !!leave
+  const overlay = !!add || report || !!deleting || !!leave
   const visible = options?.filter((a) => includesAlternate(a, filter))
   const active = visible?.find((a) => a.altId === inspected) ?? visible?.[0]
   const conflict = (error as Failure)?.code === "alternateConflict"
-  const pairs = review ? orderPicks(all, picked) : []
+  const pairs = review ? orderPicks(review.lines, picked) : []
 
   function guardExit(next: () => void) {
     if (busy) return true
@@ -91,6 +92,14 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
     library.select(target)
     inspect(picked.get(target)?.altId ?? "")
   }
+  function chooseLine(target: string) {
+    resetFilters()
+    open(target)
+    if (typeof add === "object") {
+      const value = { text: add.text, note: add.note, shared: false }
+      compose({ initial: { text: "", note: "", shared: false }, value })
+    }
+  }
   function begin(a?: Alternate, copy = false) {
     if (!line) return
     const value = { text: a?.text ?? line.text, note: a?.note ?? "", shared: !copy && !!a?.shared }
@@ -100,19 +109,21 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
     const next = nextSelection(picked, a)
     stage(next)
     inspect(a.altId)
-    if (!next.size) showReview(false)
+    if (!next.size) showReview(undefined)
   }
   function forget(a: Alternate) {
     if (picked.get(a.lineId)?.altId === a.altId) pick(a)
   }
   async function update() {
-    refresh()
+    refresh?.()
     return reload()
   }
   function save() {
     if (!edit || !line) return
     void perform(async () => {
       const { text, note, shared } = edit.value
+      const target =
+        library.paged && line.scene ? { sceneId: line.scene.id, position: line.sceneIndex } : scope
       const item = await call<Alternate>("alternateSave", {
         id,
         revision,
@@ -120,7 +131,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
         text,
         note,
         shared,
-        ...(edit.item ? versionOf(edit.item) : { scope }),
+        ...(edit.item ? versionOf(edit.item) : { scope: target }),
       })
       forget(item)
       inspect(item.altId)
@@ -157,7 +168,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
       }
       const snapshot = await update()
       if (snapshot && picked.size && snapshot.version !== index?.version) {
-        showReview(false)
+        showReview(undefined)
         stage(new Map())
       }
     })
@@ -170,8 +181,8 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
         title: project.title,
         head: revision,
         version: index.version,
-        rows,
-        scoped: !!scope,
+        rows: await library.reportRows(),
+        scoped: !!scope || library.paged,
         filter,
         notes,
         language,
@@ -186,12 +197,12 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
         revision,
         pairs.map(({ alt }) => versionOf(alt)),
       )
-      refresh()
+      refresh?.()
       close()
     })
   }
   function escape() {
-    if (review) showReview(false)
+    if (review) showReview(undefined)
     else if (edit) run(() => compose(undefined))
     else run(close)
   }
@@ -217,7 +228,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
             <Icon label={t("altRefresh")} run={refreshAll} disabled={busy || (!!edit && !line?.scene)}>
               <RefreshCw />
             </Icon>
-            {!review && (
+            {!review && !!library.anchor && (
               <>
                 <Icon
                   label={t("altReport")}
@@ -236,7 +247,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
                   onPress={() =>
                     run(() => {
                       compose(undefined)
-                      showReview(true)
+                      void perform(async () => showReview(await library.prepare(picked)))
                     })
                   }
                 >
@@ -260,20 +271,31 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
           {index &&
             (review ? (
               <AlternateReview
-                project={project}
+                project={review.source}
                 pairs={pairs}
                 remove={pick}
-                back={() => showReview(false)}
+                back={() => showReview(undefined)}
                 apply={adopt}
                 busy={busy}
               />
+            ) : !library.anchor ? (
+              <section className="alt-start">
+                <Layers2 size={26} />
+                <h2 dir="auto">{project.title}</h2>
+                <p>{t("altEmpty")}</p>
+                <Button isDisabled={busy} onPress={() => showAdd(true)}>
+                  <Plus />
+                  {t("altAdd")}
+                </Button>
+              </section>
             ) : (
               <div className="alt-layout">
                 <LineBrowser
                   {...library}
                   scoped={!!scope}
                   open={(target) => run(() => open(target))}
-                  selected={line?.id}
+                  selected={library.anchor}
+                  picked={picked}
                   add={() =>
                     run(() => {
                       compose(undefined)
@@ -285,13 +307,14 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
                   <>
                     <AlternatePreview
                       key={line.id}
-                      project={project}
+                      project={library.source}
                       line={line}
                       alt={edit ? edit.item : active}
                       draft={edit?.value.text}
                       jump={() =>
                         run(() => {
-                          if (line.scene) jump(line.scene.id, !scope && line.kind === "choices" ? "" : line.id)
+                          if (line.scene)
+                            jump(line.scene.id, !project.paged && line.kind === "choices" ? "" : line.id)
                         })
                       }
                     />
@@ -315,6 +338,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
                         busy={busy}
                         inspect={inspect}
                         write={begin}
+                        reuse={showAdd}
                         remove={confirmDelete}
                         prefer={prefer}
                         pick={pick}
@@ -324,20 +348,21 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
                     )}
                   </>
                 ) : (
-                  <p className="alt-hint">{t("noResults")}</p>
+                  !error && <Spinner className="alt-wait" aria-label={t("loading")} />
                 )}
               </div>
             ))}
-          {add && (
-            <AddLine
-              all={all}
-              open={(target) => {
-                resetFilters()
-                open(target)
+          {add && library.paged && (
+            <ScriptAlternatePicker
+              project={project}
+              open={(row) => {
+                library.add(row)
+                chooseLine(row.id)
               }}
               close={() => showAdd(false)}
             />
           )}
+          {add && !library.paged && <AddLine all={all} open={chooseLine} close={() => showAdd(false)} />}
           {report && (
             <Popup
               title={t("altReport")}
@@ -362,10 +387,7 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
             >
               <p>{t("altDeleteHint")}</p>
               <p dir="auto" className="alt-excerpt">
-                <Emphasized
-                  text={deleting.text}
-                  emphasis={alternateEmphasis(all.get(deleting.lineId), deleting)}
-                />
+                <Emphasized text={deleting.text} emphasis={alternateEmphasis(line, deleting)} />
               </p>
             </Popup>
           )}

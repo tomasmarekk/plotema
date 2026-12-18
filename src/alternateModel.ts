@@ -31,30 +31,32 @@ export type AlternateSummary = {
 }
 export type AlternateIndex = { head: number; version: number; lines: AlternateSummary[] }
 export type AlternatePage = { head: number; version: number; items: Alternate[]; nextAfter?: string | null }
-export type Line = {
+export type LineRow = {
   id: string
   kind: WordingKind
   text: string
   emphasis?: Emphasis[]
   cue: string
-  scene?: Scene
+  scene?: Pick<Scene, "id" | "title" | "heading" | "productionNumber" | "omitted">
+  truncated?: boolean
   position: number
   sceneIndex: number
   summary?: AlternateSummary
 }
+export type Line = LineRow & { scene?: Scene }
 export type AltFilter = "all" | "altPreferred" | "altMine" | "altTeam" | "altMissing"
 
 // A retained wording owns its exact original formatting, including an
 // explicitly unstyled snapshot. Newly written proposals inherit the source
 // styles that would survive applying them to the current script.
-export function alternateEmphasis(line: Line | undefined, alt?: Alternate, draft?: string) {
+export function alternateEmphasis(line: LineRow | undefined, alt?: Alternate, draft?: string) {
   const source = alt?.emphasis !== undefined ? alt : !alt || alt.kind === line?.kind ? line : undefined
   if (!source?.emphasis?.length) return
   const text = draft ?? alt?.text ?? source.text
   return text === source.text ? source.emphasis : reword(source, text).emphasis
 }
 
-export function lineNumber(row: Line) {
+export function lineNumber(row: LineRow) {
   const num = row.scene?.productionNumber
   return row.scene
     ? (num ? "#" + num : String(row.sceneIndex + 1).padStart(2, "0")) +
@@ -124,7 +126,7 @@ export function lineIndex(project: LineSource, summaries: AlternateSummary[], t:
   }
   return lines
 }
-export function lineMatches(line: Line, query: string) {
+export function lineMatches(line: LineRow, query: string) {
   const key = fold(query)
   return (
     !key ||
@@ -132,13 +134,13 @@ export function lineMatches(line: Line, query: string) {
   )
 }
 export function filterLines(
-  index: ReadonlyMap<string, Line>,
+  index: ReadonlyMap<string, LineRow>,
   initial: string,
   filter: AltFilter,
   query: string,
   matches?: ReadonlySet<string>,
 ) {
-  const result: Line[] = []
+  const result: LineRow[] = []
   for (const l of index.values()) {
     const info = l.summary
     if (!info && l.id !== initial) continue
@@ -159,6 +161,7 @@ export function compareAlternates(a: Alternate, b: Alternate) {
 
 export function applyProblem(line: Line | undefined, alt: Alternate): Key | undefined {
   if (!line?.scene || line.id !== alt.lineId) return "revMissing"
+  if (line.scene.omitted) return "spOmitted"
   if (line.kind !== alt.kind) return "revKind"
   if (line.text === alt.text) return "altNoChange"
   if (new TextEncoder().encode(line.text).length > 65536) return "alternateLimit"

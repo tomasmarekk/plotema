@@ -9,7 +9,7 @@ import {
   type Alternate,
   type AltFilter,
   type FetchPage,
-  type Line,
+  type LineRow,
 } from "./alternateModel.ts"
 
 const escape = (s: string) =>
@@ -68,7 +68,7 @@ export async function comparisonSheet(
     title: string
     head: number
     version: number
-    rows: Line[]
+    rows: LineRow[]
     scoped?: boolean
     filter: AltFilter
     notes: boolean
@@ -77,6 +77,7 @@ export async function comparisonSheet(
   },
 ) {
   const { title, head, version, rows, filter, notes, language, t } = options
+  if (rows.some((r) => r.truncated)) throw { code: "alternateConflict" }
   const ids = new Map(rows.map((r) => [r.id, r.text]))
   const grouped = new Map<string, (Alternate & { changed: boolean })[]>()
   const encoder = new TextEncoder()

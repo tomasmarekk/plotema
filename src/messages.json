@@ -27632,6 +27632,17 @@
       "ja": "脚本の文面",
       "ko": "대본에 반영됨"
     },
+    "altReuse": {
+      "en": "Copy to another line",
+      "cs": "Zkopírovat k jiné replice",
+      "de": "In eine andere Zeile kopieren",
+      "es": "Copiar a otra línea",
+      "fr": "Copier vers une autre réplique",
+      "pt-BR": "Copiar para outra linha",
+      "zh-CN": "复制到其他行",
+      "ja": "別の行にコピー",
+      "ko": "다른 줄에 복사"
+    },
     "altAdd": {
       "en": "Add a line",
       "cs": "Přidat repliku",

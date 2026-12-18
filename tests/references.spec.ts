@@ -1720,3 +1720,211 @@ test("paged alternates keep existing proposals in their own scene and jump to a 
   expect(restored.scenes[0].choices[32].label).toBe("Deliver the message.")
   expect(restored.revision).toBe(4)
 })
+
+test("project alternates compare and adopt distant lines in one paged revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const first = seed.scenes[0]
+  const last = seed.scenes[4]
+  const source = "Fog gathers. ".repeat(24) + "Wayfinder lights the stairs."
+  first.blocks[0].text = source
+  const { id } = await enter(page, seed)
+  for (const [lineId, text] of [
+    [last.blocks[0].id, "A new ending."],
+    [first.blocks[0].id, "A new beginning."],
+  ]) await invoke(page, "alternateSave", { id, revision: 1, lineId, text, note: "", shared: false })
+  await writeInPages(page)
+  await button(pagedWriter(page), "Read script").click()
+  const calls: { action: string; payload: Record<string, unknown> }[] = []
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/call")) calls.push(request.postDataJSON())
+  })
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  await button(page, "Line alternates").click()
+  await expect(shelf.locator(".alt-line")).toHaveCount(2)
+  await expect(shelf.locator(".alt-line").first()).toContainText(first.title)
+  await expect(shelf.locator(".alt-options article")).toContainText("A new beginning.")
+  const query = shelf.getByRole("textbox", { name: "Search lines, scenes, speakers or alternates" })
+  await query.fill("wayfinder")
+  await expect(shelf.locator(".alt-line")).toHaveCount(1)
+  await expect(shelf.locator(".alt-line")).toContainText(first.title)
+  await button(shelf, "Writer’s comparison sheet").click()
+  const file = page.waitForEvent("download")
+  await button(page.getByRole("dialog", { name: "Writer’s comparison sheet" }), "Export").click()
+  const report = await readFile(await (await file).path(), "utf8")
+  expect(report).toContain(source)
+  expect(report).not.toContain("A new ending.")
+  await button(shelf, "Choose for review").click()
+  await query.fill("new ending")
+  await shelf.locator(".alt-line").filter({ hasText: last.title }).click()
+  await expect(shelf.locator(".alt-options article")).toContainText("A new ending.")
+  await button(shelf, "Choose for review").click()
+  await button(shelf, "Review changes · 2").click()
+  const rows = shelf.locator(".alt-review article")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("Wayfinder")
+  await expect(rows.last()).toContainText(last.title)
+  await button(shelf, "Apply to script · 2").click()
+  await expect(shelf).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  expect(calls.filter((c) => c.action === "alternateApply").map((c) => c.payload)).toEqual([
+    expect.objectContaining({ id, revision: 2, paged: true, picks: [expect.anything(), expect.anything()] }),
+  ])
+  expect(calls.some((c) => c.action === "get")).toBe(false)
+  for (const [position, scene, text] of [[0, first, "A new beginning."], [4, last, "A new ending."]] as const) {
+    const saved = await invoke<{ scene: typeof first }>(page, "scriptScene", {
+      id, revision: 3, sceneId: scene.id, position,
+    })
+    expect(saved.scene.blocks[0].text).toBe(text)
+  }
+  await button(page.locator(".pg-wording"), "Undo").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 4")
+  for (const [position, scene] of [[0, first], [4, last]] as const) {
+    const saved = await invoke<{ scene: typeof first }>(page, "scriptScene", {
+      id, revision: 4, sceneId: scene.id, position,
+    })
+    expect(saved.scene.blocks[0].text).toBe(scene.blocks[0].text)
+  }
+  await button(page.locator(".pg-wording"), "Redo").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 5")
+  await button(page, "Line alternates").click()
+  await expect(shelf.locator(".alt-options article")).toHaveCount(2)
+  await expect(shelf.locator(".alt-options")).toContainText("Wayfinder")
+  await shelf.locator(".alt-line").filter({ hasText: last.title }).click()
+  await button(shelf, "Open in script").click()
+  await expect(page.locator(".script-browser")).toContainText("A new ending.")
+})
+
+test("project alternates can start from an empty library and find a choice or paragraph", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const seed = example()
+  const first = seed.scenes[0]
+  const last = seed.scenes[4]
+  last.blocks[0].text = "A distant light appears."
+  await enter(page, seed)
+  await writeInPages(page)
+  await button(pagedWriter(page), "Read script").click()
+  await button(page, "Line alternates").click()
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  const picker = page.getByRole("dialog", { name: "Add a line", exact: true })
+  await button(shelf, "Add a line").click()
+  await picker.locator(".alt-line").filter({ hasText: first.title }).click()
+  await picker.locator(".alt-line").filter({ hasText: first.choices[0].label }).click()
+  await button(shelf, "New alternate").click()
+  const draft = shelf.getByRole("textbox", { name: "Alternate wording" })
+  await draft.fill("Stay here.")
+  await button(shelf, "Save alternate").click()
+  await expect(shelf.locator(".alt-options")).toContainText("Stay here.")
+  await button(shelf, "Add a line").click()
+  await button(picker, "Script text").click()
+  await picker.getByRole("textbox").fill("distant light")
+  await picker.locator(".alt-line").filter({ hasText: "A distant light" }).click()
+  await button(shelf, "New alternate").click()
+  await expect(draft).toHaveValue(last.blocks[0].text)
+  await draft.fill("Lanterns in the fog.")
+  await page.keyboard.press("Escape")
+  await button(page, "Keep writing").click()
+  await expect(draft).toHaveValue("Lanterns in the fog.")
+  await button(shelf, "Save alternate").click()
+  await expect(shelf.locator(".alt-options")).toContainText("Lanterns in the fog.")
+  await expect(shelf.locator(".alt-line")).toHaveCount(2)
+  await button(shelf, "Close").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+})
+
+test("project alternates recover deleted proposals privately and refuse undo over a concurrent save", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await invoke(page, "save", { project: example() })
+  const { id } = project
+  const removed = project.scenes[0].blocks.shift()!
+  const target = project.scenes[4]
+  const lineId = target.blocks[0].id
+  const text = "Keep the lantern burning."
+  await invoke(page, "alternateSave", { id, revision: 1, lineId: removed.id, text, note: "From the first draft", shared: true })
+  await invoke(page, "expandScript", { id, revision: 1, project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, "Line alternates").click()
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  const picker = page.getByRole("dialog", { name: "Add a line", exact: true })
+  await expect(shelf.locator(".alt-line")).toContainText("This line is no longer in the draft.")
+  await expect(shelf.locator(".alt-options")).toContainText(text)
+  await expect(shelf.locator(".alt-preview")).toContainText("This line is no longer in the draft.")
+  await button(shelf, "More actions").click()
+  await page.getByRole("menuitem", { name: "Copy to another line" }).click()
+  await picker.locator(".alt-line").filter({ hasText: target.title }).click()
+  await picker.locator(".alt-line").first().click()
+  await expect(shelf.getByRole("textbox", { name: "Alternate wording" })).toHaveValue(text)
+  await expect(shelf.getByRole("textbox", { name: "Writer’s note" })).toHaveValue("From the first draft")
+  await button(shelf, "Save alternate").click()
+  await expect(shelf.locator(".alt-line")).toHaveCount(2)
+  const list = await invoke<{ items: { lineId: string; shared: boolean }[] }>(page, "alternatePage", { id })
+  expect(list.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ lineId: removed.id, shared: true }),
+    expect.objectContaining({ lineId, shared: false }),
+  ]))
+  await button(shelf, "Choose for review").click()
+  await button(shelf, "Review changes · 1").click()
+  await button(shelf, "Apply to script · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  const next = await invoke<{ altId: string; version: number }>(page, "alternateSave", {
+    id, revision: 3, lineId, text: "The next writer's change.", shared: false, note: "",
+  })
+  await invoke(page, "alternateApply", {
+    id, revision: 3, paged: true, picks: [{ altId: next.altId, version: next.version }],
+  })
+  await button(page.locator(".pg-wording"), "Undo").click()
+  await expect(page.getByRole("alert")).toContainText("The script changed")
+  await button(page, "Load latest").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 4")
+  await expect(page.locator(".pg-wording")).toHaveCount(0)
+  const saved = await invoke<{ scene: typeof target }>(page, "scriptScene", {
+    id, revision: 4, position: 4, sceneId: target.id,
+  })
+  expect(saved.scene.blocks[0].text).toBe("The next writer's change.")
+})
+
+test("project alternates recover a lost multi-scene acknowledgement without creating a second revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = await invoke(page, "save", { project: example() })
+  const { id } = project
+  const lines = [project.scenes[0].blocks[0], project.scenes[4].blocks[0]]
+  for (const [i, line] of lines.entries()) {
+    await invoke(page, "alternateSave", {
+      id, revision: 1, lineId: line.id, text: "After the storm " + i, shared: false, note: "",
+    })
+  }
+  await invoke(page, "expandScript", { id, revision: 1 })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, "Line alternates").click()
+  const shelf = page.getByRole("dialog", { name: "Line alternates", exact: true })
+  await button(shelf, "Choose for review").click()
+  await shelf.locator(".alt-line").last().click()
+  await button(shelf, "Choose for review").click()
+  await button(shelf, "Review changes · 2").click()
+  const attempts: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "alternateApply") {
+      attempts.push(payload.requestId)
+      if (attempts.length === 1) {
+        const response = await route.fetch()
+        expect(response.ok()).toBe(true)
+        expect((await response.json()).revision).toBe(3)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await button(shelf, "Apply to script · 2").click()
+  await expect(page.locator(".pg-wording")).toContainText("Revision 3")
+  expect(attempts[0]).toBeTruthy()
+  expect(attempts).toEqual([attempts[0], attempts[0]])
+  await page.reload()
+  await button(page, project.title).click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  const list = await invoke<{ items: { text: string }[] }>(page, "alternatePage", { id })
+  expect(list.items).toHaveLength(4)
+  for (const line of lines) expect(list.items.some((a) => a.text === line.text)).toBe(true)
+})

@@ -681,6 +681,7 @@
 !src/Script.tsx
 !src/ScriptArcs.tsx
 !src/ScriptAssignments.tsx
+!src/ScriptAlternatePicker.tsx
 !src/ScriptAssets.tsx
 !src/ScriptBrowser.tsx
 !src/ScriptCapture.tsx
@@ -817,6 +818,7 @@
 !src/alternate-links.css
 !src/alternateModel.ts
 !src/alternateReport.ts
+!src/alternateTargets.ts
 !src/alternates.css
 !src/api.ts
 !src/approval-impact.css

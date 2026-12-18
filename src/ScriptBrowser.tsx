@@ -16,6 +16,7 @@ import {
   History as Clock,
   Download,
   Languages,
+  TextQuote,
   Layers3,
   ListOrdered,
   MessagesSquare,
@@ -26,12 +27,14 @@ import {
   Pencil,
   ArrowRight,
   UsersRound,
+  Undo2,
+  Redo2,
   SlidersHorizontal,
   X,
 } from "lucide-react"
 import { call, desktop, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
-import { sceneLabel, type Choice, type Project, type Scene, type Status } from "./model"
+import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
@@ -116,6 +119,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const ScriptAssets = lazy(() => import("./ScriptAssets"))
 const MediaCheck = lazy(() => import("./MediaCheck"))
@@ -185,6 +189,20 @@ export default function ScriptBrowser({
   const [textScope, setTextScope] = useState(!!place.text)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
+  const [alternates, showAlternates] = useState(false)
+  const [wording, markWording] = useState<{
+    revision: number; count: number; redo: boolean; requestId: string
+  }>()
+  const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
+  const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  useEffect(() => {
+    if (!alternates) return
+    function closing(e: Event) {
+      if (alternateGuard.current?.(() => showAlternates(false))) e.preventDefault()
+    }
+    window.addEventListener("plotema:before-close", closing)
+    return () => window.removeEventListener("plotema:before-close", closing)
+  }, [alternates])
   const [checking, check] = useState(false)
   const [assets, browseAssets] = useState(false)
   const [compacting, compact] = useState(false)
@@ -555,6 +573,35 @@ export default function ScriptBrowser({
     visit({ ...place, index: startIndex })
   }
 
+  function publishWording(base: number, saved: number, count: number, redo: boolean) {
+    if (!mounted.current) return
+    if (saved !== base + 1) throw { code: "conflict" }
+    revision.current = saved
+    committed.current = undefined
+    markWording({ revision: saved, count, redo, requestId: uid() })
+    rememberUndo(undefined)
+    remember(emptySteps)
+    visit({ ...start, locate: sceneId, fallbackToStart: true })
+    if (sceneId) placed.current = { sceneId, previous: base, insert: false }
+  }
+
+  async function revertWording() {
+    if (!wording || busy || page?.revision !== wording.revision) return
+    wait(true)
+    try {
+      // The immediately preceding revision is the other side of this batch.
+      // A newer save by any writer must invalidate the action, never rewind it.
+      const saved = await commitScriptRevision<{ revision: number }>("restoreScriptRevision", {
+        id, revision: wording.revision, fromRevision: wording.revision - 1, requestId: wording.requestId,
+      })
+      publishWording(wording.revision, saved.revision, wording.count, !wording.redo)
+    } catch (error) {
+      if (mounted.current) fail(error)
+    } finally {
+      if (mounted.current) wait(false)
+    }
+  }
+
   async function edit() {
     if (!current || busy) return
     wait(true)
@@ -645,6 +692,7 @@ export default function ScriptBrowser({
         filtering ||
         taking ||
         history ||
+        alternates ||
         checking ||
         assets ||
         compacting ||
@@ -667,6 +715,7 @@ export default function ScriptBrowser({
           !filtering &&
           !taking &&
           !history &&
+          !alternates &&
           !checking &&
           !assets &&
           !compacting &&
@@ -704,6 +753,11 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Icon label={t("altTitle")} disabled={busy || !page} run={() => showAlternates(true)}>
+                <TextQuote />
+              </Icon>
+            )}
             {!issue && canBranch && (
               <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
                 <Clock />
@@ -857,6 +911,18 @@ export default function ScriptBrowser({
               </Button>
             )}
           </header>
+          {!issue && canBranch && wording && wording.revision === page?.revision && (
+            <div className="pg-wording row">
+              <span role="status" className="ellipsis">
+                {t("altTitle")} · {wording.count} · {t("revision")} {wording.revision}
+              </span>
+              <Button size="sm" variant="tertiary" onPress={() => void revertWording()} isDisabled={busy}>
+                {wording.redo ? <Redo2 /> : <Undo2 />}
+                {t(wording.redo ? "redo" : "undo")}
+              </Button>
+              <Icon label={t("close")} disabled={busy} run={() => markWording(undefined)}><X /></Icon>
+            </div>
+          )}
           {issue ? (
             <div className="pg-message" role="alert">
               <p>{stale ? t("pgChanged") : failure(t, issue)}</p>
@@ -1226,6 +1292,31 @@ export default function ScriptBrowser({
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {alternates && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <Alternates
+                project={{ id, revision: page.revision, title: page.title, paged: true, scenes: [], characters: [] }}
+                lineId=""
+                guard={alternateGuard}
+                shared={!desktop && !user}
+                close={() => showAlternates(false)}
+                jump={(sceneId, lineId) => {
+                  showAlternates(false)
+                  visit({ ...start, locate: sceneId, focus: lineId, choice: lineId })
+                }}
+                apply={async (base, picks) => {
+                  const key = JSON.stringify([id, base, picks])
+                  if (alternateAttempt.current?.key !== key) {
+                    alternateAttempt.current = { key, requestId: uid() }
+                  }
+                  const saved = await commitScriptRevision<{ revision: number }>("alternateApply", {
+                    id, revision: base, picks, paged: true, requestId: alternateAttempt.current.requestId,
+                  })
+                  publishWording(base, saved.revision, picks.length, false)
+                }}
+              />
+            </Suspense>
           )}
           {history && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

@@ -17,6 +17,17 @@
   flex: none;
   gap: 12px;
 }
+.pg-wording {
+  padding: 5px 16px;
+  flex: none;
+  border-bottom: var(--hair);
+  background: var(--pg-select);
+  font-size: 12px;
+}
+.pg-wording > span {
+  flex: 1;
+  min-width: 0;
+}
 .pg-head strong {
   font-size: 14px;
   font-weight: 600;

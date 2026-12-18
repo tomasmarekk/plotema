@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { matchTargets, projectLines, reviewLines, targets } from "../src/alternateTargets.ts"
 import {
   applyProblem,
   alternateEmphasis,
@@ -311,4 +312,63 @@ test("a paged scene keeps its ordinal and excludes proposals outside its scope",
   assert.equal(first.get("call").cue, "Zoë")
   assert.equal(first.get("stay").sceneIndex, 0)
   assert.equal(first.get("stay").summary.kind, "choices")
+})
+
+test("paged routes combine visible line kinds, sort by scene and never report a later page as deleted", async () => {
+  const index = { head: 8, version: 3, lines: Array.from({ length: 259 }, (_, i) => summary("l" + i)) }
+  index.lines.push(summary("l0", { kind: "action" }))
+  const sizes = []
+  const read = async (action, { lineIds, revision, version }) => {
+    assert.equal(action, "alternateTargets")
+    assert.equal(revision, 8)
+    sizes.push(lineIds.length)
+    const items = lineIds.filter((id) => id !== "l2").map((id) => ({
+      id, sceneIndex: id === "l258" ? 0 : 1, position: Number(id.slice(1)), scene: { id: "s" },
+      kind: id === "l0" ? "choices" : "dialogue", speaker: "Pilot", text: "Wait.", truncated: id === "l8",
+    }))
+    return { head: revision, version, items }
+  }
+  const routed = await targets(read, "p", index, () => true)
+  assert.deepEqual(sizes, [256, 3])
+  const summaries = lineIndex({ scenes: [], characters: [] }, index.lines, t)
+  const rows = projectLines(summaries, routed, t)
+  assert.equal(rows.size, 259)
+  assert.equal(rows.get("l0").summary.count, 2)
+  assert.equal([...rows.keys()][0], "l258")
+  assert.deepEqual([...rows.keys()].slice(-2), ["l0", "l2"])
+  assert.deepEqual(ids(filterLines(rows, "", "altMissing", "")), ["l2"])
+  const matches = new Set()
+  await matchTargets(async (_action, payload) => {
+    assert.deepEqual(payload.lineIds, ["l8"])
+    return { head: 8, version: 3, items: ["l8"] }
+  }, "p", index, rows, "needle", () => true, matches)
+  assert.deepEqual(ids(filterLines(rows, "", "all", "needle", matches)), ["l8"])
+  await assert.rejects(targets(async () => ({ head: 8, version: 3, items: [] }), "p", index, () => true, [...rows.values()]),
+    { code: "alternateConflict" })
+  let page = 0
+  await assert.rejects(targets(async () => ({ head: 8, version: 3 + page++, items: [] }), "p", index, () => true),
+    { code: "alternateConflict" })
+})
+
+test("a paged comparison reads each selected scene once and rejects a replaced or missing line", async () => {
+  const p = project()
+  const source = { id: "p", revision: 4, title: "Test", paged: true, scenes: [], characters: [] }
+  const rows = lineIndex(p, [], t)
+  const requested = []
+  const read = async (action, { position, sceneId, revision }) => {
+    assert.equal(action, "scriptScene")
+    assert.equal(p.scenes[position].id, sceneId)
+    requested.push(sceneId)
+    return { revision, scene: p.scenes[position], speakers: { pilot: "Pilot" } }
+  }
+  const picked = new Map([["echo", 1], ["stay", 2], ["call", 3]])
+  const result = await reviewLines(read, source, rows, picked, t)
+  assert.deepEqual(requested, ["tower", "dock"])
+  assert.deepEqual([...result.lines.keys()], ["call", "stay", "echo"])
+  assert.equal(result.lines.get("call").cue, "Pilot")
+  assert.equal(result.lines.get("echo").sceneIndex, 1)
+  assert.equal(result.source.characters.length, 1)
+  await assert.rejects(reviewLines(async () => ({ revision: 5 }), source, rows, picked, t), { code: "conflict" })
+  p.scenes[0].blocks.pop()
+  await assert.rejects(reviewLines(read, source, rows, picked, t), { code: "conflict" })
 })

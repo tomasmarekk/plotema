@@ -26,6 +26,7 @@ import {
   applyProblem,
   alternateEmphasis,
   type Line,
+  type LineRow,
   type Alternate,
   type Draft,
   type AltFilter,
@@ -34,11 +35,13 @@ import {
 export function LineRows({
   rows,
   selected,
+  picked,
   open,
   busy,
 }: {
-  rows: Line[]
+  rows: LineRow[]
   selected?: string
+  picked?: ReadonlyMap<string, Alternate>
   open: (id: string) => void
   busy: boolean
 }) {
@@ -73,6 +76,7 @@ export function LineRows({
               {line.scene && " · "}
               {line.scene?.title ?? t("revMissing")}
             </span>
+            {picked?.has(line.id) && <SquareCheck size={14} aria-label={t("altPicked")} />}
             {line.summary?.preferred && <Star size={12} fill="currentColor" aria-label={t("altPreferred")} />}
           </small>
           <strong>
@@ -102,7 +106,7 @@ export function AddLine({
 }) {
   const t = useT()
   const [query, search] = useState("")
-  const rows = Array.from(all.values()).filter((l) => l.scene && lineMatches(l, query))
+  const rows = Array.from(all.values()).filter((l) => l.scene && !l.scene.omitted && lineMatches(l, query))
   return (
     <Popup title={t("altAdd")} close={close} wide>
       <TextField fullWidth autoFocus aria-label={t("search")} value={query} onChange={search}>
@@ -123,6 +127,7 @@ export function LineBrowser({
   narrow,
   rows,
   selected,
+  picked,
   open,
   add,
   busy,
@@ -132,8 +137,9 @@ export function LineBrowser({
   scoped: boolean
   filter: AltFilter
   narrow: (f: AltFilter) => void
-  rows: Line[]
+  rows: LineRow[]
   selected?: string
+  picked: ReadonlyMap<string, Alternate>
   open: (id: string) => void
   add: () => void
   busy: boolean
@@ -166,6 +172,7 @@ export function LineBrowser({
           key={filter + "-" + query + "-" + selected}
           rows={rows}
           selected={selected}
+          picked={picked}
           open={open}
           busy={busy}
         />
@@ -273,6 +280,7 @@ export function AlternateList({
   busy,
   inspect,
   write,
+  reuse,
   remove,
   prefer,
   pick,
@@ -285,6 +293,7 @@ export function AlternateList({
   busy: boolean
   inspect: (id: string) => void
   write: (a?: Alternate, copy?: boolean) => void
+  reuse: (a: Alternate) => void
   remove: (a: Alternate) => void
   prefer: (a: Alternate) => void
   pick: (a: Alternate) => void
@@ -296,7 +305,7 @@ export function AlternateList({
         <strong>
           {t("altCount")} · {options.length}
         </strong>
-        {line.scene && (
+        {line.scene && !line.scene.omitted && (
           <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => write()}>
             <Plus />
             {t("altNew")}
@@ -344,26 +353,28 @@ export function AlternateList({
                       <Pencil />
                     </Icon>
                   )}
-                  {(a.owned || line.scene) && (
-                    <Menu
-                      style="tool"
-                      items={[
-                        ...(line.scene ? [{ id: "duplicate", label: t("duplicate"), icon: <Copy /> }] : []),
-                        ...(a.owned
-                          ? [{ id: "delete", label: t("altDelete"), icon: <Trash2 />, danger: true }]
-                          : []),
-                      ]}
-                      label={t("more")}
-                      select={(id) => {
-                        if (!busy) {
-                          if (id === "duplicate") write(a, true)
-                          else remove(a)
-                        }
-                      }}
-                    >
-                      <Ellipsis />
-                    </Menu>
-                  )}
+                  <Menu
+                    style="tool"
+                    items={[
+                      ...(line.scene && !line.scene.omitted
+                        ? [{ id: "duplicate", label: t("duplicate"), icon: <Copy /> }]
+                        : []),
+                      { id: "reuse", label: t("altReuse"), icon: <Copy /> },
+                      ...(a.owned
+                        ? [{ id: "delete", label: t("altDelete"), icon: <Trash2 />, danger: true }]
+                        : []),
+                    ]}
+                    label={t("more")}
+                    select={(id) => {
+                      if (!busy) {
+                        if (id === "duplicate") write(a, true)
+                        else if (id === "reuse") reuse(a)
+                        else remove(a)
+                      }
+                    }}
+                  >
+                    <Ellipsis />
+                  </Menu>
                 </header>
                 <Button
                   size="sm"

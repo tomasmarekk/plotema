@@ -7,6 +7,7 @@ mod choices;
 mod edit;
 mod follow;
 mod library;
+mod media;
 mod metadata;
 mod paragraph;
 mod playback;

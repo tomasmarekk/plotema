@@ -518,6 +518,7 @@ impl Store {
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptMediaPage" => self.script_media_page(payload),
+            "scriptAssets" => self.script_assets(payload),
             "scriptRevisionPage" => self.script_revision_page(payload),
             "scriptRevisionScene" => self.script_revision_scene(payload),
             "scriptLineSnapshot" => self.script_line_snapshot(payload),

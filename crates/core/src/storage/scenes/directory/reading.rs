@@ -16,6 +16,7 @@ pub(in crate::storage) struct Cached {
     stamp: Stamp,
     directory: Arc<Directory>,
     project: Option<Arc<Project>>,
+    media: Option<super::media::Index>,
 }
 
 pub(super) fn decode_header(id: &str, revision: i64, manifest: &Manifest) -> Result<Project> {
@@ -55,8 +56,25 @@ impl Store {
             stamp,
             directory: directory.clone(),
             project: None,
+            media: None,
         });
         Ok(directory)
+    }
+
+    // Cache only on the exact directory authenticated for this transaction.
+    pub(super) fn with_media_index<T>(
+        &self,
+        directory: &Arc<Directory>,
+        read: impl FnOnce(&mut Option<super::media::Index>) -> Result<T>,
+    ) -> Result<T> {
+        let mut cache = self.1.directory.borrow_mut();
+        if let Some(entry) = cache
+            .as_mut()
+            .filter(|c| Arc::ptr_eq(&c.directory, directory))
+        {
+            return read(&mut entry.media);
+        }
+        read(&mut None)
     }
 
     pub(super) fn with_directory_header<T>(

@@ -4268,6 +4268,18 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     let third = json!({"id":"harbor","revision":3});
     for who in [2, 3] {
         assert!(matches!(
+            run(who, "scriptAssets", json!({"id":"harbor","revision":3})),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
+            run(
+                who,
+                "scriptAssets",
+                json!({"id":"harbor","revision":3,"assetId":"guess"})
+            ),
+            Err(Error::Forbidden)
+        ));
+        assert!(matches!(
             run(
                 who,
                 "scriptMediaPage",
@@ -4941,4 +4953,142 @@ fn full_editor_can_reopen_an_oversized_version_after_compaction_in_one_revision(
         .unwrap();
     assert_eq!(line["entries"][0]["revision"], 5);
     assert_eq!(line["entries"][0]["locales"], json!(["it"]));
+}
+
+#[test]
+fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_revision() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = regular_story();
+    let picture=store.call("putAsset",json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    let audio = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgQAAABXQVZF"}),
+        )
+        .unwrap();
+    let mut files = Vec::new();
+    for i in 0..44 {
+        let mut item = picture.clone();
+        item["name"] = json!(format!("Weather {i}.png"));
+        item["id"] = json!(format!("pic{i}"));
+        item["description"] = json!("Private context of an unrelated project asset");
+        files.push(item);
+    }
+    let mut take = audio.clone();
+    take["id"] = json!("take");
+    take["name"] = json!("x91.wav");
+    take["description"] = json!("Dockside");
+    files.push(take);
+    project["assets"] = json!(files);
+    project["characters"][0]["profile"] =
+        json!({"role":"Pilot","assetIds":["pic0"],"portrait":"pic0"});
+    project["scenes"][0]["assetIds"] = json!(["pic0"]);
+    project["scenes"][0]["shots"] = json!([{"id":"camera","title":"Close shot","framing":"","movement":"","lens":"","setup":"","minutes":1,
+        "notes":"","castIds":[],"panels":[{"id":"frame","action":"Foghorn","imageId":"pic0","durationMs":1000}]}]);
+    project["scenes"][0]["blocks"][0]["timing"] =
+        json!({"durationMs":880,"offsetMs":12,"audioId":"take"});
+    for i in 0..42 {
+        project["scenes"][1]["blocks"].as_array_mut().unwrap().push(json!({
+            "id":format!("voice{i}"),"kind":"dialogue","speaker":"ren",
+            "text":if i==41 {format!("{}Cafe\u{301}","word ".repeat(500))}else{format!("Read {i}")},
+            "timing":{"durationMs":1800,"audioId":"take"}
+        }));
+    }
+    store
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let query = |v: Value| {
+        let mut request = json!({"id":"harbor","revision":1});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(v.as_object().unwrap().clone());
+        request
+    };
+    let page = store.call("scriptAssets", query(json!({}))).unwrap();
+    assert_eq!(page["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(page["total"], 45);
+    assert_eq!(page["rows"][0]["usage"], 3);
+    assert_eq!(page["rows"][1]["usage"], 0);
+    assert!(!page.to_string().contains("Private context"));
+    assert_eq!(
+        store
+            .call("scriptAssets", query(json!({"offset":40})))
+            .unwrap()["rows"][4]["id"],
+        "take"
+    );
+    for (filter, count) in [
+        ("unused", 43),
+        ("character", 1),
+        ("panel", 1),
+        ("scene", 1),
+        ("cue", 1),
+        ("audio", 1),
+        ("image", 44),
+    ] {
+        assert_eq!(
+            store
+                .call("scriptAssets", query(json!({"filter":filter})))
+                .unwrap()["matches"],
+            count
+        );
+    }
+    for text in ["Ren", "CAFÉ", "Dockside", "Wait here."] {
+        let page = store
+            .call(
+                "scriptAssets",
+                query(json!({"query":text,"filter":"audio"})),
+            )
+            .unwrap();
+        assert_eq!(page["matches"], 1);
+        assert_eq!(page["rows"][0]["id"], "take");
+        assert_eq!(page["rows"][0]["usage"], 43);
+    }
+    let usage = |id: &str, offset| query(json!({"assetId":id,"offset":offset}));
+    let roles = store.call("scriptAssets", usage("pic0", 0)).unwrap();
+    assert_eq!(roles["rows"][0]["primary"], "cmPortrait");
+    assert_eq!(roles["rows"][1]["ref"]["kind"], "scene");
+    assert_eq!(
+        roles["rows"][2]["ref"],
+        json!({"kind":"panel","owner":"pier","id":"frame"})
+    );
+    assert_eq!(roles["rows"][2]["context"], "camera");
+    let cues = store.call("scriptAssets", usage("take", 0)).unwrap();
+    assert_eq!(cues["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(cues["rows"][0]["offset"], 12);
+    assert_eq!(cues["rows"][0]["duration"], 880);
+    let tail = store.call("scriptAssets", usage("take", 40)).unwrap();
+    assert_eq!(tail["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(tail["rows"][2]["ref"]["id"], "voice41");
+    assert!(tail["rows"][2]["detail"].as_str().unwrap().chars().count() <= 321);
+    let result = store
+        .call(
+            "scriptAssets",
+            query(json!({"assetId":"take","query":"café"})),
+        )
+        .unwrap();
+    assert_eq!(result["matches"], 1);
+    assert_eq!(result["rows"][0]["ref"]["owner"], "inn");
+    assert!(matches!(
+        store.call("scriptAssets", usage("foreign", 0)),
+        Err(Error::NotFound)
+    ));
+    assert!(
+        store
+            .call("scriptAssets", query(json!({"filter":"other"})))
+            .is_err()
+    );
+    store.call("saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        store.call("scriptAssets", usage("take", 0)),
+        Err(Error::Conflict)
+    ));
+    let updated = store
+        .call(
+            "scriptAssets",
+            json!({"id":"harbor","revision":2,"query":"Wait here."}),
+        )
+        .unwrap();
+    assert_eq!(updated["matches"], 0);
 }

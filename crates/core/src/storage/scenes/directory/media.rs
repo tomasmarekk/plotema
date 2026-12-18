@@ -1,0 +1,397 @@
+//! Project media only. Build a reverse index from one authenticated paged
+//! revision. Never consult studio originals or send whole scenes to the client.
+use super::{Directory, PAGE};
+use crate::{
+    Error::{Corrupt, Invalid, NotFound},
+    Result, Store,
+    model::{Project, Scene, valid_id},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::HashMap, sync::Arc};
+use unicode_normalization::UnicodeNormalization;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Request {
+    id: String,
+    revision: i64,
+    #[serde(default)]
+    query: String,
+    filter: Option<String>,
+    asset_id: Option<String>,
+    #[serde(default)]
+    offset: usize,
+}
+
+fn fold(value: &str) -> String {
+    value.nfc().collect::<String>().to_lowercase()
+}
+
+fn excerpt(value: &str, limit: usize) -> String {
+    match value.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &value[..end]),
+        None => value.to_owned(),
+    }
+}
+
+#[derive(Default)]
+struct Usage {
+    kind: &'static str,
+    id: String,
+    owner: Option<Arc<str>>,
+    context: Option<Arc<str>>,
+    primary: Option<&'static str>,
+    scene_title: Option<Arc<str>>,
+    label: String,
+    detail: String,
+    offset: Option<i64>,
+    duration: Option<i64>,
+}
+
+impl Usage {
+    fn record(kind: &'static str, id: &str, label: &str, detail: Option<&str>) -> Self {
+        Self {
+            kind,
+            id: id.into(),
+            label: label.into(),
+            detail: detail.unwrap_or_default().into(),
+            ..Self::default()
+        }
+    }
+
+    fn label(&self) -> String {
+        match &self.scene_title {
+            Some(title) => format!("{title} · {}", self.label),
+            None => self.label.clone(),
+        }
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || fold(&format!(
+                "{} {} {} {}",
+                self.label(),
+                self.detail,
+                self.id,
+                self.owner.as_deref().unwrap_or_default()
+            ))
+            .contains(query)
+    }
+
+    fn row(&self) -> Value {
+        json!({
+            "ref":{"kind":self.kind,"id":self.id,"owner":self.owner.as_deref()},
+            "label":self.label(),"detail":excerpt(&self.detail,320),
+            "primary":self.primary,"context":self.context.as_deref(),
+            "offset":self.offset,"duration":self.duration
+        })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Index {
+    // IDs, not content hashes. Two records can point at the same file.
+    uses: HashMap<String, Vec<Arc<Usage>>>,
+}
+
+impl Index {
+    fn add(&mut self, asset: &str, row: Arc<Usage>) {
+        self.uses.entry(asset.to_owned()).or_default().push(row);
+    }
+
+    fn gallery(&mut self, row: Usage, ids: Option<&[String]>, cover: Option<&str>) {
+        // The cover can also be a gallery member. Count it once.
+        if let Some(key) = cover {
+            let primary = match row.kind {
+                "character" => "cmPortrait",
+                "entry" => "arCover",
+                _ => "arMap",
+            };
+            self.add(
+                key,
+                Arc::new(Usage {
+                    primary: Some(primary),
+                    ..Usage::record(row.kind, &row.id, &row.label, Some(&row.detail))
+                }),
+            );
+        }
+        let row = Arc::new(row);
+        for id in ids.unwrap_or_default() {
+            if Some(id.as_str()) != cover {
+                self.add(id, row.clone());
+            }
+        }
+    }
+
+    fn header(&mut self, project: &Project) {
+        for c in &project.characters {
+            if let Some(profile) = &c.profile {
+                self.gallery(
+                    Usage::record("character", &c.id, &c.name, profile.role.as_deref()),
+                    profile.asset_ids.as_deref(),
+                    profile.portrait.as_deref(),
+                );
+            }
+        }
+        let mut places = HashMap::new();
+        for place in project.locations.iter().flatten() {
+            places.insert(&place.id, &place.name);
+            self.gallery(
+                Usage::record("location", &place.id, &place.name, None),
+                place.asset_ids.as_deref(),
+                place.map_id.as_deref(),
+            );
+        }
+        for floor in project.floors.iter().flatten() {
+            if let Some(id) = &floor.asset_id {
+                let name = places.get(&floor.location_id).map_or("", |s| s.as_str());
+                self.add(
+                    id,
+                    Arc::new(Usage {
+                        context: Some(floor.location_id.as_str().into()),
+                        ..Usage::record(
+                            "floor",
+                            &floor.id,
+                            &format!("{name} · {}", floor.name),
+                            None,
+                        )
+                    }),
+                );
+            }
+        }
+        if let Some(world) = &project.world {
+            let templates: HashMap<_, _> = world
+                .templates
+                .iter()
+                .map(|t| (&t.id, t.name.as_str()))
+                .collect();
+            let mut entries = HashMap::new();
+            for entry in &world.entries {
+                entries.insert(&entry.id, entry.name.as_str());
+                self.gallery(
+                    Usage::record(
+                        "entry",
+                        &entry.id,
+                        &entry.name,
+                        templates.get(&entry.template_id).copied(),
+                    ),
+                    Some(&entry.asset_ids),
+                    entry.cover.as_deref(),
+                );
+            }
+            for track in project.world_tracks.iter().flatten() {
+                for state in &track.states {
+                    if let Some(id) = &state.asset_id {
+                        self.add(
+                            id,
+                            Arc::new(Usage {
+                                owner: Some(track.id.as_str().into()),
+                                context: Some(track.entry_id.as_str().into()),
+                                ..Usage::record(
+                                    "state",
+                                    &state.id,
+                                    &format!("{} · {}", track.title, state.label),
+                                    entries.get(&track.entry_id).copied(),
+                                )
+                            }),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn scene(&mut self, scene: Scene, position: usize, cast: &HashMap<&str, &str>) {
+        let number = scene
+            .production_number
+            .as_ref()
+            .map_or_else(|| format!("{:02}", position + 1), |n| format!("#{n}"));
+        if let Some(ids) = scene.asset_ids.as_deref() {
+            let heading = if scene.heading.is_empty() {
+                number.clone()
+            } else {
+                format!("{number} · {}", scene.heading)
+            };
+            self.gallery(
+                Usage::record("scene", &scene.id, &scene.title, Some(&heading)),
+                Some(ids),
+                None,
+            );
+        }
+        let owner: Arc<str> = scene.id.into();
+        let title: Arc<str> = scene.title.into();
+        for (i, b) in scene.blocks.into_iter().enumerate() {
+            let Some(timing) = b.timing else { continue };
+            let Some(id) = timing.audio_id else { continue };
+            let mut label = format!("{:02}", i + 1);
+            if let Some(name) = cast.get(b.speaker.as_str()) {
+                label.push_str(" · ");
+                label.push_str(name);
+            }
+            self.add(
+                &id,
+                Arc::new(Usage {
+                    kind: "cue",
+                    id: b.id,
+                    owner: Some(owner.clone()),
+                    scene_title: Some(title.clone()),
+                    label,
+                    detail: b.text,
+                    offset: Some(timing.offset_ms.unwrap_or_default()),
+                    duration: timing.duration_ms,
+                    ..Usage::default()
+                }),
+            );
+        }
+        for (j, shot) in scene.shots.into_iter().enumerate() {
+            let context: Arc<str> = shot.id.into();
+            for (k, panel) in shot.panels.into_iter().enumerate() {
+                if let Some(id) = panel.image_id {
+                    let mut label = format!("{:02}.{:02} · {number} · {title}", j + 1, k + 1);
+                    if !shot.title.is_empty() {
+                        label.push_str(" · ");
+                        label.push_str(&shot.title);
+                    }
+                    self.add(
+                        &id,
+                        Arc::new(Usage {
+                            kind: "panel",
+                            id: panel.id,
+                            owner: Some(owner.clone()),
+                            context: Some(context.clone()),
+                            label,
+                            detail: panel.action,
+                            ..Usage::default()
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
+    fn page(&self, project: &Project, input: Request) -> Result<Value> {
+        let assets = project.assets.as_deref().unwrap_or_default();
+        let query = fold(input.query.trim());
+        let filter = input.filter.as_deref().unwrap_or("all");
+        let mut rows = Vec::new();
+        let mut matches = 0;
+        if let Some(id) = input.asset_id {
+            valid_id(&id)?;
+            let asset = assets.iter().find(|a| a.id == id).ok_or(NotFound)?;
+            let uses = self.uses.get(&id).map_or(&[][..], Vec::as_slice);
+            for row in uses {
+                if !row.matches(&query) {
+                    continue;
+                }
+                if matches >= input.offset && rows.len() < PAGE {
+                    rows.push(row.row());
+                }
+                matches += 1;
+            }
+            return Ok(
+                json!({"rows":rows,"pageSize":PAGE,"total":uses.len(),"matches":matches,
+                "description":excerpt(&asset.description,2048)}),
+            );
+        }
+        for asset in assets {
+            let uses = self.uses.get(&asset.id).map_or(&[][..], Vec::as_slice);
+            let include = match filter {
+                "all" => true,
+                "image" => asset.mime.starts_with("image/"),
+                "audio" => asset.mime.starts_with("audio/"),
+                "unused" => uses.is_empty(),
+                kind => uses.iter().any(|u| u.kind == kind),
+            };
+            if !include {
+                continue;
+            }
+            let named = query.is_empty()
+                || [
+                    &asset.name,
+                    &asset.description,
+                    &asset.mime,
+                    &asset.id,
+                    &asset.hash,
+                ]
+                .iter()
+                .any(|v| fold(v).contains(&query));
+            let hit = if named {
+                None
+            } else {
+                uses.iter().find(|u| u.matches(&query))
+            };
+            if !named && hit.is_none() {
+                continue;
+            }
+            if matches >= input.offset && rows.len() < PAGE {
+                let sample = hit
+                    .or_else(|| uses.iter().find(|u| u.kind == filter))
+                    .or_else(|| uses.first());
+                rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,"bytes":asset.bytes,"hash":asset.hash,
+                    "usage":uses.len(),"example":sample.map(|u|u.row()),"matchedUse":hit.is_some()}));
+            }
+            matches += 1;
+        }
+        Ok(json!({"rows":rows,"pageSize":PAGE,"total":assets.len(),"matches":matches}))
+    }
+}
+
+impl Store {
+    pub(crate) fn script_assets(&self, payload: Value) -> Result<Value> {
+        let input: Request = crate::parse(payload)?;
+        if input.query.len() > 1024
+            || input.filter.as_deref().is_some_and(|k| {
+                !matches!(
+                    k,
+                    "all"
+                        | "unused"
+                        | "audio"
+                        | "image"
+                        | "character"
+                        | "scene"
+                        | "location"
+                        | "entry"
+                        | "state"
+                        | "floor"
+                        | "cue"
+                        | "panel"
+                )
+            })
+            || input.asset_id.is_some() && input.filter.is_some()
+        {
+            return Err(Invalid("Invalid asset filter"));
+        }
+        let (_, directory, project) = self.read_script_metadata(&input.id, input.revision)?;
+        self.with_media_index(&directory, |cache| {
+            if let Some(index) = cache.as_ref() {
+                return index.page(&project, input);
+            }
+            let Directory::Shared { manifest, .. } = directory.as_ref() else {
+                return Err(Corrupt);
+            };
+            let mut index = Index::default();
+            index.header(&project);
+            if project.assets.as_ref().is_some_and(|a| !a.is_empty()) {
+                let cast = project
+                    .characters
+                    .iter()
+                    .map(|c| (c.id.as_str(), c.name.as_str()))
+                    .collect();
+                let mut position = 0;
+                manifest.visit(&self.0, &input.id, &mut HashMap::new(), |_, bytes| {
+                    let scene: Scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+                    index.scene(scene, position, &cast);
+                    position += 1;
+                    Ok(false)
+                })?;
+                if position != directory.count() {
+                    return Err(Corrupt);
+                }
+            }
+            let page = index.page(&project, input)?;
+            *cache = Some(index);
+            Ok(page)
+        })
+    }
+}

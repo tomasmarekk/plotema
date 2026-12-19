@@ -21,7 +21,7 @@ pub(in crate::storage) struct Cached {
     directory: Arc<Directory>,
     project: Option<Arc<Project>>,
     proof: StoredPrefix,
-    media: Option<super::media::Index>,
+    media: super::media::Cache,
     positions: Option<HashMap<Box<str>, usize>>,
     lines: Option<HashMap<Box<str>, usize>>,
 }
@@ -33,7 +33,7 @@ impl Cached {
                 return Err(Corrupt);
             };
             if !self.proof.recheck(&store.0, &self.id, manifest.keys())? {
-                self.media = None;
+                self.media = super::media::Cache::default();
                 self.lines = None;
                 self.proof = StoredPrefix::default();
             }
@@ -85,20 +85,24 @@ impl Store {
             directory: directory.clone(),
             project: None,
             proof: StoredPrefix::default(),
-            media: None,
+            media: super::media::Cache::default(),
             positions: None,
             lines: None,
         };
-        if let Some(old) = prior
-            && old.id == id
-            && old.revision == revision
-            && old.stamp.same_manifest(&next.stamp)
-            && old.directory.count() == directory.count()
-        {
+        if let Some(old) = prior.filter(|old| old.id == id) {
             next.media = old.media;
-            next.lines = old.lines;
-            next.proof = old.proof;
-            next.proof.stale = true;
+            if old.revision == revision
+                && old.stamp.same_manifest(&next.stamp)
+                && old.directory.count() == directory.count()
+            {
+                next.lines = old.lines;
+                next.proof = old.proof;
+                next.proof.stale = true;
+            } else {
+                // Keep only candidates. A new manifest must authenticate
+                // the stored bytes and rebuild ordering and header labels.
+                next.media.index = None;
+            }
         }
         *cache = Some(next);
         Ok(directory)
@@ -145,19 +149,22 @@ impl Store {
     pub(super) fn with_media_index<T>(
         &self,
         directory: &Arc<Directory>,
-        read: impl FnOnce(&mut Option<super::media::Index>, &mut StoredPrefix) -> Result<T>,
+        read: impl FnOnce(&mut super::media::Cache, &mut StoredPrefix) -> Result<T>,
     ) -> Result<T> {
         let mut cache = self.1.directory.borrow_mut();
         if let Some(entry) = cache
             .as_mut()
             .filter(|c| Arc::ptr_eq(&c.directory, directory))
         {
-            if entry.media.is_some() {
+            if entry.media.index.is_some() {
                 entry.check_indexes(self)?;
             }
             return read(&mut entry.media, &mut entry.proof);
         }
-        read(&mut None, &mut StoredPrefix::default())
+        read(
+            &mut super::media::Cache::default(),
+            &mut StoredPrefix::default(),
+        )
     }
 
     // The server's read-only connection has no prepared editor snapshot.

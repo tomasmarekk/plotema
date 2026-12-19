@@ -1,6 +1,7 @@
 //! Project media only. Build a reverse index from one authenticated paged
 //! revision. Never consult studio originals or send whole scenes to the client.
 mod links;
+mod scenes;
 
 use super::{Directory, PAGE, library::summary, metadata::MetadataChange};
 use crate::{
@@ -8,7 +9,7 @@ use crate::{
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     asset_links::Kind,
-    model::{Project, SceneData, check_name, valid_id},
+    model::{Project, check_name, valid_id},
     parse,
     storage::decode,
 };
@@ -16,10 +17,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 use unicode_normalization::UnicodeNormalization;
-
-// Only the source cue describes a linked recording. Skip translation maps
-// while decoding each authenticated scene, including translated choices.
-type MediaScene = SceneData<serde::de::IgnoredAny>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -47,7 +44,7 @@ fn excerpt(value: &str, limit: usize) -> String {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Usage {
     kind: Kind,
     id: String,
@@ -126,6 +123,12 @@ impl Usage {
 }
 
 #[derive(Default)]
+pub(super) struct Cache {
+    pub(super) index: Option<Index>,
+    groups: HashMap<super::Key, scenes::Group>,
+}
+
+#[derive(Default)]
 pub(super) struct Index {
     // IDs, not content hashes. Two records can point at the same file.
     uses: HashMap<String, Vec<Arc<Usage>>>,
@@ -133,21 +136,38 @@ pub(super) struct Index {
     search_bytes: usize,
 }
 
+const SEARCH_LIMIT: usize = 48 * 1024 * 1024;
+
 impl Index {
-    fn add(&mut self, asset: &str, mut row: Arc<Usage>) {
-        // A repetitive cue can have thousands of different IDs. Normalize its
-        // text once, but cap the extra memory independently of script size.
-        // Shared gallery rows and overflow still participate in every search.
-        const LIMIT: usize = 48 * 1024 * 1024;
-        if self.search_bytes < LIMIT
-            && let Some(item) = Arc::get_mut(&mut row)
-        {
+    fn prepare_search(&mut self, item: &mut Usage) {
+        // Charge retained strings to this revision's budget too. The new
+        // ordering may bring a different set of rows above the limit.
+        let remaining = SEARCH_LIMIT - self.search_bytes;
+        if item.search.is_none() && remaining > 0 {
             let text = item.search_text();
-            if text.len() <= LIMIT - self.search_bytes {
-                self.search_bytes += text.len();
+            if text.len() <= remaining {
                 item.search = Some(text.into_boxed_str());
             }
         }
+        if let Some(text) = &item.search {
+            if text.len() <= remaining {
+                self.search_bytes += text.len();
+            } else {
+                item.search = None;
+            }
+        }
+    }
+
+    fn add(&mut self, asset: &str, mut row: Arc<Usage>) {
+        // Scene links are already prepared. A shared gallery row participates
+        // in search without storing several copies of its normalized text.
+        if let Some(item) = Arc::get_mut(&mut row) {
+            self.prepare_search(item);
+        }
+        self.link(asset, row);
+    }
+
+    fn link(&mut self, asset: &str, row: Arc<Usage>) {
         self.uses.entry(asset.to_owned()).or_default().push(row);
     }
 
@@ -253,74 +273,6 @@ impl Index {
                             }),
                         );
                     }
-                }
-            }
-        }
-    }
-
-    fn scene(&mut self, scene: MediaScene, position: usize, cast: &HashMap<&str, &str>) {
-        let number = scene
-            .production_number
-            .as_ref()
-            .map_or_else(|| format!("{:02}", position + 1), |n| format!("#{n}"));
-        {
-            let heading = if scene.heading.is_empty() {
-                number.clone()
-            } else {
-                format!("{number} · {}", scene.heading)
-            };
-            self.gallery(
-                Usage::record(Kind::Scene, &scene.id, &scene.title, Some(&heading)),
-                scene.asset_ids.as_deref(),
-                None,
-            );
-        }
-        let owner: Arc<str> = scene.id.into();
-        let title: Arc<str> = scene.title.into();
-        for (i, b) in scene.blocks.into_iter().enumerate() {
-            let Some(timing) = b.timing else { continue };
-            let Some(id) = timing.audio_id else { continue };
-            let mut label = format!("{:02}", i + 1);
-            if let Some(name) = cast.get(b.speaker.as_str()) {
-                label.push_str(" · ");
-                label.push_str(name);
-            }
-            self.add(
-                &id,
-                Arc::new(Usage {
-                    kind: Kind::Cue,
-                    id: b.id,
-                    owner: Some(owner.clone()),
-                    scene_title: Some(title.clone()),
-                    label,
-                    detail: b.text,
-                    offset: Some(timing.offset_ms.unwrap_or_default()),
-                    duration: timing.duration_ms,
-                    ..Usage::default()
-                }),
-            );
-        }
-        for (j, shot) in scene.shots.into_iter().enumerate() {
-            let context: Arc<str> = shot.id.into();
-            for (k, panel) in shot.panels.into_iter().enumerate() {
-                if let Some(id) = panel.image_id {
-                    let mut label = format!("{:02}.{:02} · {number} · {title}", j + 1, k + 1);
-                    if !shot.title.is_empty() {
-                        label.push_str(" · ");
-                        label.push_str(&shot.title);
-                    }
-                    self.add(
-                        &id,
-                        Arc::new(Usage {
-                            kind: Kind::Panel,
-                            id: panel.id,
-                            owner: Some(owner.clone()),
-                            context: Some(context.clone()),
-                            label,
-                            detail: panel.action,
-                            ..Usage::default()
-                        }),
-                    );
                 }
             }
         }
@@ -593,7 +545,7 @@ impl Store {
         read: impl FnOnce(&Index) -> Result<T>,
     ) -> Result<T> {
         self.with_media_index(directory, |cache, proof| {
-            if let Some(index) = cache.as_ref() {
+            if let Some(index) = cache.index.as_ref() {
                 return read(index);
             }
             let Directory::Shared { manifest, .. } = directory.as_ref() else {
@@ -602,24 +554,39 @@ impl Store {
             let mut index = Index::default();
             index.header(project);
             if project.assets.as_ref().is_some_and(|a| !a.is_empty()) {
-                let cast = project
-                    .characters
-                    .iter()
-                    .map(|c| (c.id.as_str(), c.name.as_str()))
-                    .collect();
-                let mut position = 0;
-                let checked = manifest.index_scenes(&self.0, &project.id, |bytes| {
-                    let scene: MediaScene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
-                    index.scene(scene, position, &cast);
-                    position += 1;
-                    Ok(())
-                })?;
-                if position != directory.count() {
-                    return Err(Corrupt);
-                }
-                *proof = checked;
+                *proof = cache.refresh(self, manifest, directory.count(), project, &mut index)?;
+            } else {
+                cache.groups.clear();
             }
-            read(cache.insert(index))
+            read(cache.index.insert(index))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_search_strings_count_toward_the_new_budget_and_still_match_on_overflow() {
+        let mut row = Usage::record(Kind::Cue, "cue", "Platform", Some("Signal"));
+        let mut index = Index::default();
+        index.prepare_search(&mut row);
+        let bytes = row.search.as_ref().unwrap().len();
+        let mut next = Index {
+            search_bytes: SEARCH_LIMIT - bytes,
+            ..Index::default()
+        };
+        next.prepare_search(&mut row);
+        assert_eq!(next.search_bytes, SEARCH_LIMIT);
+        assert!(row.search.is_some());
+        let mut full = Index {
+            search_bytes: SEARCH_LIMIT - bytes + 1,
+            ..Index::default()
+        };
+        full.prepare_search(&mut row);
+        assert_eq!(full.search_bytes, SEARCH_LIMIT - bytes + 1);
+        assert!(row.search.is_none());
+        assert!(row.matches("signal"));
     }
 }

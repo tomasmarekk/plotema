@@ -1587,6 +1587,183 @@ fn verified_line_lookup_follows_reordering_but_never_shadows_history_or_an_exter
     assert_eq!(latest.scene.blocks[0].text, "Walk away.");
 }
 
+fn test_recording(writer: &mut Store) -> Value {
+    let mut take = writer
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgAAAABXQVZF"}),
+        )
+        .unwrap();
+    take["id"] = json!("take");
+    take["name"] = json!("Platform");
+    take["description"] = json!("");
+    take
+}
+
+#[test]
+fn media_refresh_decodes_only_edited_scenes_and_relabels_unchanged_links() {
+    use super::scenes::{GROUP_DECODES, GROUP_READS};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut writer = Store::open(dir.path().join("media.db")).unwrap();
+    let mut reader = writer.script_reader().unwrap().unwrap();
+    let mut project = script();
+    let take = test_recording(&mut writer);
+    let mut image = writer.call("putAsset", json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    image["id"] = json!("board");
+    image["name"] = json!("Board");
+    image["description"] = json!("");
+    project["assets"] = json!([take, image]);
+    for i in [0, 96] {
+        project["scenes"][i]["blocks"][0]["timing"] =
+            json!({"audioId":"take","offsetMs":i,"durationMs":350});
+    }
+    project["scenes"][96]["assetIds"] = json!(["board"]);
+    project["scenes"][96]["shots"] = json!([{"id":"shot","title":"Close shot","framing":"","movement":"","lens":"","setup":"","minutes":1,
+        "notes":"","castIds":[],"panels":[{"id":"frame","action":"Whistle","imageId":"board","durationMs":1000}]}]);
+    writer
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+
+    let page = |db: &mut Store, revision, asset: &str, query: &str| {
+        db.call(
+            "scriptAssets",
+            json!({"id":"p","revision":revision,"assetId":asset,"query":query}),
+        )
+        .unwrap()
+    };
+    let refresh = |reader: &mut Store, revision, decoded| {
+        GROUP_READS.set(0);
+        GROUP_DECODES.set(0);
+        let result = page(reader, revision, "take", "");
+        assert_eq!(GROUP_READS.get(), 97);
+        assert_eq!(GROUP_DECODES.get(), decoded, "revision {revision}");
+        GROUP_READS.set(0);
+        assert_eq!(page(reader, revision, "take", ""), result);
+        assert_eq!(GROUP_READS.get(), 0);
+        result
+    };
+    let original = refresh(&mut reader, 1, 97);
+    assert_eq!(original["rows"][0]["ref"]["id"], "b0");
+    let board = page(&mut reader, 1, "board", "97");
+    assert_eq!(board["matches"], 2);
+    writer
+        .call(
+            "saveParagraph",
+            json!({"id":"p","revision":1,"sceneId":"s96","position":96,
+        "lineId":"b96","text":"Snow on the tracks."}),
+        )
+        .unwrap();
+    let edited = refresh(&mut reader, 2, 1);
+    assert_eq!(edited["rows"][1]["detail"], "Snow on the tracks.");
+    assert_eq!(edited["rows"][1]["offset"], 96);
+    assert_eq!(edited["rows"][1]["duration"], 350);
+    assert_eq!(page(&mut reader, 2, "take", "snow")["matches"], 1);
+    writer.call("saveScriptCharacter",json!({"id":"p","revision":2,"characterId":"lee",
+        "fields":{"name":"Robin","color":"#227799","description":"","profile":{"portrait":"board"}}})).unwrap();
+    refresh(&mut reader, 3, 0);
+    assert_eq!(page(&mut reader, 3, "take", "lee")["matches"], 0);
+    assert_eq!(page(&mut reader, 3, "take", "robin")["matches"], 2);
+    assert_eq!(page(&mut reader, 3, "board", "robin")["matches"], 1);
+    writer
+        .call(
+            "placeScriptScene",
+            json!({"id":"p","revision":3,"anchorId":"s0",
+        "before":true,"change":{"move":"s96"}}),
+        )
+        .unwrap();
+    let moved = refresh(&mut reader, 4, 0);
+    assert_eq!(moved["rows"][0]["ref"]["id"], "b96");
+    assert_eq!(page(&mut reader, 4, "board", "97")["matches"], 0);
+    let links = page(&mut reader, 4, "board", "");
+    assert_eq!(links["rows"][1]["detail"], "01");
+    assert_eq!(
+        links["rows"][2]["label"],
+        "01.01 · 01 · Station 96 · Close shot"
+    );
+    writer
+        .call(
+            "restoreScriptRevision",
+            json!({"id":"p","revision":4,"fromRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(refresh(&mut reader, 5, 1), original);
+    assert_eq!(page(&mut reader, 5, "board", "97"), board);
+}
+
+#[test]
+fn media_refresh_checks_reused_blobs_even_when_only_metadata_changed() {
+    use super::scenes::{GROUP_DECODES, GROUP_READS};
+    use miniz_oxide::{deflate::compress_to_vec_zlib, inflate::decompress_to_vec_zlib};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Store::open(dir.path().join("media.db")).unwrap();
+    let mut reader = db.script_reader().unwrap().unwrap();
+    let mut project = script();
+    project["assets"] = json!([test_recording(&mut db)]);
+    project["scenes"][0]["blocks"][0]["timing"] = json!({"audioId":"take"});
+    db.call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let page = |store: &mut Store, revision| {
+        store.call(
+            "scriptAssets",
+            json!({"id":"p","revision":revision,"assetId":"take"}),
+        )
+    };
+    let rename = |db: &mut Store, revision| {
+        db.call(
+            "saveScriptAsset",
+            json!({"id":"p","revision":revision,"assetId":"take",
+            "name":format!("Take {revision}"),"description":"Station platform"}),
+        )
+        .unwrap();
+    };
+    let original = page(&mut reader, 1).unwrap();
+    let (key, stored): (Vec<u8>, Vec<u8>) =
+        db.0.query_row(
+            "SELECT digest,content FROM scene_versions WHERE project_id='p' ORDER BY rowid LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let write = |store: &Store, content: &[u8]| {
+        assert_eq!(
+            store
+                .0
+                .execute(
+                    "UPDATE scene_versions SET content=?2 WHERE project_id='p' AND digest=?1",
+                    rusqlite::params![key, content]
+                )
+                .unwrap(),
+            1
+        );
+    };
+    rename(&mut db, 1);
+    // A valid alternative encoding must go through the full decoder first.
+    let bytes = decompress_to_vec_zlib(&stored).unwrap();
+    let other = compress_to_vec_zlib(&bytes, 0);
+    assert_ne!(other, stored);
+    write(&db, &other);
+    GROUP_DECODES.set(0);
+    GROUP_READS.set(0);
+    let next = page(&mut reader, 2).unwrap();
+    assert_eq!(next["rows"], original["rows"]);
+    assert_eq!(next["description"], "Station platform");
+    assert_eq!(GROUP_READS.get(), 97);
+    assert_eq!(GROUP_DECODES.get(), 1);
+
+    rename(&mut db, 2);
+    // A different well-formed blob cannot inherit a cached link from its key.
+    write(&db, &compress_to_vec_zlib(b"{}", 1));
+    for _ in 0..2 {
+        assert!(matches!(page(&mut reader, 3), Err(Error::Corrupt)));
+    }
+    write(&db, &stored);
+    assert_eq!(page(&mut reader, 3).unwrap(), next);
+    assert!(matches!(page(&mut reader, 2), Err(Error::Conflict)));
+}
+
 // A second team can save on the writer connection while three WAL readers
 // keep different projections of the same script. Exercise those connections
 // independently, including a write that changes no visible revision number.

@@ -112,6 +112,7 @@ export function Menu({
   children,
   label,
   select,
+  onFocus,
   style = "",
   placement,
   popoverClassName,
@@ -120,6 +121,7 @@ export function Menu({
   children: ReactNode
   label: string
   select: (id: string) => void
+  onFocus?: ComponentProps<typeof Button>["onFocus"]
   style?: string
   placement?: ComponentProps<typeof Dropdown.Popover>["placement"]
   popoverClassName?: string
@@ -142,7 +144,7 @@ export function Menu({
   }, [expanded])
   return (
     <Dropdown isOpen={expanded} onOpenChange={show}>
-      <Button aria-label={label} size="sm" variant="ghost" className={style}>
+      <Button aria-label={label} size="sm" variant="ghost" className={style} onFocus={onFocus}>
         {children}
       </Button>
       <Dropdown.Popover placement={placement} className={popoverClassName}>

@@ -202,7 +202,7 @@ test("track a split scene through the dialogue grid and recover just the selecte
   // Wait for the translated row before entering its history with the keyboard.
   await expect(option(page, "Español")).toBeHidden()
   await expect(grid.getByRole("columnheader", { name: "Español" })).toBeVisible()
-  await expect(button(grid, "Edit cell · " + moved.id)).toHaveText("Habla el Meridian.")
+  await expect(button(grid, "Habla el Meridian. · Edit cell · " + moved.id)).toHaveText("Habla el Meridian.")
   const history = button(grid, "Line history · " + moved.id)
   await history.focus()
   await expect(history).toBeFocused()

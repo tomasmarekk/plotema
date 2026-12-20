@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -82,6 +83,12 @@ import "./production.css"
 import "./dialogueViews.css"
 
 const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
+
+// Select the line in the scroll container's capture handler, but keep the
+// grid from moving focus back to the row when a control is focused directly.
+function keepCellFocus(event: FocusEvent) {
+  event.stopPropagation()
+}
 
 function DialogueTools({ children, className = "" }: { children: ReactNode; className?: string }) {
   const t = useT()
@@ -214,7 +221,7 @@ function CellEditor({
       aria-label={label}
       rows={2}
       defaultValue={text}
-      onFocus={(e) => e.stopPropagation()}
+      onFocus={keepCellFocus}
       onBlur={(e) => commit(e.currentTarget.value)}
       onKeyDown={key}
     />
@@ -508,6 +515,7 @@ function DialogueTable({
   function cell(row: DialogueRow, key: LineColumn) {
     const { block, id } = row,
       meta = block.meta
+    const cellName = (value: string, field: string) => [value, field, id].filter(Boolean).join(" · ")
     switch (key) {
       case "id":
         return <code title={id}>{id.length > 10 ? id.slice(0, 3) + "…" + id.slice(-5) : id}</code>
@@ -535,18 +543,23 @@ function DialogueTable({
               {text || "—"}
             </span>
           )
-        const label = l("editHint") + " · " + id
         if (editing === id)
           return (
             <CellEditor
               id={id}
-              label={label}
+              label={l("editHint") + " · " + id}
               text={text}
               finish={(value, step) => finish(row, value, step)}
             />
           )
         return (
-          <Button variant="ghost" className="pg-text" onPress={() => begin(row)} aria-label={label}>
+          <Button
+            variant="ghost"
+            className="pg-text"
+            onPress={() => begin(row)}
+            aria-label={cellName(text, l("editHint"))}
+            onFocus={keepCellFocus}
+          >
             <span dir="auto" className="pg-clip" title={text || l("editHint")}>
               {text || "—"}
             </span>
@@ -563,7 +576,8 @@ function DialogueTable({
           )
         return (
           <Menu
-            label={t("status") + " · " + id}
+            label={cellName(t(status), t("status"))}
+            onFocus={keepCellFocus}
             items={statusItems}
             style="pg-state"
             select={(v) => update([row], (b) => editStatus(b, v as Status, locale))}
@@ -580,7 +594,8 @@ function DialogueTable({
           Glyph = VoiceIcon[voice]
         return (
           <Menu
-            label={l("sourceVoice") + " · " + id}
+            label={cellName(t(voice), l("sourceVoice"))}
+            onFocus={keepCellFocus}
             items={voiceItems}
             style={"pg-state pg-" + voice}
             select={(v) => update([row], (b) => ({ ...b, meta: { ...b.meta, voice: v as Voice } }))}
@@ -599,7 +614,8 @@ function DialogueTable({
           return (
             <Button
               variant="ghost"
-              aria-label={field.name + " · " + id}
+              aria-label={cellName(value, field.name)}
+              onFocus={keepCellFocus}
               onPress={() => setCells({ ids: new Set([id]), initial: field.id })}
             >
               <span className="pg-clip" title={value} dir="auto">
@@ -948,6 +964,7 @@ function DialogueTable({
           {/* Reset React Aria's row-position focus restoration when Tab moves editing to another page. */}
           <Table.Content
             key={start}
+            keyboardNavigationBehavior="arrow"
             aria-label={t("dialogue")}
             sortDescriptor={sort}
             style={{ minWidth }}
@@ -1044,15 +1061,13 @@ function DialogueTable({
                       <AlternateButton id={row.id} place="grid" localized={!!locale} />
                     </Table.Cell>
                   )}
-                  {/* The grid can move focus back to the row when a button is
-                      focused directly. Keep the action focused for Enter or Space. */}
                   <Table.Cell className="pg-history">
                     <Button
                       isIconOnly
                       size="sm"
                       variant="ghost"
                       aria-label={t("revLine") + " · " + row.id}
-                      onFocus={(e) => e.stopPropagation()}
+                      onFocus={keepCellFocus}
                       onPress={() => lineHistory(row.id, locale)}
                     >
                       <History />
@@ -1064,7 +1079,7 @@ function DialogueTable({
                       size="sm"
                       variant="ghost"
                       aria-label={l("open") + " · " + row.id}
-                      onFocus={(e) => e.stopPropagation()}
+                      onFocus={keepCellFocus}
                       onPress={() => open(row.scene.id, row.id)}
                     >
                       <ArrowUpRight />

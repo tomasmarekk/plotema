@@ -947,6 +947,64 @@ test("inspect and restore a paragraph from before expansion without fetching the
   expect(requests).not.toContain("openProject")
 })
 
+async function holdFileRead(page: Page) {
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer
+    File.prototype.arrayBuffer = async function () {
+      File.prototype.arrayBuffer = read
+      const data = await read.call(this)
+      await new Promise<void>((resolve) => {
+        window.addEventListener("finishRead", () => resolve(), { once: true })
+        document.body.dataset.readPending = "yes"
+      })
+      delete document.body.dataset.readPending
+      return data
+    }
+  })
+}
+
+test("autosave leaves an external file comparison running in the full editor", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { origin } = new URL(page.url())
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action: "putAsset", payload: { mime: "image/png", base64: png } },
+  })
+  expect(response.status()).toBe(200)
+  const project = script()
+  project.assets = [{ ...await response.json(), id: "pier", name: "Pier.png", description: "" }]
+  const saved = await save(page, project)
+  await button(page, "Refresh projects").click()
+  await button(page, saved.title).click()
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action === "saveScenes") await held
+    await route.continue()
+  })
+  try {
+    const pending = page.waitForRequest((req) => req.url().endsWith("/api/call") && req.postDataJSON().action === "saveScenes")
+    await page.locator("#b-" + saved.scenes[0].blocks[2].id).fill("Are you still there?")
+    await pending
+    await page.locator(".workbench-bar").getByRole("tab", { name: "Assets", exact: true }).click()
+    await button(page, "Check external files").click()
+    const dialog = page.getByRole("dialog", { name: "Check external files", exact: true })
+    await holdFileRead(page)
+    const input = dialog.locator('input[type="file"]').first()
+    await input.setInputFiles({ name: "Pier.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+    await expect(page.locator("body")).toHaveAttribute("data-read-pending", "yes")
+    release()
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+    await page.evaluate(() => window.dispatchEvent(new Event("finishRead")))
+    await expect(dialog.locator(".mc-total")).toContainText("Matched assets · 1 / 1")
+    await expect(button(dialog, "Choose files")).toBeEnabled()
+    await expect(input).toHaveValue("")
+  } finally {
+    release()
+  }
+})
+
 test("verify external files in both editors without uploading or changing the project", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const { origin } = new URL(page.url())
@@ -984,19 +1042,7 @@ test("verify external files in both editors without uploading or changing the pr
     // Hold a local read past cancellation. Selecting the same file immediately
     // must work, and the previous read must never publish over the new scan.
     const input = dialog.locator('input[type="file"]').first()
-    await page.evaluate(() => {
-      const read = File.prototype.arrayBuffer
-      File.prototype.arrayBuffer = async function () {
-        File.prototype.arrayBuffer = read
-        const data = await read.call(this)
-        await new Promise<void>((resolve) => {
-          window.addEventListener("finishRead", () => resolve(), { once: true })
-          document.body.dataset.readPending = "yes"
-        })
-        delete document.body.dataset.readPending
-        return data
-      }
-    })
+    await holdFileRead(page)
     const selection = { name: localName, mimeType: "image/png", buffer: Buffer.from(png, "base64") }
     await input.setInputFiles(selection)
     await expect(page.locator("body")).toHaveAttribute("data-read-pending", "yes")

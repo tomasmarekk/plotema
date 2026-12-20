@@ -29,7 +29,15 @@ const checks = {
   mcUnknown: "mcUnknown",
 } as const satisfies Record<CheckState, Key>
 
-export default function MediaCheck({ id, revision, local, index, close }: Props) {
+export default function MediaCheck(props: Props) {
+  // A local catalog is captured when the dialog opens. Saving the working
+  // document must not cancel an in-flight comparison. Remote pages belong
+  // to a specific revision and must never reuse another revision's results.
+  const source = props.local ? undefined : props.revision
+  return <Comparison key={JSON.stringify([props.id, source])} {...props} remoteRevision={source} />
+}
+
+function Comparison({ id, revision, local, index, close, remoteRevision }: Props & { remoteRevision?: number }) {
   const t = useT()
   const [items, show] = useState<CatalogItem[] | undefined>(() => local?.map((asset) => {
     const cue = index?.uses.get(asset.id)?.find((row) => row.ref.kind === "cue")
@@ -49,10 +57,12 @@ export default function MediaCheck({ id, revision, local, index, close }: Props)
     let live = true
     folder.current?.setAttribute("webkitdirectory", "")
     async function catalog() {
-      if (local) return
+      if (remoteRevision === undefined) return
       const all: CatalogItem[] = []
       while (live) {
-        const { rows, total } = await call<Page>("scriptMediaPage", { id, revision, offset: all.length, withCues: true })
+        const { rows, total } = await call<Page>("scriptMediaPage", {
+          id, revision: remoteRevision, offset: all.length, withCues: true,
+        })
         if (!live) return
         all.push(...rows)
         if (all.length === total) {
@@ -70,7 +80,7 @@ export default function MediaCheck({ id, revision, local, index, close }: Props)
       live = false
       job.current?.abort()
     }
-  }, [id, revision, local])
+  }, [id, remoteRevision])
 
   function reset() {
     job.current?.abort()

@@ -145,18 +145,26 @@ function measure(scene: Scene, expanded?: Expanded) {
   return { width: editor ? scriptWidth : nodeWidth, height, ports }
 }
 
-export function layoutScenes(scenes: Scene[], expanded?: Expanded, entry?: string): SceneNode[] {
+export function layoutScenes(
+  scenes: Scene[],
+  expanded?: Expanded,
+  entry?: string,
+  external?: ReadonlyMap<string, number>,
+): SceneNode[] {
   const depths = columns(scenes, entry)
   const column = expanded && depths[scenes.findIndex((s) => s.id === expanded.id)]
   const heights = new Map<number, number>()
   const nodes = scenes.map((scene, index) => {
     const depth = depths[index]
     const tile = measure(scene, expanded)
+    const hidden = external?.get(scene.id)
+    // An external link replaces the empty-state row on an otherwise empty tile.
+    if (hidden && tile.ports.length) tile.height += 28
     const y = heights.get(depth) ?? 0
     heights.set(depth, y + tile.height + 60)
     const x =
       depth * (nodeWidth + 72) + (column !== undefined && depth > column ? scriptWidth - nodeWidth : 0)
-    return { scene, index, ...tile, x, y }
+    return { scene, index, ...tile, x, y, ...(hidden ? { hidden } : {}) }
   })
   for (const node of nodes) node.y -= ((heights.get(depths[node.index]) ?? 0) - 60) / 2
   return nodes

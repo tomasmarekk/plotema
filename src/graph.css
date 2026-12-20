@@ -952,3 +952,25 @@
   height: auto;
   min-height: 28px;
 }
+.script-map-groups {
+  height: 30px;
+  min-width: 30px;
+  gap: 6px;
+  font-size: 12px;
+}
+.script-map-groups svg {
+  width: 15px;
+  height: 15px;
+}
+.script-map-scope > [role="status"] {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .script-map-groups span {
+    display: none;
+  }
+  .script-map-groups {
+    padding: 0 7px;
+  }
+}

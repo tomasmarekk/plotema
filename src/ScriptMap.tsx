@@ -1,18 +1,28 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
-import { Button, Input, Modal, Spinner } from "@heroui/react"
-import { ArrowLeft, ChevronLeft, ChevronRight, List, PencilLine, Plus, Search, X } from "lucide-react"
+import { Button, Modal, Spinner } from "@heroui/react"
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Layers3,
+  List,
+  PencilLine,
+  Plus,
+  Search,
+  X,
+} from "lucide-react"
 import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { SceneGraph } from "./Graph"
 import { failure, useT } from "./i18n"
 import { graphSlice } from "./layout"
 import { number, sceneLabel, type Choice, type Scene, type Variable } from "./model"
-import { SceneLookup, type SceneRow } from "./SceneLookup"
+import { SceneLookup } from "./SceneLookup"
+import { PageJump, ScriptMapScope, type Level, type MapRow as Row } from "./ScriptMapScope"
 import ScriptChoice from "./ScriptChoice"
 import { choiceLabels } from "./stateModel"
 import { Icon, Popup } from "./ui"
 
-type Row = SceneRow & { status: Scene["status"]; choices: number; start: boolean }
 type Page = {
   revision: number
   sceneId: string
@@ -24,7 +34,17 @@ type Page = {
   variables: Pick<Variable, "id" | "name" | "kind" | "options">[]
   prior: Record<string, { position: number; label: string }>
 }
-type Place = { sceneId: string; offset: number }
+type Place = { sceneId: string; offset: number; level?: Level }
+
+function samePlace(a: Place, b: Place) {
+  return (
+    a.sceneId === b.sceneId &&
+    a.offset === b.offset &&
+    a.level?.scope === b.level?.scope &&
+    a.level?.offset === b.level?.offset &&
+    a.level?.anchor === b.level?.anchor
+  )
+}
 type Edit = { source: Row; choiceId?: string; destination?: Row }
 type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> & {
   id: string
@@ -82,41 +102,13 @@ function Connections({
   edit: (id: string, choice: Choice) => void
 }) {
   const t = useT()
-  const count = Math.ceil(data.total / data.pageSize)
-  const [value, set] = useState(String(1 + data.offset / data.pageSize))
-  const n = Number(value)
-  const valid = /^\d+$/.test(value) && n >= 1 && n <= count
   const label = (id: string) => {
     const row = rows.get(id)!
     return sceneLabel({ productionNumber: row.number ?? undefined }, row.position) + " " + row.title
   }
   return (
     <Popup title={t("mapConnections")} close={close} wide>
-      {count > 1 && (
-        <form
-          className="graph-pages script-map-jump"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (valid) jump((n - 1) * data.pageSize)
-          }}
-        >
-          <label>
-            {t("spPage")}
-            <Input
-              aria-label={t("spPage")}
-              inputMode="numeric"
-              value={value}
-              onChange={(e) => set(e.target.value)}
-              onFocus={(e) => e.target.select()}
-              aria-invalid={!valid}
-            />
-            / {count}
-          </label>
-          <Button size="sm" type="submit" variant="secondary" isDisabled={!valid}>
-            {t("spOpenPage")}
-          </Button>
-        </form>
-      )}
+      <PageJump data={data} jump={jump} />
       <div className="graph-list">
         {data.edges.map(({ source, choice }) => {
           const other = source === data.sceneId ? choice.target : source
@@ -160,7 +152,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
   useEffect(() => {
     onDenied.current = denied
   }, [denied])
-  const { sceneId, offset } = place
+  const { sceneId, offset, level } = place
   const fallback = t("continue")
   const map = useMemo(() => data && drawing(data, fallback), [data, fallback])
   const active = map?.rows.get(sceneId)
@@ -184,6 +176,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
           setSource(content)
           return
         }
+        if (level) return
         const result = await call<Page | { pending: true }>("scriptMap", {
           id,
           revision,
@@ -205,7 +198,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
       live = false
       window.clearTimeout(timer)
     }
-  }, [id, revision, sceneId, offset, attempt, edit])
+  }, [id, revision, sceneId, offset, attempt, edit, level])
 
   useEffect(() => {
     if (!data || !focusOnArrival.current) return
@@ -220,18 +213,19 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
   }, [data])
 
   // Deleting a route can collapse several visits onto the same page.
-  const backIndex = trail.findLastIndex((item) => item.sceneId !== sceneId || item.offset !== offset)
+  const backIndex = trail.findLastIndex((item) => !samePlace(item, place))
   const previous = trail[backIndex]
-  function navigate(next: Place, back = false) {
-    if (sceneId === next.sceneId && next.offset === offset) return
+  function navigate(next: Place, back = false, via?: string) {
+    if (samePlace(place, next)) return
     focusOnArrival.current = true
-    setTrail((old) => (back ? old.slice(0, backIndex) : [...old.slice(-99), place]))
+    const from = via && level ? { ...place, level: { ...level, selected: via } } : place
+    setTrail((old) => (back ? old.slice(0, backIndex) : [...old.slice(-99), from]))
     fail(undefined)
     receive(undefined)
     setPlace(next)
   }
   function select(key: string) {
-    if (key !== sceneId) navigate({ sceneId: key, offset: 0 })
+    if (level || key !== sceneId) navigate({ sceneId: key, offset: 0 })
   }
   function change(sourceId: string, choice?: Choice, destination?: string) {
     const row = map?.rows.get(sourceId)
@@ -265,6 +259,24 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
             </Icon>
             <strong className="ellipsis">{t("map")}</strong>
             <span className="spacer" />
+            <Button
+              size="sm"
+              className="script-map-groups"
+              variant={level ? "secondary" : "ghost"}
+              aria-label={t("mapGroups")}
+              aria-pressed={!!level}
+              isDisabled={!!edit}
+              onPress={() =>
+                navigate({
+                  sceneId,
+                  offset,
+                  level: level ? undefined : { scope: "", offset: 0, anchor: sceneId },
+                })
+              }
+            >
+              <Layers3 />
+              <span>{t("mapGroups")}</span>
+            </Button>
             <Icon label={t("gmFind")} disabled={!!edit} run={() => find(true)}>
               <Search />
             </Icon>
@@ -299,6 +311,25 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                 </Button>
               )}
             </div>
+          ) : level ? (
+            <ScriptMapScope
+              key={JSON.stringify([revision, level.scope, level.offset, level.anchor])}
+              id={id}
+              revision={revision}
+              level={level}
+              navigate={(next, via) => navigate({ sceneId, offset, level: next }, false, via)}
+              up={(parent) => {
+                const prior = trail.findLast((item) => item.level?.scope === parent)
+                navigate(prior ?? { sceneId, offset, level: { scope: parent, offset: 0 } })
+              }}
+              select={(selected) => setPlace({ sceneId, offset, level: { ...level, selected } })}
+              direct={(key, via) => navigate({ sceneId: key, offset: 0 }, false, via)}
+              edit={(source, choiceId) => setEdit({ source, choiceId })}
+              fail={(error) => {
+                if ((error as Failure)?.code === "forbidden") onDenied.current()
+                else fail(error)
+              }}
+            />
           ) : !data || !map || !active ? (
             <div className="graph-empty">
               <Spinner aria-label={t("loading")} />
@@ -426,8 +457,9 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                 if (receipt.reconciledFrom) {
                   setPlace({ sceneId, offset: 0 })
                   setTrail([])
-                } else if (removed.size && data) {
-                  if (removed.has(sceneId) && offset > 0 && data.total === offset + 1)
+                } else if (removed.size) {
+                  if (level && removed.has(sceneId)) setPlace({ ...place, offset: 0 })
+                  if (data && removed.has(sceneId) && offset > 0 && data.total === offset + 1)
                     setPlace({ sceneId, offset: offset - data.pageSize })
                   setTrail((old) =>
                     old.map((item) =>

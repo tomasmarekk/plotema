@@ -70,7 +70,7 @@ import {
   type Size,
   type View,
 } from "./layout"
-import { detailView, readPlacements, writePlacements, type GroupNode } from "./groupMap"
+import { detailView, groupLayoutKey, readPlacements, writePlacements, type GroupNode } from "./groupMap"
 import { RouteBar, sceneResults, useMapDetails, type MapFocus } from "./MapDetails"
 import { fold as searchText } from "./navigation"
 import "./graph.css"
@@ -505,7 +505,7 @@ function ScopedGraph(props: Props) {
         : undefined,
     [map],
   )
-  const mapKey = "plotema.graph.level/" + JSON.stringify([project.id, scope])
+  const mapKey = groupLayoutKey(project.id, scope)
   const previous = useRef({ scope, selected })
   useLayoutEffect(() => {
     const prior = previous.current
@@ -897,7 +897,15 @@ function ScopedGraph(props: Props) {
   )
 }
 
+// Paged projections carry route counts and a single prompt, never synthetic
+// arrays of choices for all routes between two groups.
+export type GroupPreview = Omit<GroupNode, "links"> & {
+  links: Map<string, { count: number; label: string }>
+}
+type TileGroup = GroupNode | GroupPreview
+
 type MapSource =
+  | { project?: never; change?: never; add?: never; page?: never; folded: ReadonlyMap<string, GroupPreview> }
   | (Pick<Props, "project" | "change" | "add"> & { page?: never })
   | {
       project?: never
@@ -923,6 +931,7 @@ export function SceneGraph({
   edit,
   compact,
   layoutKey: key,
+  external,
   folded,
   detail,
   slice,
@@ -933,7 +942,8 @@ export function SceneGraph({
   MapSource & {
     layoutKey: string
     rules: (choice: Choice) => ReturnType<typeof choiceLabels>
-    folded?: Map<string, GroupNode>
+    folded?: ReadonlyMap<string, TileGroup>
+    external?: ReadonlyMap<string, number>
     detail?: {
       shape?: string
       focus?: MapFocus
@@ -1006,8 +1016,8 @@ export function SceneGraph({
     const editor = expanded ? { id: expanded, height: scriptHeight } : undefined
     return centerId
       ? directLayout(slice.scenes, centerId, editor, page?.rows, size.width)
-      : layoutScenes(slice.scenes, editor, slice.entry)
-  }, [slice.scenes, slice.entry, expanded, scriptHeight, centerId, page?.rows, size.width])
+      : layoutScenes(slice.scenes, editor, slice.entry, external)
+  }, [slice.scenes, slice.entry, expanded, scriptHeight, centerId, page?.rows, size.width, external])
   const nodes = useMemo(
     () =>
       auto.map((n) => {
@@ -1394,7 +1404,7 @@ export function SceneGraph({
           <Network />
         </Icon>
         {detail?.tools}
-        {!compact && !page && !connecting && !!selected && (
+        {!compact && project && !connecting && !!selected && (
           <Tooltip delay={400}>
             <Button
               className="graph-direct"
@@ -1617,7 +1627,7 @@ export function SceneGraph({
                   ) : folded ? (
                     <GroupTile
                       node={folded.get(s.id)!}
-                      toggle={detail!.toggle}
+                      toggle={detail?.toggle}
                       start={s.id === slice.start}
                       trace={detail?.trace}
                       hidden={hidden}
@@ -1781,7 +1791,11 @@ export function SceneGraph({
                       size="sm"
                       className="graph-more"
                       aria-label={t("gmMore") + " · " + s.title + " · " + hidden}
-                      onPress={() => (page && !connecting ? page.more(s.id) : choose(s.id))}
+                      onPress={() => {
+                        if (external) inspect(s.id)
+                        else if (page && !connecting) page.more(s.id)
+                        else choose(s.id)
+                      }}
                     >
                       <Focus />
                       <span className="ellipsis">{t("gmMore")}</span>
@@ -1817,7 +1831,7 @@ function SummaryTile({
   activate,
 }: {
   tile: SceneNode
-  node?: GroupNode
+  node?: TileGroup
   index: number
   visible: Box
   zoom: number
@@ -1883,9 +1897,9 @@ function GroupTile({
   hover,
   highlight,
 }: {
-  node: GroupNode
+  node: TileGroup
   hidden?: number
-  toggle: (id: string) => void
+  toggle?: (id: string) => void
   start: boolean
   trace?: string
   tile: SceneNode
@@ -1913,7 +1927,7 @@ function GroupTile({
               {t("start")}
             </span>
           )}
-          {node.parent && (
+          {node.parent && toggle && (
             <Button
               variant="tertiary"
               size="sm"
@@ -1948,7 +1962,7 @@ function GroupTile({
             <small>{subtitle}</small>
           </span>
         </Button>
-        {group && !!group.children.length && (
+        {group && toggle && !!group.children.length && (
           <Icon
             className="graph-expand"
             label={t("gmExpand") + " · " + scene.title}
@@ -1969,8 +1983,9 @@ function GroupTile({
       </div>
       {choiceRows(tile, visible, (c) => {
         const routes = node.links.get(c.id)!
-        const count = routes.length
-        const prompt = count === 1 && !group ? routes[0].choice.label : ""
+        const count = Array.isArray(routes) ? routes.length : routes.count
+        const prompt =
+          count === 1 && !group ? (Array.isArray(routes) ? routes[0].choice.label : routes.label) : ""
         return (
           <Button
             key={c.id}

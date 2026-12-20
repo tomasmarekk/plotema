@@ -5052,3 +5052,148 @@ for (const mode of ["reader", "scene", "paragraph"] as const) {
     }
   })
 }
+
+test.describe("paged group map", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  const levels = Array.from({ length: 64 }, (_, n) => ({
+    ...deck,
+    id: "mooring" + n,
+    title: "Mooring " + (n + 1),
+  }))
+  const long = "Stay on the pier. ".repeat(20)
+  quay.choices = Array.from({ length: 20 }, (_, n) => ({
+    ...quay.choices[0],
+    id: "route" + n,
+    label: n === 19 ? long : "Route " + (n + 1),
+  }))
+  levels.at(-1)!.choices = [{ ...quay.choices[0], id: "crossing", target: quay.id, label: "Go back" }]
+  header.sceneCount = levels.length + 2
+  header.project.outline = [
+    {
+      type: "group",
+      id: "arrival",
+      kind: "act",
+      title: "Arrival",
+      summary: "",
+      children: [{ type: "scene", id: quay.id }],
+    },
+    {
+      type: "group",
+      id: "ship",
+      kind: "act",
+      title: "Boarding",
+      summary: "",
+      children: [{ type: "scene", id: deck.id }],
+    },
+    { type: "group", id: "empty", kind: "chapter", title: "Interlude", summary: "", children: [] },
+    ...levels.map((s) => ({ type: "scene", id: s.id })),
+  ]
+  test.use({ pagedScript: [header, quay, deck, ...levels].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("jump between outline pages, follow a crossing and find the current scene on the group map", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await page.setViewportSize({ width: 320, height: 760 })
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) requests.push(req.postDataJSON().action)
+    })
+    await button(map, "Group view").press("Enter")
+    const scope = map.locator(".script-map-scope")
+    await expect(scope).toContainText("1–32 / 67")
+    for (const selector of ["header", ".script-map-scope", ".graph-tools"]) {
+      expect(
+        await map.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1)
+    }
+    await button(map, "Map scope · 1–32 / 67").click()
+    const list = page.getByRole("dialog", { name: "Map scope", exact: true })
+    await list.locator(".graph-option").filter({ hasText: "Interlude" }).click()
+    await expect(scope).toContainText("Interlude")
+    await expect(map.locator(".graph-empty")).toBeVisible()
+    await button(map, "Back").click()
+    await button(map, "Map scope · 1–32 / 67").click()
+    const jump = list.getByRole("textbox", { name: "Page" })
+    await jump.fill("3")
+    await jump.press("Enter")
+    await expect(scope).toContainText("65–67 / 67")
+    await map.locator(".graph-external").click()
+    const route = page.locator(".graph-link-option")
+    await expect(route).toContainText("Mooring 64")
+    await expect(route).toContainText("A borrowed signal")
+    await route.locator(".graph-option").click()
+    await expect(scope).toContainText("66 Mooring 64")
+    await button(map, "Group view").click()
+    await expect(scope).toContainText("65–67 / 67")
+    await expect(map.locator(".graph-node.current")).toHaveAttribute("data-scene", "mooring63")
+    const card = map.locator(".graph-node.current")
+    await expect(card.locator(".graph-end")).toHaveCount(0)
+    await expect(card.locator(".graph-more small")).toHaveText("1")
+    await card.locator(".graph-more").click()
+    await expect(route).toHaveCount(1)
+    await expect(route).toContainText("Go back")
+    await page.keyboard.press("Escape")
+    await expect(route).toHaveCount(0)
+    await button(map, "Previous page").click()
+    await expect(scope).toContainText("33–64 / 67")
+    await button(map, "Back").press("Enter")
+    await expect(scope).toContainText("65–67 / 67")
+    expect(requests).toContain("scriptMapScope")
+    expect(requests).not.toContain("scriptScene")
+    expect(requests).not.toContain("get")
+    await button(map, "Close").click()
+    expect((await read(page, 1)).scene.choices).toEqual(quay.choices)
+  })
+
+  test("a stale overview cannot inspect choices saved under a newer revision", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Group view").click()
+    const connection = map.locator(".graph-choice").first()
+    await expect(connection).toBeVisible()
+    await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Still there?" })
+    await connection.click()
+    await expect(map.getByRole("alert")).toContainText("The script changed")
+    await expect(page.locator(".graph-link-option")).toHaveCount(0)
+    await button(map, "Load latest").click()
+    await expect(page.locator(".read-chapter")).toContainText("Still there?")
+    expect((await read(page, 2)).scene.choices).toEqual(quay.choices)
+  })
+
+  test("page a group connection and edit the full original choice instead of its preview", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Group view").click()
+    const pair = button(map, "Connections · Arrival → Boarding · 20")
+    await pair.click()
+    const list = page.getByRole("dialog", { name: "Connections", exact: true })
+    await expect(list.locator(".graph-link-option")).toHaveCount(16)
+    const field = list.getByRole("textbox", { name: "Page" })
+    await field.fill("2")
+    await field.press("Enter")
+    await expect(list.locator(".graph-link-option")).toHaveCount(4)
+    await list.getByRole("button", { name: /^Edit choice · Stay/ }).click()
+    const edit = page.locator(".pc-dialog")
+    await expect(edit.getByLabel("Choice text")).toHaveValue(long)
+    await edit.getByLabel("Choice text").fill(long + "Go now.")
+    await button(edit, "Save").click()
+    await expect(edit).toHaveCount(0)
+    await expect(pair).toBeVisible()
+    await button(map, "Close").click()
+    const result = await read(page, 2)
+    expect(result.scene.choices[19]).toEqual({ ...quay.choices[19], label: long + "Go now." })
+    expect(result.scene.choices.slice(0, 19)).toEqual(quay.choices.slice(0, 19))
+  })
+})

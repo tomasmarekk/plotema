@@ -12,6 +12,10 @@ import {
 } from "./layout.ts"
 import { groupIndex, identify, outlineTree, type GroupEntry } from "./outline.ts"
 
+export function groupLayoutKey(project: string, scope: string) {
+  return "plotema.graph.level/" + JSON.stringify([project, scope])
+}
+
 export type GroupNode = {
   item: OutlineItem
   parent?: GroupEntry

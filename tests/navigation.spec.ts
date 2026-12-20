@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
+import messages from "../src/messages.json" with { type: "json" }
 import type { Project } from "../src/model"
 import type { BookmarksData } from "../src/navigation"
 import { button, test, users } from "./accountServer"
@@ -351,3 +352,38 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     await done(page)
   })
 }
+
+test("compact project search stays centered and leaves the entire header usable", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  await invoke(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "ja" })))
+  await page.reload()
+  await button(page, project.title).click()
+  const header = page.locator(".main-head")
+  const search = button(header, messages.ui.projectSearch.ja)
+  await expect(search).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await page.setViewportSize({ width: 921, height: 720 })
+  await expect(search.locator("span").first()).toBeVisible()
+  for (const width of [920, 740, 410, 320]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect(search.locator("span").first()).toBeHidden()
+    const { offset, size } = await search.evaluate((node) => {
+      const area = node.getBoundingClientRect()
+      const icon = node.querySelector("svg")!.getBoundingClientRect()
+      return {
+        offset: Math.abs(area.left + area.width / 2 - icon.left - icon.width / 2),
+        size: area.width,
+      }
+    })
+    expect.soft(size, "Compact button at " + width).toBe(30)
+    expect.soft(offset, "Search icon at " + width).toBeLessThanOrEqual(0.5)
+    const overflow = await header.evaluate((node) => node.scrollWidth - node.clientWidth)
+    expect.soft(overflow, "Header at " + width).toBe(0)
+  }
+  await search.click()
+  await expect(page.getByRole("dialog", { name: messages.ui.projectSearch.ja })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await done(page)
+})

@@ -87,7 +87,8 @@
     gap: 3px;
   }
   .workspace .main-head .global-search {
-    width: 28px;
+    justify-content: center;
+    padding-inline: 0;
   }
   .workspace .menus .menu-btn {
     padding: 0 4px;
@@ -112,6 +113,9 @@
   }
 }
 @media (max-width: 410px) {
+  .workspace .main-head {
+    gap: 1px;
+  }
   .workspace .brand {
     display: none;
   }

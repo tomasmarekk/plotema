@@ -1,4 +1,4 @@
-import { Button, Input, Pagination, Table, TextArea } from "@heroui/react"
+import { Button, Input, Pagination, Spinner, Table, TextArea } from "@heroui/react"
 import {
   ArrowLeft,
   ArrowDownWideNarrow,
@@ -19,18 +19,23 @@ import {
   Undo2,
   X,
 } from "lucide-react"
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { useGridLabels, useT } from "./i18n"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { call } from "./api"
+import { failure, useGridLabels, useT } from "./i18n"
 import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { Portrait } from "./CastPortrait"
 import { WorldSearch } from "./WorldLinks"
 import { Windowed } from "./Windowed"
-import type { Asset, Project } from "./model"
+import type { Asset } from "./model"
 import type { Credits } from "./castModel"
 import {
   type Column,
   type Order,
   type ApplySheet,
+  type CastData,
+  type CastCell,
+  type CastTotals,
+  type Counts,
   fields,
   cell,
   customColumns,
@@ -52,15 +57,16 @@ import { CastViews } from "./CastViews"
 import { sameView } from "./dialogueView"
 import "./castSheet.css"
 
-type Props = {
-  project: Project
+type Props<T extends CastData> = {
+  project: T
   session: React.RefObject<CastView | undefined>
   selected: string
   assets: Map<string, Asset>
-  credits: Map<string, Credits>
-  flush: () => Promise<Project>
-  change: (next: Project, key?: string) => void
-  apply: ApplySheet
+  credits?: Map<string, Credits>
+  flush: () => Promise<T>
+  change: (next: T, key?: string) => void
+  editing?: (cell?: CastCell) => void
+  apply: ApplySheet<T>
   undo: () => void
   close: () => void
   open: (id: string) => void
@@ -72,7 +78,7 @@ function Columns({
   apply,
   close,
 }: {
-  project: Project
+  project: CastData
   settings: CastSettings
   apply: (v: Column[]) => void
   close: () => void
@@ -189,7 +195,39 @@ function width(k: Column) {
   return 200
 }
 
-export function CastSheet({
+// Profile changes leave production totals intact. Keep the current scope
+// across table saves, but never filter another storyline with stale counts.
+function useCounts(
+  { id, revision }: CastData,
+  credits: Map<string, Credits> | undefined,
+  story: string,
+  needed: boolean,
+  words: boolean,
+) {
+  const local = useMemo(() => credits && castCounts(credits, story, words), [credits, story, words])
+  const [remote, set] = useState<{ story: string; counts?: Counts; error?: unknown }>()
+  const current = remote?.story === story ? remote : undefined
+  useEffect(() => {
+    if (credits || !needed || current) return
+    const task = new AbortController()
+    void call<Record<string, CastTotals>>("scriptCastCounts", { id, revision, story }, task.signal).then(
+      (rows) => {
+        if (!task.signal.aborted) set({ story, counts: new Map(Object.entries(rows)) })
+      },
+      (error) => {
+        if (!task.signal.aborted) set({ story, error })
+      },
+    )
+    return () => task.abort()
+  }, [credits, id, revision, story, needed, current])
+  return {
+    counts: local ?? current?.counts,
+    error: needed && current?.error,
+    retry: () => set(undefined),
+  }
+}
+
+export function CastSheet<T extends CastData>({
   session,
   project,
   selected,
@@ -197,11 +235,12 @@ export function CastSheet({
   credits,
   flush,
   change,
+  editing,
   apply,
   undo,
   close,
   open,
-}: Props) {
+}: Props<T>) {
   const t = useT(),
     l = useGridLabels()
   const [state, setState] = useState<CastView>(() => session.current ?? { settings: freshCast() })
@@ -213,8 +252,15 @@ export function CastSheet({
   const modified = !!baseline && !sameView(settings, baseline)
   const [panel, present] = useState<"layout" | "filters" | "sort" | "views" | "save">()
   const metrics = measures(settings)
-  const withWords = metrics.includes("count:words")
-  const counts = useMemo(() => castCounts(credits, story, withWords), [credits, story, withWords])
+  const measuring = valid && (!!story || !!metrics.length)
+  const { counts, error, retry } = useCounts(
+    project,
+    credits,
+    story,
+    measuring || (valid && panel === "filters"),
+    metrics.includes("count:words"),
+  )
+  const waiting = measuring && !counts
   const options = properties(columns, t)
   const rules = groups.reduce((n, g) => n + g.rules.length, 0)
   useLayoutEffect(() => {
@@ -222,15 +268,15 @@ export function CastSheet({
   }, [session, state])
   const [marked, choose] = useState(new Set<string>())
   const [batch, request] = useState<Batch>()
-  const [receipt, report] = useState<{ saved: Project; count: number }>()
+  const [receipt, report] = useState<{ saved: T; count: number }>()
   const [cursor, go] = useState({ id: selected, col: columns[0] })
   const modifiedHint = useId()
   const filterHint = useId()
   const view = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const rows = useMemo(
-    () => (valid ? matching(project.characters, counts, settings) : []),
-    [project.characters, counts, settings, valid],
+    () => (valid && !waiting ? matching(project.characters, counts ?? new Map(), settings) : []),
+    [project.characters, counts, settings, valid, waiting],
   )
   const [page, turn] = useState(() =>
     Math.max(0, Math.floor(rows.findIndex((c) => c.id === selected) / size)),
@@ -283,6 +329,13 @@ export function CastSheet({
     if (view.current) view.current.scrollTop = 0
   }, [start, settings])
   const [writing, type] = useState<{ id: string; col: Column; original: string; text: string }>()
+  useLayoutEffect(() => {
+    editing?.(
+      writing && writing.text !== writing.original
+        ? { id: writing.id, column: writing.col, value: writing.text }
+        : undefined,
+    )
+  }, [writing, editing])
   useLayoutEffect(() => {
     if (!writing) return
     const frame = requestAnimationFrame(() => {
@@ -384,7 +437,9 @@ export function CastSheet({
           {modified && (
             <>
               <i aria-hidden title={t("dvModified")} />
-              <span hidden id={modifiedHint}>{t("dvModified")}</span>
+              <span hidden id={modifiedHint}>
+                {t("dvModified")}
+              </span>
             </>
           )}
           <ChevronDown />
@@ -454,7 +509,9 @@ export function CastSheet({
           onPress={() => present("filters")}
         >
           <SlidersHorizontal />
-          <span hidden id={filterHint}>{t("dvAdvanced")}</span>
+          <span hidden id={filterHint}>
+            {t("dvAdvanced")}
+          </span>
           {t("filter")}
           {rules ? " · " + rules : ""}
         </Button>
@@ -469,11 +526,7 @@ export function CastSheet({
           </Icon>
         )}
         <span className="spacer" />
-        <Button
-          size="sm"
-          variant={sorts.length ? "secondary" : "ghost"}
-          onPress={() => present("sort")}
-        >
+        <Button size="sm" variant={sorts.length ? "secondary" : "ghost"} onPress={() => present("sort")}>
           <ArrowDownWideNarrow />
           {t("dvSort")}
           {sorts.length ? " · " + sorts.length : ""}
@@ -483,7 +536,15 @@ export function CastSheet({
           {t("dvLayout")}
         </Button>
       </div>
-      {(!valid || hidden > 0) && (
+      {!!error && (
+        <div className="cw-outside row" role="alert">
+          {failure(t, error)}
+          <Button size="sm" variant="ghost" onPress={retry}>
+            {t("retry")}
+          </Button>
+        </div>
+      )}
+      {(!valid || (hidden > 0 && !waiting)) && (
         <div className="cw-outside row" role="status">
           {!valid ? t("dvStale") : t("cvHidden") + " · " + hidden}
           <Button
@@ -629,7 +690,11 @@ export function CastSheet({
                 </Table.Column>
               ))}
             </Table.Header>
-            <Table.Body renderEmptyState={() => <p>{t("noResults")}</p>}>
+            <Table.Body
+              renderEmptyState={() =>
+                waiting && !error ? <Spinner aria-label={t("loading")} /> : <p>{t("noResults")}</p>
+              }
+            >
               {visible.map((c, r) => (
                 <Table.Row key={c.id} id={c.id} textValue={c.name} data-cw-row={c.id}>
                   <Table.Cell>
@@ -657,7 +722,7 @@ export function CastSheet({
                   </Table.Cell>
                   {metrics.map((k) => (
                     <Table.Cell key={k} className="cw-metric" data-measure={k}>
-                      {countFor(counts, c.id, k)}
+                      {countFor(counts!, c.id, k)}
                     </Table.Cell>
                   ))}
                   {columns.map((k) => {
@@ -743,6 +808,7 @@ export function CastSheet({
           <CastViews
             panel={panel}
             project={project}
+            counts={counts}
             credits={credits}
             valid={valid}
             state={state}

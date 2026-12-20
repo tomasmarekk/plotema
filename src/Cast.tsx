@@ -93,7 +93,7 @@ import { Icon, Menu, Picker, Popup } from "./ui"
 import "./cast.css"
 
 const CastCopy = lazy(() => import("./CastCopy"))
-const CastSheet = lazy(() => import("./CastSheet").then((m) => ({ default: m.CastSheet })))
+const CastSheet = lazy(() => import("./CastSheet").then((m) => ({ default: m.CastSheet<Project> })))
 
 interface Props {
   flush: () => Promise<Project>

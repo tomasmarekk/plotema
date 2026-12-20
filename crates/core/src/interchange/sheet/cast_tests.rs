@@ -226,3 +226,229 @@ fn cast_sheet_actions_require_editor_access() {
         db.workspace_call(Some(&users[1]), action, req).unwrap();
     }
 }
+
+#[test]
+fn workbook_across_storage_transitions_keeps_conflicts_and_unrelated_records() {
+    let (mut db, mut p, original) = issue();
+    p["characters"][0]["profile"]["actor"] = json!("Elise");
+    db.call("expandScript", json!({"id":"p","revision":2,"project":p}))
+        .unwrap();
+    let source = book(&returned(&original, |s| {
+        s.replace(">Beth<", ">Laura<").replace(">East<", ">West<")
+    }));
+    let report = preview(&mut db, 3, &source);
+    assert_eq!(states(&report), ["conflict", "ready"]);
+    assert_eq!(report["edits"][0]["current"], "Elise");
+    let mut args = request();
+    args["revision"] = json!(3);
+    let data = db.call("castSheetExport", args).unwrap();
+    let returned = book(&returned(data.as_str().unwrap(), |s| {
+        s.replace(">Elise<", ">Sam<")
+    }));
+    let mut req = json!({"id":"p","revision":3,"source":source,"picks":[0,1],
+        "requestId":uuid::Uuid::new_v4().to_string()});
+    assert!(db.call("applyScriptCast", req.clone()).is_err());
+    req["picks"] = json!([1]);
+    let saved = db.call("applyScriptCast", req.clone()).unwrap();
+    assert_eq!(saved["revision"], 4);
+    assert_eq!(db.call("applyScriptCast", req.clone()).unwrap(), saved);
+    assert!(saved.get("characters").is_none());
+    assert_eq!(states(&preview(&mut db, 4, &returned)), ["ready"]);
+    let mut stale = req.clone();
+    stale["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        db.call("applyScriptCast", stale).unwrap_err().code(),
+        "conflict"
+    );
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":4}))
+        .unwrap();
+    assert_eq!(
+        db.call("applyScriptCast", req).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(full["id"], "p");
+    assert_eq!(full["scenes"], p["scenes"]);
+    p["characters"][0]["profile"]["fields"][0]["value"] = json!("West");
+    assert_eq!(full["characters"], p["characters"]);
+    let updated = update(&mut db, 5, &returned, &[0], &[]).unwrap();
+    assert_eq!(updated["characters"][0]["profile"]["actor"], "Sam");
+    assert_eq!(updated["scenes"], p["scenes"]);
+}
+
+#[test]
+fn paged_inline_edits_are_atomic_sparse_and_restricted_to_profile_text() {
+    let (mut db, mut p, _) = issue();
+    p["characters"][1]["profile"]["fields"] =
+        json!([{"name":"Unit","value":"1"},{"name":"Unit","value":"2"}]);
+    db.call("expandScript", json!({"id":"p","revision":2,"project":p}))
+        .unwrap();
+    let edit = json!({"id":"jo","column":"role","value":"Conductor"});
+    let args = json!({"id":"p","revision":3,"offset":0});
+    for (id, column) in [
+        ("jo", "role"),
+        ("kit", "field:Unit"),
+        ("gone", "actor"),
+        ("jo", "id"),
+        ("kit", "portrait"),
+        ("jo", "assetIds"),
+    ] {
+        assert!(db.call("applyScriptCast", json!({"id":"p","revision":3,"cells":[edit,{"id":id,"column":column,"value":"bad"}]})).is_err());
+    }
+    let before = db.call("scriptCastTable", args.clone()).unwrap();
+    assert_eq!(before["rows"], p["characters"]);
+    assert!(!before.to_string().contains("Stop here."));
+    let change = json!({"id":"p","revision":3,"cells":[edit,{"id":"jo","column":"field:Unit","value":"North"}]});
+    let reviewer = Account {
+        username: "reviewer".into(),
+        display_name: "Reviewer".into(),
+        role: Role::Reviewer,
+    };
+    for (action, body) in [
+        ("applyScriptCast", change.clone()),
+        ("scriptCastTable", args.clone()),
+        (
+            "scriptCastCounts",
+            json!({"id":"p","revision":3,"story":""}),
+        ),
+    ] {
+        assert_eq!(
+            db.workspace_call(Some(&reviewer), action, body)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    db.call("applyScriptCast", change).unwrap();
+    assert_eq!(
+        db.call("scriptCastTable", args).unwrap_err().code(),
+        "conflict"
+    );
+    let after = db
+        .call("scriptCastTable", json!({"id":"p","revision":4,"offset":0}))
+        .unwrap();
+    p["characters"][0]["profile"]["role"] = json!("Conductor");
+    p["characters"][0]["profile"]["fields"][0]["value"] = json!("North");
+    assert_eq!(after["rows"], p["characters"]);
+}
+
+#[test]
+fn paged_counts_include_listeners_and_silent_roles_once_and_skip_omissions() {
+    let (mut db, mut p, _) = issue();
+    p["characters"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"extra","name":"Passenger","color":"#546677","description":""}));
+    p["scenes"][0]["castIds"] = json!(["extra", "jo"]);
+    p["scenes"][0]["blocks"][2]["speaker"] = json!("jo");
+    p["scenes"][0]["blocks"][3]["speaker"] = json!("jo");
+    p["scenes"][0]["blocks"][3]["meta"] = json!({"voice":"pickup"});
+    p["storylines"] = json!([{"id":"thread","title":"Rail","color":"#aabbcc","summary":"Private information","status":"draft",
+        "beats":[{"id":"beat","sceneId":"hall","title":"Station","description":"","status":"draft"}]}]);
+    db.call("expandScript", json!({"id":"p","revision":2,"project":p}))
+        .unwrap();
+    let read = |db: &mut Store, story: &str| {
+        db.call(
+            "scriptCastCounts",
+            json!({"id":"p","revision":3,"story":story}),
+        )
+    };
+    let all = read(&mut db, "").unwrap();
+    assert_eq!(read(&mut db, "thread").unwrap(), all);
+    assert!(read(&mut db, "missing").is_err());
+    assert_eq!(all["jo"]["scenes"], 1);
+    assert_eq!(all["jo"]["lines"], 3);
+    for status in ["pending", "recorded", "pickup"] {
+        assert_eq!(all["jo"][status], 1);
+    }
+    assert!(all["jo"]["words"].as_u64().unwrap() >= 3);
+    for id in ["kit", "extra"] {
+        assert_eq!(all[id]["scenes"], 1);
+        assert_eq!(all[id]["lines"], 0);
+    }
+}
+
+#[test]
+#[ignore = "large paged cast and workbook regression"]
+fn cast_workbook_beyond_full_limits() {
+    let (mut db, mut p, _) = issue();
+    let n = crate::model::MAX_SCENES + 37;
+    let cast = 2049;
+    let mut scene = p["scenes"][0].clone();
+    let mut cue = scene["blocks"][1].clone();
+    let phrases = [
+        "Station",
+        "Дорога",
+        "出発",
+        "رحلة",
+        "L’arrivée",
+        "Last call",
+    ];
+    for i in 2..cast {
+        p["characters"].as_array_mut().unwrap().push(json!({
+            "id":format!("role{i}"),"name":format!("Traveller {i}"),"color":"#546677","description":format!("Carriage {} / {}",i/29,i%29)
+        }));
+    }
+    let scenes = p["scenes"].as_array_mut().unwrap();
+    let mut state = 0x61b94327u32;
+    for i in 2..n {
+        scene["id"] = json!(format!("stop{i}"));
+        cue["id"] = json!(format!("line{i}"));
+        cue["speaker"] = json!(format!("role{}", 2 + i % (cast - 2)));
+        let mut text = String::new();
+        for j in 0..(1 + i % 45) {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            text.push_str(&format!("{} {state:x} ", phrases[(i + j) % phrases.len()]));
+        }
+        cue["text"] = json!(text);
+        scene["blocks"] = json!([cue]);
+        scenes.push(scene.clone());
+    }
+    db.call("expandScript", json!({"id":"p","revision":2,"project":p}))
+        .unwrap();
+    let mut args = request();
+    args["revision"] = json!(3);
+    let data = db.call("castSheetExport", args).unwrap();
+    let src = book(&returned(data.as_str().unwrap(), |s| {
+        s.replace(">East<", ">West<")
+    }));
+    let last = db
+        .call(
+            "scriptCastTable",
+            json!({"id":"p","revision":3,"offset":2048}),
+        )
+        .unwrap();
+    assert_eq!(last["rows"][0]["id"], "role2048");
+    db.call(
+        "applyScriptCast",
+        json!({"id":"p","revision":3,"cells":[{"id":"role2048","column":"actor","value":"Will"}]}),
+    )
+    .unwrap();
+    assert_eq!(states(&preview(&mut db, 4, &src)), ["ready"]);
+    db.call(
+        "applyScriptCast",
+        json!({"id":"p","revision":4,"source":src,"picks":[0]}),
+    )
+    .unwrap();
+    let totals = db
+        .call(
+            "scriptCastCounts",
+            json!({"id":"p","revision":5,"story":""}),
+        )
+        .unwrap();
+    assert_eq!(totals["kit"]["scenes"], n - 1);
+    let end = db
+        .call(
+            "scriptScene",
+            json!({"id":"p","revision":5,"position":n-1,"sceneId":scene["id"]}),
+        )
+        .unwrap();
+    assert_eq!(end["scene"], scene);
+    let last = db
+        .call(
+            "scriptCastTable",
+            json!({"id":"p","revision":5,"offset":2048}),
+        )
+        .unwrap();
+    assert_eq!(last["rows"][0]["profile"]["actor"], "Will");
+}

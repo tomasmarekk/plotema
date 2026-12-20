@@ -188,13 +188,7 @@ impl Report {
                 (None, ..) => State::Missing,
                 (_, None, _) => State::Ambiguous,
                 (_, _, None) => State::Invalid,
-                (_, _, Some(s))
-                    if s.len() > 65_536
-                        || s.chars()
-                            .any(|c| c.is_control() && !matches!(c, '\t' | '\n')) =>
-                {
-                    State::Invalid
-                }
+                (_, _, Some(s)) if !valid_value(s) => State::Invalid,
                 (Some(c), _, _) if c.name != original.name => State::Renamed,
                 (_, Some(value), _) if value != &before => State::Conflict,
                 (_, _, Some(s)) if s.trim().is_empty() => State::Clear,
@@ -216,6 +210,59 @@ impl Report {
         }
         Ok(())
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cells {
+    id: String,
+    revision: i64,
+    cells: Vec<Cell>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cell {
+    id: String,
+    column: String,
+    value: String,
+}
+
+fn valid_value(s: &str) -> bool {
+    s.len() <= 65_536
+        && !s
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
+}
+
+// Direct edits use a fixed base revision. Only table fields are writable,
+// even when a client supplies a forged column or an ambiguous custom field.
+fn edit_cells(project: &mut Project, cells: Vec<Cell>) -> Result<()> {
+    if cells.is_empty() || cells.len() > MAX_CELLS {
+        return Err(Invalid(LIMIT));
+    }
+    let mut cast: HashMap<_, _> = project
+        .characters
+        .iter_mut()
+        .map(|c| (c.id.clone(), c))
+        .collect();
+    let mut seen = HashSet::new();
+    let mut bytes = 0;
+    for Cell { id, column, value } in cells {
+        columns(std::slice::from_ref(&column))?;
+        bytes += value.len();
+        if bytes > MAX_BYTES || !valid_value(&value) {
+            return Err(Invalid(LIMIT));
+        }
+        let person = cast.get_mut(&id).ok_or(Invalid(PICK))?;
+        if read(person, &column).is_none() {
+            return Err(Invalid(AMBIGUOUS));
+        }
+        write(person, &column, value)?;
+        if !seen.insert((id, column)) {
+            return Err(Invalid(PICK));
+        }
+    }
+    Ok(())
 }
 
 fn local(project: &Project, source: Source) -> Result<Report> {
@@ -318,10 +365,19 @@ fn apply(
     if !chosen.is_empty() || !confirmed.is_empty() {
         return Err(Invalid(PICK));
     }
-    head.validate()
+    Ok(())
 }
 
 impl Store {
+    fn cast_report(&self, head: &Project, source: Source) -> Result<Report> {
+        let report = match source {
+            Source::Workbook { data } => cast_book::review(self, head, &data)?,
+            _ => local(head, source)?,
+        };
+        serde_json::to_writer(Budget(16 * 1024 * 1024), &report).map_err(|_| Invalid(LIMIT))?;
+        Ok(report)
+    }
+
     pub(crate) fn cast_sheet(
         &self,
         action: &str,
@@ -331,6 +387,14 @@ impl Store {
         if action == "castSheetExport" {
             return cast_book::export(self, parse(payload)?);
         }
+        if action == "applyScriptCast" && payload.get("cells").is_some() {
+            let Cells {
+                id,
+                revision,
+                cells,
+            } = parse(payload)?;
+            return self.edit_script_cast(&id, revision, caller, |head| edit_cells(head, cells));
+        }
         let Request {
             id,
             revision,
@@ -338,15 +402,21 @@ impl Store {
             picks,
             overrides,
         } = parse(payload)?;
-        let mut head = self.snapshot(&id, None, true)?;
+        if action == "applyScriptCast" {
+            return self.edit_script_cast(&id, revision, caller, |head| {
+                let report = self.cast_report(head, source)?;
+                apply(head, report, picks, overrides)
+            });
+        }
+        let mut head = if action == "castSheetPreview" {
+            self.cast_snapshot(&id, None)?
+        } else {
+            self.snapshot(&id, None, true)?
+        };
         if head.revision != revision {
             return Err(Conflict);
         }
-        let report = match source {
-            Source::Workbook { data } => cast_book::review(self, &head, &data)?,
-            _ => local(&head, source)?,
-        };
-        serde_json::to_writer(Budget(16 * 1024 * 1024), &report).map_err(|_| Invalid(LIMIT))?;
+        let report = self.cast_report(&head, source)?;
         if action == "castSheetPreview" {
             if !picks.is_empty() || !overrides.is_empty() {
                 return Err(Invalid(PICK));
@@ -354,6 +424,7 @@ impl Store {
             return serde_json::to_value(report).map_err(|_| Invalid(LIMIT));
         }
         apply(&mut head, report, picks, overrides)?;
+        head.validate()?;
         self.write(head, Commit::Save, caller)
     }
 }

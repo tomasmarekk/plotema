@@ -288,6 +288,7 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptPaste"
             | "saveScriptWorld"
+            | "applyScriptCast"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -407,6 +408,8 @@ impl Store {
             "scriptRelationships" => self.script_relationships(payload),
             "saveScriptRelationship" => self.save_script_relationship(payload, caller),
             "scriptCharacters" => self.script_characters(payload),
+            "scriptCastTable" => self.script_cast_table(payload),
+            "scriptCastCounts" => self.script_cast_counts(payload),
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),
@@ -423,6 +426,7 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptPaste"
             | "saveScriptWorld"
+            | "applyScriptCast"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),

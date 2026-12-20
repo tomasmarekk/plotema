@@ -3,6 +3,7 @@
 //! the authenticated manifest. A scene ID must also match inside that group.
 mod arcs;
 mod boards;
+mod cast_table;
 mod characters;
 mod choices;
 mod cues;

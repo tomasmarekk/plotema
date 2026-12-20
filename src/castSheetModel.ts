@@ -48,18 +48,62 @@ export function cell(c: Character, k: Column): string | null {
   return found && found.length > 1 ? null : (found?.[0]?.value ?? "")
 }
 
-export function setCell(project: Project, id: string, k: Column, value: string) {
-  const update = (c: Character): Character => {
-    if (c.id !== id || cell(c, k) === null || cell(c, k) === value) return c
-    if (k === "description") return { ...c, description: value }
-    if (!k.startsWith("field:")) return { ...c, profile: { ...c.profile, [k]: value } }
-    const name = k.slice(6),
-      fields = [...(c.profile?.fields ?? [])]
-    const index = fields.findIndex((f) => f.name === name)
-    fields[index < 0 ? fields.length : index] = { name, value }
-    return { ...c, profile: { ...c.profile, fields } }
-  }
-  return { ...project, characters: project.characters.map(update) }
+export type CastData = Pick<Project, "id" | "revision" | "updatedAt" | "title" | "characters"> & {
+  storylines?: { id: string; title: string }[]
+}
+
+function writeCell(c: Character, k: Column, value: string): Character {
+  const current = cell(c, k)
+  if (current === null || current === value) return c
+  if (k === "description") return { ...c, description: value }
+  if (!k.startsWith("field:")) return { ...c, profile: { ...c.profile, [k]: value } }
+  const name = k.slice(6),
+    fields = [...(c.profile?.fields ?? [])]
+  const index = fields.findIndex((f) => f.name === name)
+  fields[index < 0 ? fields.length : index] = { name, value }
+  return { ...c, profile: { ...c.profile, fields } }
+}
+
+export function setCell<T extends CastData>(project: T, id: string, k: Column, value: string): T {
+  return { ...project, characters: project.characters.map((c) => (c.id === id ? writeCell(c, k, value) : c)) }
+}
+
+// Inline edits never add, remove or move a character. Keep unchanged profile
+// fields out of both the save request and any recovery copy.
+export function castDelta(base: CastData, draft: CastData) {
+  const cells: CastCell[] = []
+  draft.characters.forEach((person, i) => {
+    const original = base.characters[i]
+    if (original === person) return
+    const custom = person.profile?.fields?.map(({ name }): Column => `field:${name}`) ?? []
+    const columns = [...(Object.keys(fields) as Column[]), ...new Set(custom)]
+    for (const column of columns) {
+      const value = cell(person, column)
+      if (value !== null && value !== cell(original, column)) cells.push({ id: person.id, column, value })
+    }
+  })
+  return cells
+}
+
+// Replay only the server's normalized proposals after it acknowledges the
+// exact saved revision. Traverse the cast once even for a large paste.
+export function acceptedCast(base: CastData, report: Report, picks: number[]): CastData {
+  const changes = new Map<string, Edit[]>()
+  const accepted = new Set(picks)
+  report.edits.forEach((edit, index) => {
+    if (!accepted.has(index)) return
+    const [id] = report.people[edit.person]
+    const entries = changes.get(id) ?? []
+    entries.push(edit)
+    changes.set(id, entries)
+  })
+  const characters = base.characters.map((person) =>
+    changes.get(person.id)?.reduce(
+      (c, e) => writeCell(c, report.fields[e.field], e.proposed!),
+      person,
+    ) ?? person,
+  )
+  return { ...base, characters }
 }
 
 type Quantity = (typeof quantities)[number]
@@ -117,14 +161,15 @@ export function layoutFits(s: CastSettings, columns: Column[]) {
     s.groups.every((g) => g.rules.every(valid))
   )
 }
-export function validCastView(s: CastSettings, project: Project) {
+export function validCastView(s: CastSettings, project: CastData) {
   return (
     (!s.story || !!project.storylines?.some((story) => story.id === s.story)) &&
     layoutFits(s, s.columns) &&
     s.groups.every((g) => g.rules.every(validCastRule))
   )
 }
-type Counts = Map<string, ReturnType<typeof creditCounts>>
+export type CastTotals = ReturnType<typeof creditCounts>
+export type Counts = Map<string, CastTotals>
 export function castCounts(credits: Map<string, Credits>, story: string, words: boolean) {
   const segmenter = words
     ? typeof Intl.Segmenter === "function"
@@ -228,10 +273,14 @@ export type Source =
   | { kind: "paste"; ids: string[]; columns: Column[]; text: string }
   | { kind: "fill"; ids: string[]; column: Column; value: string; blanks: boolean }
   | { kind: "workbook"; data: string }
-export type ApplySheet = (
+type Selection = { source: Source; picks: number[]; overrides: number[] }
+export type CastCell = { id: string; column: Column; value: string }
+export type CastWrite = Selection | { cells: CastCell[] }
+export type ApplySheet<T extends CastData = Project> = (
   revision: number,
-  data: { source: Source; picks: number[]; overrides: number[] },
-) => Promise<Project>
+  data: Selection,
+  report: Report,
+) => Promise<T>
 
 export const states = {
   ready: "wrReady",

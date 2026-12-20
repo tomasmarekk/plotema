@@ -687,10 +687,13 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptPaste"
             | "saveScriptWorld"
+            | "applyScriptCast"
             | "previewScriptDialogue"
             | "previewScriptPaste"
             | "scriptWorld"
             | "scriptWorldCsv"
+            | "scriptCastTable"
+            | "scriptCastCounts"
             | "restoreText"
             | "restore"
             | "archive"
@@ -891,10 +894,13 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptPaste"
             | "saveScriptWorld"
+            | "applyScriptCast"
             | "previewScriptDialogue"
             | "previewScriptPaste"
             | "scriptWorld"
             | "scriptWorldCsv"
+            | "scriptCastTable"
+            | "scriptCastCounts"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}

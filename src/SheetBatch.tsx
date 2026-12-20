@@ -4,12 +4,13 @@ import { useMemo, useState } from "react"
 import { call, download, desktop } from "./api"
 import { useT, failure } from "./i18n"
 import { fileBase64 } from "./media"
-import type { Character, Project } from "./model"
+import type { Character } from "./model"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import {
   type ApplySheet,
+  type CastData,
   type Column,
   type Source,
   type Review,
@@ -27,17 +28,17 @@ export type Batch = {
   active: Column
   text?: string
 }
-interface Props {
+interface Props<T extends CastData> {
   batch: Batch
-  flush: () => Promise<Project>
-  apply: ApplySheet
+  flush: () => Promise<T>
+  apply: ApplySheet<T>
   close: () => void
-  saved: (count: number, draft: Project) => void
+  saved: (count: number, draft: T) => void
 }
 
 const title = { paste: "cwPaste", fill: "cwFill", workbook: "xrPick", export: "cwExport" } as const
 
-export function SheetBatch({ batch, flush, apply, close, saved }: Props) {
+export function SheetBatch<T extends CastData>({ batch, flush, apply, close, saved }: Props<T>) {
   const t = useT()
   const { kind, rows, cols } = batch
   const [review, set] = useState<Review>()
@@ -89,7 +90,7 @@ export function SheetBatch({ batch, flush, apply, close, saved }: Props) {
     warn("")
     try {
       if (review) {
-        const updated = await apply(review.revision, reviewSelection(review, selected))
+        const updated = await apply(review.revision, reviewSelection(review, selected), review.report)
         saved(selected.size, updated)
         return
       }

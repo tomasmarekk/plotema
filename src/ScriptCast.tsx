@@ -1,4 +1,4 @@
-import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Button,
   ColorSwatchPicker,
@@ -23,6 +23,7 @@ import {
   PanelLeft,
   Plus,
   Save,
+  Sheet,
   UserRound,
   UsersRound,
   X,
@@ -173,7 +174,10 @@ function AppearancesList({
   )
 }
 
+const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
+
 type Intent =
+  | { kind: "table" }
   | { kind: "close" }
   | { kind: "choose"; personId?: string }
   | { kind: "visit"; target: Target }
@@ -194,6 +198,8 @@ export default function ScriptCast({
   const panelId = useId()
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
+  const [table, showTable] = useState(false)
+  const session = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const [draft, set] = useState<Character>()
   const [assets, link] = useState<Asset[]>([])
   const [tab, open] = useState<Tab>("castProfile")
@@ -262,6 +268,13 @@ export default function ScriptCast({
     }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
+    if (next.kind === "table") {
+      uploads.current.clear()
+      link(book.assets)
+      set(base)
+      showTable(true)
+      return
+    }
     switching(true)
     try {
       const data = next.personId
@@ -432,6 +445,12 @@ export default function ScriptCast({
             <Modal.Heading>{title}</Modal.Heading>
             <small className="ellipsis">{book?.title}</small>
             <span className="spacer" />
+            {!assigning && draft?.id && (
+              <Button size="sm" variant="secondary" isDisabled={busy || stale} onPress={() => request({ kind: "table" })}>
+                <Sheet size={15} />
+                {t("cwTable")}
+              </Button>
+            )}
             <Icon label={t("close")} disabled={busy} run={() => request({ kind: "close" })}>
               <X />
             </Icon>
@@ -774,6 +793,28 @@ export default function ScriptCast({
                 <Spinner aria-label={t("loading")} />
               )}
             </div>
+          )}
+          {table && book && base && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptCastTable
+                book={book}
+                selected={base.id}
+                session={session}
+                unsentEdits={unsentEdits}
+                saved={(receipt, character) => {
+                  receive({ ...book, ...receipt, character })
+                  set(character)
+                  origin(character)
+                  mark(true)
+                  saved({ ...receipt, character })
+                }}
+                close={(reload, personId) => {
+                  showTable(false)
+                  if (reload) close(true)
+                  else if (personId) request({ kind: "choose", personId })
+                }}
+              />
+            </Suspense>
           )}
           {intent && (
             <Popup

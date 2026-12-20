@@ -85,13 +85,14 @@ export function call<T>(action: string, payload: unknown = {}, signal?: AbortSig
 // Each supported revision action has a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "applyScriptPaste" | "saveScriptWorld",
+  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast",
   payload: { id: string; revision: number; requestId: string } & (
     { fromRevision?: number; project?: import("./model").Project } |
     { query: import("./findModel").Query; selection: import("./findModel").Selection } |
     { lineIds: string[]; change: import("./ScriptDialogueActions").DialogueChange } |
     import("./GridPaste").ScriptPaste |
     import("./ScriptWorld").WorldEdit |
+    import("./castSheetModel").CastWrite |
     { paged: true; picks: import("./alternateModel").AlternatePick[] } |
     { assetId: string; name: string; description: string } |
     { assets: import("./model").Asset[] } | { assetId: string; expected: number } |

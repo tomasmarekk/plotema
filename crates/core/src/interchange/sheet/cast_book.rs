@@ -58,7 +58,7 @@ fn key(p: &Project, c: &Character, cols: &[String]) -> Result<String> {
 }
 
 pub(super) fn export(store: &Store, req: Export) -> Result<Value> {
-    let p = store.snapshot(&req.id, None, true)?;
+    let p = store.cast_snapshot(&req.id, None)?;
     if p.revision != req.revision {
         return Err(Conflict);
     }
@@ -181,7 +181,7 @@ pub(super) fn review(store: &Store, head: &Project, data: &str) -> Result<Report
     let old = (rev != head.revision)
         .then(|| {
             store
-                .snapshot(&head.id, Some(rev), true)
+                .cast_snapshot(&head.id, Some(rev))
                 .map_err(|_| Invalid(BAD))
         })
         .transpose()?;

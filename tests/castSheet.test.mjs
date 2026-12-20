@@ -3,6 +3,8 @@ import test from "node:test"
 import { indexCast } from "../src/castModel.ts"
 import {
   castCounts,
+  castDelta,
+  acceptedCast,
   freshCast,
   validCastView,
   validCastRule,
@@ -169,4 +171,43 @@ test("apply rule groups, text search and multi-level sorting without changing th
   assert.equal(validCastRule({ column: "count:words", op: "lte", value: "1e3" }), false)
   assert.equal(validCastRule({ column: "actor", op: "contains", value: " " }), false)
   assert.equal(validCastRule({ column: "actor", op: "filled", value: "" }), true)
+})
+
+test("paged recoveries contain only changed fields and preserve unrelated profiles", () => {
+  const base = { characters: roles }
+  const write = setCell(setCell(base, "a", "actor", "Tom"), "b", "field:Unit", "East")
+  const next = setCell(write, "a", "actor", "")
+  assert.deepEqual(castDelta(base, next), [{ id: "b", column: "field:Unit", value: "East" }])
+  assert.equal(next.characters[1].profile.notes, "Internal")
+  assert.equal(next.characters[2], roles[2])
+  assert.deepEqual(castDelta(base, base), [])
+})
+
+test("paged receipts follow report order, IDs and explicit picks when custom columns are new", () => {
+  const report = {
+    people: [
+      ["b", "Role 2"],
+      ["a", "Role 30"],
+    ],
+    fields: ["actor", "field:Studio", "field:Unit", "notes"],
+    edits: [
+      { person: 0, field: 0, proposed: "Carol" },
+      { person: 0, field: 1, proposed: "One" },
+      { person: 0, field: 2, proposed: "East" },
+      { person: 0, field: 3, proposed: "" },
+      { person: 1, field: 0, proposed: "Pat" },
+    ],
+  }
+  const next = acceptedCast({ characters: roles }, report, [4, 2, 1, 0])
+  assert.equal(next.characters[0].profile.actor, "Pat")
+  assert.deepEqual(next.characters[1].profile, {
+    notes: "Internal",
+    actor: "Carol",
+    fields: [
+      { name: "Studio", value: "One" },
+      { name: "Unit", value: "East" },
+    ],
+  })
+  assert.equal(next.characters[2], roles[2])
+  assert.equal(roles[1].profile.actor, "Liz")
 })

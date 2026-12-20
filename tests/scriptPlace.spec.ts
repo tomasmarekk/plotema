@@ -752,3 +752,96 @@ test("scene undo stays local in pages and follows the affected scene after retur
   const result = await request(page, "get", { id: project.id })
   expect(result.scenes.map((s) => s.blocks[0].text)).toEqual(["A buoy rings.", "Gulls above the cliff."])
 })
+
+test("unsent replies stay with their own threads through both editor switches and a lost acknowledgement", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const draft = makeProject("Night crew", "Boardwalk")
+  draft.scenes.push(makeScene("Clock tower"))
+  const project = await request(page, "save", { project: draft })
+  const questions = ["Can she see the clock?", "What time is it?"]
+  for (const [i, scene] of project.scenes.entries()) {
+    await request(page, "reviewCreate", {
+      id: project.id, body: questions[i], requestId: crypto.randomUUID(), priority: "normal", assignee: "",
+      anchor: { revision: project.revision, sceneId: scene.id, targetId: scene.id, kind: "scene" },
+    })
+  }
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const notes = page.locator(".review-panel")
+  const reply = notes.getByRole("textbox", { name: "Reply", exact: true })
+  const cards = notes.locator(".note-card")
+  const first = "The clock is hidden by the awning.\nKeep this private for now."
+  const second = "Midnight. 夜の駅"
+  const revised = second + " · Hold for a beat."
+  const sent: { requestId: string; threadId: number; body: string }[] = []
+  const leaks: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "reviewReply") {
+      sent.push(payload)
+      if (sent.length === 1) {
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        return route.abort("failed")
+      }
+    } else if (JSON.stringify(payload)?.includes("The clock is hidden") || JSON.stringify(payload)?.includes("Midnight.")) {
+      leaks.push(action)
+    }
+    await route.continue()
+  })
+  await button(page, "Comments").click()
+  await cards.filter({ hasText: questions[0] }).click()
+  await reply.fill(first)
+  await button(notes, "Back").click()
+  await cards.filter({ hasText: questions[1] }).click()
+  await reply.fill(second)
+  await button(await openFormat(page), expand).click()
+  const desk = page.locator(".pg-review")
+  const reader = page.locator(".script-browser")
+  await expect(desk.locator(".note-message")).toContainText(questions[1])
+  await expect(reply).toHaveValue(second)
+  await reply.fill(revised)
+  await button(desk, "Read script").click()
+  const rows = reader.locator(".pg-threads").getByRole("option")
+  await rows.filter({ hasText: questions[0] }).click()
+  await expect(reply).toHaveValue(first)
+  await button(desk, "Read script").click()
+  await button(reader, "Projects").click()
+  const leave = page.getByRole("dialog", { name: "Projects", exact: true })
+  await expect(leave).toContainText("discard unsent comments")
+  await button(leave, "Cancel").click()
+  await rows.filter({ hasText: questions[1] }).click()
+  await expect(reply).toHaveValue(revised)
+  expect(sent).toHaveLength(0)
+  await reply.press("Control+Enter")
+  await expect(notes.locator(".note-error")).toBeVisible()
+  await expect(reply).toHaveValue(revised)
+  await button(desk, "Read script").click()
+  await toFull(page)
+  await expect(reply).toHaveValue(revised)
+  await expect(notes.locator(".note-message").last()).toContainText(revised)
+  await reply.press("Control+Enter")
+  await expect(reply).toHaveValue("")
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toEqual(sent[0])
+  await expect(notes.locator(".note-message")).toHaveCount(2)
+  await button(notes, "Back").click()
+  await cards.filter({ hasText: questions[0] }).click()
+  await expect(reply).toHaveValue(first)
+  await reply.press("Control+Enter")
+  await expect(reply).toHaveValue("")
+  await expect(notes.locator(".note-message")).toHaveCount(2)
+  expect(sent[2].threadId).not.toBe(sent[0].threadId)
+  expect(sent[2].body).toBe(first)
+  expect(leaks).toEqual([])
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/The clock is hidden|Midnight\./)
+  await button(await openFormat(page), expand).click()
+  await expect(desk.locator(".note-message")).toHaveCount(2)
+  await expect(reply).toHaveValue("")
+  await button(desk, "Read script").click()
+  await button(reader, "Projects").click()
+  await expect(reader).toHaveCount(0)
+  await expect(button(page, project.title)).toBeVisible()
+})

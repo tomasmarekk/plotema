@@ -13,6 +13,7 @@ export type WritingVisit = {
   undo?: WritingTimeline
   navigation?: import("./navigation").Trail
   reviews?: import("./reviewPlace").ReviewPlace
+  replyDrafts?: import("./reviewPlace").ReplyDrafts
   references?: { state: import("./referenceModel").ReferenceState; scrolls: Map<string, number> }
 }
 export type ScriptEntry = Summary & { initialVisit?: WritingVisit }

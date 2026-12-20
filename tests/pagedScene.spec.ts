@@ -4733,3 +4733,71 @@ test("Escape returns from a toolbar tooltip to the selected passage", async ({ p
   expect(await input.evaluate((field: HTMLTextAreaElement) =>
     [field.selectionStart, field.selectionEnd, field.selectionDirection])).toEqual([3, 10, "backward"])
 })
+
+for (const mode of ["reader", "scene", "paragraph"] as const) {
+  test("revocation recovers unsent replies separately from edits in the " + mode, async ({
+    page, browser, signIn,
+  }) => {
+    const actor = mode === "reader" ? "reviewer" : "editor"
+    await signIn(page, "admin")
+    await grant(page, actor)
+    await api(page, "reviewCreate", {
+      id: "salt",
+      requestId: crypto.randomUUID(),
+      body: "A private question about the radio.",
+      priority: "normal",
+      author: "Kit",
+      anchor: { revision: 1, position: 0, sceneId: "quay", targetId: "radio", kind: "block" },
+    })
+    const reader = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    try {
+      await signIn(reader, actor)
+      await button(reader, "Salt Line").click()
+      await button(reader, "Comments").click()
+      const notes = reader.locator(".review-panel")
+      await notes.locator(".note-card").filter({ hasText: "private question" }).click()
+      const mine = "Let the actor take an extra breath."
+      await notes.getByRole("textbox", { name: "Reply", exact: true }).fill(mine)
+      await button(reader, "Read script").click()
+      await expect(reader.locator(".script-browser")).toBeVisible()
+      const wording = "Hold until the street is clear."
+      if (mode === "scene") {
+        await button(reader, "Edit scene").click()
+        await writer(reader).getByLabel("Dialogue 2", { exact: true }).fill(wording)
+      } else if (mode === "paragraph") {
+        await button(reader.locator(".read-chapter"), "Edit paragraph · 2").click()
+        await reader.getByRole("dialog", { name: "Edit paragraph", exact: true }).getByRole("textbox").fill(wording)
+      }
+      await grant(page, actor, false)
+      await reader.bringToFront()
+      await reader.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      const file = async (label: string) => {
+        await expect(button(reader, label)).toBeVisible()
+        const download = reader.waitForEvent("download")
+        await button(reader, label).click()
+        return readFile(await (await download).path(), "utf8")
+      }
+      expect(await file("Download unsent comments")).toBe("Reply #1\n" + mine)
+      if (mode !== "reader") {
+        const edits = await file("Download draft")
+        expect(JSON.parse(edits).changes).toEqual([
+          { id: "radio", text: wording, ...(mode === "scene" ? { line: 2 } : {}) },
+        ])
+        expect(edits).not.toMatch(/Is anyone|private question|extra breath/)
+        if (mode === "scene") {
+          await grant(page, actor)
+          await button(reader, "Edit scene").click()
+          await expect(writer(reader).getByLabel("Dialogue 2", { exact: true })).toHaveValue(wording)
+        }
+      }
+      if (mode !== "scene") {
+        await expect(reader.locator(".script-browser")).toHaveCount(0)
+        await expect(button(reader, "Salt Line")).toHaveCount(0)
+      }
+      expect((await api(page, "reviewList", { id: "salt" })).threads[0].events).toHaveLength(1)
+      expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+    } finally {
+      await reader.close()
+    }
+  })
+}

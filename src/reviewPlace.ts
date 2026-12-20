@@ -1,13 +1,40 @@
 import type { ReviewFilter } from "./reviewModel.ts"
 
-// Only view state crosses a format switch. Both sides reload the discussion
-// under the current account and do not cache messages in the navigation trail.
+// Both editors reload the discussion under the current account. The navigation
+// trail carries only the view, never messages or unsent text.
 export type ReviewPlace = {
   visible: boolean
   selected?: number
   sceneId?: string
   filter: ReviewFilter
   offset: number
+}
+
+// A live visit can resume the same writer's replies. A function keeps their
+// text out of serialized navigation, project data and saved preferences.
+type Attempt = { signature: string; requestId: string }
+export type ReplyDrafts = (id: string, username?: string) => {
+  author: string
+  replies: Record<number, string>
+  attempts: Map<number, Attempt>
+} | undefined
+
+export function keepReplies(
+  id: string,
+  username: string | undefined,
+  author: string,
+  replies: Record<number, string>,
+  attempts: Map<number, Attempt>,
+): ReplyDrafts | undefined {
+  const active = Object.entries(replies).filter(([, body]) => body.trim())
+  if (!active.length) return
+  const retained = new Map<number, Attempt>()
+  for (const [key] of active) {
+    const attempt = attempts.get(Number(key))
+    if (attempt) retained.set(Number(key), attempt)
+  }
+  const state = { author, replies: Object.fromEntries(active), attempts: retained }
+  return (project, account) => project === id && account === username ? state : undefined
 }
 
 export type ThreadSearch = {

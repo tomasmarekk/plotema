@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo, useLayoutEffect } from "react"
 import { call, desktop, type TeamUser, type Failure } from "./api"
 import type { Translate } from "./i18n"
+import { keepReplies, type ReplyDrafts } from "./reviewPlace"
 import { uid, type Project } from "./model"
 import {
   snapshot,
@@ -25,6 +26,7 @@ interface Options {
   position?: number
   initialThread?: number
   initialFilter?: ReviewFilter
+  replyDrafts?: ReplyDrafts
   onAccess?: import("./projectAccess").AccessCheck
   project: Project
   user?: TeamUser
@@ -80,6 +82,7 @@ export function useReviews({
   position,
   initialThread,
   initialFilter,
+  replyDrafts,
   visible,
   navigate,
   reveal,
@@ -100,12 +103,31 @@ export function useReviews({
   const [error, warn] = useState<unknown>()
   const [failure, report] = useState<unknown>()
   const [busy, block] = useState(false)
-  const [author, rename] = useState(() => user?.displayName ?? localStorage.getItem(identityKey) ?? "")
+  const resumed = replyDrafts?.(id, user?.username)
+  const [author, rename] = useState(() =>
+    user?.displayName ?? resumed?.author ?? localStorage.getItem(identityKey) ?? "",
+  )
   const [selected, select] = useState<number | undefined>(initialThread)
   const [filter, search] = useState<ReviewFilter>(initialFilter ?? defaultReviewFilter)
   const [draft, compose] = useState<NoteDraft>()
-  const [replies, rewrite] = useState<Record<number, string>>({})
+  const [replies, rewrite] = useState<Record<number, string>>(() => resumed?.replies ?? {})
+  // An unrelated review action must not replace the retry ID of a reply
+  // whose server acknowledgement was lost.
+  const attempts = useRef(new Map(resumed?.attempts))
   const last = useRef<{ signature: string; requestId: string } | undefined>(undefined)
+  function pendingReplies() {
+    return keepReplies(id, user?.username, author, replies, attempts.current)
+  }
+  const unsent = !!draft || Object.values(replies).some((text) => text.trim())
+  useEffect(() => {
+    if (!unsent || position !== undefined) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [position, unsent])
   const mutating = useRef(false)
   const accessCheck = useRef(onAccess)
   useLayoutEffect(() => {
@@ -245,10 +267,15 @@ export function useReviews({
     const actor = author.trim()
     const data = { id, ...payload, ...(!user ? { author: actor } : {}) }
     const signature = JSON.stringify([action, data, accept])
-    if (last.current?.signature !== signature) last.current = { signature, requestId: uid() }
+    const replyId = action === "reviewReply" && "threadId" in payload && typeof payload.threadId === "number"
+      ? payload.threadId : undefined
+    const previous = replyId === undefined ? last.current : attempts.current.get(replyId)
+    const attempt = previous?.signature === signature ? previous : { signature, requestId: uid() }
+    if (replyId === undefined) last.current = attempt
+    else attempts.current.set(replyId, attempt)
     let result: { threadId: number }
     try {
-      const request = { ...data, requestId: last.current.requestId }
+      const request = { ...data, requestId: attempt.requestId }
       if (accept) {
         if (!acceptSuggestion || readOnly || user?.role === "reviewer") throw { code: "forbidden" }
         await acceptSuggestion(accept.revision, request)
@@ -261,7 +288,8 @@ export function useReviews({
       }
       throw e
     }
-    last.current = undefined
+    if (replyId === undefined) last.current = undefined
+    else attempts.current.delete(replyId)
     if (!user) {
       try {
         localStorage.setItem(identityKey, actor)
@@ -394,6 +422,7 @@ export function useReviews({
     update,
     reply,
     replies,
+    pendingReplies,
     replyText,
     navigate,
     savedAnchor,

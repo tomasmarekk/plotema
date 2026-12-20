@@ -73,6 +73,7 @@ export function ManagedStudio({ user, settings }: Props) {
       <>
         <Projects
           initialPreview={paged}
+          recoveringNotes={!!comments}
           user={user}
           settings={settings}
           enter={enter}
@@ -90,10 +91,10 @@ export function ManagedStudio({ user, settings }: Props) {
           <Popup
             title={t("accessChanged")}
             button={t("mergeDownload")}
-            close={() => set({ notice, recovery, comments })}
+            close={() => set({ notice, recovery, comments, edits })}
             submit={async () => {
               await download(t("mergeCustom"), "txt", wording)
-              set({ notice, recovery, comments })
+              set({ notice, recovery, comments, edits })
             }}
           >
             <p>{t("mergeRecover")}</p>
@@ -102,10 +103,10 @@ export function ManagedStudio({ user, settings }: Props) {
           <Popup
             title={t("accessChanged")}
             button={t("accessNotes")}
-            close={() => set({ notice, recovery })}
+            close={() => set({ notice, recovery, edits })}
             submit={async () => {
               await download(t("notePanel"), "txt", comments)
-              set({ notice, recovery })
+              set({ notice, recovery, edits })
             }}
           >
             <p>{t("accessNotesHint")}</p>
@@ -192,6 +193,7 @@ const columns = [
 type Sort = { column: (typeof columns)[number][0]; direction: "ascending" | "descending" }
 function Projects({
   initialPreview,
+  recoveringNotes,
   user,
   settings,
   enter,
@@ -200,6 +202,7 @@ function Projects({
   lost,
 }: Props & {
   initialPreview?: Preview
+  recoveringNotes: boolean
   lost: (comments: string, edits?: string) => void
   enter: (next: Destination, sceneId?: string, origin?: View["origin"]) => void
   notice?: Key
@@ -229,8 +232,12 @@ function Projects({
   function closePreview(interrupted = false) {
     if (interrupted) {
       const local = unsentEdits.current
-      if (local?.writing && !unsent.current) hold({ draft: local.writing(), edits: local() })
-      else lost(unsent.current, local?.())
+      // A pending reply and a scene draft can coexist. Recover the reply
+      // first and keep the writer's rejoin option until access is restored.
+      if (local?.writing) {
+        hold({ draft: local.writing(), edits: local() })
+        if (unsent.current) lost(unsent.current)
+      } else lost(unsent.current, local?.())
     }
     unsent.current = ""
     read(undefined)
@@ -649,7 +656,7 @@ function Projects({
           </Pagination>
         )}
       </main>
-      {interruption && (discarding ? (
+      {interruption && !recoveringNotes && (discarding ? (
         <Popup
           key="discard"
           title={t("unsaved")}

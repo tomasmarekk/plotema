@@ -32,7 +32,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react"
-import { call, desktop, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
+import { call, desktop, download, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
 import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
@@ -45,6 +45,7 @@ import { closeReference, emptyReferences, openReference, tabKey } from "./refere
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation } from "./ScriptThreads"
 import { reviewFilterFor, threadSearchFor } from "./reviewPlace"
+import { unsentText } from "./useReviews"
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
@@ -241,6 +242,17 @@ export default function ScriptBrowser({
     offset: threadSearch.offset,
   }
   const [discussion, review] = useState<{ content: Content; position: number; threadId?: number }>()
+  const [replyDrafts, keepDrafts] = useState(() => initialVisit?.replyDrafts)
+  const [leaving, confirmLeave] = useState(false)
+  const pending = replyDrafts?.(id, user?.username)
+  const notes = pending ? unsentText({ draft: undefined, replies: pending.replies }, t) : ""
+  useLayoutEffect(() => {
+    if (unsent && !discussion) unsent.current = notes
+  }, [unsent, discussion, notes])
+  function leaveProject() {
+    if (notes) confirmLeave(true)
+    else close()
+  }
   const [syncedRevision, setSyncedRevision] = useState<number>()
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
@@ -613,7 +625,7 @@ export default function ScriptBrowser({
       if (access === "reviewer") throw { code: "forbidden" }
       if (project.revision !== current.revision || !project.scenes.some((s) => s.id === current.scene.id))
         throw { code: "conflict" }
-      open(project, current.scene.id, access, { position: positionInScript, navigation })
+      open(project, current.scene.id, access, { position: positionInScript, navigation, reviews: reviewPlace, replyDrafts })
     } catch (error) {
       if (mounted.current) {
         fail(error)
@@ -644,6 +656,23 @@ export default function ScriptBrowser({
     }
   }
 
+  const locked = busy || filtering || taking || history || alternates || checking || assets || compacting ||
+    studio || translating || !!editing || writing || !!placing || !!branch || playing || !!characters ||
+    planning || assigning || exporting || leaving
+  useEffect(() => {
+    if (discussion || !notes) return
+    const warn = (event: Event) => {
+      event.preventDefault()
+      if (event.type === "plotema:before-close" && !locked) confirmLeave(true)
+    }
+    window.addEventListener("beforeunload", warn)
+    window.addEventListener("plotema:before-close", warn)
+    return () => {
+      window.removeEventListener("beforeunload", warn)
+      window.removeEventListener("plotema:before-close", warn)
+    }
+  }, [discussion, notes, locked])
+
   if (discussion) {
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
@@ -652,6 +681,7 @@ export default function ScriptBrowser({
           entry={{ ...entry, title: page?.title ?? entry.title }}
           position={discussion.position}
           initialThread={discussion.threadId}
+          replyDrafts={replyDrafts}
           initialFilter={discussion.threadId ? reviewPlace.filter : undefined}
           selection={(selected) => { threadSelection.current = { search: threadSearch, selected } }}
           initial={discussion.content}
@@ -659,8 +689,8 @@ export default function ScriptBrowser({
           readOnly={!!readOnly}
           onAccess={onAccess}
           unsent={unsent}
-          close={(changed) => {
-            if (unsent) unsent.current = ""
+          close={(changed, drafts) => {
+            keepDrafts(() => drafts)
             review(undefined)
             if (changed || discussion.content.revision !== current?.revision ||
               (discussion.threadId !== undefined && discussion.content.scene.id !== current?.scene.id)) {
@@ -687,57 +717,15 @@ export default function ScriptBrowser({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={
-        busy ||
-        filtering ||
-        taking ||
-        history ||
-        alternates ||
-        checking ||
-        assets ||
-        compacting ||
-        studio ||
-        translating ||
-        !!editing ||
-        writing ||
-        !!placing ||
-        !!branch ||
-        playing ||
-        !!characters ||
-        planning ||
-        assigning ||
-        exporting
-      }
+      isKeyboardDismissDisabled={locked}
       onOpenChange={(visible) => {
-        if (
-          !visible &&
-          !busy &&
-          !filtering &&
-          !taking &&
-          !history &&
-          !alternates &&
-          !checking &&
-          !assets &&
-          !compacting &&
-          !studio &&
-          !translating &&
-          !editing &&
-          !writing &&
-          !placing &&
-          !branch &&
-          !playing &&
-          !characters &&
-          !planning &&
-          !assigning &&
-          !exporting
-        )
-          close()
+        if (!visible && !locked) leaveProject()
       }}
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-browser" aria-label={t("pgBrowse")}>
           <header ref={header} className="pg-head row">
-            <Icon label={t("projects")} disabled={busy} run={close}>
+            <Icon label={t("projects")} disabled={busy} run={leaveProject}>
               <ArrowLeft />
             </Icon>
             {!issue && (
@@ -1375,6 +1363,20 @@ export default function ScriptBrowser({
               <MediaCheck id={id} revision={page.revision} close={() => check(false)} />
             </Suspense>
           )}
+          {leaving && (
+            <Popup
+              title={t("projects")}
+              button={t("recDrop")}
+              danger
+              close={() => confirmLeave(false)}
+              submit={close}
+            >
+              <p>{t("readerDiscard")}</p>
+              <Button type="button" variant="secondary" onPress={() => void download(t("notePanel"), "txt", notes)}>
+                {t("accessNotes")}
+              </Button>
+            </Popup>
+          )}
           {compacting && canBranch && page && current && (
             <ChangeFormat
               entry={{ ...entry, revision: page.revision, title: page.title }}
@@ -1385,6 +1387,7 @@ export default function ScriptBrowser({
                   position: positionInScript,
                   navigation,
                   reviews: reviewPlace,
+                  replyDrafts,
                   references: { state: references, scrolls: referenceScroll.current },
                   undo,
                 })

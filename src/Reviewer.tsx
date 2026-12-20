@@ -37,6 +37,7 @@ import { groupIndex, outlineTree } from "./outline"
 import { readingBlocks } from "./reading"
 import { readingRows } from "./DualRow"
 import { sceneAnchor } from "./reviewModel"
+import type { ReplyDrafts } from "./reviewPlace"
 import { ReviewPanel } from "./ReviewPanel"
 import { ScriptPreview } from "./Library"
 import type { SceneContent } from "./draftJournal"
@@ -377,6 +378,7 @@ export function PagedReview({
   initialThread,
   initialFilter,
   selection: rememberSelection,
+  replyDrafts,
   position,
   user,
   readOnly,
@@ -389,12 +391,13 @@ export function PagedReview({
   initialThread?: number
   initialFilter?: import("./reviewModel").ReviewFilter
   selection?: (id?: number) => void
+  replyDrafts?: ReplyDrafts
   position: number
   user?: TeamUser
   readOnly: boolean
   onAccess?: AccessCheck
   unsent?: { current: string }
-  close: (changed: boolean) => void
+  close: (changed: boolean, replies?: ReplyDrafts) => void
 }) {
   const t = useT()
   const [current, show] = useState(initial)
@@ -418,9 +421,9 @@ export function PagedReview({
     }),
     [entry.id, entry.title, current],
   )
-  async function load(target: Destination) {
+  async function load(target: Destination, pending?: ReplyDrafts) {
     if (target === home) {
-      close(current.revision !== initial.revision)
+      close(current.revision !== initial.revision, pending)
       return
     }
     wait(true)
@@ -448,6 +451,7 @@ export function PagedReview({
             initialThread={initialThread}
             initialFilter={initialFilter}
             selection={rememberSelection}
+            replyDrafts={replyDrafts}
             readOnly={readOnly}
             load={load}
             busy={busy}
@@ -489,6 +493,7 @@ function ReviewDesk({
   initialThread,
   initialFilter,
   selection: rememberSelection,
+  replyDrafts,
   readOnly = true,
   onAccess,
   project,
@@ -503,11 +508,12 @@ function ReviewDesk({
   initialThread?: number
   initialFilter?: import("./reviewModel").ReviewFilter
   selection?: (id?: number) => void
+  replyDrafts?: ReplyDrafts
   readOnly?: boolean
   onAccess?: AccessCheck
   unsent: { current: string }
   header: (open: OpenProject, locked: boolean) => ReactNode
-  load: (id: Destination) => Promise<void>
+  load: (id: Destination, pending?: ReplyDrafts) => Promise<void>
   busy: boolean
 }) {
   const t = useT()
@@ -543,6 +549,7 @@ function ReviewDesk({
     position,
     initialThread,
     initialFilter,
+    replyDrafts,
     project,
     user,
     sceneId: scene.id,
@@ -589,6 +596,7 @@ function ReviewDesk({
   function open(id?: Destination) {
     if (busy || reviews.busy) return
     if (!id || id === project.id) refresh()
+    else if (project.paged && id === home && !reviews.draft) void load(id, reviews.pendingReplies())
     else if (dirty) confirm(id)
     else void load(id)
   }

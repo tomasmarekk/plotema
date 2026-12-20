@@ -324,6 +324,17 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const [rec, recording] = useState<{ seed?: RecordingSeed; serial: number }>()
   const [recordingDirty, markRecording] = useState(false)
   const [leaveRecording, confirmLeave] = useState<() => void>()
+  const [quitWithNotes, confirmQuit] = useState<() => void>()
+  function protectClose(next: () => void) {
+    function checkNotes() {
+      if (!unsentText(reviews, t)) return false
+      confirmQuit(() => next)
+      return true
+    }
+    return protectRecording(() => {
+      if (!checkNotes()) next()
+    }) || checkNotes()
+  }
   const cardGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
   const draftGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -394,7 +405,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     retireDraft,
     state,
     quit,
-  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectRecording, initialVisit?.undo)
+  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo)
   const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
@@ -1343,6 +1354,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     visible: notesOpen,
     initialThread: initialVisit?.reviews?.selected,
     initialFilter: initialVisit?.reviews?.filter,
+    replyDrafts: initialVisit?.replyDrafts,
     navigate: showPassage,
     reveal: revealNotes,
     acceptSuggestion,
@@ -1635,7 +1647,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const words = useMemo(() => scene.blocks.reduce((n, b) => n + estimatedWords(b), 0), [scene.blocks])
   const report = issue || error || (journalProblem && { code: "drUnavailable" }) || (sets.unavailable && { code: "vsLocal" })
   const canExpand =
-    project.revision > 0 && !busy && !reviews.busy && !reviews.draft && state !== "saving" && !unsentText(reviews, t)
+    project.revision > 0 && !busy && !reviews.busy && !reviews.draft && state !== "saving"
   const capacity = useMemo(() => {
     if ((error as { code?: string })?.code !== "invalid") return false
     return (
@@ -2840,6 +2852,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 position: page === "script" && position?.sceneId === scene.id ? position : undefined,
                 undo: writingHistory(saved.revision),
                 references: { state: references, scrolls: referenceScroll.current },
+                replyDrafts: reviews.pendingReplies(),
                 reviews: {
                   visible: notesOpen,
                   selected: reviews.selected,
@@ -2855,6 +2868,23 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
             })
           }}
         />
+      )}
+      {quitWithNotes && (
+        <Popup
+          title={t("close")}
+          button={t("recDrop")}
+          danger
+          close={() => confirmQuit(undefined)}
+          submit={() => {
+            confirmQuit(undefined)
+            quitWithNotes()
+          }}
+        >
+          <p>{t("accessNotesHint")}</p>
+          <Button type="button" variant="secondary" onPress={() => void download(t("notePanel"), "txt", unsentText(reviews, t))}>
+            {t("accessNotes")}
+          </Button>
+        </Popup>
       )}
       {(dialog === "leaveReviews" || dialog === "leaveForNew" || dialog === "leaveForDrafts") && (
         <Popup

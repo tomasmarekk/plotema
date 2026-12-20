@@ -672,7 +672,7 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
             )}
           </div>
         )}
-        {!resolved && (
+        {(!resolved || !!body) && (
           <>
             <TextArea
               rows={2}
@@ -685,7 +685,7 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   e.stopPropagation()
-                  if (!blocked && validReviewText(body)) void r.reply(thread)
+                  if (!resolved && !blocked && validReviewText(body)) void r.reply(thread)
                 }
               }}
             />
@@ -694,7 +694,7 @@ function Conversation({ reviews: r, item }: Props & { item: ReviewItem }) {
               <span className="spacer" />
               <Button
                 size="sm"
-                isDisabled={blocked || !validReviewText(body)}
+                isDisabled={resolved || blocked || !validReviewText(body)}
                 onPress={() => void r.reply(thread)}
               >
                 <CornerDownRight />

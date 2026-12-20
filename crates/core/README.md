@@ -996,6 +996,16 @@ Use field IDs as keys in `values`. Omit missing keys. This keeps blank entries d
 
 The project permits 256 templates, 64 fields per template, 10,000 entries and 100,000 directed links in total. The 8 MiB project size limit still applies. Template IDs and entry IDs must be unique within their respective collections. Field IDs are local to each template and option IDs to each list. Names must be nonblank single lines of at most 1,024 UTF-8 bytes. The core compares trimmed lowercase names for uniqueness across templates, within a template's fields, within each list's options and among entries using a particular template. Aliases and link labels may be empty and accept at most 1,024 UTF-8 bytes. Tags accept up to 4,096 bytes. These three fields are single lines.
 
+### World records in a paged script
+
+Project editors can open the same templates and entries with `scriptWorld`. Send `id`, `revision` and an initial `offset` of zero. The first response includes a `catalog` with the world records, asset metadata, non-scene link targets, protected continuity owners and counts of external references by entry ID. Each page supplies up to 2,560 scene targets in `rows`. Advance the offset by the number returned until it reaches `total`. Keep the same revision for every page. Discard incomplete results on conflict. Scene targets carry the ID, title and sequence number. The manuscript and media bytes stay out of this response. The paged header shares its 32 MiB budget with other project metadata.
+
+To save, send `saveScriptWorld` with the project ID, revision and five arrays. Include complete replacement records in `templates` and `entries`, explicit IDs in `removeTemplates` and `removeEntries`, and only new attached file descriptors in `assets`. Retain existing record IDs. Supply a fresh lowercase UUID in `requestId` to recover a lost reply by repeating the identical request. The receipt contains `id`, `revision` and `updatedAt`.
+
+The server validates the resulting catalog in one operation. Include updates to any entries that would otherwise point to missing templates, fields or destinations. Removing an entry detaches its map annotations, breakdown elements and links from continuity states. Delete its own continuity tracks first. A stale write leaves the saved project unchanged.
+
+Use `scriptWorldCsv` with `id`, `revision` and ordered entry `ids` for the same spreadsheet from the saved revision. Save local edits before exporting.
+
 ### World spreadsheet
 
 `worldCsv` returns entries in project order. Pass an `ids` array to select rows in a specified order. Duplicate and unknown IDs reject the request. An empty selection or a project with no entries produces only the base header.

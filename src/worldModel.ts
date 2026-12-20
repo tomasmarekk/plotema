@@ -88,7 +88,7 @@ export function removeTemplate(project: Project, id: string): Project {
     return project
   return { ...project, world: { ...w, templates: w.templates.filter((t) => t.id !== id) } }
 }
-export function worldTargets(project: Project) {
+export function worldTargets(project: Project & { worldCatalog?: Target[] }) {
   const templates = new Map(project.world?.templates.map((t) => [t.id, t.name]))
   const names = new Map<string, Target>()
   const put = (kind: WorldKind, target: string, name: string, detail = "") =>
@@ -101,6 +101,8 @@ export function worldTargets(project: Project) {
   for (const l of project.locations ?? []) put("location", l.id, l.name)
   for (const a of project.storylines ?? []) put("storyline", a.id, a.title)
   for (const v of project.variables ?? []) put("variable", v.id, v.name)
+  // The paged writer receives title-only targets from the same saved revision.
+  for (const row of project.worldCatalog ?? []) names.set(row.kind + ":" + row.target, row)
   return names
 }
 export function worldBacklinks(entries: WorldEntry[]) {

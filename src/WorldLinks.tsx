@@ -36,6 +36,7 @@ export type EventLink = {
   count: number
 }
 type Connections = {
+  paged?: undefined
   library: () => void
   continuity: (entryId?: string, trackId?: string, blockId?: string) => void
   objectives: (focus: ObjectiveFocus) => void
@@ -44,8 +45,25 @@ type Connections = {
   change: (p: Project, key?: string) => void
   open: OpenWorldTarget
 }
-export const WorldContext = createContext<Connections | null>(null)
-export const useWorld = () => useContext(WorldContext)!
+export type WorldReferences = { states: number; marks: number; elements: number }
+type PagedConnections = Pick<Connections, "project" | "change" | "open"> & {
+  paged: {
+    protected: ReadonlySet<string>
+    references: ReadonlyMap<string, WorldReferences>
+    dirty: boolean
+  }
+  library?: never
+  continuity?: never
+  objectives?: never
+  chronology?: never
+}
+export const WorldContext = createContext<Connections | PagedConnections | null>(null)
+export const useWorldRecords = () => useContext(WorldContext)!
+export function useWorld() {
+  const value = useWorldRecords()
+  if (value.paged) throw new Error("Expected a complete workspace")
+  return value
+}
 
 export function WorldSearch({
   label,
@@ -91,7 +109,7 @@ export function WorldLinkDialog({
   reverse?: Destination
   close: () => void
 }) {
-  const { project, change } = useWorld()
+  const { project, change } = useWorldRecords()
   const t = useT()
   const [kind, pick] = useState<WorldKind | "all">(reverse ? "entry" : "all")
   const [label, write] = useState(edge?.label ?? "")
@@ -216,7 +234,7 @@ export function WorldEdge({
   reverse?: boolean
   edit: () => void
 }) {
-  const { project, change, open } = useWorld()
+  const { project, change, open } = useWorldRecords()
   const t = useT()
   return (
     <div className="row world-edge">

@@ -217,6 +217,14 @@ impl World {
     }
 
     pub(super) fn validate(&self, project: &Project) -> Result<()> {
+        self.validate_links(project, None)
+    }
+
+    pub(crate) fn validate_links(
+        &self,
+        project: &Project,
+        scenes: Option<&HashMap<String, usize>>,
+    ) -> Result<()> {
         if self.templates.len() > 256 || self.entries.len() > MAX_ENTRIES {
             return Err(Invalid("Too many world templates or entries"));
         }
@@ -278,7 +286,12 @@ impl World {
                 if link.kind == Target::Entry && link.target == entry.id {
                     return Err(Invalid("A world entry cannot link to itself"));
                 }
-                if !targets.contains_key(&key) || !seen.insert(key) {
+                let present = if let (Target::Scene, Some(positions)) = (link.kind, scenes) {
+                    positions.contains_key(link.target.as_str())
+                } else {
+                    targets.contains_key(&key)
+                };
+                if !present || !seen.insert(key) {
                     return Err(Invalid("Unknown or duplicate world link"));
                 }
             }
@@ -327,6 +340,14 @@ fn heading(name: &str) -> String {
 }
 
 pub(super) fn csv(project: &Project, ids: Option<&[String]>) -> Result<String> {
+    csv_with_titles(project, ids, &HashMap::new())
+}
+
+pub(crate) fn csv_with_titles(
+    project: &Project,
+    ids: Option<&[String]>,
+    scenes: &HashMap<String, String>,
+) -> Result<String> {
     let mut out = format!("\u{feff}{HEADER}");
     let Some(world) = &project.world else {
         if ids.is_some_and(|ids| !ids.is_empty()) {
@@ -366,7 +387,10 @@ pub(super) fn csv(project: &Project, ids: Option<&[String]>) -> Result<String> {
     }
     out.push_str("\r\n");
     let blank = ",\"\"".repeat(columns);
-    let targets = world.targets(project);
+    let mut targets = world.targets(project);
+    for (id, title) in scenes {
+        targets.insert((Target::Scene, id.as_str()), title.as_str());
+    }
     let assets: HashMap<_, _> = project
         .assets
         .as_deref()

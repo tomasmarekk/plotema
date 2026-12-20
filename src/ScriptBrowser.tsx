@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ClipboardList,
   FolderOpen,
+  Globe2,
   FileCheck2,
   Images,
   History as Clock,
@@ -141,6 +142,7 @@ const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
+const ScriptWorld = lazy(() => import("./ScriptWorld"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
@@ -264,6 +266,7 @@ export default function ScriptBrowser({
   const [dialogueOpen, showDialogue] = useState(false)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
+  const [worldOpen, showWorld] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -327,10 +330,16 @@ export default function ScriptBrowser({
           return
       }
       bar.dataset.fit = "narrow"
-      // Eleven writing commands fit in the lower row, including at 320px.
-      // Account for optional desktop, permission and scene controls above it.
+      // Prefer two rows. If the title would be squeezed, keep navigation
+      // beside it and balance the remaining commands across two rows below.
       const visible = Array.from(bar.querySelectorAll("button")).filter((b) => b.offsetWidth > 0)
+      bar.style.removeProperty("--pg-columns")
       bar.style.setProperty("--pg-first-row", String(Math.max(6, visible.length - 11)))
+      if (title && title.clientWidth < Math.min(title.scrollWidth, 108)) {
+        const nav = visible.filter((b) => title.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING)
+        bar.style.setProperty("--pg-first-row", String(nav.length))
+        bar.style.setProperty("--pg-columns", String(Math.max(1, Math.ceil((visible.length - nav.length) / 2))))
+      }
     }
     fit()
     // This dialog always fills the window. Observing the toolbar itself
@@ -743,7 +752,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
+    worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -999,6 +1008,19 @@ export default function ScriptBrowser({
               >
                 <Play size={15} />
                 <span>{t("play")}</span>
+              </Button>
+            )}
+            {!issue && canBranch && (
+              <Button
+                className="pg-world"
+                size="sm"
+                variant="ghost"
+                aria-label={t("world")}
+                isDisabled={busy || !page}
+                onPress={() => showWorld(true)}
+              >
+                <Globe2 size={15} />
+                <span>{t("world")}</span>
               </Button>
             )}
             {!issue && canBranch && (
@@ -1860,6 +1882,30 @@ export default function ScriptBrowser({
                     focus: target?.anchor?.kind === "line" ? target.anchor.id : undefined,
                     choice: target?.anchor?.kind === "choice" ? target.anchor.id : undefined,
                   })
+                }}
+              />
+            </Suspense>
+          )}
+          {worldOpen && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptWorld
+                id={id}
+                revision={page.revision}
+                title={page.title}
+                unsentEdits={unsentEdits}
+                denied={() => {
+                  showWorld(false)
+                  onAccess?.(null)
+                }}
+                saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
+                close={(reload, scene) => {
+                  showWorld(false)
+                  if (scene) {
+                    depart()
+                    list(false)
+                    revision.current = undefined
+                    visit({ ...start, locate: scene })
+                  } else if (reload) refreshDialogueReader()
                 }}
               />
             </Suspense>

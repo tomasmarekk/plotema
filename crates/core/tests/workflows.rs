@@ -1395,3 +1395,194 @@ fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
         }
     }
 }
+
+fn world_edit() -> Value {
+    json!({
+        "id":"a","revision":1,"assets":[],"removeEntries":[],"removeTemplates":[],
+        "templates":[{"id":"prop","name":"Prop","color":"#889977","fields":[
+            {"id":"copies","kind":"number","name":"Copies"}
+        ]}],
+        "entries":[
+            {"id":"key","templateId":"prop","name":"Key","aliases":"Token","tags":"day",
+             "description":"Brass","status":"draft","assetIds":[],"values":{"copies":2},
+             "links":[{"kind":"scene","target":"s2","label":"Found here"},
+                      {"kind":"character","target":"c","label":"Owner"},
+                      {"kind":"entry","target":"lock","label":"Opens"}]},
+            {"id":"lock","templateId":"prop","name":"Lock","aliases":"","tags":"",
+             "description":"","status":"final","assetIds":[],"values":{},"links":[]}
+        ]
+    })
+}
+
+#[test]
+fn paged_world_preserves_script_bodies_in_one_retryable_revision_and_exports_real_targets() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = production();
+    p["characters"][0]["description"] = json!("Private character notes");
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let catalog = store
+        .call("scriptWorld", json!({"id":"a","revision":1}))
+        .unwrap();
+    assert_eq!(catalog["total"], 2);
+    assert_eq!(catalog["rows"][1]["name"], "Outside the window");
+    for private in [
+        "Private character notes",
+        "Whistle blows",
+        "internal",
+        "slowly",
+    ] {
+        assert!(!catalog.to_string().contains(private));
+    }
+    let mut edit = world_edit();
+    edit["requestId"] = json!("aa07fb8f-0d38-47a2-8b94-4c248a077651");
+    let ack = store.call("saveScriptWorld", edit.clone()).unwrap();
+    assert_eq!(ack["revision"], 2);
+    assert_eq!(store.call("saveScriptWorld", edit.clone()).unwrap(), ack);
+    let list = store
+        .call("scriptWorld", json!({"id":"a","revision":2}))
+        .unwrap();
+    assert_eq!(list["catalog"]["world"]["entries"], edit["entries"]);
+    let ids = json!(["key"]);
+    let csv = store
+        .call("scriptWorldCsv", json!({"id":"a","revision":2,"ids":ids}))
+        .unwrap();
+    assert!(csv.as_str().unwrap().contains("Outside the window"));
+    let full = store
+        .call("compactScript", json!({"id":"a","revision":2}))
+        .unwrap();
+    assert_eq!(full["scenes"], p["scenes"]);
+    assert_eq!(full["characters"], p["characters"]);
+    assert_eq!(full["world"]["templates"], edit["templates"]);
+    assert_eq!(
+        store
+            .call("worldCsv", json!({"project":full,"ids":ids}))
+            .unwrap(),
+        csv
+    );
+    assert_eq!(
+        store.call("saveScriptWorld", edit).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn paged_world_rejects_bad_links_duplicates_and_partial_or_stale_replacements() {
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":production()}))
+        .unwrap();
+    let write = "saveScriptWorld";
+    let edit = world_edit();
+    let mut bad = edit.clone();
+    bad["entries"][0]["links"][0]["target"] = json!("gone");
+    assert!(store.call(write, bad).is_err());
+    let mut duplicate = edit.clone();
+    duplicate["entries"][1]["id"] = json!("key");
+    assert!(store.call(write, duplicate).is_err());
+    let mut fields = edit.clone();
+    fields["entries"][0]["values"]["copies"] = json!("two");
+    assert!(store.call(write, fields).is_err());
+    store.call(write, edit.clone()).unwrap();
+    assert_eq!(
+        store.call(write, edit.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    let mut patch = edit.clone();
+    patch["revision"] = json!(2);
+    patch["templates"] = json!([]);
+    patch["entries"] = json!([]);
+    patch["removeEntries"] = json!(["lock"]);
+    assert!(store.call(write, patch.clone()).is_err());
+    patch["entries"] = json!([edit["entries"][0]]);
+    patch["entries"][0]["links"].as_array_mut().unwrap().pop();
+    assert_eq!(store.call(write, patch).unwrap()["revision"], 3);
+    let mut rename = edit.clone();
+    rename["revision"] = json!(3);
+    rename["entries"] = json!([]);
+    rename["templates"][0]["name"] = json!("Object");
+    assert_eq!(store.call(write, rename).unwrap()["revision"], 4);
+    let catalog = store
+        .call("scriptWorld", json!({"id":"a","revision":4}))
+        .unwrap();
+    assert_eq!(
+        catalog["catalog"]["world"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        catalog["catalog"]["world"]["entries"][0]["values"]["copies"],
+        2
+    );
+    assert_eq!(
+        catalog["catalog"]["world"]["templates"][0]["name"],
+        "Object"
+    );
+    store
+        .call(
+            "restoreScriptRevision",
+            json!({"id":"a","revision":4,"fromRevision":2}),
+        )
+        .unwrap();
+    let restored = store
+        .call("scriptWorld", json!({"id":"a","revision":5}))
+        .unwrap();
+    assert_eq!(restored["catalog"]["world"]["entries"], edit["entries"]);
+}
+
+#[test]
+fn paged_world_enforces_access_and_protects_continuity_owners() {
+    use plotema_core::{Account, Role};
+    let people = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, body: Value| {
+        store.managed_call(&people[who], &people, action, body)
+    };
+    let mut project = production();
+    let edit = world_edit();
+    project["world"] = json!({"entries":edit["entries"],"templates":edit["templates"]});
+    project["worldTracks"] = json!([{"id":"stage","title":"Custody","entryId":"key","initial":"lost","notes":"",
+        "states":[{"id":"lost","label":"Lost"},{"id":"found","label":"Found","link":{"kind":"entry","target":"lock"}}],"events":[]}]);
+    run(0, "createPagedScript", json!({"project":project})).unwrap();
+    let grant = |version, access: &str| json!({"id":"a","owner":"owner","version":version,"members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let read = json!({"id":"a","revision":1});
+    let catalog = run(1, "scriptWorld", read.clone()).unwrap();
+    assert_eq!(catalog["catalog"]["protected"], json!(["key"]));
+    assert_eq!(catalog["catalog"]["references"]["lock"]["states"], 1);
+    let mut remove = json!({"id":"a","revision":1,"templates":[],"entries":[],"assets":[],"removeTemplates":[],"removeEntries":["key"]});
+    assert_eq!(
+        run(1, "saveScriptWorld", remove.clone())
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    remove["removeEntries"] = json!(["lock"]);
+    remove["entries"] = json!([edit["entries"][0]]);
+    remove["entries"][0]["links"].as_array_mut().unwrap().pop();
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, body) in [
+        ("scriptWorld", read.clone()),
+        (
+            "scriptWorldCsv",
+            json!({"id":"a","revision":1,"ids":["key"]}),
+        ),
+        ("saveScriptWorld", remove.clone()),
+    ] {
+        assert_eq!(run(1, action, body).unwrap_err().code(), "forbidden");
+    }
+    assert_eq!(run(0, "saveScriptWorld", remove).unwrap()["revision"], 2);
+    let full = run(0, "compactScript", json!({"id":"a","revision":2})).unwrap();
+    assert_eq!(
+        full["worldTracks"][0]["states"][1],
+        json!({"id":"found","label":"Found"})
+    );
+}

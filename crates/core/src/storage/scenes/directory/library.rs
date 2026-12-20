@@ -307,6 +307,7 @@ impl Store {
             "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
+            "saveScriptWorld" => self.save_script_world(payload, caller),
             "expandScript" => self.expand_script(payload, caller),
             "compactScript" => self.compact_script(payload, caller),
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
@@ -364,6 +365,7 @@ impl Store {
                     | "applyScriptReplace"
                     | "applyScriptDialogue"
                     | "applyScriptPaste"
+                    | "saveScriptWorld"
                     | "saveScriptAsset"
                     | "saveScriptLinks"
                     | "addScriptAssets"
@@ -388,6 +390,7 @@ impl Store {
                         | "applyScriptReplace"
                         | "applyScriptDialogue"
                         | "applyScriptPaste"
+                        | "saveScriptWorld"
                 ) {
                     return Ok(
                         json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),

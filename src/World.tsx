@@ -38,7 +38,7 @@ import { WorldTemplateDialog } from "./WorldTemplates"
 import { WorldTable, pageSize } from "./WorldTable"
 import { WorldNetwork } from "./WorldNetwork"
 import { WorldInspector, type WorldForm } from "./WorldInspector"
-import { WorldSearch, useWorld, WorldLinkDialog } from "./WorldLinks"
+import { WorldSearch, useWorldRecords, WorldLinkDialog } from "./WorldLinks"
 import "./world.css"
 
 const filters = ["all", "draft", "review", "final", "worldUnlinked"] as const
@@ -50,7 +50,7 @@ type EditProps = {
   save: (e: WorldEntry) => void
 }
 function EntryDialog({ template, entry, mode, close, save }: EditProps) {
-  const { project } = useWorld()
+  const { project } = useWorldRecords()
   const t = useT()
   const [name, write] = useState(entry ? entry.name + (mode === "copy" ? " – " + t("copyTitle") : "") : "")
   const [id] = useState(uid)
@@ -151,8 +151,40 @@ function TemplateList({
   )
 }
 
+function DetachedReferences({ id }: { id: string }) {
+  const { project, paged } = useWorldRecords()
+  const t = useT()
+  const counts = paged
+    ? paged.references.get(id)
+    : {
+        states: trackTargetUses(project, "entry", id),
+        marks: project.mapMarks?.filter((m) => m.link?.kind === "entry" && m.link.target === id).length ?? 0,
+        elements: project.elements?.filter((e) => e.entryId === id).length ?? 0,
+      }
+  if (!counts) return null
+  return (
+    <>
+      {counts.states > 0 && (
+        <small>
+          {t("wctStates")} · {counts.states}
+        </small>
+      )}
+      {counts.marks > 0 && (
+        <small>
+          {t("atMarks")} · {counts.marks}
+        </small>
+      )}
+      {counts.elements > 0 && (
+        <small>
+          {t("bdShelf")} · {counts.elements}
+        </small>
+      )}
+    </>
+  )
+}
+
 export function World({ initial, remember }: { initial: string; remember: (id: string) => void }) {
-  const { project, change, open, library, continuity } = useWorld()
+  const { project, change, open, library, continuity, paged } = useWorldRecords()
   const t = useT(),
     language = useContext(Language)
   const [form, show] = useState<WorldForm>()
@@ -271,10 +303,10 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
     block(true)
     warn(undefined)
     try {
-      const csv = await call<string>("worldCsv", {
-        project,
-        ids: rows.filter((r) => !marked.size || marked.has(r.entry.id)).map((r) => r.entry.id),
-      })
+      const ids = rows.filter((r) => !marked.size || marked.has(r.entry.id)).map((r) => r.entry.id)
+      const csv = paged
+        ? await call<string>("scriptWorldCsv", { id: project.id, revision: project.revision, ids })
+        : await call<string>("worldCsv", { project, ids })
       await download(project.title + " – " + (template?.name ?? t("world")), "csv", csv)
     } catch (e) {
       warn(e)
@@ -298,10 +330,12 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               <Plus />
               {t("wtNew")}
             </Button>
-            <Button size="sm" variant="ghost" onPress={library}>
-              <LibraryBig />
-              {t("wlibOpen")}
-            </Button>
+            {library && (
+              <Button size="sm" variant="ghost" onPress={library}>
+                <LibraryBig />
+                {t("wlibOpen")}
+              </Button>
+            )}
           </div>
         ) : (
           <>
@@ -323,12 +357,16 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 <Plus />
                 {t("worldNew")}
               </Button>
-              <Icon label={t("wctTitle")} run={() => continuity()}>
-                <Waypoints />
-              </Icon>
-              <Icon label={t("wlibOpen")} run={library}>
-                <LibraryBig />
-              </Icon>
+              {continuity && (
+                <Icon label={t("wctTitle")} run={() => continuity()}>
+                  <Waypoints />
+                </Icon>
+              )}
+              {library && (
+                <Icon label={t("wlibOpen")} run={library}>
+                  <LibraryBig />
+                </Icon>
+              )}
               <span className="spacer" />
               <Menu
                 style="world-filter"
@@ -361,7 +399,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               ) : (
                 <Icon
                   label={marked.size ? l("exportSelected") : t("worldCsv")}
-                  disabled={!rows.length}
+                  disabled={!rows.length || paged?.dirty}
                   run={exportRows}
                 >
                   <Download />
@@ -551,12 +589,14 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
       {form && (form.mode === "create" || form.mode === "copy" || form.mode === "rename") && (
         <EntryDialog template={template} mode={form.mode} entry={form.entry} save={saveEntry} close={close} />
       )}
-      {form?.mode === "delete" && form.entry && entryTrackCount(project, form.entry.id) > 0 ? (
+      {form?.mode === "delete" &&
+      form.entry &&
+      (paged?.protected.has(form.entry.id) || entryTrackCount(project, form.entry.id) > 0) ? (
         <Popup
           title={t("delete") + " · " + form.entry.name}
           close={close}
-          button={t("wctTitle")}
-          submit={() => continuity(form.entry!.id)}
+          button={continuity && t("wctTitle")}
+          submit={continuity && (() => continuity(form.entry!.id))}
         >
           <p>{t("wctProtected")}</p>
         </Popup>
@@ -575,11 +615,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
             }}
           >
             <p>{t("removeReference")}</p>
-            {trackTargetUses(project, "entry", form.entry.id) > 0 && (
-              <small>
-                {t("wctStates")} · {trackTargetUses(project, "entry", form.entry.id)}
-              </small>
-            )}
+            <DetachedReferences id={form.entry.id} />
             <small>
               {t("worldIncoming")} · {refs.get("entry:" + form.entry.id)?.length ?? 0}　{t("worldOutgoing")} ·{" "}
               {form.entry.links.length}

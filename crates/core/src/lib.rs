@@ -287,6 +287,7 @@ impl Store {
             | "applyScriptReplace"
             | "applyScriptDialogue"
             | "applyScriptPaste"
+            | "saveScriptWorld"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -421,6 +422,7 @@ impl Store {
             | "applyScriptReplace"
             | "applyScriptDialogue"
             | "applyScriptPaste"
+            | "saveScriptWorld"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
@@ -546,6 +548,8 @@ impl Store {
             "bookmarkList" | "bookmarkSave" => self.bookmarks(action, payload, caller),
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptReferencePage" => self.script_reference_page(payload),
+            "scriptWorld" => self.script_world(payload),
+            "scriptWorldCsv" => self.script_world_csv(payload),
             "scriptMediaPage" => self.script_media_page(payload),
             "scriptAssets" => self.script_assets(payload),
             "scriptAsset" => self.script_asset(payload),

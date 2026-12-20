@@ -1,0 +1,281 @@
+//! The world editor works on header records. Keep script bodies, character
+//! biographies and recording logs out of the link picker and write request.
+use super::{PAGE, metadata::MetadataChange};
+use crate::{
+    Caller,
+    Error::{Invalid, NotFound},
+    Result, Store,
+    assets::Asset,
+    model::{Project, check_id},
+    parse,
+    storage::decode,
+    world::{self, Target, World, WorldEntry, WorldTemplate},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Read {
+    id: String,
+    revision: i64,
+    #[serde(default)]
+    offset: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Export {
+    id: String,
+    revision: i64,
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Edit {
+    id: String,
+    revision: i64,
+    templates: Vec<WorldTemplate>,
+    entries: Vec<WorldEntry>,
+    remove_templates: Vec<String>,
+    remove_entries: Vec<String>,
+    assets: Vec<Asset>,
+}
+
+// A missing item in a sparse request is never an implicit removal.
+fn patch<T>(
+    rows: &mut Vec<T>,
+    updates: Vec<T>,
+    remove: &[String],
+    key: impl Fn(&T) -> &String,
+) -> Result<()> {
+    let mut ids = HashSet::new();
+    let mut changes = HashMap::new();
+    let mut order = Vec::new();
+    for row in updates {
+        order.push(key(&row).clone());
+        if changes.insert(key(&row).clone(), row).is_some() {
+            return Err(Invalid("Duplicate world change"));
+        }
+    }
+    for id in remove {
+        if !ids.insert(id.as_str()) || changes.contains_key(id) {
+            return Err(Invalid("Ambiguous world change"));
+        }
+    }
+    rows.retain(|row| !ids.remove(key(row).as_str()));
+    if !ids.is_empty() {
+        return Err(NotFound);
+    }
+    // Preserve insertion order for newly created templates and entries.
+    for row in rows.iter_mut() {
+        if let Some(value) = changes.remove(key(row)) {
+            *row = value;
+        }
+    }
+    rows.extend(order.into_iter().filter_map(|id| changes.remove(&id)));
+    Ok(())
+}
+
+fn detach(project: &mut Project, removed: &[String]) -> Result<()> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    let ids: HashSet<_> = removed.iter().map(String::as_str).collect();
+    let deleted = |link: &crate::world_tracks::Link| {
+        link.kind == Target::Entry && ids.contains(link.target.as_str())
+    };
+    for track in project.world_tracks.iter_mut().flatten() {
+        if ids.contains(track.entry_id.as_str()) {
+            return Err(Invalid(
+                "Remove continuity tracks before deleting their entry",
+            ));
+        }
+        for state in &mut track.states {
+            if state.link.as_ref().is_some_and(deleted) {
+                state.link = None;
+            }
+        }
+    }
+    for mark in project.map_marks.iter_mut().flatten() {
+        if mark.link.as_ref().is_some_and(deleted) {
+            mark.link = None;
+        }
+    }
+    for item in project.elements.iter_mut().flatten() {
+        if item.entry_id.as_deref().is_some_and(|id| ids.contains(id)) {
+            item.entry_id = None;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default, serde::Serialize)]
+struct References {
+    states: usize,
+    marks: usize,
+    elements: usize,
+}
+
+// Deletion also detaches references outside the editable world table.
+// Report these before confirmation without loading unrelated records.
+fn references(project: &Project) -> HashMap<&str, References> {
+    let mut counts = HashMap::<&str, References>::new();
+    for track in project.world_tracks.iter().flatten() {
+        for state in &track.states {
+            if let Some(link) = &state.link
+                && link.kind == Target::Entry
+            {
+                counts.entry(&link.target).or_default().states += 1;
+            }
+        }
+    }
+    for mark in project.map_marks.iter().flatten() {
+        if let Some(link) = &mark.link
+            && link.kind == Target::Entry
+        {
+            counts.entry(&link.target).or_default().marks += 1;
+        }
+    }
+    for item in project.elements.iter().flatten() {
+        if let Some(id) = &item.entry_id {
+            counts.entry(id).or_default().elements += 1;
+        }
+    }
+    counts
+}
+
+impl Store {
+    pub(crate) fn script_world(&self, payload: Value) -> Result<Value> {
+        let Read {
+            id,
+            revision,
+            offset,
+        } = parse(payload)?;
+        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
+        let total = directory.count();
+        const BATCH: usize = PAGE * 64;
+        if !offset.is_multiple_of(BATCH) || (offset != 0 && offset >= total) {
+            return Err(Invalid("Invalid world catalog offset"));
+        }
+        let mut rows = Vec::new();
+        for n in offset / PAGE..(offset + BATCH).min(total).div_ceil(PAGE) {
+            for scene in directory.page(&self.0, &id, n)? {
+                let position = offset + rows.len() + 1;
+                rows.push(json!({"kind":"scene","target":scene.id,"name":scene.title,"detail":format!("{position:02}")}));
+            }
+        }
+        let mut result =
+            json!({"id":id,"revision":revision,"offset":offset,"total":total,"rows":rows});
+        if offset == 0 {
+            let empty = World::default();
+            let world = project.world.as_ref().unwrap_or(&empty);
+            let mut catalog = world
+                .targets(&project)
+                .into_iter()
+                .filter(|((kind, _), _)| *kind != Target::Entry)
+                .collect::<Vec<_>>();
+            catalog.sort_by_key(|((kind, id), name)| (*name, *kind as u8, *id));
+            let targets = catalog
+                .into_iter()
+                .map(|((kind, target), name)| {
+                    json!({"kind":kind,"target":target,"name":name,"detail":""})
+                })
+                .collect::<Vec<_>>();
+            let protected: HashSet<_> = project
+                .world_tracks
+                .iter()
+                .flatten()
+                .map(|track| &track.entry_id)
+                .collect();
+            result["catalog"] = json!({
+                "world": world,
+                "targets": targets,
+                "assets": project.assets.as_deref().unwrap_or_default(),
+                "protected": protected,
+                "references": references(&project),
+                "updatedAt": project.updated_at
+            });
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn script_world_csv(&self, payload: Value) -> Result<Value> {
+        let Export { id, revision, ids } = parse(payload)?;
+        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
+        let mut titles = HashMap::new();
+        for n in 0..directory.count().div_ceil(PAGE) {
+            for scene in directory.page(&self.0, &id, n)? {
+                titles.insert(scene.id, scene.title);
+            }
+        }
+        Ok(Value::String(world::csv_with_titles(
+            &project,
+            Some(&ids),
+            &titles,
+        )?))
+    }
+
+    pub(crate) fn save_script_world(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        let Edit {
+            id,
+            revision,
+            templates,
+            entries,
+            remove_templates,
+            remove_entries,
+            assets,
+        } = parse(payload)?;
+        let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
+        let mut next = decode(&id, revision, &data)?;
+        detach(&mut next, &remove_entries)?;
+        let world = next.world.get_or_insert_default();
+        patch(
+            &mut world.templates,
+            templates,
+            &remove_templates,
+            |template| &template.id,
+        )?;
+        patch(&mut world.entries, entries, &remove_entries, |entry| {
+            &entry.id
+        })?;
+        if !assets.is_empty() {
+            let linked: HashSet<_> = world
+                .entries
+                .iter()
+                .flat_map(|entry| &entry.asset_ids)
+                .collect();
+            if assets.iter().any(|a| !linked.contains(&a.id)) {
+                return Err(Invalid("New world media must be attached"));
+            }
+            let library = next.assets.get_or_insert_default();
+            library.extend(assets);
+            let mut files = HashSet::new();
+            for asset in library {
+                check_id(&mut files, &asset.id)?;
+                asset.validate()?;
+            }
+        }
+        {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            next.world
+                .as_ref()
+                .ok_or(NotFound)?
+                .validate_links(&next, Some(&verified.positions))?;
+        }
+        let saved = self.publish_metadata_change(
+            MetadataChange {
+                head,
+                directory,
+                previous,
+                data,
+                next,
+            },
+            caller,
+            None,
+        )?;
+        Ok(json!({"id":id,"revision":saved.revision,"updatedAt":saved.updated_at}))
+    }
+}

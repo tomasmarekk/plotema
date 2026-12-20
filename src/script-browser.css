@@ -530,20 +530,20 @@
 
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange) span,
 .pg-head:is([data-fit="less"], [data-fit="compact"]) .pg-arrange svg:last-child,
-.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-cast, .pg-plan, .pg-play) span,
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-world, .pg-cast, .pg-plan, .pg-play) span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) .pg-arrange svg:last-child,
 .pg-head[data-fit="narrow"] small {
   display: none;
 }
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange),
-.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-cast, .pg-plan, .pg-play),
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-world, .pg-cast, .pg-plan, .pg-play),
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button {
   min-width: 32px;
   padding-inline: 6px;
 }
 .script-browser .pg-head[data-fit="narrow"] {
-  --pg-action: clamp(27px, (100vw - 44px) / 11, 36px);
+  --pg-action: clamp(27px, (100vw - 44px) / var(--pg-columns, 11), 36px);
   gap: 6px 3px;
   padding-inline: 5px;
   flex-wrap: wrap;

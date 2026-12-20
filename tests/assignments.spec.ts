@@ -815,7 +815,7 @@ test.describe("workspace without project memberships", () => {
     const p = await request<Project>(page, "save", { project: manuscript() })
     await assign(page, p, 3, { writer: "@alex" })
     await assign(page, p, 5, { writer: "@alex", brief: "Rescue the ferry." })
-    await button(page, "Projects").click()
+    await page.getByRole("button", { name: /^Projects · .+/ }).click()
     await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
     await button(page, "Writing inbox").click()
     const dialog = inbox(page)

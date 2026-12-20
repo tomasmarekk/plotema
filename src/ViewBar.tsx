@@ -1,4 +1,4 @@
-import { Kbd, Button, Dropdown, Tabs } from "@heroui/react"
+import { Kbd, Button, Dropdown, Tabs, Tooltip } from "@heroui/react"
 import {
   Check,
   ChevronDown,
@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react"
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react"
-import { keys } from "./shortcuts"
+import { keys, navigationShortcut } from "./shortcuts"
 import { Language, useT, type Translate } from "./i18n"
 import { type Page } from "./model"
 import { Icon, Menu, renderTab, type Item } from "./ui"
@@ -43,7 +43,6 @@ function SwitchSet({
   const t = useT()
   const { model, save } = settings
   const label = setName(t, model, model.active)
-  const currentLabel = useId()
   const item = (id: string, text: string, count: number) => {
     return (
       <Dropdown.Item key={id} id={"pick/" + id} textValue={text} aria-label={text}>
@@ -59,13 +58,10 @@ function SwitchSet({
         className="vs-switch"
         size="sm"
         variant="ghost"
-        aria-label={t("vsSwitch")}
-        aria-describedby={currentLabel}
+        aria-label={t("vsSwitch") + " · " + label}
       >
         <PanelsTopLeft />
-        <span id={currentLabel} className="ellipsis">
-          {label}
-        </span>
+        <span className="ellipsis">{label}</span>
         <ChevronDown />
       </Button>
       <Dropdown.Popover placement="bottom start" className="vs-list">
@@ -257,11 +253,21 @@ export function ViewBar({
       <SwitchSet settings={settings} edit={edit} failed={failed} />
       <div className="bar row">
         <ViewTabs panelId={panelId} page={page} select={select} tabs={tabsFor(settings.model, allViews)} />
-        <Button className="nav-switch" size="sm" variant="ghost" aria-label={t("navPalette")} onPress={go}>
-          <LayoutGrid />
-          <span>{t("navGo")}</span>
-          <Kbd variant="light">{keys.navPalette}</Kbd>
-        </Button>
+        <Tooltip delay={500}>
+          <Button
+            className="nav-switch"
+            size="sm"
+            variant="ghost"
+            aria-label={t("navGo") + " " + keys.navPalette}
+            ref={navigationShortcut}
+            onPress={go}
+          >
+            <LayoutGrid />
+            <span>{t("navGo")}</span>
+            <Kbd variant="light">{keys.navPalette}</Kbd>
+          </Button>
+          <Tooltip.Content>{t("navPalette")}</Tooltip.Content>
+        </Tooltip>
         <div className="vs-controls">
           {tools.map(({ id, icon, label, disabled, className }) => (
             <Icon key={id} label={label} disabled={disabled} className={className} run={() => act(id)}>

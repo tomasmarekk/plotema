@@ -11,11 +11,12 @@ test.use({
   viewport: { width: 1480, height: 940 },
 })
 const bar = (page: Page) => page.locator(".workbench-bar")
+const switcher = (page: Page) => bar(page).getByRole("button", { name: /^Switch tab set · .+/ })
 const dock = (page: Page) => page.getByRole("tablist", { name: "Bottom panel" })
 const choose = async (page: Page, name: string) => {
-  await button(bar(page), "Switch tab set").click()
+  await switcher(page).click()
   await page.getByRole("menuitem", { name, exact: true }).click()
-  await expect(button(bar(page), "Switch tab set")).toHaveAccessibleDescription(name)
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · " + name)
 }
 
 test("each set restores its panel sizes and open dock without losing a text selection or the current scene", async ({
@@ -106,7 +107,7 @@ test("custom sets inherit panels once, remember orientation and release deleted 
   await button(pane, "Stack vertically").click()
   await expect(split).toHaveAttribute("aria-orientation", "horizontal")
   const edit = async () => {
-    await button(bar(page), "Switch tab set").click()
+    await switcher(page).click()
     await page.getByRole("menuitem", { name: "Customize tabs", exact: true }).click()
     return page.getByRole("dialog", { name: "Customize tabs" })
   }

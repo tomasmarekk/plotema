@@ -5,7 +5,7 @@ import { makeProject } from "../src/model"
 test.use({ managed: true, trace: "off", video: "off", screenshot: "off" })
 
 async function projects(page: Page) {
-  await button(page, "Projects").click()
+  await page.getByRole("button", { name: /^Projects · .+/ }).click()
   await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible()
 }

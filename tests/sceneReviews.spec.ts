@@ -335,7 +335,7 @@ test.describe("editorial handoff without project memberships", () => {
     p.scenes.push(makeScene("Street level"))
     const saved = await api<Project>(page, "save", { project: p })
     await requestReview(page, saved, 1, "Listen to the traffic.", "Dana")
-    await button(page, "Projects").click()
+    await page.getByRole("button", { name: /^Projects · .+/ }).click()
     await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
     await button(page, "Writing inbox").click()
     await page.setViewportSize({ width: 320, height: 710 })

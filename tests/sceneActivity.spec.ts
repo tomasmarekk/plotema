@@ -407,7 +407,7 @@ test("rewriting an approved line in a large screenplay updates the reader, recor
   const head = await api<Project>(page, "get", { id: p.id })
   expect(head.scenes[0]).toEqual(selected.scene)
   expect(head.scenes.slice(1)).toEqual(p.scenes.slice(1))
-  await button(page, "Projects").click()
+  await page.getByRole("button", { name: /^Projects · .+/ }).click()
   await page.getByRole("menuitem", { name: "Projects", exact: true }).click()
   await button(page, "Read script · " + p.title).click()
   await expect(page.locator(".script-browser .read-chapter")).toContainText(edited)

@@ -13,7 +13,7 @@ test.use({
 
 const bar = (page: Page) => page.locator(".workbench-bar")
 const tab = (page: Page, name: string) => bar(page).getByRole("tab", { name, exact: true })
-const switcher = (page: Page) => button(bar(page), "Switch tab set")
+const switcher = (page: Page) => bar(page).getByRole("button", { name: /^Switch tab set · .+/ })
 const dialog = (page: Page) => page.getByRole("dialog")
 const writing = ["Script", "Structure", "Scene cards", "Storylines"]
 const production = [
@@ -41,7 +41,7 @@ async function open(page: Page) {
   const saved = await request(page, "save", { project: example() })
   await button(page, "Refresh projects").click()
   await button(page, saved.title).click()
-  await expect(switcher(page)).toHaveAccessibleDescription("All views")
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · All views")
   await expect(bar(page).getByRole("tab")).toHaveCount(22)
   return saved
 }
@@ -49,7 +49,7 @@ async function open(page: Page) {
 async function choose(page: Page, name: string) {
   await switcher(page).click()
   await page.getByRole("menuitem", { name, exact: true }).click()
-  await expect(switcher(page)).toHaveAccessibleDescription(name)
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · " + name)
 }
 
 test("a temporary character tab restores the exact passage and leaves this account's presets intact", async ({
@@ -73,7 +73,7 @@ test("a temporary character tab restores the exact passage and leaves this accou
   await expect(tabs).toHaveText([...writing, "Characters"])
   await expect(bar(page).locator("[role=tab][data-extra]")).toHaveAccessibleName("Characters")
   await expect(tab(page, "Characters")).toHaveAttribute("aria-selected", "true")
-  await expect(switcher(page)).toHaveAccessibleDescription("Writing")
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · Writing")
   await button(page, "Go back").click()
   await expect(input).toBeFocused()
   expect(
@@ -86,7 +86,7 @@ test("a temporary character tab restores the exact passage and leaves this accou
   await expect(tabs).toHaveText(production)
   await page.reload()
   await button(page, saved.title).click()
-  await expect(switcher(page)).toHaveAccessibleDescription("Production")
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · Production")
   await expect(tabs).toHaveText(production)
   expect(await request(page, "get", { id: saved.id })).toEqual(saved)
 
@@ -96,7 +96,7 @@ test("a temporary character tab restores the exact passage and leaves this accou
   await expect(page.getByLabel("Username")).toBeVisible()
   await signIn(page, "admin")
   await button(page, saved.title).click()
-  await expect(switcher(page)).toHaveAccessibleDescription("All views")
+  await expect(switcher(page)).toHaveAccessibleName("Switch tab set · All views")
   await expect(tabs).toHaveCount(22)
 })
 

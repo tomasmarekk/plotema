@@ -32,7 +32,7 @@ async function sample(page: Page) {
   // Imported copies can keep the sample's opening scene but change its branches.
   const project = page.locator(".project-select")
   if ((await project.textContent())?.trim() !== "The Last Signal") {
-    await button(page, "Projects").click()
+    await page.getByRole("button", { name: /^Projects · .+/ }).click()
     await option(page, "Projects").click()
     await modal(page)
       .getByRole("button", { name: /^The Last Signal / })
@@ -269,7 +269,7 @@ test("authoring, interchange, and server session revocation", async ({ page }) =
   const file = await download
   const buffer = await readFile(await file.path())
   expect(JSON.parse(buffer.toString()).characters[0].name).toBe("Lina")
-  await button(page, "Projects").click()
+  await page.getByRole("button", { name: /^Projects · .+/ }).click()
   await option(page, "Projects").click()
   await button(modal(page), "Import").click()
   await modal(page)
@@ -366,7 +366,7 @@ test("offline recovery and write retry", async ({ page }) => {
 test("story planning, location blocking, character media and a portable project", async ({ page }) => {
   test.setTimeout(50000)
   await signIn(page)
-  await button(page, "Projects").click()
+  await page.getByRole("button", { name: /^Projects · .+/ }).click()
   await option(page, "Projects").click()
   await button(modal(page), "Sample project").click()
   await expect(modal(page)).toHaveCount(0)
@@ -459,7 +459,7 @@ test("story planning, location blocking, character media and a portable project"
   expect(project.scenes[0].pin.y).toBeCloseTo(0.51)
   expect(project.characters[0].profile.portrait).toBe(project.assets[0].id)
   expect(media[project.assets[0].hash].base64).toBe(png.toString("base64"))
-  await button(page, "Projects").click()
+  await page.getByRole("button", { name: /^Projects · .+/ }).click()
   await option(page, "Projects").click()
   await button(modal(page), "Import").click()
   const invalid = JSON.parse(buffer.toString())

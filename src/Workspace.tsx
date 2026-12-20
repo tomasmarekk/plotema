@@ -122,7 +122,7 @@ import { useWorkspace } from "./useWorkspace"
 import { caretOffset, rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { undoTarget, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
-import { commandKey, keys, mac, matchesShortcut, paletteShortcut, type PaletteShortcut } from "./shortcuts"
+import { commandKey, keys, mac, matchesShortcut, paletteShortcut, searchShortcut, type PaletteShortcut } from "./shortcuts"
 import { Language, useT, failure, type Key } from "./i18n"
 import { ShortcutGuide } from "./ShortcutGuide"
 import {
@@ -1821,17 +1821,21 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 <ArrowRight />
               </Icon>
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="global-search"
-              onPress={() => setDialog("search")}
-              aria-label={t("projectSearch")}
-            >
-              <Search />
-              <span>{t("projectSearch")}</span>
-              <Kbd variant="light">{keys.search}</Kbd>
-            </Button>
+            <Tooltip delay={500}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="global-search"
+                onPress={() => setDialog("search")}
+                aria-label={t("projectSearch") + " " + keys.search}
+                ref={searchShortcut}
+              >
+                <Search />
+                <span>{t("projectSearch")}</span>
+                <Kbd variant="light">{keys.search}</Kbd>
+              </Button>
+              <Tooltip.Content>{t("projectSearch")}</Tooltip.Content>
+            </Tooltip>
             <div className="row nav-stars">
               <Icon label={t("bookmarks")} run={() => markHere()}>
                 <Bookmark />
@@ -1980,7 +1984,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           <div className="workbench-bar row" role="navigation" aria-label={t("view")}>
             <Menu
               style="project-select"
-              label={t("projects")}
+              label={t("projects") + " · " + project.title}
               items={[
                 { id: "library", label: t("projects"), icon: <FolderOpen /> },
                 { id: "renameProject", label: t("rename") },

@@ -56,7 +56,7 @@ test("toolbar preferences persist per tab set and hidden tools still target the 
 }) => {
   const tools = bar(page)
   const choose = async (name: string) => {
-    await button(page, "Switch tab set").click()
+    await page.getByRole("button", { name: /^Switch tab set · .+/ }).click()
     await page.getByRole("menuitem", { name, exact: true }).click()
   }
   await expect(button(tools, "Read")).toBeVisible()

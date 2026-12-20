@@ -2,6 +2,17 @@ export const mac = /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform)
 type Modifier = "Alt" | "Shift"
 type Binding = { key: string; modifier?: Modifier }
 
+// React Aria filters aria-keyshortcuts from Button props. Attach the
+// platform binding directly to each HeroUI trigger.
+function primaryShortcut(key: string) {
+  return (button: HTMLButtonElement | null) => {
+    button?.setAttribute("aria-keyshortcuts", (mac ? "Meta+" : "Control+") + key)
+  }
+}
+
+export const searchShortcut = primaryShortcut("K")
+export const navigationShortcut = primaryShortcut("G")
+
 export function accelerator(key: string, modifier?: Modifier) {
   if (mac) return (modifier === "Alt" ? "⌥" : modifier === "Shift" ? "⇧" : "") + "⌘" + key
   return ["Ctrl", modifier, key].filter(Boolean).join(" ")

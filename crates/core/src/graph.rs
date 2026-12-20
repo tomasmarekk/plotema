@@ -25,6 +25,13 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
+// Full editor checks accept a complete draft. Paged checks supply their
+// own resolver bound to a verified revision and sparse editorial changes.
+pub(crate) fn draft(project: Project) -> Result<Project> {
+    project.validate()?;
+    Ok(project)
+}
+
 const MAX_STATES: usize = 50_000;
 // Each first visit adds at most one step. IDs are unescaped ASCII, so even
 // the largest compact route table fits in 8 MiB including keys and punctuation.

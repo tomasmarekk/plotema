@@ -130,6 +130,13 @@ impl Project {
         let Some(tracks) = self.world_tracks.as_deref().filter(|v| !v.is_empty()) else {
             return Ok(());
         };
+        // Sparse edits may combine several individually valid batches.
+        if tracks.len() > MAX_TRACKS
+            || tracks.iter().map(|t| t.states.len()).sum::<usize>() > MAX_STATES
+            || tracks.iter().map(|t| t.events.len()).sum::<usize>() > MAX_EVENTS
+        {
+            return Err(Invalid("Too many world tracks, states or events"));
+        }
         let world = self
             .world
             .as_ref()

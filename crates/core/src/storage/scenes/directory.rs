@@ -8,6 +8,7 @@ mod cards;
 mod cast_table;
 mod characters;
 mod choices;
+mod continuity;
 mod cues;
 mod dialogue_edit;
 mod edit;

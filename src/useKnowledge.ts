@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react"
 import { call } from "./api"
+import { continuityCall } from "./scriptContinuityModel"
 import { useT, failure } from "./i18n"
 import type { Project } from "./model"
 import type { Reading } from "./continuityModel"
@@ -11,18 +12,17 @@ export function useResult<T>(action: string, request?: object) {
   const [answer, set] = useState<{ request: object; data?: T; error?: unknown }>()
   useEffect(() => {
     if (!request) return
-    let cancelled = false
-    call<T>(action, request).then(
+    const task = new AbortController()
+    const result = continuityCall(action, request)
+    call<T>(result.action, result.request, task.signal).then(
       (data) => {
-        if (!cancelled) set({ request, data })
+        if (!task.signal.aborted) set({ request, data })
       },
       (error) => {
-        if (!cancelled) set({ request, error })
+        if (!task.signal.aborted) set({ request, error })
       },
     )
-    return () => {
-      cancelled = true
-    }
+    return () => task.abort()
   }, [request, action])
   const result = answer?.request === request ? answer : undefined
   return {

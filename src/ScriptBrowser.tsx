@@ -5,6 +5,7 @@ import type { Hit, Recent } from "./findModel"
 import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
+  Brain,
   AudioLines,
   Captions,
   ArrowUpRight,
@@ -273,11 +274,9 @@ export default function ScriptBrowser({
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
-  const [worldOpen, showWorld] = useState<{
-    initial: "world" | "locations"
-    targetId?: string
-    floorId?: string
-  } | false>(false)
+  const [worldOpen, showWorld] = useState<
+    (import("./ScriptWorld").WorldView & { returnTo?: ScriptPlace }) | false
+  >(false)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -897,6 +896,18 @@ export default function ScriptBrowser({
         }
         if (destination) {
           if (receipt) updated?.(manuscript.revision, receipt)
+          if ("reference" in destination) {
+            const returnTo = position?.sceneId === visible.id ? position : {
+              sceneId: visible.id, blockId: target, start: 0, end: 0, direction: "none" as const,
+            }
+            // Re-read the active manuscript after a prior save or pane swap.
+            // Preserve the split tabs and caret while editing the reference.
+            revision.current = undefined
+            committed.current = undefined
+            visit({ ...start, locate: visible.id, writingPlace: returnTo })
+            showWorld({ ...destination.reference, returnTo })
+            return
+          }
           if ("match" in destination) {
             openMatch(destination.match, destination.revision)
             return
@@ -1055,6 +1066,12 @@ export default function ScriptBrowser({
                 <UsersRound size={15} />
                 <span>{t("characters")}</span>
               </Button>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("knowledge")} disabled={busy || !page}
+                run={() => showWorld({ initial: "knowledge", blockId: focus })}>
+                <Brain />
+              </Icon>
             )}
             {!issue && canBranch && (
               <Icon label={t("locations")} disabled={busy || !page} run={() => showWorld({ initial: "locations" })}>
@@ -1986,6 +2003,8 @@ export default function ScriptBrowser({
               <ScriptWorld
                 {...worldOpen}
                 fromAssets={assets}
+                fromReference={!!worldOpen.returnTo}
+                source={worldOpen.returnTo ? undefined : current?.scene}
                 sceneId={row?.id ?? ""}
                 id={id}
                 username={user?.username}
@@ -2007,6 +2026,11 @@ export default function ScriptBrowser({
                     setThreadMode(false)
                     revision.current = undefined
                     visit({ ...start, locate: scene, focus, choice })
+                  } else if (worldOpen.returnTo) {
+                    const writingPlace = worldOpen.returnTo
+                    revision.current = undefined
+                    visit({ ...start, locate: writingPlace.sceneId, writingPlace })
+                    autoWrite.current = true
                   } else if (reload) refreshDialogueReader()
                 }}
               />
@@ -2172,6 +2196,10 @@ export default function ScriptBrowser({
               position={row.position}
               current={current}
               lineId={editing}
+              continuity={canBranch ? (initial) => {
+                rewrite(undefined)
+                showWorld({ initial, blockId: editing, inspectLine: true })
+              } : undefined}
               cancel={() => rewrite(undefined)}
               saved={saved}
             />

@@ -76,7 +76,7 @@ type Props = Omit<HolderProps, "ids"> & {
   entry: Entry
   check?: Check
   mode: Reading
-  replay: (path: string[], name: string) => void
+  replay: (path: string[], name: string, blockId?: string) => void
   go: (id: string, block?: string) => void
   retry: () => void
   edit: () => void
@@ -230,7 +230,7 @@ export function KnowledgeProof({
             size="sm"
             className="kn-action"
             variant="secondary"
-            onPress={() => replay(trace.path, fact.title)}
+            onPress={() => replay(trace.path, fact.title, anchor?.block.id)}
           >
             <Play />
             {t("knReplay")}

@@ -17,6 +17,7 @@ export type WorldPage = {
     references: Record<string, WorldReferences>
     updatedAt: number
     atlas?: Atlas
+    continuity?: Pick<Project, "facts" | "worldTracks" | "characters" | "locations" | "startSceneId">
   }
 }
 
@@ -29,6 +30,7 @@ export async function readWorld(
   atlas: boolean,
   read: (offset: number) => Promise<WorldPage>,
   progress: (text: string) => void,
+  continuity = false,
 ) {
   const scenes: Scene[] = []
   const names: Target[] = []
@@ -42,6 +44,8 @@ export async function readWorld(
     if (
       !first ||
       Boolean(first.atlas) !== atlas ||
+      Boolean(first.continuity) !== continuity ||
+      (atlas && continuity) ||
       part.id !== id ||
       part.revision !== revision ||
       part.offset !== seen.size ||
@@ -55,8 +59,8 @@ export async function readWorld(
     for (const row of part.rows) {
       const key = "id" in row ? row.id : row.target
       if (!key || seen.has(key)) throw { code: "invalid" }
-      if ("id" in row && atlas) scenes.push(row)
-      else if ("target" in row && row.kind === "scene" && !atlas) names.push(row)
+      if ("id" in row && (atlas || continuity)) scenes.push(row)
+      else if ("target" in row && row.kind === "scene" && !atlas && !continuity) names.push(row)
       else throw { code: "invalid" }
       seen.add(key)
     }
@@ -73,6 +77,7 @@ export async function readWorld(
     scenes,
     characters: [],
     ...first.atlas,
+    ...first.continuity,
     worldCatalog: [...first.targets, ...names],
   }
   return {
@@ -81,7 +86,7 @@ export async function readWorld(
   }
 }
 
-function delta<T extends { id: string }>(original: T[] = [], next: T[] = []) {
+export function delta<T extends { id: string }>(original: T[] = [], next: T[] = []) {
   const prior = new Map(original.map((item) => [item.id, item]))
   const changed = next.filter((item) => {
     const before = prior.get(item.id)

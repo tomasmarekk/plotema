@@ -314,3 +314,310 @@ test("inspect event proof and return to the list on a compact screen", async ({ 
   await expect(proof).toBeVisible()
   expect(await desk.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(3)
 })
+
+async function api(page: Page, action: string, payload: object) {
+  const { origin } = new URL(page.url())
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+
+async function paged(page: Page, grow = false) {
+  page.on("pageerror", (e) => { throw e })
+  const project = story()
+  project.facts = [{
+    id: "departure", title: "Departure time", notes: "", initial: [],
+    events: [
+      { id: "remember", kind: "learn", blockId: "pickup", characterId: "iris" },
+      { id: "ask", kind: "knows", blockId: "inspect", characterId: "iris" },
+    ],
+  }]
+  const { id } = await api(page, grow ? "save" : "createPagedScript", { project })
+  if (grow) {
+    for (let i = 0; i < 518; i++) {
+      const row = makeScene("Line " + i)
+      row.notes = ("Production notes for " + i + " – Morning train ").repeat(452)
+      row.blocks[0].text = "A distant light, number " + i
+      if (i === 517) row.blocks.push({ ...makeBlock("action", "Étoile by the tracks"), id: "last" })
+      project.scenes.push(row)
+    }
+    expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+    await api(page, "expandScript", { id, revision: 1, project: { ...project, revision: 1 } })
+  }
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".pg-head")
+  await expect(page.locator(".pg-scroll")).toContainText("The whistle sounds.")
+  const shell = page.locator(".script-world")
+  const bar = shell.locator("header").first()
+  const proof = shell.locator(".kn-proof")
+  const sheet = page.getByRole("dialog").last()
+  return { reader, shell, bar, proof, sheet, id, project }
+}
+
+test("paged knowledge compares both paths at the checked paragraph and saves a fix after growth", async ({
+  page, signIn, browserName,
+}) => {
+  await signIn(page, "editor")
+  const { id, reader, shell, bar, proof, sheet, project } = await paged(page, true)
+  const actions: string[] = []
+  const checks: object[] = []
+  const offsets: number[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    actions.push(action)
+    if (action === "scriptContinuityCheck") checks.push(payload)
+    if (action === "scriptWorld") offsets.push(payload.offset)
+  })
+  await button(reader, "Knowledge").click()
+  await expect(proof).toContainText("This character has not learned the fact.")
+  expect(offsets).toEqual([0, 256, 512])
+  await expect(shell.locator(".kn-detail > small")).toHaveText(["No one"])
+  await expect(shell.locator(".kn-card").last()).toContainText("Boarding gate / 2")
+  for (const [which, via, known] of [
+    ["Conflicting path", "Run for the train", false],
+    ["Supporting path", "Collect the pass", true],
+  ] as const) {
+    await button(proof, which).click()
+    await expect(proof.locator(".kn-step").nth(1)).toContainText(via)
+    await expect(proof.locator(".kn-delta > div").first().locator("button > span[dir]")).toHaveCount(known ? 1 : 0)
+    if (!known && process.env.PLOTEMA_PAGE_SHOTS) {
+      await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/knowledge-" + browserName + ".png", animations: "disabled" })
+    }
+    await button(proof, "Replay this path").click()
+    const play = page.locator(".script-playback")
+    await expect(play.locator(".read-page")).toContainText(checkLine)
+    await button(play, "Inspect knowledge").click()
+    await expect(sheet.locator(".kn-ledger-top")).toContainText(checkLine)
+    await expect(sheet.locator(".kn-happened>.kn-alert")).toHaveCount(known ? 0 : 1)
+    await button(sheet, "Close").click()
+    await button(play, "Back to knowledge").click()
+    await expect(button(proof, which)).toHaveAttribute("aria-pressed", "true")
+  }
+  await button(shell, "Edit fact").click()
+  await sheet.getByRole("checkbox", { name: "Iris Kent" }).press("Space")
+  await button(sheet, "Save").click()
+  await expect(button(shell, "Needs attention 0")).toBeVisible()
+  await button(bar, "Undo").click()
+  await expect(button(shell, "Needs attention 1")).toBeVisible()
+  await expect(shell.locator(".kn-detail > small")).toHaveText(["No one"])
+  await button(bar, "Redo").click()
+  await expect(button(shell, "Needs attention 0")).toBeVisible()
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 3")
+  await shell.locator(".kn-card").last().click()
+  await expect(proof).toContainText("The check passed.")
+  await button(proof, "Show in script").click()
+  await expect(page.locator(".pg-scroll [data-current-line]")).toContainText(checkLine)
+  expect(checks.length).toBeGreaterThan(4)
+  expect(JSON.stringify(checks)).not.toContain("Production notes")
+  expect(JSON.stringify(checks)).not.toContain(checkLine)
+  expect(actions.filter((s) => ["get", "save", "compactScript", "copyScript"].includes(s))).toEqual([])
+  const notes = project.scenes.slice(3, 380).map((s) => ({ id: s.id, before: s.notes, after: "" }))
+  await api(page, "saveScriptCards", { id, revision: 3, notes })
+  const full = await api(page, "compactScript", { id, revision: 4 })
+  expect(full.id).toBe(id)
+  expect(full.facts[0].initial).toEqual(["iris"])
+  expect(full.worldTracks).toEqual(project.worldTracks)
+  expect(full.scenes[2]).toEqual(project.scenes[2])
+})
+
+test("paged World opens track proof, replays at the exact line and exports a private-safe report", async ({
+  page, signIn, browserName,
+}) => {
+  await signIn(page, "editor")
+  const { reader, bar, sheet, shell } = await paged(page)
+  await button(reader, "World").click()
+  await button(shell.locator(".world-panel"), "World continuity").click()
+  const desk = shell.locator("section.wct")
+  const proof = desk.locator(".wct-proof")
+  await expect(proof).toContainText("State mismatch")
+  await expect(proof.locator(".wct-compare strong")).toHaveText(["On the counter", "Filed away"])
+  await button(proof, "Supporting path").click()
+  await expect(proof.locator(".wct-compare strong")).toHaveText(["In the coat", "Filed away"])
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/continuity-" + browserName + ".png", animations: "disabled" })
+  }
+  await button(proof, "Replay this path").click()
+  const play = page.locator(".script-playback")
+  await button(play, "Inspect world").click()
+  await expect(sheet.locator(".wct-line-head p")).toHaveText(checkLine)
+  await expect(sheet.locator("article").filter({ hasText: trackName }).locator(".wct-compare strong"))
+    .toHaveText(["In the coat", "Filed away"])
+  await button(sheet, "Close").click()
+  await button(play, "Back to world continuity").click()
+  await button(desk, "Export continuity").click()
+  const download = page.waitForEvent("download")
+  await button(sheet, "Export").click()
+  const csv = await readFile(await (await download).path(), "utf8")
+  expect(csv).toContain("State mismatch")
+  expect(csv).not.toContain(checkLine)
+  expect(csv).not.toContain("Reserved for the director")
+  await expect(bar).toContainText("Revision 1")
+  await proof.locator(".wct-origin button").click()
+  await expect(page.locator(".pg-scroll [data-current-line]")).toContainText(pickupLine)
+})
+
+test("paged disclosure can be moved to a late unmarked paragraph and recovered after a stale save", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { reader, bar, proof, sheet, shell, id } = await paged(page, true)
+  await button(reader, "Knowledge").click()
+  await expect(proof).toContainText("This character has not learned the fact.")
+  await button(proof, "Edit event").click()
+  const scope = sheet.getByRole("combobox", { name: "Scene" })
+  await scope.fill("All scenes")
+  await page.getByRole("option", { name: /All scenes/ }).click()
+  const input = sheet.getByRole("textbox", { name: "Search paragraphs" })
+  await input.fill("distant light")
+  await button(sheet, "Next page of matches").click()
+  await expect(sheet.locator(".ke-line").first()).toContainText("number 64")
+  await input.fill("etoile")
+  await sheet.locator(".ke-line").filter({ hasText: "Étoile by the tracks" }).click()
+  await button(sheet, "Save").click()
+  await expect(shell.locator(".kn-card").last()).toContainText("Line 517 / 2")
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 3")
+  await button(shell, "Edit fact").click()
+  await sheet.getByRole("textbox", { name: "Notes" }).fill("Check this with the director")
+  await button(sheet, "Save").click()
+  const revised = await api(page, "scriptWorld", { id, revision: 3, continuity: true })
+  expect(revised.catalog.continuity.facts[0].events[1].blockId).toBe("last")
+  await api(page, "saveScriptWorld", {
+    id, revision: 3, entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [],
+    continuity: {
+      facts: [{ ...revised.catalog.continuity.facts[0], notes: "Changed elsewhere" }],
+      tracks: [], removeFacts: [], removeTracks: [],
+    },
+  })
+  await button(bar, "Save").click()
+  await button(shell, "Copy changes").click()
+  const edit = JSON.parse(await sheet.getByRole("textbox").inputValue())
+  expect(edit.continuity.facts[0].notes).toBe("Check this with the director")
+  expect(edit.continuity.tracks).toEqual([])
+  expect(edit.revision).toBe(3)
+  expect(edit).not.toHaveProperty("scenes")
+})
+
+test("paged line inspection authors knowledge and state on the same paragraph without losing text", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { reader, id, project, shell, bar, sheet } = await paged(page)
+  const edit = button(page, "Edit paragraph · 1")
+  await edit.click()
+  const form = page.locator(".pg-rewrite")
+  await form.getByRole("textbox").fill("Unsaved script correction")
+  await expect(button(form, "Inspect knowledge")).toBeDisabled()
+  await form.getByRole("textbox").fill("The whistle sounds.")
+  await button(form, "Inspect knowledge").click()
+  await expect(sheet.locator(".kn-ledger-top")).toContainText("The whistle sounds.")
+  await button(sheet, "New fact").click()
+  await sheet.getByRole("textbox", { name: /^Title/ }).fill("The second departure")
+  await button(sheet, "Save").click()
+  await expect(sheet.locator(".ke-preview")).toContainText("The whistle sounds.")
+  await sheet.getByRole("combobox", { name: "Character" }).fill("Iris")
+  await page.getByRole("option", { name: /Iris Kent/ }).click()
+  await button(sheet, "Save").click()
+  const record = sheet.locator(".kn-record").filter({ hasText: "The second departure" })
+  await expect(record).toContainText("After this lineIris Kent")
+  await button(record, "Open knowledge · The second departure").click()
+  await expect(shell.locator(".kn-detail h2")).toHaveText("The second departure")
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 2")
+  await button(bar, "Close").click()
+  await expect(reader).toBeVisible()
+  await edit.click()
+  await button(form, "Inspect world").click()
+  await expect(sheet.locator(".wct-line-head p")).toHaveText("The whistle sounds.")
+  await button(sheet, "Add event here · Custody").click()
+  await expect(sheet.locator(".ke-preview")).toContainText("The whistle sounds.")
+  await sheet.locator(".select__trigger").nth(1).click()
+  await page.getByRole("option", { name: "In the coat", exact: true }).click()
+  await sheet.getByLabel("Notes").fill("Early pickup")
+  await button(sheet, "Save").click()
+  await expect(sheet.locator("article").filter({ hasText: trackName }).locator(".wct-compare strong"))
+    .toHaveText(["On the counter", "In the coat"])
+  await button(sheet, "Close").click()
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 3")
+  const full = await api(page, "compactScript", { id, revision: 3 })
+  expect(full.facts[1].events[0]).toMatchObject({ blockId: project.scenes[0].blocks[0].id, characterId: "iris" })
+  expect(full.worldTracks[0].events).toContainEqual(expect.objectContaining({
+    blockId: project.scenes[0].blocks[0].id, next: "coat", note: "Early pickup",
+  }))
+  expect(full.scenes).toEqual(project.scenes)
+})
+
+test("paged track editing reanchors a state to an unmarked line and keeps it through a lost response", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { reader, id, shell, bar, sheet } = await paged(page)
+  const writes: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptWorld") {
+      writes.push(payload)
+      if (writes.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  await button(reader, "Knowledge").click()
+  await button(bar, "World continuity").click()
+  const desk = shell.locator(".wct")
+  await button(desk, trackName).click()
+  const event = desk.locator(".wct-event-row").filter({ hasText: "Check wardrobe continuity" })
+  await event.getByRole("button", { name: /^Edit event/ }).click()
+  await sheet.locator(".ke-line").filter({ hasText: "The gate opens." }).click()
+  await expect(sheet.locator(".ke-preview")).toContainText("The gate opens.")
+  await button(sheet, "Save").click()
+  await expect(event).toContainText("Boarding gate / 1.1")
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 2")
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toEqual(writes[0])
+  expect(writes[0]).toMatchObject({ continuity: { tracks: [{ id: "possession" }], facts: [] } })
+  expect(JSON.stringify(writes[0])).not.toContain("The gate opens.")
+  const data = await api(page, "scriptWorld", { id, revision: 2, continuity: true })
+  expect(data.catalog.continuity.worldTracks[0].events.find((e: { id: string }) => e.id === "hand").blockId)
+    .toBe("opening")
+})
+
+test("paged playback opens a read-only inspector for its actual route and returns to the same decision", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { reader, sheet } = await paged(page)
+  await button(reader, "Play from here").click()
+  const play = page.locator(".script-playback")
+  await button(play, "Collect the pass").click()
+  await expect(button(play, "Show the pass")).toBeEnabled()
+  await button(play, "Inspect knowledge").click()
+  await expect(sheet.locator(".kn-ledger-top")).toContainText(pickupLine)
+  await expect(sheet.locator(".kn-pair")).toContainText("After this lineIris Kent")
+  await expect(button(sheet, "New fact")).toHaveCount(0)
+  await button(sheet, "Close").click()
+  await button(play, "Inspect world").click()
+  await expect(sheet.locator(".wct-line-head p")).toHaveText(pickupLine)
+  await expect(sheet.locator("article").filter({ hasText: trackName }).locator(".wct-compare strong"))
+    .toHaveText(["On the counter", "In the coat"])
+  await expect(button(sheet, "New track")).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(button(play, "Show the pass")).toBeEnabled()
+  for (const width of [750, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect.poll(() => play.locator("header").first().evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1)
+  }
+  await button(play, "Back").click()
+  await expect(reader).toContainText("Night train")
+})

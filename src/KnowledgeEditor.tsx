@@ -18,6 +18,8 @@ import { number, sceneLabel, uid, type Block, type Fact, type KnowledgeEvent, ty
 import { fold } from "./navigation"
 import { LookupInput, Icon, Picker } from "./ui"
 import { Windowed } from "./Windowed"
+import { ScriptParagraphs } from "./ScriptParagraphs"
+import { lineIndex, type Paragraph } from "./scriptContinuityModel"
 
 const hints = {
   learn: "keLearnHint",
@@ -123,7 +125,7 @@ function positions(project: Project) {
   const scenes = project.scenes.map((scene, i) => {
     const row = { id: scene.id, label: sceneLabel(scene, i) + " · " + scene.title, detail: scene.heading }
     const lines = scene.blocks.map((block, index) => {
-      const anchor = { block, scene: row, index }
+      const anchor = { block, scene: row, index: lineIndex(block, index) }
       byId.set(block.id, anchor)
       all.push(anchor)
       return anchor
@@ -166,7 +168,7 @@ export function KnowledgeEditor({
   blockId?: string
   person?: string
   suggestion?: Pick<KnowledgeEvent, "kind" | "characterId" | "recipientId">
-  save: (next: Fact, event: KnowledgeEvent) => void
+  save: (next: Fact, event: KnowledgeEvent, paragraph?: Paragraph) => void
   remove: () => void
   close: () => void
 }) {
@@ -175,7 +177,8 @@ export function KnowledgeEditor({
   const { cast, byId } = useMemo(() => castOptions(project), [project])
   const [id] = useState(() => value?.id ?? uid())
   const [anchorId, anchor] = useState((value ? value.blockId : blockId) ?? "")
-  const current = index.byId.get(anchorId)
+  const [picked, pick] = useState<Anchor>()
+  const current = picked?.block.id === anchorId ? picked : index.byId.get(anchorId)
   const pair = knowledgePair(current?.block, person)
   const [actor, setActor] = useState(value?.characterId ?? suggestion?.characterId ?? pair.sender)
   const [recipient, setRecipient] = useState(value?.recipientId ?? suggestion?.recipientId ?? pair.recipient)
@@ -224,6 +227,7 @@ export function KnowledgeEditor({
   function choose(row?: Anchor) {
     const next = row?.block.id ?? ""
     if (next === anchorId) return
+    pick(row)
     anchor(next)
     place(value && next === value.blockId ? eventPosition(fact, value) : undefined)
     if (row && !value) {
@@ -259,7 +263,11 @@ export function KnowledgeEditor({
       remove={value && remove}
       close={close}
       disabled={!valid}
-      save={() => save(setKnowledgeEvent(fact, event, position), event)}
+      save={() => save(setKnowledgeEvent(fact, event, position), event,
+        project.paged && current ? {
+          scene: current.scene.id, block: { ...current.block, lineIndex: current.index },
+        } : undefined,
+      )}
     >
       <div className="ke-event">
         <Picker
@@ -383,48 +391,63 @@ export function KnowledgeEditor({
             search("")
           }}
         />
-        <TextField fullWidth aria-label={t("keSearch")} value={query} onChange={search} className="ke-search">
-          <Search aria-hidden />
-          <Input ref={inputRef} placeholder={t("keSearch")} />
-          {query && (
-            <Icon
-              label={t("clear")}
-              run={() => {
-                search("")
-                inputRef.current?.focus()
-              }}
-            >
-              <X />
-            </Icon>
-          )}
-        </TextField>
-        <div className="ke-list" role="group" aria-label={t("psParagraphs")} key={scene + ":" + query}>
-          {!matches.length && <p>{t(query ? "noResults" : "emptyScene")}</p>}
-          <Windowed
-            items={matches}
-            size={16}
-            label={t("psParagraphs")}
-            initialIndex={current ? matches.indexOf(current) : 0}
-          >
-            {(row) => (
-              <Button
-                key={row.block.id}
-                variant="ghost"
-                className="ke-line"
-                aria-pressed={row === current}
-                onPress={() => choose(row)}
+        {project.paged ? (
+          <ScriptParagraphs
+            key={scene}
+            scene={scene}
+            project={project}
+            selected={anchorId}
+            choose={(row) => {
+              const source = index.scenes.find((s) => s.id === row.scene)
+              if (source) choose({ scene: source, block: row.block, index: row.block.lineIndex })
+            }}
+          />
+        ) : (
+          <>
+            <TextField fullWidth aria-label={t("keSearch")} value={query} onChange={search} className="ke-search">
+              <Search aria-hidden />
+              <Input ref={inputRef} placeholder={t("keSearch")} />
+              {query && (
+                <Icon
+                  label={t("clear")}
+                  run={() => {
+                    search("")
+                    inputRef.current?.focus()
+                  }}
+                >
+                  <X />
+                </Icon>
+              )}
+            </TextField>
+            <div className="ke-list" role="group" aria-label={t("psParagraphs")} key={scene + ":" + query}>
+              {!matches.length && <p>{t(query ? "noResults" : "emptyScene")}</p>}
+              <Windowed
+                items={matches}
+                size={16}
+                label={t("psParagraphs")}
+                initialIndex={current ? matches.indexOf(current) : 0}
               >
-                <span>
-                  <small title={line(row)} dir="auto">
-                    {line(row)}
-                  </small>
-                  <span dir="auto">{row.block.text.trim().slice(0, 512) || t("emptyBlock")}</span>
-                </span>
-                {row === current && <Check />}
-              </Button>
-            )}
-          </Windowed>
-        </div>
+                {(row) => (
+                  <Button
+                    key={row.block.id}
+                    variant="ghost"
+                    className="ke-line"
+                    aria-pressed={row === current}
+                    onPress={() => choose(row)}
+                  >
+                    <span>
+                      <small title={line(row)} dir="auto">
+                        {line(row)}
+                      </small>
+                      <span dir="auto">{row.block.text.trim().slice(0, 512) || t("emptyBlock")}</span>
+                    </span>
+                    {row === current && <Check />}
+                  </Button>
+                )}
+              </Windowed>
+            </div>
+          </>
+        )}
       </div>
     </KnowledgeForm>
   )

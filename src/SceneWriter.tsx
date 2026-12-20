@@ -117,6 +117,7 @@ type PairedReceipt = Receipt & { companion?: Receipt }
 type PairConflict = { main: PositionedScene; other: PositionedScene; mainDraft?: Scene }
 type Person = Pick<Character, "id" | "name" | "color">
 type Destination =
+  | { reference: import("./ScriptWorld").WorldView }
   | { sceneId: string; blockId: string; swap?: ReferenceTab }
   | { match: Hit; revision: number }
   | { base: number; revision: number; changed: number }
@@ -994,6 +995,15 @@ function SceneEditor({
     if (tab.kind === "character") {
       create({ initial: tab.targetId, line: active })
       return
+    }
+    if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact") {
+      if (dirty || swap || notice?.held) return
+      return void exit(false, {
+        reference: {
+          initial: tab.kind === "fact" ? "knowledge" : tab.kind === "entry" ? "world" : "locations",
+          targetId: tab.targetId,
+        },
+      })
     }
     if (!target || target.omitted) return
     const blockId = tab.kind === "block" ? tab.targetId : ""

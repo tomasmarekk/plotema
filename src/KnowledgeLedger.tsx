@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { withParagraph } from "./scriptContinuityModel"
 import { Button, Input, Modal, Spinner } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -139,8 +140,8 @@ export default function KnowledgeLedger(props: Props) {
         project={project}
         fact={form}
         blockId={block?.id}
-        save={(next, event) => {
-          change(setFact(project, next))
+        save={(next, event, paragraph) => {
+          change(setFact(withParagraph(project, paragraph), next))
           pick(event.blockId ?? block.id)
           hide()
         }}

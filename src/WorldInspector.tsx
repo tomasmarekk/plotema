@@ -346,8 +346,8 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
                 onPress={() => continuity(entry.id)}
               >
                 <Waypoints />
-                {t("wctTitle")} ·{" "}
-                {project.worldTracks?.filter((track) => track.entryId === entry.id).length ?? 0}
+                {t("wctTitle")}
+                {!project.paged && " · " + (project.worldTracks?.filter((track) => track.entryId === entry.id).length ?? 0)}
                 <ArrowUpRight />
               </Button>
             )}

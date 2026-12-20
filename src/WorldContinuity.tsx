@@ -22,7 +22,7 @@ import { failure, useT } from "./i18n"
 import { download } from "./api"
 import { Icon, Popup } from "./ui"
 import { useVisibleRecord } from "./useNavigation"
-import { WorldSearch, useWorld } from "./WorldLinks"
+import { WorldSearch, useWorldRecords } from "./WorldLinks"
 import { Windowed } from "./Windowed"
 import { TrackForm, type Form } from "./WorldTrackForms"
 import { Proof, State } from "./WorldTrackProof"
@@ -38,7 +38,7 @@ type Props = {
   replay: (path: string[], name: string, worldBlock: string) => void
 }
 export default function WorldContinuity({ initial, go, replay }: Props) {
-  const { project, change, open } = useWorld()
+  const { project, change, open } = useWorldRecords()
   const t = useT()
   const [mode, read] = useState<Reading>(() =>
     project.scenes.some((s) => s.choices.length > 1) ? "paths" : "outline",

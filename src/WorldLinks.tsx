@@ -53,7 +53,7 @@ type PagedConnections = Pick<Connections, "project" | "change" | "open" | "libra
     dirty: boolean
     scanFailed: (error: unknown) => void
   }
-  continuity?: never
+  continuity?: Connections["continuity"]
   objectives?: never
   chronology?: never
 }

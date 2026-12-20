@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { ArrowLeft, Globe2, MapPin, Redo2, Save, Undo2, X } from "lucide-react"
+import { ArrowLeft, Brain, Globe2, MapPin, Redo2, Save, Undo2, Waypoints, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { uid, type Project } from "./model"
+import { uid, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { recordTitle, referenceNames, type Details, type SavedReference } from "./referenceModel"
 import { ReferenceDetails } from "./ReferenceDetails"
@@ -15,15 +15,31 @@ import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice
 import type { Receipt } from "./worldCopyModel"
 import { WorldContext, type WorldReferences } from "./WorldLinks"
 import { readWorld, worldPatch, type WorldPage } from "./scriptAtlasModel"
+import { savedContinuity, continuityPatch } from "./scriptContinuityModel"
 
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 
 const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
 
-type View = { initial: "world" | "locations"; targetId?: string; sceneId: string; floorId?: string }
+const KnowledgeDesk = lazy(() => import("./KnowledgeDesk"))
+const WorldContinuity = lazy(() => import("./WorldContinuity"))
+const KnowledgeLedger = lazy(() => import("./KnowledgeLedger"))
+const WorldAtLine = lazy(() => import("./WorldAtLine"))
+const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
+
+export type WorldView = {
+  initial: "world" | "locations" | "knowledge" | "wctTitle"
+  targetId?: string
+  floorId?: string
+  blockId?: string
+  inspectLine?: boolean
+}
+type View = WorldView & { sceneId: string }
 type Departure = { scene?: string; block?: string; choice?: string; view?: View }
 type Props = View & {
   fromAssets?: boolean
+  fromReference?: boolean
+  source?: Scene
   id: string
   title: string
   revision: number
@@ -33,7 +49,12 @@ type Props = View & {
   close: (reload: boolean, scene?: string, block?: string, choice?: string) => void
   denied: () => void
 }
-export type WorldEdit = ReturnType<typeof worldPatch>
+export type WorldEdit = ReturnType<typeof worldPatch> & { continuity?: ReturnType<typeof continuityPatch> }
+
+function changes(base: Project, next: Project, atlas: boolean, continuity: boolean): WorldEdit {
+  const edit = worldPatch(base, next, atlas)
+  return continuity ? { ...edit, continuity: continuityPatch(base, next) } : edit
+}
 
 function Related({
   id,
@@ -92,6 +113,8 @@ export default function ScriptWorld(props: Props) {
     initial: props.initial,
     targetId: props.targetId,
     floorId: props.floorId,
+    blockId: props.blockId,
+    inspectLine: props.inspectLine,
     sceneId: props.sceneId,
     revision: props.revision,
   })
@@ -102,6 +125,8 @@ export default function ScriptWorld(props: Props) {
       {...view}
       targetId={view.targetId}
       floorId={view.floorId}
+      blockId={view.blockId}
+      inspectLine={view.inspectLine}
       switchTo={(next, revision) => switchTo({ ...next, revision })}
       close={(changed, ...target) => props.close(changed || view.revision !== props.revision, ...target)}
     />
@@ -110,9 +135,20 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, targetId, floorId, fromAssets, sceneId, switchTo,
+  initial, targetId, floorId, fromAssets, fromReference, sceneId, switchTo, blockId, inspectLine, source,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
   const atlas = initial === "locations"
+  const knowledge = initial === "knowledge"
+  const continuity = knowledge || initial === "wctTitle"
+  const Glyph = atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
+  const [ledger, showLedger] = useState(!!inspectLine)
+  const [route, replay] = useState<{ path: string[]; blockId?: string }>()
+  function witness(path: string[], _name: string, blockId?: string) {
+    replay({ path, blockId })
+  }
+  const [seed, focus] = useState<{
+    key: number; fact?: string; entryId?: string; trackId?: string; blockId?: string
+  }>({ key: 0, entryId: knowledge ? undefined : targetId, fact: knowledge ? targetId : undefined, blockId })
   const [selected, choose] = useState(sceneId)
   const [place, showPlace] = useState(targetId ?? "")
   const t = useT()
@@ -150,15 +186,24 @@ function Editor({
     },
   }), [dependencies, dirty, denied])
   async function load(version: number, signal?: AbortSignal) {
-    const { project, dependencies } = await readWorld(
+    const { project: snapshot, dependencies } = await readWorld(
       id, title, version, atlas,
       (offset) => {
         signal?.throwIfAborted()
-        return call<WorldPage>("scriptWorld", { id, revision: version, offset, ...(atlas && { atlas }) }, signal)
+        return call<WorldPage>("scriptWorld", {
+          id, revision: version, offset, ...(atlas && { atlas }), ...(continuity && { continuity, anchor: blockId }),
+        }, signal)
       },
       (text) => { if (!signal?.aborted) update(text) },
+      continuity,
     )
     signal?.throwIfAborted()
+    // Header edits do not change the reader's paragraph text. Keep that
+    // scene available for the at-line inspectors, including unmarked lines.
+    const project = continuity ? savedContinuity({
+      ...snapshot,
+      scenes: source ? snapshot.scenes.map((s) => s.id === source.id ? source : s) : snapshot.scenes,
+    }) : snapshot
     index(dependencies)
     setBase(project)
     setDraft(project)
@@ -179,7 +224,7 @@ function Editor({
   }, [id, revision, title, atlas, attempt])
 
   function exportDraft() {
-    return JSON.stringify({ id, revision: base!.revision, ...worldPatch(base!, draft!, atlas) }, null, 2)
+    return JSON.stringify({ id, revision: base!.revision, ...changes(base!, draft!, atlas, continuity) }, null, 2)
   }
   useLayoutEffect(() => {
     if (!dirty) return
@@ -223,7 +268,7 @@ function Editor({
     fail(undefined)
     try {
       if (request.current?.draft !== draft) request.current = { draft, requestId: uid() }
-      const edit = worldPatch(base, draft, atlas)
+      const edit = changes(base, draft, atlas, continuity)
       const receipt = await commitScriptRevision<SavedRevision>("saveScriptWorld", {
         id,
         revision: base.revision,
@@ -236,8 +281,9 @@ function Editor({
         updatedAt: receipt.updatedAt,
         assets: [...(base.assets ?? []), ...edit.assets],
       }
-      setDraft(next)
-      setBase(next)
+      const persisted = continuity ? savedContinuity(next) : next
+      setDraft(persisted)
+      setBase(persisted)
       last.current = undefined
       undoStack([])
       redoStack([])
@@ -338,18 +384,24 @@ function Editor({
   function visit(target: Target, block?: string, choice?: string) {
     inspect(undefined)
     const { kind, targetId } = target
-    if (kind === "entry" && !atlas) select({ id: targetId, key: jump.key + 1 })
+    if (kind === "entry" && initial === "world") select({ id: targetId, key: jump.key + 1 })
     else if (kind === "location" && atlas) showPlace(targetId)
     else if (kind === "entry" || kind === "location") {
-      leave({ view: { initial: atlas ? "world" : "locations", targetId, sceneId: selected } })
+      leave({ view: { initial: kind === "entry" ? "world" : "locations", targetId, sceneId: selected } })
     } else if (kind === "scene") leave({ scene: targetId, block, choice })
     else inspect(target)
   }
+  function go(scene: string, block?: string) {
+    showLedger(false)
+    replay(undefined)
+    leave({ scene, block })
+  }
+  const atLine = continuity && source ? draft?.scenes.find((s) => s.id === source.id) : undefined
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!leaving || !!related || recovery || library}
+      isKeyboardDismissDisabled={busy || !!leaving || !!related || recovery || library || !!route || (ledger && !!atLine)}
       onOpenChange={(open) => {
         if (!open) leave()
       }}
@@ -379,22 +431,38 @@ function Editor({
             }}
           >
             <header className="row">
-              {fromAssets && (
-                <Icon label={t("back") + " · " + t("assets")} disabled={busy} run={() => leave()}>
+              {(fromAssets || fromReference) && (
+                <Icon label={t("back") + " · " + t(fromAssets ? "assets" : "refPane")} disabled={busy} run={() => leave()}>
                   <ArrowLeft />
                 </Icon>
               )}
-              {atlas ? <MapPin size={16} /> : <Globe2 size={16} />}
+              <Glyph size={16} />
               <strong>{t(initial)}</strong>
-              <Button
-                variant="ghost"
-                size="sm"
-                isDisabled={busy || !draft || stale}
-                onPress={() => leave({ view: { initial: atlas ? "world" : "locations", sceneId: selected } })}
-              >
-                {atlas ? <Globe2 size={15} /> : <MapPin size={15} />}
-                {t(atlas ? "world" : "locations")}
-              </Button>
+              {continuity ? (
+                <>
+                  <Button variant="ghost" size="sm" isDisabled={busy || !draft || stale} onPress={() =>
+                    leave({ view: { initial: knowledge ? "wctTitle" : "knowledge", sceneId: selected, blockId } })}>
+                    {knowledge ? <Waypoints size={15} /> : <Brain size={15} />}
+                    {t(knowledge ? "wctTitle" : "knowledge")}
+                  </Button>
+                  {atLine && (
+                    <Button variant="secondary" size="sm" isDisabled={busy || stale || !atLine.blocks.length}
+                      onPress={() => showLedger(true)}>
+                      {t(knowledge ? "knInspect" : "wctInspect")}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isDisabled={busy || !draft || stale}
+                  onPress={() => leave({ view: { initial: atlas ? "world" : "locations", sceneId: selected } })}
+                >
+                  {atlas ? <Globe2 size={15} /> : <MapPin size={15} />}
+                  {t(atlas ? "world" : "locations")}
+                </Button>
+              )}
               <span className="ellipsis">{title}</span>
               <span className="spacer" />
               <small role="status">
@@ -410,7 +478,7 @@ function Editor({
                 {busy ? <Spinner size="sm" /> : <Save />}
                 {t("save")}
               </Button>
-              {!fromAssets && (
+              {!fromAssets && !fromReference && (
                 <Icon label={t("close")} disabled={busy} run={() => leave()}>
                   <X />
                 </Icon>
@@ -454,11 +522,67 @@ function Editor({
                     project: draft,
                     change,
                     library: importLibrary,
+                    continuity: (targetId) => leave({ view: { initial: "wctTitle", targetId, sceneId: selected } }),
                     open: (kind, targetId, block, choice) => visit({ kind, targetId }, block, choice),
                     paged,
                   }}
                 >
-                  {atlas ? (
+                  {continuity ? (
+                    <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                      {knowledge ? (
+                        <KnowledgeDesk
+                          key={seed.key}
+                          initial={seed}
+                          project={draft}
+                          change={change}
+                          go={go}
+                          character={(targetId) => visit({ kind: "character", targetId })}
+                          replay={witness}
+                        />
+                      ) : (
+                        <WorldContinuity key={seed.key} initial={seed} go={go} replay={witness} />
+                      )}
+                      {ledger && atLine && (knowledge ? (
+                        <KnowledgeLedger
+                          project={draft}
+                          scene={atLine}
+                          initialBlock={seed.blockId}
+                          change={change}
+                          jump={go}
+                          close={() => showLedger(false)}
+                          open={(fact, blockId) => {
+                            focus({ key: seed.key + 1, fact, blockId })
+                            showLedger(false)
+                          }}
+                        />
+                      ) : (
+                        <WorldAtLine
+                          project={draft}
+                          scene={atLine}
+                          initialBlock={seed.blockId}
+                          change={change}
+                          jump={go}
+                          close={() => showLedger(false)}
+                          open={(entryId, trackId, blockId) => {
+                            focus({ key: seed.key + 1, entryId, trackId, blockId })
+                            showLedger(false)
+                          }}
+                        />
+                      ))}
+                      {route && (
+                        <ScriptPlayback id={id} projectTitle={title} revision={draft.revision}
+                          start={draft.startSceneId ?? draft.scenes[0].id}
+                          witness={{ ...route, project: draft, knowledge }}
+                          close={() => replay(undefined)}
+                          locate={(scene, latest) => {
+                            if (latest) fail({ code: "conflict" })
+                            go(scene)
+                          }}
+                          denied={denied}
+                        />
+                      )}
+                    </Suspense>
+                  ) : atlas ? (
                     <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
                       <Locations
                         project={draft}
@@ -500,7 +624,7 @@ function Editor({
                 danger
                 close={() => confirm(undefined)}
                 button={t("takeReset")}
-                leading={(leaving.scene || leaving.view) && !stale && (
+                leading={!stale && (
                   <Button
                     type="button"
                     onPress={async () => {

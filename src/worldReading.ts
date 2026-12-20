@@ -2,6 +2,7 @@ import type { Analysis, Project, TrackEvent, WorldTrack, Scene, Block } from "./
 import type { Reading } from "./continuityModel"
 import type { Key, Translate } from "./i18n"
 import { sceneLabel } from "./model.ts"
+import { lineIndex } from "./scriptContinuityModel.ts"
 import { worldTargets } from "./worldModel.ts"
 import { castCell } from "./castModel.ts"
 
@@ -36,7 +37,7 @@ export function trackIndex(project: Project) {
   for (const { scene, label } of scenes.values())
     scene.blocks.forEach((block, i) => {
       if (wanted.has(block.id))
-        anchors.set(block.id, { scene, label, block, line: i + 1, order: anchors.size })
+        anchors.set(block.id, { scene, label, block, line: lineIndex(block, i) + 1, order: anchors.size })
     })
   const tracks = (project.worldTracks ?? []).map((track) => {
     const entry = targets.get("entry:" + track.entryId)!

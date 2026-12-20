@@ -24,6 +24,9 @@ struct Read {
     offset: usize,
     #[serde(default)]
     atlas: bool,
+    #[serde(default)]
+    continuity: bool,
+    anchor: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +48,7 @@ struct Edit {
     remove_entries: Vec<String>,
     assets: Vec<Asset>,
     atlas: Option<super::atlas::Changes>,
+    continuity: Option<super::continuity::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -157,14 +161,23 @@ impl Store {
             revision,
             offset,
             atlas,
+            continuity,
+            anchor,
         } = parse(payload)?;
+        if (atlas && continuity) || (anchor.is_some() && !continuity) {
+            return Err(Invalid("Invalid world view"));
+        }
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let total = directory.count();
         const BATCH: usize = PAGE * 64;
-        if (!atlas && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
+        if (!atlas && !continuity && !offset.is_multiple_of(BATCH))
+            || (offset != 0 && offset >= total)
+        {
             return Err(Invalid("Invalid world catalog offset"));
         }
-        let rows = if atlas {
+        let rows = if continuity {
+            self.continuity_rows(&id, &directory, offset, &project, anchor.as_deref())?
+        } else if atlas {
             self.atlas_rows(&id, &directory, offset)?
         } else {
             let mut rows = Vec::new();
@@ -186,7 +199,8 @@ impl Store {
                 .into_iter()
                 .filter(|((kind, _), _)| {
                     *kind != Target::Entry
-                        && (!atlas || !matches!(kind, Target::Character | Target::Location))
+                        && (!(atlas || continuity)
+                            || !matches!(kind, Target::Character | Target::Location))
                 })
                 .collect::<Vec<_>>();
             catalog.sort_by_key(|((kind, id), name)| (*name, *kind as u8, *id));
@@ -210,6 +224,9 @@ impl Store {
                 "references": references(&project),
                 "updatedAt": project.updated_at
             });
+            if continuity {
+                result["catalog"]["continuity"] = super::continuity::catalog(&project);
+            }
             if atlas {
                 let characters: Vec<_> = project
                     .characters
@@ -247,6 +264,21 @@ impl Store {
         let mut edit: Edit = parse(payload)?;
         let id = edit.id.clone();
         let revision = edit.revision;
+        if let Some(changes) = edit.continuity.take() {
+            if edit.atlas.is_some()
+                || !edit.entries.is_empty()
+                || !edit.templates.is_empty()
+                || !edit.remove_entries.is_empty()
+                || !edit.remove_templates.is_empty()
+                || !edit.assets.is_empty()
+            {
+                return Err(Invalid("Save continuity separately from world records"));
+            }
+            return self.revise_scene_headers(id, revision, caller, |mut p, _| {
+                changes.apply(&mut p)?;
+                Ok(p)
+            });
+        }
         if let Some(atlas) = edit.atlas.take() {
             return self.revise_scene_headers(id, revision, caller, |mut p, touched| {
                 atlas.apply(&mut p, touched)?;

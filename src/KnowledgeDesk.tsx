@@ -22,6 +22,7 @@ import { checksByFact, concerns, factMatches, knowledgeIndex } from "./knowledge
 import { factLimit, knowledgeEventCount, knowledgeEventLimit, removeFact, setFact } from "./knowledgeModel"
 import type { Reading } from "./continuityModel"
 import { useChecks } from "./useKnowledge"
+import { withParagraph, type Paragraph } from "./scriptContinuityModel"
 import type { Project, Fact, KnowledgeEvent } from "./model"
 import "./knowledge.css"
 
@@ -31,7 +32,7 @@ type Props = {
   go: (id: string, block?: string) => void
   change: (next: Project) => void
   character: (id: string) => void
-  replay: (path: string[], name: string) => void
+  replay: (path: string[], name: string, blockId?: string) => void
 }
 type Form = { kind: "fact"; fact?: Fact } | { kind: "event"; fact: Fact; value?: KnowledgeEvent }
 
@@ -95,8 +96,8 @@ export default function KnowledgeDesk({ project, initial, change, character, rep
     filter("")
     attention(false)
   }
-  function saved(next: Fact, event?: KnowledgeEvent) {
-    change(setFact(project, next))
+  function saved(next: Fact, event?: KnowledgeEvent, paragraph?: Paragraph) {
+    change(setFact(withParagraph(project, paragraph), next))
     edit(undefined)
     if (
       only ||
@@ -234,7 +235,7 @@ export default function KnowledgeDesk({ project, initial, change, character, rep
                   </p>
                 )}
                 <h3>{t("knAtStart")}</h3>
-                <Holders key={fact.id} ids={fact.initial} index={index} character={character} />
+                <Holders key={"initial:" + fact.id} ids={fact.initial} index={index} character={character} />
                 <div className="kn-row kn-event-head">
                   <h3>
                     {t("knTimeline")} · {entries.length}
@@ -350,7 +351,7 @@ export default function KnowledgeDesk({ project, initial, change, character, rep
           project={project}
           fact={form.fact}
           value={form.value}
-          blockId={form.value?.blockId}
+          blockId={form.value?.blockId ?? (project.paged ? initial?.blockId : undefined)}
           person={person || undefined}
           save={saved}
           close={close}

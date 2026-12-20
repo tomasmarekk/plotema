@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react"
 import { Button, Checkbox, Kbd, Label, Modal, Spinner, TextArea, TextField } from "@heroui/react"
-import { Check, History as Clock, Save } from "lucide-react"
+import { Brain, Check, History as Clock, Save, Waypoints } from "lucide-react"
 import { call, latestScene, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
@@ -32,6 +32,7 @@ export function ScriptRewrite({
   paged,
   unsentEdits,
   lineId,
+  continuity,
   cancel,
   saved,
 }: {
@@ -41,6 +42,7 @@ export function ScriptRewrite({
   paged?: boolean
   unsentEdits?: UnsentEdits
   lineId: string
+  continuity?: (initial: "knowledge" | "wctTitle") => void
   cancel: () => void
   saved: (previous: number, receipt: SavedParagraph, speakers: Content["speakers"]) => void
 }) {
@@ -189,6 +191,16 @@ export function ScriptRewrite({
                 {base.speakers[line.speaker] || t(line.kind)} · {index + 1}
               </span>
             </div>
+            {continuity && !latest && (
+              <div className="row wrap">
+                <Button size="sm" variant="tertiary" isDisabled={busy || dirty || confirm} onPress={() => continuity("knowledge")}>
+                  <Brain size={14} />{t("knInspect")}
+                </Button>
+                <Button size="sm" variant="tertiary" isDisabled={busy || dirty || confirm} onPress={() => continuity("wctTitle")}>
+                  <Waypoints size={14} />{t("wctInspect")}
+                </Button>
+              </div>
+            )}
             {latest && (
               <section className="pg-compare" role="status">
                 <strong>

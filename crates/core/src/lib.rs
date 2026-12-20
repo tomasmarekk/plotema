@@ -560,6 +560,8 @@ impl Store {
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptReferencePage" => self.script_reference_page(payload),
             "scriptWorld" => self.script_world(payload),
+            "scriptContinuityCheck" => self.script_continuity_check(payload),
+            "scriptContinuityLines" => self.script_continuity_lines(payload),
             "scriptWorldMentions" => self.script_world_mentions(payload),
             "scriptWorldCsv" => self.script_world_csv(payload),
             "scriptMediaPage" => self.script_media_page(payload),
@@ -653,10 +655,10 @@ impl Store {
             "beatCoverage" => graph::beat_coverage::report(parse(payload)?),
             "storyPacing" | "pacingCsv" => pacing::report(action, parse(payload)?),
             "continuity" => graph::continuity::check(parse(payload)?),
-            "knowledge" => graph::knowledge::check(parse(payload)?),
-            "knowledgeAt" => graph::knowledge::at(parse(payload)?),
-            "worldContinuity" => graph::world_continuity::check(parse(payload)?),
-            "worldContinuityAt" => graph::world_continuity::at(parse(payload)?),
+            "knowledge" => graph::knowledge::check(parse(payload)?, graph::draft),
+            "knowledgeAt" => graph::knowledge::at(parse(payload)?, graph::draft),
+            "worldContinuity" => graph::world_continuity::check(parse(payload)?, graph::draft),
+            "worldContinuityAt" => graph::world_continuity::at(parse(payload)?, graph::draft),
             "storyboardReport" => storyboard::report(parse(payload)?),
             "breakdownCheck" | "breakdownSuggest" | "breakdownReport" => {
                 breakdown::run(action, payload)

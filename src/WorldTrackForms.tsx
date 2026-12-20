@@ -4,6 +4,8 @@ import { ArrowRight, Check, Plus, Trash2 } from "lucide-react"
 import { useT } from "./i18n"
 import { KnowledgeForm } from "./FactEditor"
 import { Lookup } from "./KnowledgeEditor"
+import { ScriptParagraphs } from "./ScriptParagraphs"
+import { withParagraph, type Paragraph } from "./scriptContinuityModel"
 import { AssetMedia } from "./Assets"
 import { Field, Picker, Icon } from "./ui"
 import { sceneLabel, uid, type Project, type WorldTrack, type TrackEvent, type TrackState } from "./model"
@@ -282,7 +284,9 @@ function EventEditor({
   const [place, scene] = useState(
     () => project.scenes.find((s) => s.blocks.some((b) => b.id === event.blockId))?.id ?? "",
   )
-  const active = project.scenes.find((s) => s.id === place)
+  const [picked, pick] = useState<Paragraph>()
+  const placed = useMemo(() => withParagraph(project, picked), [project, picked])
+  const active = placed.scenes.find((s) => s.id === place)
   const people = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
   const lines = useMemo(
     () =>
@@ -299,9 +303,9 @@ function EventEditor({
     : []
   const slot = Math.min(peers.length, position ?? peers.length)
   const next = setTrackEvent(track, event, slot)
-  const problem = trackProblem(project, next)
+  const problem = trackProblem(placed, next)
   const disabled = !!problem || (!!place && !event.blockId)
-  const save = (tr: WorldTrack, e?: TrackEvent) => commit(setTrack(project, tr), tr, e)
+  const save = (tr: WorldTrack, e?: TrackEvent) => commit(setTrack(placed, tr), tr, e)
   return (
     <KnowledgeForm
       title={t(value ? "keEditEvent" : "keNewEvent")}
@@ -327,11 +331,24 @@ function EventEditor({
           choose={(id) => {
             if (id === place) return
             scene(id === ":" ? "" : id)
+            pick(undefined)
             order(undefined)
             set({ ...event, blockId: undefined })
           }}
         />
-        {active && (
+        {active && project.paged ? (
+          <ScriptParagraphs
+            key={place}
+            project={project}
+            scene={place}
+            selected={event.blockId}
+            choose={(row) => {
+              pick(row)
+              order(value?.blockId === row.block.id ? trackEventPosition(track, value) : undefined)
+              set({ ...event, blockId: row.block.id })
+            }}
+          />
+        ) : active && (
           <Lookup
             label={t("kePlace")}
             selected={event.blockId ?? ""}

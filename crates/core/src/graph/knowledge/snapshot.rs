@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Request {
-    project: Project,
+pub(crate) struct Request<P> {
+    project: P,
     mode: Reading,
     block_id: String,
     fact_id: Option<String>,
@@ -62,9 +62,11 @@ impl Trace {
     }
 }
 
-pub(crate) fn at(request: Request) -> Result<Value> {
-    let project = &request.project;
-    project.validate()?;
+pub(crate) fn at<P>(
+    request: Request<P>,
+    resolve: impl FnOnce(P) -> Result<Project>,
+) -> Result<Value> {
+    let project = &resolve(request.project)?;
     let places = places(project);
     let &(scene, block) = places
         .get(request.block_id.as_str())

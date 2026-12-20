@@ -1046,6 +1046,16 @@ Use the same `saveScriptWorld` command and request ID for one atomic edit. Add a
 
 Use `atlasHandoff` on the saved revision in either editor. Choose floors, marks and scenes explicitly. A selected scene keeps its original production number or manuscript position. If the project changes, review the new selection before exporting.
 
+### Character knowledge and world continuity in paged scripts
+
+Pass `continuity: true` to `scriptWorld` for the editorial view. Use the same revision for every page and advance the offset by the number of scenes received. Each scene includes its exits and numbered excerpts for the paragraphs used by facts or state changes. Optional `anchor` includes one additional paragraph by ID. The first page carries facts, tracks, character labels, image references, locations and the starting scene. This view cannot be combined with `atlas`.
+
+Use `scriptContinuityLines` with `id`, `revision`, `query` and an optional `scene` ID to find paragraphs for a new or moved event. The search compares the complete text, speaker name, line ID and paragraph number. Follow `next` as `cursor` while it is present, including on empty pages. The returned `lineIndex` is zero-based within its scene. Save the paragraph ID on the event.
+
+For a draft report, send `scriptContinuityCheck` with `id`, `revision`, `kind` and `query`. The kind is one of `knowledge`, `knowledgeAt`, `worldContinuity` or `worldContinuityAt`. Use the corresponding check parameters in `query`, replacing `query.project` with the four arrays `facts`, `removeFacts`, `tracks` and `removeTracks`. Provide complete records for changes and IDs for removals. Empty arrays check the saved version. Rust resolves the script and rules from the verified revision and checks drafts without saving.
+
+Commit those same four arrays under `continuity` in `saveScriptWorld` with empty world edit arrays. Save world records and map changes separately. The order of operations on each paragraph follows the event array of its fact or track. A stale revision must be refreshed before saving.
+
 ### World spreadsheet
 
 `worldCsv` returns entries in project order. Pass an `ids` array to select rows in a specified order. Duplicate and unknown IDs reject the request. An empty selection or a project with no entries produces only the base header.

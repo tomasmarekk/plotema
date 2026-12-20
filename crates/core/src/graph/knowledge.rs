@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Request {
-    project: Project,
+pub(crate) struct Request<P> {
+    project: P,
     mode: Reading,
     fact_id: Option<String>,
 }
@@ -190,13 +190,16 @@ fn explore(paths: &mut Paths<'_>, plan: &Plan, results: &mut [ResultRow]) -> boo
     )
 }
 
-pub(crate) fn check(request: Request) -> Result<Value> {
+pub(crate) fn check<P>(
+    request: Request<P>,
+    resolve: impl FnOnce(P) -> Result<Project>,
+) -> Result<Value> {
     let Request {
         project,
         mode,
         fact_id,
     } = request;
-    project.validate()?;
+    let project = resolve(project)?;
     let places = places(&project);
     let mut paths = Paths::new();
     let mut results = Vec::new();

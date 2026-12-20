@@ -1491,3 +1491,259 @@ fn a_rule_on_the_first_line_can_produce_an_empty_path_and_stale_picks_are_reject
     assert_eq!(fresh["targets"].as_array().unwrap().len(), 1);
     assert_eq!(fresh["targets"][0]["kind"], "met");
 }
+
+fn changes() -> Value {
+    json!({"facts":[],"removeFacts":[],"tracks":[],"removeTracks":[]})
+}
+
+fn save_changes(revision: u64, changes: &Value) -> Value {
+    json!({"id":"post","revision":revision,"requestId":uuid::Uuid::new_v4().to_string(),
+        "templates":[],"entries":[],"removeEntries":[],"removeTemplates":[],"assets":[],"continuity":changes})
+}
+
+fn clue() -> Value {
+    json!({"id":"clue","title":"The key","notes":"","initial":[],"events":[
+        {"id":"heard","blockId":"lift","kind":"learn","characterId":"iris"},
+        {"id":"tell","blockId":"wrap","kind":"tell","characterId":"iris","recipientId":"lee"},
+        {"id":"aware","blockId":"seal","kind":"knows","characterId":"lee"}]})
+}
+
+#[test]
+fn paged_evidence_matches_full_before_and_after_growth_including_unsaved_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("story.sqlite");
+    let mut db = Store::open(&path).unwrap();
+    let mut p = project();
+    p["facts"] = json!([clue()]);
+    p["scenes"][3]["blocks"][1]["meta"] =
+        json!({"translations":{"fr":{"text":"La clé","status":"draft"}}});
+    let source = call(&mut db, "save", json!({"project":p}));
+    let mut expected = Vec::new();
+    for (kind, query) in [
+        ("knowledge", json!({"mode":"paths"})),
+        ("knowledge", json!({"mode":"outline","factId":"clue"})),
+        (
+            "knowledgeAt",
+            json!({"mode":"paths","path":["bypass"],"blockId":"wrap","factId":"clue","eventId":"tell"}),
+        ),
+        (
+            "knowledgeAt",
+            json!({"mode":"paths","path":["turn","cross"],"blockId":"seal","characterId":"lee"}),
+        ),
+        (CHECK, json!({"mode":"paths"})),
+        (CHECK, json!({"mode":"outline","trackId":"custody"})),
+        (
+            AT,
+            json!({"blockId":"wrap","path":["turn","cross"],"mode":"paths"}),
+        ),
+        (
+            AT,
+            json!({"blockId":"wrap","path":["bypass"],"mode":"paths"}),
+        ),
+    ] {
+        let mut full = query.clone();
+        full["project"] = source.clone();
+        expected.push((kind, query, call(&mut db, kind, full)));
+    }
+    let mut expanded = source.clone();
+    for i in 0..530 {
+        let mut s = scene(
+            &format!("scene{i}"),
+            &[(&format!("line{i}"), "A different ending.")],
+            &[],
+        );
+        s["notes"] = json!(format!("Recording log {i} / 夜 🌒 ").repeat(670));
+        expanded["scenes"].as_array_mut().unwrap().push(s);
+    }
+    assert!(serde_json::to_vec(&expanded).unwrap().len() > 8 * 1024 * 1024);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"post","revision":1,"project":expanded}),
+    );
+    let check = |kind: &str, mut query: Value, changes: &Value| {
+        query["project"] = changes.clone();
+        json!({"id":"post","revision":2,"kind":kind,"query":query})
+    };
+    for (kind, query, full) in expected {
+        assert_eq!(
+            call(
+                &mut db,
+                "scriptContinuityCheck",
+                check(kind, query, &changes())
+            ),
+            full,
+            "{kind}"
+        );
+    }
+    let browse = json!({"id":"post","revision":2,"continuity":true});
+    let view = call(&mut db, "scriptWorld", browse.clone());
+    assert_eq!(view["total"], 534);
+    assert_eq!(view["rows"].as_array().unwrap().len(), 256);
+    assert_eq!(view["rows"][3]["blocks"][0]["id"], "wrap");
+    assert_eq!(view["rows"][3]["blocks"][0]["lineIndex"], 1);
+    for hidden in [
+        "Recording log",
+        "A different ending.",
+        "La clé",
+        "The parcel sits open",
+    ] {
+        assert!(!view.to_string().contains(hidden));
+    }
+    let mut draft = changes();
+    draft["facts"] = source["facts"].clone();
+    draft["facts"][0]["initial"] = json!(["iris"]);
+    draft["tracks"] = source["worldTracks"].clone();
+    draft["tracks"][0]["events"][0]["expected"] = json!("rack");
+    let facts = check("knowledge", json!({"mode":"paths"}), &draft);
+    let known = call(&mut db, "scriptContinuityCheck", facts.clone());
+    assert!(event(&known, "tell").get("failure").is_none());
+    let tracks = call(
+        &mut db,
+        "scriptContinuityCheck",
+        check(CHECK, json!({"mode":"paths"}), &draft),
+    );
+    assert_eq!(event(&tracks, "pack")["actual"], "pocket");
+    assert_eq!(call(&mut db, "scriptWorld", browse), view);
+    let write = save_changes(2, &draft);
+    let receipt = call(&mut db, "saveScriptWorld", write.clone());
+    assert_eq!(receipt["revision"], 3);
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(call(&mut db, "saveScriptWorld", write), receipt);
+    assert_eq!(
+        db.call("scriptContinuityCheck", facts).unwrap_err().code(),
+        "conflict"
+    );
+    let notes: Vec<_> = expanded["scenes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(4)
+        .take(365)
+        .map(|s| json!({"id":s["id"],"before":s["notes"],"after":""}))
+        .collect();
+    call(
+        &mut db,
+        "saveScriptCards",
+        json!({"id":"post","revision":3,"notes":notes}),
+    );
+    let full = call(&mut db, "compactScript", json!({"id":"post","revision":4}));
+    assert_eq!(full["revision"], 5);
+    assert_eq!(full["id"], "post");
+    assert_eq!(full["facts"], draft["facts"]);
+    assert_eq!(full["worldTracks"], draft["tracks"]);
+    assert_eq!(full["scenes"][3], source["scenes"][3]);
+}
+
+#[test]
+fn paged_placement_search_resumes_inside_a_scene_and_after_an_empty_page() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    for i in 0..130 {
+        let mut s = scene(
+            &format!("landing{i}"),
+            &[(&format!("pass{i}"), "A different ending.")],
+            &[],
+        );
+        if i == 129 {
+            for j in 0..85 {
+                s["blocks"].as_array_mut().unwrap().push(json!({
+                    "id":format!("row{j}"), "kind":"dialogue","speaker":"iris",
+                    "text":format!("{} Étoile {j}", "夜".repeat(780))
+                }));
+            }
+        }
+        p["scenes"].as_array_mut().unwrap().push(s);
+    }
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let mut req = json!({"id":"post","revision":1,"query":"etoile"});
+    let page = call(&mut db, "scriptContinuityLines", req.clone());
+    assert_eq!(page["rows"], json!([]));
+    assert_eq!(page["next"], json!([128, 0]));
+    req["cursor"] = page["next"].clone();
+    let first = call(&mut db, "scriptContinuityLines", req.clone());
+    assert_eq!(first["rows"].as_array().unwrap().len(), 64);
+    assert_eq!(first["rows"][0]["block"]["lineIndex"], 1);
+    req["cursor"] = first["next"].clone();
+    let second = call(&mut db, "scriptContinuityLines", req.clone());
+    assert_eq!(second["rows"][0]["block"]["id"], "row64");
+    assert_eq!(second["rows"].as_array().unwrap().len(), 21);
+    assert!(second["next"].is_null());
+    req["query"] = json!("Iris");
+    req["scene"] = json!("landing129");
+    assert_eq!(call(&mut db, "scriptContinuityLines", req.clone()), second);
+    req["scene"] = json!("hall");
+    reject(&mut db, "scriptContinuityLines", req);
+}
+
+#[test]
+fn paged_checks_reject_untrusted_anchors_ambiguous_edits_and_revoked_readers() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["facts"] = json!([clue()]);
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let read = json!({"id":"post","revision":1,"continuity":true});
+    let before = call(&mut db, "scriptWorld", read.clone());
+    let check = |draft: &Value| json!({"id":"post","revision":1,"kind":"knowledge","query":{"project":draft,"mode":"paths"}});
+    for (key, value) in [
+        ("blockId", "bypass"),
+        ("characterId", "nobody"),
+        ("recipientId", "iris"),
+    ] {
+        let mut edit = changes();
+        edit["facts"] = p["facts"].clone();
+        edit["facts"][0]["events"][1][key] = json!(value);
+        reject(&mut db, "saveScriptWorld", save_changes(1, &edit));
+        reject(&mut db, "scriptContinuityCheck", check(&edit));
+    }
+    let mut edit = changes();
+    edit["facts"] = p["facts"].clone();
+    edit["removeFacts"] = json!(["clue"]);
+    reject(&mut db, "saveScriptWorld", save_changes(1, &edit));
+    edit = changes();
+    edit["tracks"] = p["worldTracks"].clone();
+    edit["tracks"][0]["events"][0]["expected"] = json!("unknown");
+    reject(&mut db, "saveScriptWorld", save_changes(1, &edit));
+    assert_eq!(call(&mut db, "scriptWorld", read.clone()), before);
+    db.enable_project_access().unwrap();
+    let users = [
+        ("admin", Role::Admin),
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, _, writer] = &users;
+    let grant = |version, access| json!({"id":"post","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    db.managed_call(admin, &users, "updateProjectAccess", grant(0, "editor"))
+        .unwrap();
+    let queries = [
+        ("scriptWorld", read),
+        ("scriptContinuityCheck", check(&changes())),
+        (
+            "scriptContinuityLines",
+            json!({"id":"post","revision":1,"query":"Iris"}),
+        ),
+    ];
+    for (action, body) in &queries {
+        db.managed_call(writer, &users, action, body.clone())
+            .unwrap();
+    }
+    db.managed_call(admin, &users, "updateProjectAccess", grant(1, "reviewer"))
+        .unwrap();
+    for (action, body) in queries
+        .into_iter()
+        .chain([("saveScriptWorld", save_changes(1, &changes()))])
+    {
+        assert_eq!(
+            db.managed_call(writer, &users, action, body)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}

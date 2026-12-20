@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Request {
-    project: Project,
+pub(crate) struct Request<P> {
+    project: P,
     mode: Reading,
     track_id: Option<String>,
 }
@@ -107,13 +107,16 @@ fn observe<'a, 'r>(
     }
 }
 
-pub(crate) fn check(request: Request) -> Result<Value> {
+pub(crate) fn check<P>(
+    request: Request<P>,
+    resolve: impl FnOnce(P) -> Result<Project>,
+) -> Result<Value> {
     let Request {
         project,
         mode,
         track_id,
     } = request;
-    project.validate()?;
+    let project = resolve(project)?;
     let places = places(&project);
     let mut paths = Paths::new();
     let mut results = Vec::new();
@@ -178,8 +181,8 @@ pub(crate) fn check(request: Request) -> Result<Value> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Snapshot {
-    project: Project,
+pub(crate) struct Snapshot<P> {
+    project: P,
     mode: Reading,
     block_id: String,
     track_id: Option<String>,
@@ -270,9 +273,11 @@ pub(super) fn histories(
     Some(result)
 }
 
-pub(crate) fn at(request: Snapshot) -> Result<Value> {
-    let project = &request.project;
-    project.validate()?;
+pub(crate) fn at<P>(
+    request: Snapshot<P>,
+    resolve: impl FnOnce(P) -> Result<Project>,
+) -> Result<Value> {
+    let project = &resolve(request.project)?;
     let places = places(project);
     let &(scene, block) = places
         .get(request.block_id.as_str())

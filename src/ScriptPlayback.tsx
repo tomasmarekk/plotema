@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, use
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
+  Brain,
+  Waypoints,
   ArrowRight,
   BookOpen,
   Captions,
@@ -17,7 +19,7 @@ import {
 import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
-import { number, type Choice, type Variable } from "./model"
+import { number, type Choice, type Project, type Variable } from "./model"
 import { indexPathChoices } from "./PathChoices"
 import { BlockedChoice, PlayInspector, type Frame } from "./PlayState"
 import { Chapter } from "./ReadingChapter"
@@ -29,6 +31,7 @@ import { Windowed } from "./Windowed"
 import "./play-state.css"
 import "./script-playback.css"
 
+const ScriptReading = lazy(() => import("./ScriptReading"))
 const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptTests = lazy(() => import("./ScriptTests"))
 
@@ -54,6 +57,7 @@ type Props = {
   projectTitle: string
   revision: number
   start: string
+  witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
   close: () => void
   denied: () => void
   locate: (scene: string, latest?: boolean) => void
@@ -101,12 +105,15 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, witness, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
   const [subtitles, caption] = useState(false)
-  const [next, send] = useState<Source>({
+  const [ledger, read] = useState<"knowledge" | "world">()
+  const [next, send] = useState<Source>(witness ? {
+    start, path: witness.path, initial: [], initialValues: {},
+  } : {
     start,
     initial: [],
     initialValues: {},
@@ -119,7 +126,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
   useEffect(() => {
-    if (tests || subtitles) return
+    if (tests || subtitles || ledger) return
     // A tooltip can briefly own Escape after focus returns to the page.
     // Keep nested dialogs in control of their own keyboard interaction.
     function escape(event: KeyboardEvent) {
@@ -136,7 +143,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [tests, subtitles])
+  }, [tests, subtitles, ledger])
   const setup = !view
   const ready = view?.source === next && !issue
   useEffect(() => {
@@ -214,15 +221,15 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
   return (
     <Modal.Backdrop
       isOpen
-      isKeyboardDismissDisabled={tests || subtitles}
+      isKeyboardDismissDisabled={tests || subtitles || !!ledger}
       onOpenChange={(visible) => {
-        if (!visible && !tests && !subtitles) close()
+        if (!visible && !tests && !subtitles && !ledger) close()
       }}
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-playback" aria-label={t("playback")}>
           <header className="row">
-            <Icon label={t("back")} run={close}>
+            <Icon label={t(witness ? witness.knowledge ? "knReturn" : "wctReturn" : "back")} run={close}>
               <ArrowLeft />
             </Icon>
             <strong className="ellipsis">{scene?.title ?? t("playback")}</strong>
@@ -244,6 +251,12 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
               run={() => rewind(run!.steps.length - 1)}
             >
               <Undo2 />
+            </Icon>
+            <Icon label={t("knInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("knowledge")}>
+              <Brain />
+            </Icon>
+            <Icon label={t("wctInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("world")}>
+              <Waypoints />
             </Icon>
             <Icon label={t("tmSubtitles")} disabled={!ready} run={() => caption(true)}>
               <Captions />
@@ -313,6 +326,16 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
                   reset={reset}
                 />
               </div>
+              {ledger && (
+                <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
+                  <ScriptReading
+                    id={id} title={projectTitle} revision={revision}
+                    scene={view.result.scene} route={toRoute(view.run)}
+                    draft={witness?.project} blockId={witness?.blockId} world={ledger === "world"}
+                    denied={denied} close={() => read(undefined)}
+                  />
+                </Suspense>
+              )}
               {subtitles && (
                 <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
                   <ScriptSubtitles

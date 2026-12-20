@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises"
 import { makeBlock, makeProject, makeScene, uid } from "../src/model"
 import { button, test, users } from "./accountServer"
 
-function script() {
+function script(withSlates = false) {
   const project = makeProject("Night Watch", "North pier")
   project.id = "watch"
   project.characters = [
@@ -15,6 +15,11 @@ function script() {
   const scenes = Array.from({ length: 84 }, (_, i) => {
     const scene = makeScene(i ? "Watch " + (i + 1) : "North pier")
     scene.id = "scene" + i
+    if (withSlates && i >= 82) {
+      scene.heading = "EXT. CAFÉ - NIGHT"
+      scene.omitted = i === 82
+      scene.productionNumber = i === 83 ? "84A" : "83"
+    }
     scene.blocks = [
       { ...makeBlock("action", "The tide is rising."), id: "tide" + i },
       {
@@ -40,11 +45,11 @@ function script() {
 test.use({ pagedScript: script(), trace: "off", video: "off", screenshot: "off" })
 const reader = (page: Page) => page.getByRole("dialog", { name: "Read script", exact: true })
 const studio = (page: Page) => page.getByRole("dialog", { name: "Recording", exact: true })
-async function open(page: Page) {
+async function open(page: Page, total = 84) {
   await page.getByRole("button", { name: /^Night Watch Paged script/ }).click()
   await expect(reader(page).locator(".read-chapter")).toContainText("Is anyone there?")
   await button(reader(page), "Recording").click()
-  await expect(studio(page).locator(".pg-rec-summary")).toContainText("1–84 / 84")
+  await expect(studio(page).locator(".pg-rec-summary")).toContainText("1–" + total + " / " + total)
 }
 async function pick(page: Page, label: string, option: string) {
   await studio(page)
@@ -663,4 +668,73 @@ test("review a selection in the full editor and reopen the same ordered plan in 
   await button(more, "Next page").click()
   await expect(box("Scene 27 · Still waiting 26")).toBeDisabled()
   expect(requests).toContain("recordingQueue")
+})
+
+test.describe("scene filter for a recording plan", () => {
+  test.use({ pagedScript: script(true) })
+
+  for (const editor of ["full", "paged"]) {
+    test("keep reads in selection order while finding distant scenes in " + editor, async ({ page, signIn }) => {
+      test.setTimeout(75000)
+      await signIn(page, "editor")
+      await open(page, 83)
+      const desk = page.locator(".recording-workspace")
+      await pick(page, "Script", "Current scene")
+      await expect(desk.locator(".pg-rec-summary")).toContainText("1–1 / 1")
+      await button(desk, "Prepare recording").click()
+      if (editor === "full") {
+        await desk.getByLabel("Internal session name").fill("Pier")
+        await button(desk, "Save draft").click()
+        await expect(desk.locator(".rec-header")).toContainText("Saved")
+        await button(desk.locator(".rec-header"), "Close").click()
+        await changeEditor(page, false)
+      }
+      const requests: string[] = []
+      page.on("request", (req) => {
+        if (!req.url().endsWith("/api/call")) return
+        const { action, payload } = req.postDataJSON()
+        if (action === "scriptPage") requests.push("page")
+        if (action === "recordingQueue" && payload.selection.sceneId) requests.push(payload.selection.sceneId)
+      })
+      await button(desk, "Entire script").click()
+      const more = page.getByRole("dialog", { name: "Script lines", exact: true })
+      const trigger = more.getByRole("button", { name: /^Filter by scene · / })
+      const lookup = page.getByRole("dialog", { name: "Filter by scene", exact: true })
+      const input = lookup.getByRole("searchbox")
+      const rows = more.locator(".rec-append-line")
+      const text = more.getByRole("searchbox", { name: "Search text" })
+      await text.fill("Still waiting")
+      await button(more, "Next page").click()
+      await expect(rows.first()).toContainText("Still waiting 26")
+      await page.setViewportSize({ width: 390, height: 812 })
+      await trigger.press("Enter")
+      await expect(input).toBeFocused()
+      await input.fill("cafe\u0301")
+      await expect(lookup.getByRole("option")).toHaveCount(2)
+      await expect(lookup.getByRole("option", { name: /Watch 83/ })).toBeDisabled()
+      await input.fill("84A")
+      await expect(lookup.getByRole("option")).toHaveCount(1)
+      await lookup.getByRole("option", { name: /Watch 84/ }).press("Enter")
+      await expect(trigger).toBeFocused()
+      await expect(rows).toHaveText([/Still waiting 83/])
+      await more.getByRole("checkbox", { name: /Still waiting 83/ }).press("Space")
+      await trigger.click()
+      await expect(lookup.getByRole("option", { name: /Watch 84/ })).toHaveAttribute("aria-current", "true")
+      await input.fill("Watch 27")
+      await lookup.getByRole("option", { name: /Watch 27/ }).click()
+      await expect(rows).toHaveText([/Still waiting 26/])
+      await more.getByRole("checkbox", { name: /Still waiting 26/ }).press("Space")
+      await trigger.click()
+      await button(lookup, "All scenes").click()
+      await expect(text).toHaveValue("Still waiting")
+      await expect(rows).toHaveCount(25)
+      await more.getByRole("tab", { name: "Selection · 2" }).click()
+      await expect(rows).toHaveText([/Still waiting 83/, /Still waiting 26/])
+      await button(more, "Add · 2").click()
+      await expect(button(desk, "Read 2")).toContainText("Watch 84")
+      await expect(button(desk, "Read 3")).toContainText("Watch 27")
+      if (editor === "full") expect(requests).toEqual([])
+      else expect(requests).toEqual(expect.arrayContaining(["page", "scene83", "scene26"]))
+    })
+  }
 })

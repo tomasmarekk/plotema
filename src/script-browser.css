@@ -502,13 +502,6 @@
   color: var(--secondary-text);
 }
 
-.modal__dialog:has(.pg-order) .modal__header {
-  margin-bottom: 12px;
-}
-.modal__dialog:has(.pg-order) .modal__heading {
-  font-size: 18px;
-  font-weight: 620;
-}
 .pg-insert-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -520,109 +513,7 @@
   gap: 12px;
   align-items: end;
 }
-.pg-order {
-  color: var(--foreground);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-  padding-top: 12px;
-  border-top: var(--hair);
-}
-.pg-order > .row {
-  flex-wrap: wrap;
-}
-.pg-order .tabs__list-container,
-.pg-order .tabs__list {
-  width: max-content;
-}
-.pg-order .tabs__tab {
-  flex: 1 0 auto;
-  width: auto;
-  min-width: max-content;
-  padding-inline: 16px;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.pg-order strong {
-  font-weight: 560;
-}
-.fields .pg-order small,
-.pg-destination-empty {
-  font-size: 12px;
-  color: var(--secondary-text);
-}
-.fields .pg-order > small[role="status"] {
-  line-height: 1.5;
-}
-.pg-order > button {
-  align-self: start;
-}
-.pg-order .search-field,
-.pg-order .search-field__input {
-  min-width: 0;
-  width: 100%;
-}
-.pg-order .search-field__group > svg {
-  flex: none;
-}
-.pg-destination-empty {
-  display: grid;
-  min-height: 70px;
-  place-items: center;
-}
-.pg-order .pg-destinations,
-.pg-sequence {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border: var(--hair);
-  border-radius: var(--radius);
-  padding: 5px;
-  margin: 0;
-  min-width: 0;
-}
-.pg-order .pg-destinations {
-  overflow-y: auto;
-  max-height: min(29vh, 232px);
-  flex: none;
-}
-.pg-destinations [role="option"],
-.pg-sequence li {
-  display: flex;
-  flex: none;
-  gap: 10px;
-  align-items: center;
-  padding: 9px 10px;
-  font-size: 13px;
-}
-.pg-sequence li[data-current="true"] {
-  background: color-mix(in srgb, var(--accent-line) 11%, transparent);
-  border-radius: calc(var(--radius) * 0.6);
-  font-weight: 560;
-}
-.pg-sequence li[data-current="true"] small:first-child {
-  color: var(--accent-line);
-}
-.pg-destinations small,
-.pg-sequence small {
-  font-variant-numeric: tabular-nums;
-  flex: none;
-  max-width: 30%;
-}
-.pg-sequence small:first-child,
-.pg-destinations small:first-child {
-  min-width: 2ch;
-  text-align: end;
-}
-.pg-sequence span,
-.pg-destinations span.ellipsis {
-  flex: 1;
-}
 @media (max-width: 520px) {
-  .pg-order .tabs__tab {
-    padding-inline: 10px;
-  }
   .pg-new-scene {
     grid-template-columns: minmax(0, 1fr);
   }

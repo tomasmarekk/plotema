@@ -132,7 +132,7 @@ export function recordingIndex(project: RecordingSource) {
       for (const tag of Object.keys(block.meta?.translations ?? {})) locales.set(tag.toLowerCase(), tag)
     })
   })
-  return { blocks, bySpeaker, characters, clips, locales, incoming, revision: project.revision }
+  return { blocks, bySpeaker, characters, clips, locales, incoming, revision: project.revision, scenes: project.scenes }
 }
 export type RecordingIndex = ReturnType<typeof recordingIndex>
 export type RecordingSelection = {

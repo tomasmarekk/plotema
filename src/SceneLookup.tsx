@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ListBox, SearchField, Spinner } from "@heroui/react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Check } from "lucide-react"
 import { call } from "./api"
 import { useT } from "./i18n"
 import { Icon } from "./ui"
+import type { Scene } from "./model"
+import "./script-controls.css"
 
 export type SceneRow = {
   id: string
@@ -21,8 +23,39 @@ export type ScenePage = {
   matches: number
 }
 
+type Directory = { id: string; scenes?: never } | { id?: never; scenes: readonly Scene[] }
+type Search = { query: string; offset?: number }
+
+// Match scriptPage against the current document, including unsaved edits.
+// Only the visible page needs directory rows.
+function localPage(scenes: readonly Scene[], revision: number, start: string | undefined, request: Search): ScenePage {
+  const pageSize = 40
+  const fold = (value: string) => value.trim().normalize("NFC").toLowerCase()
+  const query = fold(request.query)
+  const initial = !request.query && start && request.offset === undefined
+    ? Math.max(0, scenes.findIndex((scene) => scene.id === start))
+    : 0
+  const offset = request.offset ?? Math.floor(initial / pageSize) * pageSize
+  const rows: SceneRow[] = []
+  let matches = 0
+  for (const [position, scene] of scenes.entries()) {
+    const { id, title, heading, productionNumber, omitted } = scene
+    if (
+      query &&
+      query !== String(position + 1) &&
+      ![title, heading, id, productionNumber ?? ""].some((value) => fold(value).includes(query))
+    )
+      continue
+    if (matches++ < offset || rows.length === pageSize) continue
+    rows.push({ id, title, position, number: productionNumber ?? null, omitted })
+  }
+  return { revision, rows, offset, pageSize, matches }
+}
+
 export function SceneLookup({
   id,
+  scenes,
+  skipOmitted,
   revision,
   start,
   selected,
@@ -31,10 +64,10 @@ export function SceneLookup({
   pick,
   fail,
   label,
-}: {
-  id: string
+}: Directory & {
+  skipOmitted?: boolean
   revision: number
-  start: string
+  start?: string
   selected?: string
   exclude?: string
   occupied?: ReadonlyMap<string, string>
@@ -43,12 +76,18 @@ export function SceneLookup({
   fail: (error: unknown) => void
 }) {
   const t = useT()
-  const [request, search] = useState<{ query: string; offset?: number }>({
-    query: "",
-  })
-  const [page, show] = useState<ScenePage>()
+  const [request, search] = useState<Search>({ query: "" })
+  const [remote, show] = useState<ScenePage>()
+  const local = useMemo(
+    () => scenes && localPage(scenes, revision, start, request),
+    [scenes, revision, start, request],
+  )
+  const page = local ?? remote
+  const disabled = (item: SceneRow) =>
+    item.id === exclude || !!occupied?.has(item.id) || !!(skipOmitted && item.omitted)
 
   useEffect(() => {
+    if (id === undefined) return
     let live = true
     const { query, offset } = request
     const timer = window.setTimeout(
@@ -100,7 +139,7 @@ export function SceneLookup({
           aria-label={label ?? t("pgTo")}
           onAction={(key) => {
             const next = page.rows.find((r) => r.id === key)
-            if (next && next.id !== exclude && !occupied?.has(next.id)) pick(next)
+            if (next && !disabled(next)) pick(next)
           }}
         >
           {page.rows.map((item) => (
@@ -108,12 +147,17 @@ export function SceneLookup({
               key={item.id}
               id={item.id}
               textValue={item.title}
-              isDisabled={item.id === exclude || occupied?.has(item.id)}
-              aria-current={item.id === selected || undefined}
+              isDisabled={disabled(item)}
+              ref={(option) => {
+                // React Aria filters aria-current from ListBox.Item props.
+                if (item.id === selected) option?.setAttribute("aria-current", "true")
+                else option?.removeAttribute("aria-current")
+              }}
             >
               <small>{item.position + 1}</small>
               <span className="ellipsis">
                 {item.title}
+                {skipOmitted && item.omitted && " · " + t("spOmitted")}
                 {occupied?.has(item.id) && " · " + occupied.get(item.id)}
               </span>
               {item.number && <small>{item.number}</small>}

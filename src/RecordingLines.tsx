@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { Checkbox, Label, SearchField, Spinner, Tabs } from "@heroui/react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { Button, Checkbox, Label, SearchField, Spinner, Tabs } from "@heroui/react"
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { failure, useT } from "./i18n"
 import { maxReads, type QueueLine, type RecordingIndex } from "./recordingModel"
 import { useRecordingQueue } from "./recordingQueue"
 import { RecordingStatus } from "./ScriptLineFilters"
+import { SceneLookup, type SceneRow } from "./SceneLookup"
 import { Icon, Picker, Popup } from "./ui"
 
 const pageSize = 25
@@ -36,6 +37,15 @@ export function RecordingLines({
   const [offset, move] = useState(0)
   const [query, search] = useState("")
   const [voice, status] = useState("all")
+  const [scene, scope] = useState<SceneRow>()
+  const [choosing, choose] = useState(false)
+  const [lookupError, fail] = useState<unknown>()
+  const sceneName = scene ? scene.position + 1 + " · " + scene.title : t("recAll")
+  function filterScene(next?: SceneRow) {
+    scope(next)
+    move(0)
+    choose(false)
+  }
   const [review, inspect] = useState(false)
   const [start, turn] = useState(0)
   const [busy, wait] = useState(false)
@@ -45,6 +55,7 @@ export function RecordingLines({
   const { batch, error } = useRecordingQueue(source, revision, {
     speaker,
     locale,
+    sceneId: scene?.id,
     query,
     offset,
     limit: pageSize,
@@ -132,6 +143,21 @@ export function RecordingLines({
                 <SearchField.ClearButton aria-label={t("clear")} />
               </SearchField.Group>
             </SearchField>
+            <div className="rec-append-scene">
+              <small>{t("bdFilter")}</small>
+              <Button
+                variant="secondary"
+                aria-label={t("bdFilter") + " · " + sceneName}
+                aria-haspopup="dialog"
+                onPress={() => {
+                  fail(undefined)
+                  choose(true)
+                }}
+              >
+                <span className="ellipsis" dir="auto">{sceneName}</span>
+                <ChevronDown size={14} />
+              </Button>
+            </div>
             {!locale && (
               <Picker
                 label={t("pgTake")}
@@ -185,7 +211,7 @@ export function RecordingLines({
             </Icon>
           </div>
         </div>
-        <div className="rec-append-rows" key={JSON.stringify([review, index, query, voice])}>
+        <div className="rec-append-rows" key={JSON.stringify([review, index, query, voice, scene?.id])}>
           {!review && error ? (
             <p role="alert">{failure(t, error)}</p>
           ) : !review && !batch ? (
@@ -225,6 +251,30 @@ export function RecordingLines({
           )}
         </div>
       </div>
+      {choosing && (
+        <Popup title={t("bdFilter")} close={() => choose(false)}>
+          <Button variant="secondary" onPress={() => filterScene()}>
+            {t("recAll")}
+          </Button>
+          {lookupError ? (
+            <p role="alert">{failure(t, lookupError)}</p>
+          ) : (
+            <div className="pg-order">
+              <SceneLookup
+                key={revision}
+                {...(typeof source === "string" ? { id: source } : { scenes: source.scenes })}
+                revision={revision}
+                start={scene?.id}
+                selected={scene?.id}
+                skipOmitted
+                label={t("bdFilter")}
+                fail={fail}
+                pick={filterScene}
+              />
+            </div>
+          )}
+        </Popup>
+      )}
     </Popup>
   )
 }

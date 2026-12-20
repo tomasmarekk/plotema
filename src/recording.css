@@ -721,6 +721,18 @@
   flex: 1 1 155px;
   min-width: 0;
 }
+.rec-append-scene {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.rec-append-scene button {
+  justify-content: space-between;
+  min-width: 0;
+}
+.rec-append-scene svg {
+  flex: none;
+}
 .rec-append-find > .search-field {
   flex-grow: 2;
 }

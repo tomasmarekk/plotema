@@ -179,7 +179,7 @@ function CellEditor({
     window.addEventListener("blur", blur)
     return () => window.removeEventListener("blur", blur)
   }, [])
-  function commit(value: string, step = 0) {
+  function commit(value: string, step?: number) {
     if (closed.current) return
     closed.current = true
     finish(value, step)
@@ -208,7 +208,7 @@ function CellEditor({
     if (e.nativeEvent.isComposing) return
     if (e.key === "Escape") {
       e.preventDefault()
-      commit(text)
+      commit(text, 0)
     } else if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
       e.preventDefault()
       commit(e.currentTarget.value, e.shiftKey ? -1 : 1)
@@ -423,11 +423,19 @@ function DialogueTable({
     select(row.scene.id, row.id)
     edit(row.id)
   }
-  function finish(row: DialogueRow, value: string, step = 0) {
+  function finish(row: DialogueRow, value: string, step?: number) {
     update([row], (b) => editText(b, value, locale))
     const next = step ? rows[rows.indexOf(row) + step] : null
-    if (next) begin(next)
-    else edit(undefined)
+    if (next) return begin(next)
+    edit(undefined)
+    // The grid remounts the button after updating its collection. Only restore
+    // keyboard focus if blur or another interaction has not moved it elsewhere.
+    if (step === undefined) return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      const cell = `[data-line-id="${CSS.escape(row.id)}"] .pg-text`
+      viewport.current?.querySelector<HTMLButtonElement>(cell)?.focus()
+    })
   }
   function shortcuts(e: KeyboardEvent<HTMLDivElement>) {
     const target = e.target as HTMLElement

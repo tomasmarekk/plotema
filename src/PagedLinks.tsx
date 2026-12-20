@@ -27,11 +27,13 @@ type LinkPage = Results<MediaUse & { known: boolean; selected: boolean }> & {
 export type LinkWrite = Pin & {
   assetId: string
   target?: string
+  detach?: boolean
   upload?: Asset
   selection: Selection
   expected: number
 }
-export type SavedLinks = { revision: number; count: number; target: CatalogItem; replace: boolean }
+export type LinkMode = "attach" | "replace" | "detach"
+export type SavedLinks = { revision: number; count: number; target: CatalogItem; mode: LinkMode }
 export type PagedLinks = Pin & { finish: (changes: SavedLinks) => void }
 const empty: Selection = { groups: [], picks: [] }
 
@@ -90,7 +92,7 @@ export function PagedCandidates({ pin, excludeId, selected, choose }: {
 }
 
 export function usePagedLinks(
-  remote: PagedLinks | undefined, assetId: string, replace: boolean, target: CatalogItem | undefined,
+  remote: PagedLinks | undefined, assetId: string, mode: LinkMode, target: CatalogItem | undefined,
   local: { asset: Asset; file: File } | undefined, query: string, kind: LinkKind | "all", only: boolean,
 ) {
   const [selection, select] = useState(empty)
@@ -100,10 +102,10 @@ export function usePagedLinks(
   const offset = position.key === key ? position.offset : 0
   const move = (offset: number) => set({ key, offset })
   const pin = remote && { id: remote.id, revision: remote.revision }
-  const payload = pin && { ...pin, assetId, replace, selection, filter, only, offset,
-    target: replace && !local ? target?.id : undefined }
+  const payload = pin && { ...pin, assetId, replace: mode !== "attach", selection, filter, only, offset,
+    target: mode === "replace" && !local ? target?.id : undefined }
   const { result: page, error, pending } = useResults<LinkPage>(
-    "scriptLinkPage", payload, JSON.stringify([pin, assetId, replace, key, offset]), query,
+    "scriptLinkPage", payload, JSON.stringify([pin, assetId, mode, key, offset]), query,
   )
   const receipt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   useEffect(() => {
@@ -135,7 +137,7 @@ export function usePagedLinks(
   async function apply() {
     if (!remote || !pin || !target || !page?.selected || pending || error) return
     const input: LinkWrite = { ...pin, assetId, selection, expected: page.selected,
-      target: replace ? target.id : undefined, upload: local?.asset }
+      target: mode === "replace" ? target.id : undefined, detach: mode === "detach" || undefined, upload: local?.asset }
     const key = JSON.stringify(input)
     if (!receipt.current || receipt.current.key !== key) receipt.current = { key, requestId: uid() }
     if (local) {
@@ -146,7 +148,7 @@ export function usePagedLinks(
     const result = await commitScriptRevision<{ revision: number }>("saveScriptLinks", {
       ...input, requestId: receipt.current.requestId,
     })
-    remote.finish({ revision: result.revision, count: page.selected, target, replace })
+    remote.finish({ revision: result.revision, count: page.selected, target, mode })
   }
   const canClear = !!selection.groups.length || !!selection.picks.length
   return { page, pending, error, offset, move, mark, markMatches, canClear, clear: () => select(empty), apply }

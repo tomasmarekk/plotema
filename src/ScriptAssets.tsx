@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { ArrowLeft, FileCheck2, Images, Link2, Pencil, Replace, Redo2, Trash2, Undo2, Upload, X } from "lucide-react"
+import { ArrowLeft, FileCheck2, Images, Link2, Pencil, Replace, Redo2, Trash2, Undo2, Unlink, Upload, X } from "lucide-react"
 import { call, commitScriptRevision } from "./api"
 import { prepareScriptAssets } from "./media"
 import { uid } from "./model"
@@ -8,7 +8,7 @@ import { failure, useT } from "./i18n"
 import { AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
 import { mediaSize, refKey, type AssetFilter, type MediaUse } from "./assetIndex"
 import { AssetLinks } from "./AssetLinks"
-import type { SavedLinks } from "./PagedLinks"
+import type { LinkMode, SavedLinks } from "./PagedLinks"
 import MediaCheck from "./MediaCheck"
 import { Pager } from "./ScriptRoster"
 import { Field, Icon, Popup } from "./ui"
@@ -66,9 +66,14 @@ function Usage({
           <Link2 />{t("arAttach")}
         </Button>
         {asset.usage > 0 && (
-          <Button size="sm" variant="secondary" onPress={() => links("replace")}>
-            <Replace />{t("arReplace")}
-          </Button>
+          <>
+            <Button size="sm" variant="secondary" onPress={() => links("replace")}>
+              <Replace />{t("arReplace")}
+            </Button>
+            <Button size="sm" variant="secondary" onPress={() => links("detach")}>
+              <Unlink />{t("arDetach")}
+            </Button>
+          </>
         )}
       </div>
       <h2>{t("usage")} · {asset.usage}</h2>
@@ -126,7 +131,6 @@ function AddFiles({ id, revision, close, finish }: Pin & {
   )
 }
 
-type LinkMode = "attach" | "replace"
 type LinkChange = SavedLinks & { source: ListedAsset; redo: boolean }
 type Details = { name: string; description: string }
 type Change = { asset: ListedAsset; before: Details; redo: boolean }
@@ -266,7 +270,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   function commitLinks(change: SavedLinks, source: ListedAsset, redo = false) {
     // All changes are scoped to this source. Keep its inspector available
     // even if the last use matching the current search has just gone away.
-    const delta = change.replace ? -change.count : change.count
+    const delta = change.mode === "attach" ? change.count : -change.count
     const usage = source.usage + (redo ? -delta : delta)
     mark({ ...change, source: { ...source, usage }, redo })
     remember(undefined)
@@ -446,16 +450,16 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
               }} />
           )}
           {linkMode && asset && (
-            <AssetLinks asset={asset} replace={linkMode === "replace"} close={() => links(undefined)}
+            <AssetLinks asset={asset} mode={linkMode} close={() => links(undefined)}
               paged={{ id, revision, finish: (changes) => commitLinks(changes, asset) }} />
           )}
           {undoing && undo && (
             <Popup title={t(undo.redo ? "redo" : "undo")} button={t(undo.redo ? "redo" : "undo")}
               close={() => confirm(false)} submit={() => reverse(undo)}>
-              <strong>{t(undo.replace ? "arReplace" : "arAttach")} · {undo.count}</strong>
+              <strong>{t(undo.mode === "detach" ? "arDetach" : undo.mode === "replace" ? "arReplace" : "arAttach")} · {undo.count}</strong>
               <p className="pg-media-note">
                 <bdi>{undo.source.name}</bdi>
-                {undo.replace && <> → <bdi>{undo.target.name}</bdi></>}
+                {undo.mode === "replace" && <> → <bdi>{undo.target.name}</bdi></>}
               </p>
             </Popup>
           )}

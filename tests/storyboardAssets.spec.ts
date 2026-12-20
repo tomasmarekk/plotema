@@ -749,3 +749,155 @@ test("paged media links locate known files beyond the first page without a new r
   await expect(modal.locator('.ar-file[aria-pressed="true"]')).toContainText("Final.wav")
   await expect(modal.locator(".ar-file")).toHaveCount(1)
 })
+
+for (const paged of [false, true]) {
+  test((paged ? "paged" : "full") + " media links detach one cue without deleting its recording or duration", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = example()
+    const original = await request<Pick<Asset, "hash" | "bytes" | "mime">>(page, "putAsset", {
+      mime: "audio/wav", base64: wave(),
+    })
+    project.assets = [{ ...original, name: "Beacon.wav", id: "original", description: "Studio recording" }]
+    const scene = project.scenes[0]
+    scene.blocks[2].timing = { audioId: "original", gapMs: 120, offsetMs: 100, durationMs: 420 }
+    scene.blocks[4].timing = { audioId: "original", gapMs: 200, offsetMs: 1350, durationMs: 480 }
+    if (paged) {
+      await request(page, "createPagedScript", { project })
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      await button(page.locator(".pg-head"), "Assets").click()
+    } else await showLibrary(page, project)
+    const info = page.locator(".media-info")
+    const main = page.locator(".pg-media-dialog")
+    const modal = page.getByRole("dialog", { name: "Detach references" })
+    const open = button(info, "Detach references")
+    const detach = button(modal, "Detach")
+    const read = async (revision: number) => {
+      if (paged) return (await request<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+        id: project.id, sceneId: scene.id, position: 0, revision,
+      })).scene
+      const result = await request(page, "get", { id: project.id })
+      expect(result.assets).toEqual(project.assets)
+      expect(result.revision).toBe(revision)
+      return result.scenes[0]
+    }
+    const writes: string[] = []
+    page.on("request", (req) => {
+      if (!req.url().endsWith("/api/call")) return
+      const { action, payload } = req.postDataJSON()
+      if (["assetLinks", "saveScriptLinks"].includes(action)) {
+        expect(payload.detach).toBe(true)
+        expect(payload.target).toBeUndefined()
+        writes.push(action)
+      }
+      if (["putAsset", "removeScriptAsset"].includes(action)) writes.push(action)
+    })
+    await open.click()
+    await expect(detach).toBeDisabled()
+    await expect(modal).toContainText("The file stays in the library")
+    const row = modal.locator(".ar-use").last().getByRole("button")
+    await row.click()
+    await expect(detach).toBeEnabled()
+    await expect(modal.locator(".ar-footer")).toContainText("Duration and gap stay intact")
+    await button(modal, "Cancel").click()
+    expect(writes).toEqual([])
+    expect(await read(1)).toEqual(scene)
+    await open.click()
+    await row.click()
+    await expect(detach).toBeEnabled()
+    await captureLinks(page, paged ? "detach-paged" : "detach-full")
+    await page.setViewportSize({ width: 390, height: 760 })
+    await expect(detach).toBeInViewport()
+    await detach.click()
+    await expect(modal).toHaveCount(0)
+    await page.setViewportSize({ width: 1480, height: 940 })
+    await expect(info).toContainText("Used in · 1")
+    if (!paged) {
+      await page.keyboard.press("Control+s")
+      await expect.poll(async () => (await request(page, "get", { id: project.id })).revision).toBe(2)
+    }
+    const edited = structuredClone(scene)
+    edited.blocks[4].timing = { gapMs: 200, durationMs: 480 }
+    expect(await read(2)).toEqual(edited)
+    if (paged) {
+      await expect(main.locator(".ar-file")).toHaveCount(1)
+      await button(main, "Undo").click()
+      await button(page.getByRole("dialog", { name: "Undo" }), "Undo").click()
+    } else {
+      await page.keyboard.press("Control+z")
+      await page.keyboard.press("Control+s")
+      await expect.poll(async () => (await request(page, "get", { id: project.id })).revision).toBe(3)
+    }
+    await expect(info).toContainText("Used in · 2")
+    expect(await read(3)).toEqual(scene)
+    if (paged) {
+      await button(main, "Redo").click()
+      await button(page.getByRole("dialog", { name: "Redo" }), "Redo").click()
+      await expect(info).toContainText("Used in · 1")
+      expect(await read(4)).toEqual(edited)
+      await expect(main.locator(".ar-file")).toHaveCount(1)
+    }
+    expect(writes).toEqual([paged ? "saveScriptLinks" : "assetLinks"])
+  })
+}
+
+test("paged media links detach matching scenes across pages and keep an exception after retry", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Offshore", "Harbor")
+  const file = await image(page, "tide", 53)
+  project.assets = [file]
+  project.scenes = Array.from({ length: 97 }, (_, i) => ({
+    ...makeScene((i === 95 ? "Estuary " : "Harbor ") + (i + 1)), assetIds: [file.id],
+  }))
+  const { id } = await request(page, "createPagedScript", { project })
+  const writes: string[] = []
+  const forbidden: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (["get", "save", "putAsset", "removeScriptAsset", "compactScript"].includes(action)) forbidden.push(action)
+    if (action === "saveScriptLinks") {
+      writes.push(payload.requestId)
+      expect(payload.detach).toBe(true)
+      expect(payload.target).toBeUndefined()
+      expect(payload.expected).toBe(95)
+      expect(payload.selection.picks).toHaveLength(1)
+      if (writes.length === 1) {
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        expect((await response.json()).revision).toBe(2)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const main = page.locator(".pg-media-dialog")
+  const info = main.locator(".media-info")
+  await button(info, "Detach references").click()
+  const modal = page.getByRole("dialog", { name: "Detach references" })
+  const rows = modal.locator(".ar-use")
+  await modal.locator(".ar-fields input").fill("Harbor")
+  await expect(modal.locator(".ar-batch")).toContainText("96")
+  await modal.locator(".ar-batch .checkbox__control").click()
+  await expect(modal.locator(".ar-footer")).toContainText("96 / 97")
+  await button(modal, "Next page of matches").click()
+  await expect(rows.first()).toContainText("Harbor 41")
+  await rows.first().getByRole("button").click()
+  await expect(modal.locator(".ar-footer")).toContainText("95 / 97")
+  await button(modal, "Detach").click()
+  await expect(main.locator(".pg-media-bar")).toContainText("Revision 2")
+  await expect(info.getByRole("heading")).toContainText("Used in · 2")
+  expect(writes).toEqual([expect.any(String), writes[0]])
+  expect(forbidden).toEqual([])
+  const result = await request(page, "compactScript", { id, revision: 2 })
+  expect(result.assets).toEqual(project.assets)
+  expect(result.scenes.filter((s) => s.assetIds?.includes(file.id)).map((s) => s.title)).toEqual([
+    "Harbor 41", "Estuary 96",
+  ])
+})

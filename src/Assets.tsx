@@ -201,7 +201,7 @@ export function AssetLibrary({
   const [usageQuery, filterUses] = useState("")
   const [active, activate] = useState(initial ?? ""),
     [visible, expand] = useState(40),
-    [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace">()
+    [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace" | "detach">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]
   useVisibleRecord("assets", "asset", a?.id)
@@ -310,10 +310,16 @@ export function AssetLibrary({
                 {t("arAttach")}
               </Button>
               {!!links.length && (
-                <Button size="sm" variant="secondary" onPress={() => open("replace")}>
-                  <Replace />
-                  {t("arReplace")}
-                </Button>
+                <>
+                  <Button size="sm" variant="secondary" onPress={() => open("replace")}>
+                    <Replace />
+                    {t("arReplace")}
+                  </Button>
+                  <Button size="sm" variant="secondary" onPress={() => open("detach")}>
+                    <Unlink />
+                    {t("arDetach")}
+                  </Button>
+                </>
               )}
             </div>
             <Field
@@ -343,12 +349,12 @@ export function AssetLibrary({
             <small>SHA-256</small>
             <code>{a.hash}</code>
           </aside>
-          {(dialog === "attach" || dialog === "replace") && (
+          {(dialog === "attach" || dialog === "replace" || dialog === "detach") && (
             <AssetLinks
               project={project}
               asset={a}
               index={index}
-              replace={dialog === "replace"}
+              mode={dialog}
               close={() => open(undefined)}
               finish={(p, id) => {
                 change(p)

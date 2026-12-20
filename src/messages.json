@@ -8690,6 +8690,39 @@
       "ja": "項目に添付",
       "ko": "항목에 첨부"
     },
+    "arDetach": {
+      "en": "Detach references",
+      "cs": "Odpojit odkazy",
+      "de": "Verknüpfungen lösen",
+      "es": "Desvincular referencias",
+      "fr": "Dissocier les références",
+      "pt-BR": "Desvincular referências",
+      "zh-CN": "解除引用",
+      "ja": "参照を解除",
+      "ko": "참조 연결 해제"
+    },
+    "arDetachHint": {
+      "en": "Remove the selected links. The file stays in the library and all other links stay intact.",
+      "cs": "Vybrané odkazy se odstraní. Soubor zůstane v knihovně a ostatní odkazy se nezmění.",
+      "de": "Nur die ausgewählten Verknüpfungen werden gelöst. Die Datei bleibt in der Bibliothek.",
+      "es": "Se quitarán los vínculos seleccionados. El archivo seguirá en la biblioteca con los demás vínculos.",
+      "fr": "Seuls les liens sélectionnés seront supprimés. Le fichier restera dans la bibliothèque.",
+      "pt-BR": "Somente os vínculos selecionados serão removidos. O arquivo permanecerá na biblioteca.",
+      "zh-CN": "仅移除选中的引用。文件会保留在媒体库中，其他引用不变。",
+      "ja": "選択した参照だけを解除します。ファイルはライブラリに残り、他の参照は維持されます。",
+      "ko": "선택한 연결만 해제합니다. 파일은 라이브러리에 남고 다른 연결은 유지됩니다."
+    },
+    "arDetachCue": {
+      "en": "Selected cues lose the audio link and file offset. Duration and gap stay intact.",
+      "cs": "Vybrané repliky ztratí odkaz na zvuk a posun v souboru. Délka a mezera zůstanou beze změny.",
+      "de": "Bei den ausgewählten Einsätzen entfallen Audioverknüpfung und Dateiversatz. Dauer und Pause bleiben erhalten.",
+      "es": "Se quitarán el vínculo de audio y el desplazamiento del archivo en las entradas seleccionadas. Se conservarán la duración y la pausa.",
+      "fr": "Les répliques sélectionnées perdront leur lien audio et le décalage dans le fichier. La durée et la pause seront conservées.",
+      "pt-BR": "As falas selecionadas perderão o vínculo de áudio e o deslocamento no arquivo. A duração e a pausa serão mantidas.",
+      "zh-CN": "将移除所选提示的音频链接和文件偏移量，保留时长和间隔。",
+      "ja": "選択したキューの音声リンクとファイル内の開始位置を解除します。長さと間隔は維持されます。",
+      "ko": "선택한 큐의 오디오 연결과 파일 내 시작 위치가 제거됩니다. 길이와 간격은 유지됩니다."
+    },
     "arReplace": {
       "en": "Replace references",
       "cs": "Nahradit odkazy",

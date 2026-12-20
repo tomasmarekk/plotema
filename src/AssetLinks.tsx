@@ -1,6 +1,6 @@
 import { useMemo, useState, useRef, useEffect } from "react"
 import { Button, Modal, Spinner, Input } from "@heroui/react"
-import { ArrowRight, Check, CircleAlert, FileAudio, Image, Link2, Replace, Upload, X } from "lucide-react"
+import { ArrowRight, Check, CircleAlert, FileAudio, Image, Link2, Replace, Unlink, Upload, X } from "lucide-react"
 import { useT, failure, type Key } from "./i18n"
 import type { Project, Asset } from "./model"
 import { call } from "./api"
@@ -21,7 +21,7 @@ import {
   type MediaUse,
   type LinkKind,
 } from "./assetIndex"
-import { PagedCandidates, usePagedLinks, type PagedLinks } from "./PagedLinks"
+import { PagedCandidates, usePagedLinks, type LinkMode, type PagedLinks } from "./PagedLinks"
 import { Pager } from "./ScriptRoster"
 import type { CatalogItem } from "./mediaCheckModel"
 import "./assetLinks.css"
@@ -70,14 +70,14 @@ function CompareFile({
 
 type Assets = {
   asset: CatalogItem
-  replace: boolean
+  mode: LinkMode
   close: () => void
 } & (
   | { project: Project; index: AssetIndex; finish: (project: Project, target: string) => void; paged?: undefined }
   | { paged: PagedLinks; project?: undefined; index?: undefined; finish?: undefined }
 )
 
-export function AssetLinks({ project, asset, index, replace, close, finish, paged }: Assets) {
+export function AssetLinks({ project, asset, index, mode, close, finish, paged }: Assets) {
   const t = useT()
   const [picked, choose] = useState<CatalogItem>()
   const picker = useRef<HTMLInputElement>(null)
@@ -90,7 +90,10 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
   const [selected, select] = useState(new Set<string>())
   const [error, warn] = useState<unknown>()
   const [busy, wait] = useState(false)
-  const title = t(replace ? "arReplace" : "arAttach")
+  const replace = mode === "replace"
+  const detach = mode === "detach"
+  const title = t(detach ? "arDetach" : replace ? "arReplace" : "arAttach")
+  const action = t(detach ? "detach" : replace ? "arApply" : "attach")
   const candidates = useMemo(
     () => (project?.assets ?? []).filter((a) => compatible(asset, a)),
     [project?.assets, asset],
@@ -124,14 +127,14 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
       read(false)
     }
   }
-  const remote = usePagedLinks(paged, asset.id, replace, target, local, query, kind, only)
+  const remote = usePagedLinks(paged, asset.id, mode, target, local, query, kind, only)
   const { page } = remote
   useEffect(() => {
     if (only && page?.selected === 0 && !remote.pending) limit(false)
   }, [only, page, remote.pending])
   const rows = useMemo(
-    () => !index ? [] : (replace ? (index.uses.get(asset.id) ?? []) : unlinked(index, asset.id)),
-    [index, replace, asset.id],
+    () => !index ? [] : (mode === "attach" ? unlinked(index, asset.id) : (index.uses.get(asset.id) ?? [])),
+    [index, mode, asset.id],
   )
   const known = useMemo(
     () => new Set(page ? page.rows.filter((r) => r.known).map((r) => refKey(r.ref)) :
@@ -209,8 +212,9 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
       }
       const result = await call<Project>("assetLinks", {
         project: draft,
-        source: replace ? asset.id : undefined,
-        target: targetId,
+        source: mode === "attach" ? undefined : asset.id,
+        target: detach ? undefined : targetId,
+        detach: detach || undefined,
         links: chosen.map((r) => r.ref),
       })
       finish(result, targetId)
@@ -219,7 +223,7 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
       wait(false)
     }
   }
-  const Mark = replace ? Replace : Link2
+  const Mark = detach ? Unlink : replace ? Replace : Link2
   const issue = error ?? remote.error
   return (
     <Modal.Backdrop
@@ -291,14 +295,14 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
                   )}
                 </div>
               ) : (
-                <p>{t("arAttachHint")}</p>
+                <p>{t(detach ? "arDetachHint" : "arAttachHint")}</p>
               )}
             </aside>
             <section className="ar-uses">
               <div className="ar-controls">
                 <div className="row">
                   <strong>
-                    {t(replace ? "usage" : "arDest")} · {total}
+                    {t(mode === "attach" ? "arDest" : "usage")} · {total}
                   </strong>
                   <span className="spacer" />
                   <Button
@@ -389,7 +393,7 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
                                 {t("arShort")}
                               </span>
                             )}
-                            {(row.primary || known.has(key)) && (
+                            {(row.primary || (replace && known.has(key))) && (
                               <span className="ar-tags">
                                 {row.primary && <span>{t(row.primary)}</span>}
                                 {replace && known.has(key) && <span>{t("arMerge")}</span>}
@@ -417,7 +421,7 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
               </strong>
               <p>
                 {!!page?.merging && <span>{t("arMerge")} · {page.merging} · </span>}
-                {short ? (
+                {detach ? t(hasCues ? "arDetachCue" : "arDetachHint") : short ? (
                   <span className="ar-short">
                     {t("arShort")}{typeof short === "number" && " · " + short}
                   </span>
@@ -434,10 +438,10 @@ export function AssetLinks({ project, asset, index, replace, close, finish, page
               size="sm"
               isDisabled={!canSave}
               onPress={() => void apply()}
-              aria-label={t(replace ? "arApply" : "attach")}
+              aria-label={action}
             >
               {busy ? <Spinner size="sm" /> : <Check />}
-              {t(replace ? "arApply" : "attach")} · {count}
+              {action} · {count}
             </Button>
           </Modal.Footer>
         </Modal.Dialog>

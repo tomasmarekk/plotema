@@ -312,6 +312,21 @@
   font-size: 13px;
   line-height: 1.5;
 }
+@container (max-width: 1200px) {
+  .pd-tools {
+    gap: 6px;
+  }
+  .pd-tools .pd-command {
+    min-width: 32px;
+    padding-inline: 8px;
+  }
+  .pd-tools .pd-command > span {
+    display: none;
+  }
+  .pd-tools .search-field {
+    width: min(226px, 100%);
+  }
+}
 @container (max-width: 940px) {
   .pd-sheet .dialogue-hints {
     display: none;

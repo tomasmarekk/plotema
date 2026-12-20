@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{Block, Kind, PAGED_LINES, Status, Voice, check_locale, valid_id},
+    model::{Block, Kind, PAGED_LINES, Scene, Status, Voice, check_locale, valid_id},
     parse,
     storage::Commit,
 };
@@ -128,6 +128,12 @@ impl Change {
 }
 
 impl Store {
+    pub(crate) fn fits_dialogue_change(scene: &Scene, bytes: &mut usize) -> Result<bool> {
+        let size = serde_json::to_vec(scene).map_err(|_| Corrupt)?.len();
+        *bytes += size;
+        Ok(size <= paged::SCENE && *bytes <= CHANGE_BYTES)
+    }
+
     pub(crate) fn edit_script_dialogue(
         &self,
         payload: Value,
@@ -188,9 +194,7 @@ impl Store {
                 self.check_scene_writer(&id, &scene.id, caller)?;
                 preview.scenes += 1;
                 if !preview.limited {
-                    let size = serde_json::to_vec(&scene).map_err(|_| Corrupt)?.len();
-                    bytes += size;
-                    preview.limited = size > paged::SCENE || bytes > CHANGE_BYTES;
+                    preview.limited = !Self::fits_dialogue_change(&scene, &mut bytes)?;
                     if apply && !preview.limited {
                         scenes.push(scene);
                     }

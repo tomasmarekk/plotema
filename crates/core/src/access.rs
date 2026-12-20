@@ -685,7 +685,9 @@ impl Store {
             | "previewScriptReplace"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptPaste"
             | "previewScriptDialogue"
+            | "previewScriptPaste"
             | "restoreText"
             | "restore"
             | "archive"
@@ -884,7 +886,9 @@ impl Store {
             | "previewScriptReplace"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptPaste"
             | "previewScriptDialogue"
+            | "previewScriptPaste"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}

@@ -203,3 +203,282 @@ fn access_and_author_are_checked_for_each_paste_and_preview() {
     assert_eq!(history[0]["author"]["username"], "writer");
     assert_eq!(history.as_array().unwrap().len(), 2);
 }
+
+const PAGED_PREVIEW: &str = "previewScriptPaste";
+const PAGED_APPLY: &str = "applyScriptPaste";
+
+fn paged_script() -> Value {
+    let (_, mut script) = setup();
+    script["revision"] = json!(0);
+    script["updatedAt"] = json!(0);
+    let last = script["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    script["scenes"].as_array_mut().unwrap().push(json!({
+        "id":"platform", "title":"Outside", "heading":"EXT. PLATFORM", "notes":"Private",
+        "synopsis":"","status":"final","blocks":[last],"choices":[]
+    }));
+    script
+}
+
+fn paged_input(text: &str) -> Value {
+    let mut body = input(text);
+    body["view"] = json!({"query":"","omitted":true});
+    body
+}
+
+#[test]
+fn paged_paste_resolves_grid_order_with_omissions_and_blank_slots() {
+    let mut db = Store::open(":memory:").unwrap();
+    let script = paged_script();
+    db.call("createPagedScript", json!({"project":script}))
+        .unwrap();
+    let scope = db
+        .call(
+            "scriptDialogue",
+            json!({"id":"p","revision":1,"omitted":true,
+        "pasteScope":["c","hidden","b","001"]}),
+        )
+        .unwrap();
+    assert_eq!(
+        scope,
+        json!({"total":4,"omitted":1,"lineIds":["001","b","c"]})
+    );
+    let mut req = paged_input("Arrêt\tBooth 1\r\n\r\n\"Ma ligne\r\nà moi\"\tBooth 3");
+    req["lineIds"] = scope["lineIds"].clone();
+    req["view"]["lineFilter"] = json!({"locale":"fr"});
+    req["locale"] = json!("FR");
+    req["columns"] = json!(["translation", "assignee"]);
+    req["ordered"] = json!(true);
+    let review = db.call(PAGED_PREVIEW, req.clone()).unwrap();
+    assert_eq!(review["blanks"], 1);
+    assert_eq!(
+        review["rows"][0]["context"],
+        json!({"speaker":"Jo","scene":"The station","text":"Stop here."})
+    );
+    assert_eq!(review["rows"][1]["row"], 3);
+    assert_eq!(review["rows"][1]["lineId"], "c");
+    assert_eq!(review["rows"][1]["changes"][0]["after"], "Ma ligne\nà moi");
+    req["picks"] = json!(["001", "c"]);
+    let receipt = db.call(PAGED_APPLY, req).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    let updated = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    let first = &updated["scenes"][0]["blocks"][1]["meta"];
+    assert_eq!(first["voice"], "recorded");
+    assert_eq!(first["status"], "final");
+    assert_eq!(
+        first["translations"]["fr"],
+        json!({"text":"Arrêt","status":"draft"})
+    );
+    assert_eq!(first["assignee"], "Booth 1");
+    assert_eq!(
+        updated["scenes"][0]["blocks"][2],
+        script["scenes"][0]["blocks"][2]
+    );
+    assert_eq!(updated["scenes"][1], script["scenes"][1]);
+    assert_eq!(
+        updated["scenes"][2]["blocks"][0]["meta"]["assignee"],
+        "Booth 3"
+    );
+}
+
+#[test]
+fn pasted_rows_in_a_paged_view_retain_a_single_receipt_and_restore_verbatim() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":paged_script()}))
+        .unwrap();
+    let mut original = Vec::new();
+    db.export_paged("p", Some(1), &mut original).unwrap();
+    let mut req = paged_input("c\tEnd here\n001\tStop now.\nb\tLeave unchecked");
+    req["lineIds"] = json!([]);
+    let report = db.call(PAGED_PREVIEW, req.clone()).unwrap();
+    assert_eq!(report["rows"][0]["lineId"], "c");
+    assert_eq!(report["rows"][0]["context"]["scene"], "Outside");
+    assert_eq!(report["rows"][0]["review"], true);
+    assert_eq!(report["rows"][1]["pickup"], true);
+    assert_eq!(report["rows"][1]["review"], true);
+    assert!(!report.to_string().contains("private"));
+    req["picks"] = json!(["001", "c"]);
+    req["requestId"] = json!("85906c58-e0bb-4204-a637-b0cb0d53f36c");
+    let receipt = db.call(PAGED_APPLY, req.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert!(receipt.get("scenes").is_none());
+    assert_eq!(db.call(PAGED_APPLY, req.clone()).unwrap(), receipt);
+    let mut other = req.clone();
+    other["picks"] = json!(["c"]);
+    assert_eq!(db.call(PAGED_APPLY, other).unwrap_err().code(), "conflict");
+    let dialogue = db
+        .call(
+            "scriptDialogue",
+            json!({"id":"p","revision":2,"omitted":false,"lineFilter":{"locale":"fr"}}),
+        )
+        .unwrap();
+    let rows = &dialogue["rows"];
+    assert_eq!(rows[0]["text"], "Stop now.");
+    assert_eq!(rows[0]["voice"], "pickup");
+    assert_eq!(rows[0]["status"], "review");
+    assert_eq!(rows[0]["translationStatus"], "review");
+    assert_eq!(rows[2]["text"], "End here");
+    assert_eq!(rows[2]["status"], "review");
+    assert_ne!(rows[1]["text"], "Leave unchecked");
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"p","revision":2,"fromRevision":1}),
+    )
+    .unwrap();
+    assert_eq!(db.call(PAGED_APPLY, req).unwrap_err().code(), "conflict");
+    let mut restored = Vec::new();
+    db.export_paged("p", Some(3), &mut restored).unwrap();
+    assert_eq!(restored, original);
+}
+
+#[test]
+fn pasted_rows_never_cross_a_filter_or_reinterpret_a_reversed_selection() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":paged_script()}))
+        .unwrap();
+    let mut original = Vec::new();
+    db.export_paged("p", Some(1), &mut original).unwrap();
+    let mut backwards = paged_input("Wrong one\nWrong two");
+    backwards["ordered"] = json!(true);
+    backwards["lineIds"] = json!(["c", "001"]);
+    backwards["columns"] = json!(["text"]);
+    let mut cut = paged_input("001\tok\nhidden\tNo");
+    cut["lineIds"] = json!([]);
+    let mut hidden = paged_input("001\tok\nc\tNo");
+    hidden["view"]["query"] = json!("Stop");
+    hidden["lineIds"] = json!([]);
+    let mut speaker = paged_input("001\tok");
+    speaker["view"]["lineFilter"] = json!({"speaker":"jo"});
+    let mut wrong_locale = paged_input("001\tok");
+    wrong_locale["columns"] = json!(["id", "translation"]);
+    wrong_locale["view"]["lineFilter"] = json!({"locale":"fr"});
+    wrong_locale["locale"] = json!("it");
+    for mut bad in [
+        backwards,
+        cut,
+        hidden,
+        speaker,
+        wrong_locale,
+        paged_input("001\tFirst\n001\tSecond"),
+    ] {
+        let reply = db.call(PAGED_PREVIEW, bad.clone()).unwrap();
+        assert!(reply.get("issue").is_some(), "{reply}");
+        bad["picks"] = json!(["001"]);
+        assert_eq!(db.call(PAGED_APPLY, bad).unwrap_err().code(), "invalid");
+    }
+    let mut edit = paged_input("001\tYes");
+    for picks in [json!([]), json!(["001", "001"]), json!(["001", "c"])] {
+        edit["picks"] = picks;
+        assert!(db.call(PAGED_APPLY, edit.clone()).is_err());
+    }
+    let mut result = Vec::new();
+    db.export_paged("p", None, &mut result).unwrap();
+    assert_eq!(original, result);
+}
+
+#[test]
+fn paged_paste_rechecks_scene_reservations_and_membership_after_preview() {
+    let people = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, body: Value| {
+        db.managed_call(&people[who], &people, action, body)
+    };
+    run(0, "createPagedScript", json!({"project":paged_script()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","owner":"owner","version":version,"members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let req = paged_input("001\tQuiet\nc\tLoud");
+    assert_eq!(
+        run(1, PAGED_PREVIEW, req.clone()).unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    run(
+        0,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"platform","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let mut apply = req.clone();
+    apply["picks"] = json!(["001", "c"]);
+    for (action, body) in [(PAGED_PREVIEW, &req), (PAGED_APPLY, &apply)] {
+        assert_eq!(
+            run(1, action, body.clone()).unwrap_err().code(),
+            "sceneReserved"
+        );
+    }
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, body) in [(PAGED_PREVIEW, &req), (PAGED_APPLY, &apply)] {
+        assert_eq!(
+            run(1, action, body.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(run(0, PAGED_APPLY, apply).unwrap()["revision"], 2);
+}
+
+#[test]
+fn keyed_paste_in_a_large_view_needs_only_the_incoming_lines() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut project = paged_script();
+    let mut scenes = Vec::new();
+    for scene in 0..201 {
+        let blocks = (0..100)
+            .map(|row| {
+                let id = format!("cue-{scene}-{row}");
+                json!({"id":id,"kind":"dialogue","text":format!("First line {id}"),"speaker":"jo"})
+            })
+            .collect::<Vec<_>>();
+        scenes.push(
+            json!({"id":format!("scene-{scene}"),"title":format!("Scene {scene}"),"heading":"",
+            "notes":"","synopsis":"","status":"draft","blocks":blocks,"choices":[]}),
+        );
+    }
+    project["scenes"] = json!(scenes);
+    db.call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let view = db
+        .call(
+            "scriptDialogue",
+            json!({"id":"p","revision":1,"omitted":false,"pasteScope":[]}),
+        )
+        .unwrap();
+    assert_eq!(view, json!({"total":20100,"omitted":0,"lineIds":[]}));
+    let mut req = paged_input("cue-200-99\tThe last line\ncue-0-0\tStart again");
+    req["lineIds"] = json!([]);
+    let report = db.call(PAGED_PREVIEW, req.clone()).unwrap();
+    assert_eq!(
+        report["rows"][0]["changes"][0]["before"],
+        "First line cue-200-99"
+    );
+    assert_eq!(report["rows"][1]["context"]["scene"], "Scene 0");
+    req["picks"] = json!(["cue-200-99"]);
+    assert_eq!(db.call(PAGED_APPLY, req).unwrap()["revision"], 2);
+    let response = db
+        .call(
+            "scriptDialogue",
+            json!({"id":"p","revision":2,"omitted":false,"query":"First line"}),
+        )
+        .unwrap();
+    assert_eq!(response["total"], 20099);
+    assert_eq!(response["rows"][0]["text"], "First line cue-0-0");
+    let last = db
+        .call(
+            "scriptDialogue",
+            json!({"id":"p","revision":2,"omitted":false,"query":"The last line"}),
+        )
+        .unwrap();
+    assert_eq!(last["total"], 1);
+    assert_eq!(last["rows"][0]["id"], "cue-200-99");
+}

@@ -1,9 +1,9 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
-import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
-import { ArrowUpRight, CheckCheck, Download, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
-import { call, csvParts, type Failure } from "./api"
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
+import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
+import { ArrowUpRight, CheckCheck, ClipboardPaste, Download, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
+import { call, commitScriptRevision, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
-import { sceneLabel, type Scene, type Status, type Voice } from "./model"
+import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
 import { Icon, PageJump, SelectionMark } from "./ui"
 import { DialogueHints, DialogueId } from "./DialogueCells"
 import { ScriptLineFilters, lineRequest, useLineLabel, type LineFilter } from "./ScriptLineFilters"
@@ -19,6 +19,9 @@ import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
 import "./script-dialogue.css"
 
+const GridPaste = lazy(() => import("./GridPaste"))
+
+type PasteScope = { lineIds: string[]; total: number; omitted: number }
 type Row = {
   id: string
   sceneId: string
@@ -45,6 +48,7 @@ type Page = {
   csvMaxRows?: number
   resumePage?: boolean
   productionEdit?: boolean
+  pasteRows?: boolean
   removeTranslation?: boolean
   idBatch?: number
   previousEditable?: string | null
@@ -134,6 +138,7 @@ export default function ScriptDialogue({
   const restoring = !!validation
   const [editing, edit] = useState<Cell>()
   const [production, manage] = useState<ProductionEdit>()
+  const [paste, setPaste] = useState<PasteScope>()
   const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
@@ -417,6 +422,25 @@ export default function ScriptDialogue({
       select(next)
     })
   }
+  function preparePaste() {
+    if (!page?.pasteRows || !size) return
+    if (selected.size > 20_000) return fail({ code: "gpLimit" })
+    return runTask(size, async (signal) => {
+      // The visible order comes from the same filtered projection as the grid.
+      // Empty selection means keyed paste into the view, even above 20k results.
+      const result = await call<PasteScope>(
+        "scriptDialogue", { ...request, pasteScope: [...selected] }, signal,
+      )
+      if (signal.aborted) return
+      const { total, omitted, lineIds } = result
+      if (
+        total !== size || !Number.isSafeInteger(omitted) || omitted < 0 || omitted > total ||
+        !Array.isArray(lineIds) || lineIds.length !== (selected.size ? total - omitted : 0) ||
+        new Set(lineIds).size !== lineIds.length || lineIds.some((key) => !selected.has(key))
+      ) throw { code: "invalid" }
+      setPaste(result)
+    })
+  }
   function prepareRecording() {
     if (!page || !size) return
     if (size > maxReads) return fail({ code: "recLength" })
@@ -486,9 +510,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production) close()
+        if (!v && !editing && !busy && !production && !paste) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -552,17 +576,37 @@ export default function ScriptDialogue({
                 {t("findExclude")} · {selected.size}
               </Button>
             )}
+            {page?.pasteRows && !busy && (
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pd-command"
+                  aria-label={t("gpTitle")}
+                  isDisabled={!size || stale || restoring || !!unavailable.length}
+                  onPress={() => void preparePaste()}
+                >
+                  <ClipboardPaste />
+                  <span>{t("gpTitle")}</span>
+                </Button>
+                <Tooltip.Content>{t("gpTitle")}</Tooltip.Content>
+              </Tooltip>
+            )}
             {page?.idBatch && !busy && (
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={t("recOpen") + " · " + size}
-                isDisabled={!size || stale || restoring || !!unavailable.length}
-                onPress={() => void prepareRecording()}
-              >
-                <Mic />
-                {t("recOpen")}
-              </Button>
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pd-command"
+                  aria-label={t("recOpen") + " · " + size}
+                  isDisabled={!size || stale || restoring || !!unavailable.length}
+                  onPress={() => void prepareRecording()}
+                >
+                  <Mic />
+                  <span>{t("recOpen")}</span>
+                </Button>
+                <Tooltip.Content>{t("recOpen")}</Tooltip.Content>
+              </Tooltip>
             )}
             {saving ? <Spinner aria-label={t("loading")} /> : busy ? (
               <>
@@ -609,7 +653,7 @@ export default function ScriptDialogue({
           )}
           {!!error && (
             <div role="alert" className="row pd-error">
-              {stale ? t("pgChanged") : failure(t, error)}
+              {stale ? t("pgChanged") : (error as Failure)?.code === "gpLimit" ? t("gpLimit") : failure(t, error)}
               {stale && <Button size="sm" variant="secondary" onPress={refresh}>{t("latest")}</Button>}
               {!stale && !!current?.error && (
                 <Button
@@ -802,6 +846,29 @@ export default function ScriptDialogue({
               </Pagination.Content>
             </Pagination>
           </footer>
+          {paste && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <GridPaste
+                project={{ id, revision, title }}
+                scope={{ ids: paste.lineIds, selected: !!selected.size, locale: language ?? "" }}
+                paged={{
+                  view: { query: request.query, omitted, lineFilter: request.lineFilter },
+                  total: paste.total,
+                  omitted: paste.omitted,
+                  unsentEdits,
+                  onFailure: (error) => error.code === "forbidden" ? denied() : fail(error),
+                }}
+                close={() => setPaste(undefined)}
+                apply={async (revision, data) => {
+                  const receipt = await commitScriptRevision<SavedRevision>("applyScriptPaste", {
+                    id, revision, ...data, requestId: uid(),
+                  })
+                  const here = rows.find((row) => data.picks.includes(row.id))
+                  productionSaved(receipt, here?.id ?? data.picks[0], !!data.locale)
+                }}
+              />
+            </Suspense>
+          )}
           {production && (
             <ProductionEditor
               id={id}

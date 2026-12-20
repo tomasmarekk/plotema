@@ -3,7 +3,8 @@ import { Button, Input, Modal, Spinner, TextArea } from "@heroui/react"
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Info, Plus, Search, X } from "lucide-react"
 import { call, desktop, type Failure } from "./api"
 import { failure, useT, type Key } from "./i18n"
-import { dialogueRows, type DialogueRow } from "./grid"
+import { dialogueRows } from "./grid"
+import type { UnsentEdits } from "./sceneDraft"
 import type { Project } from "./model"
 import { Icon, Picker, Popup, SelectionMark } from "./ui"
 import { letter } from "./sheetModel"
@@ -14,7 +15,9 @@ import "./gridPaste.css"
 export type Scope = { ids: string[]; selected: boolean; locale: string }
 type Field = "text" | "translation" | "direction" | "assignee" | "tags"
 type Column = Field | "id" | "ignore"
+type Context = { speaker: string; scene: string; text: string }
 type Entry = {
+  context?: Context
   lineId: string
   row: number
   review: boolean
@@ -31,17 +34,37 @@ type Range = {
 }
 type Report = { rows: Entry[]; unchanged: number; blanks: number }
 export type ApplyGridPaste = (revision: number, request: Range & { picks: string[] }) => Promise<Project>
-type Props = {
-  project: Project
-  scope: Scope
-  guard: RefObject<((finish: () => void) => boolean) | null>
-  close: () => void
-  apply: ApplyGridPaste
+export type PasteView = {
+  query: string
+  omitted: boolean
+  lineFilter?: ReturnType<typeof import("./ScriptLineFilters").lineRequest>
 }
+export type ScriptPaste = Range & { view: PasteView; picks: string[] }
+type Props = {
+  scope: Scope
+  close: () => void
+} & ({
+  project: Project
+  guard: RefObject<((finish: () => void) => boolean) | null>
+  apply: ApplyGridPaste
+  paged?: undefined
+} | {
+  project: Pick<Project, "id" | "title" | "revision">
+  guard?: undefined
+  paged: {
+    view: PasteView
+    total: number
+    omitted: number
+    unsentEdits?: UnsentEdits
+    onFailure: (error: Failure) => void
+  }
+  apply: (revision: number, request: ScriptPaste) => Promise<void>
+})
 const limit = 4 * 1024 * 1024
 const issues = {
   setup: "siInvalid",
   limit: "gpLimit",
+  sceneLimit: "pdLimit",
   scope: "gpUnknown",
   quotes: "siQuote",
   unknown: "gpUnknown",
@@ -52,21 +75,25 @@ const issues = {
 } satisfies Record<string, Key>
 type Issue = { issue: { row: number; code: keyof typeof issues } }
 
-export default function GridPaste({ project, scope, guard, close, apply }: Props) {
+export default function GridPaste({ project, scope, guard, close, apply, paged }: Props) {
   const t = useT()
   const [revision] = useState(project.revision)
   const { selected, locale } = scope
   const lines = useMemo(
-    () =>
-      new Map(
-        dialogueRows(project)
-          .filter((r) => !r.scene.omitted)
-          .map((r) => [r.id, r]),
-      ),
+    () => {
+      const byId = new Map<string, Context>()
+      if ("scenes" in project) {
+        for (const { id, scene, speaker, block } of dialogueRows(project)) {
+          if (!scene.omitted) byId.set(id, { scene: scene.title, speaker: speaker?.name ?? "", text: block.text })
+        }
+      }
+      return byId
+    },
     [project],
   )
-  const ids = useMemo(() => scope.ids.filter((id) => lines.has(id)), [scope, lines])
-  const omitted = scope.ids.length - ids.length
+  const ids = useMemo(() => paged ? scope.ids : scope.ids.filter((id) => lines.has(id)), [scope, lines, paged])
+  const omitted = paged?.omitted ?? scope.ids.length - ids.length
+  const count = paged ? paged.total - omitted : ids.length
   const [ordered, order] = useState(false)
   const [columns, map] = useState<Column[]>(["id", locale ? "translation" : "text"])
   const [header, skip] = useState(false)
@@ -78,8 +105,9 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
   const [leave, confirm] = useState<() => void>()
   const lock = useRef(false)
   const bytes = useMemo(() => new Blob([text]).size, [text])
-  const stale = project.revision !== revision
-  const within = !!ids.length && ids.length <= 20000 && bytes <= limit
+  const [conflict, setConflict] = useState(false)
+  const stale = project.revision !== revision || conflict
+  const within = count > 0 && ids.length <= 20000 && bytes <= limit
   const valid = within && !!text.trim() && columns.some((c) => c !== "id" && c !== "ignore")
   const input = (v: string) => {
     write(v)
@@ -112,15 +140,28 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
     return true
   }
   useLayoutEffect(() => {
-    guard.current = protect
+    if (guard) guard.current = protect
+    const unsent = paged?.unsentEdits
+    if (unsent && text) {
+      unsent.current = () => JSON.stringify({
+        id: project.id, revision, lineIds: ids, ...paged.view, text, columns, ordered, header, locale,
+        picks: batch ? [...picks] : undefined,
+      }, null, 2)
+    }
     const prevent = (e: BeforeUnloadEvent) => {
       if (!text && !lock.current) return
       e.preventDefault()
       e.returnValue = true
     }
+    const desktopClose = (e: Event) => {
+      if (protect(close)) e.preventDefault()
+    }
     window.addEventListener("beforeunload", prevent)
+    if (paged) window.addEventListener("plotema:before-close", desktopClose)
     return () => {
-      guard.current = null
+      if (guard) guard.current = null
+      if (unsent && text) unsent.current = undefined
+      if (paged) window.removeEventListener("plotema:before-close", desktopClose)
       window.removeEventListener("beforeunload", prevent)
     }
   })
@@ -142,7 +183,9 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
     try {
       if (batch) {
         if (!picks.size) return
-        await apply(revision, { ...batch.request, picks: [...picks] })
+        const changes = { ...batch.request, picks: [...picks] }
+        if (paged) await apply(revision, { ...changes, view: paged.view })
+        else await apply(revision, changes)
         close()
         return
       }
@@ -154,7 +197,9 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
         lineIds: ids,
         locale: columns.includes("translation") ? locale : "",
       }
-      const report = await call<Report | Issue>("gridPastePreview", { id: project.id, revision, ...request })
+      const report = await call<Report | Issue>(paged ? "previewScriptPaste" : "gridPastePreview", {
+        id: project.id, revision, ...request, view: paged?.view,
+      })
       if ("issue" in report) {
         const { row, code } = report.issue
         warn((row ? t("siRow") + " " + row + " · " : "") + t(issues[code]))
@@ -163,7 +208,10 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
       pick(new Set(report.rows.map((r) => r.lineId)))
       preview({ request, report })
     } catch (e) {
-      warn((e as Failure)?.code === "conflict" ? t("gpStale") : failure(t, e))
+      const code = (e as Failure)?.code
+      if (code === "conflict") setConflict(true)
+      if (code === "conflict" || code === "forbidden") paged?.onFailure(e as Failure)
+      warn(code === "conflict" ? t("gpStale") : failure(t, e))
     } finally {
       wait(false)
       lock.current = false
@@ -205,7 +253,7 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
           </header>
           {(error || !within || stale) && (
             <div className="gp-notice" role="alert">
-              {stale ? t("gpStale") : error || t(ids.length ? "gpLimit" : "gpUnknown")}
+              {stale ? t("gpStale") : error || t(count ? "gpLimit" : "gpUnknown")}
             </div>
           )}
           {batch ? (
@@ -262,7 +310,7 @@ export default function GridPaste({ project, scope, guard, close, apply }: Props
               </section>
               <aside inert={busy}>
                 <h3>
-                  {t(selected ? "wlSelected" : "wlVisible")} · {ids.length}
+                  {t(selected ? "wlSelected" : "wlVisible")} · {count}
                 </h3>
                 {!!omitted && (
                   <p>
@@ -390,7 +438,7 @@ function Changes({
   busy,
 }: {
   report: Report
-  lines: Map<string, DialogueRow>
+  lines: Map<string, Context>
   picks: Set<string>
   select: (ids: Set<string>) => void
   name: (c: Column) => string
@@ -405,12 +453,12 @@ function Changes({
     const matches = (value?: string) => value?.toLocaleLowerCase().includes(term)
     if (!term) return report.rows
     return report.rows.filter((r) => {
-      const line = lines.get(r.lineId)
+      const line = r.context ?? lines.get(r.lineId)
       return (
         matches(r.lineId) ||
-        matches(line?.scene.title) ||
-        matches(line?.speaker?.name) ||
-        matches(line?.block.text) ||
+        matches(line?.scene) ||
+        matches(line?.speaker) ||
+        matches(line?.text) ||
         r.changes.some((c) => matches(c.before) || matches(c.after))
       )
     })
@@ -492,7 +540,7 @@ function Changes({
             }}
           >
             {(r) => {
-              const line = lines.get(r.lineId)
+              const line = r.context ?? lines.get(r.lineId)
               return (
                 <article className="gp-row" key={r.lineId} data-included={picks.has(r.lineId)}>
                   <header>
@@ -501,8 +549,8 @@ function Changes({
                       checked={picks.has(r.lineId)}
                       set={(v) => toggle([r], v)}
                     />
-                    <strong>{line?.speaker?.name || "—"}</strong>
-                    <small>{line?.scene.title}</small>
+                    <strong>{line?.speaker || "—"}</strong>
+                    <small>{line?.scene}</small>
                     <code>{r.lineId}</code>
                     <span className="spacer" />
                     {r.review && <small className="gp-alert">{t("wrRecheck")}</small>}
@@ -513,7 +561,7 @@ function Changes({
                   </header>
                   {!r.changes.some((c) => c.field === "text") && (
                     <p className="gp-quote" dir="auto">
-                      {line?.block.text}
+                      {line?.text}
                     </p>
                   )}
                   {r.changes.map((c) => (

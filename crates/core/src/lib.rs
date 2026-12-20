@@ -286,6 +286,7 @@ impl Store {
             | "removeScriptAsset"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptPaste"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -393,6 +394,7 @@ impl Store {
             "scriptSubtitles" => self.script_subtitles(payload),
             "scriptDialogue" => self.script_dialogue(payload),
             "previewScriptDialogue" => self.edit_script_dialogue(payload, caller, false),
+            "previewScriptPaste" => self.paste_dialogue(action, payload, caller),
             "scriptStoryboard" => self.script_storyboard(payload),
             "saveScriptTiming" => self.save_script_timing(payload, caller),
             "scriptSceneChanges" => self.script_scene_changes(payload),
@@ -418,6 +420,7 @@ impl Store {
             | "removeScriptAsset"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptPaste"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),

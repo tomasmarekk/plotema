@@ -27,6 +27,7 @@ struct Request {
     omitted: bool,
     #[serde(default)]
     ids_only: bool,
+    paste_scope: Option<Vec<String>>,
     csv: Option<Output>,
     resume: Option<Resume>,
 }
@@ -75,6 +76,7 @@ impl Store {
             line_filter,
             omitted,
             ids_only,
+            paste_scope,
             csv,
             resume,
         } = parse(payload)?;
@@ -84,6 +86,9 @@ impl Store {
             || offset >= PAGED_LINES
             || (csv.is_some() && resume.is_some())
             || ids_only && (csv.is_some() || resume.is_some() || !offset.is_multiple_of(ID_BATCH))
+            || paste_scope.as_ref().is_some_and(|ids| {
+                ids.len() > 20_000 || offset != 0 || ids_only || csv.is_some() || resume.is_some()
+            })
             || line_filter.choices_only
             || line_filter.kind.is_some_and(|k| k != Kind::Dialogue)
             || (csv.is_none() && !offset.is_multiple_of(PAGE))
@@ -109,6 +114,7 @@ impl Store {
             .as_ref()
             .and_then(|v| v.line_ids.as_ref())
             .or_else(|| resume.as_ref().map(|r| &r.line_ids))
+            .or_else(|| paste_scope.as_ref().filter(|ids| !ids.is_empty()))
         {
             if (csv.is_some() && ids.is_empty()) || ids.len() > PAGED_LINES {
                 return Err(Invalid("Invalid dialogue selection"));
@@ -148,6 +154,7 @@ impl Store {
         let mut total: usize = 0;
         let mut anchor = None;
         let mut count = 0;
+        let mut cut = 0;
         // A resume can move to a different page. Remember only the requested
         // fallback and the page that might contain the anchor. Decode neither
         // until the final selection is known.
@@ -191,6 +198,19 @@ impl Store {
                 let checked = selected
                     .as_mut()
                     .is_none_or(|keys| keys.remove(line.id.as_ref()));
+                // Resolve checked rows in grid order, even when the user selected
+                // pages backwards. An unrestricted keyed paste needs counts only.
+                if paste_scope.is_some() {
+                    if checked {
+                        total += 1;
+                        if scene.omitted {
+                            cut += 1;
+                        } else if selected.is_some() {
+                            ids.push(line.id.as_ref());
+                        }
+                    }
+                    continue;
+                }
                 if csv.is_none() {
                     let hit = (position, i, scene.id.as_str(), line.id.as_ref());
                     if let Some(view) = &resume {
@@ -255,6 +275,9 @@ impl Store {
                 count += 1;
             }
         }
+        if paste_scope.is_some() {
+            return Ok(json!({"lineIds":ids,"total":total,"omitted":cut}));
+        }
         if resume.is_none()
             && (selected.as_ref().is_some_and(|ids| !ids.is_empty())
                 || offset > 0 && offset >= total)
@@ -307,7 +330,7 @@ impl Store {
         }
         let data = json!({
             "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
-            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,"removeTranslation":true,"idBatch":ID_BATCH,
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,"removeTranslation":true,"pasteRows":true,"idBatch":ID_BATCH,
             "previousEditable":page.previous,"nextEditable":page.next
         });
         if resume.is_some() {

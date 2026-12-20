@@ -1626,6 +1626,14 @@ The report contains `unchanged`, `blanks` and changed `rows`. Each row includes 
 
 To accept the changes for `l1` alone, repeat the preview payload with `"picks": ["l1"]` in `gridPasteApply`. The server recomputes all changes against the same revision. Duplicate, unchanged or unknown picks fail the request. A revision mismatch returns a conflict. Both actions require editing access.
 
+### Pasting into a paged dialogue view
+
+When `scriptDialogue` returns `pasteRows: true`, pass the current filters and a `pasteScope` array of checked IDs to that same action without pagination. The response includes `total` matching rows, an `omitted` count and editable `lineIds` in grid order. Check that the total matches the requested selection. A filtered-out check must be resolved first. If any row was omitted, show the exclusion and allow matching by ID only. With no selection, send `pasteScope: []`. The server returns counts for the whole view and an empty ID list.
+
+Use `previewScriptPaste` with the grid paste payload above, the returned `lineIds` and an additional `view` object containing `query`, `omitted` and the optional `lineFilter` from the sheet. The active target language must match a mapped translation. Empty `lineIds` allows matching by ID inside the filtered view, even when the view exceeds 20,000 lines. Ordered input requires the checked IDs in grid order. The preview includes scene title, speaker and source context, with original text supplied in the change itself when the wording changes. A `sceneLimit` issue means the comparison or scene batch is too large. Narrow the range and compare again.
+
+Send the same payload plus `picks` and a unique UUID `requestId` to `applyScriptPaste`. The server verifies the view, saved revision, permissions and scene reservations again. It publishes only the accepted rows in one revision and returns its receipt. To recover a lost response, repeat the identical write with the original request ID. Changing the content, user or current revision invalidates that retry.
+
 ### Reviewing source dialogue in a workbook
 
 `workbookExport` accepts 1 to 20,000 distinct active dialogue IDs in display order. Each row on the visible `Dialogue` worksheet carries its line ID, original scene title, speaker, listener, source text, direction and a review key. Keep all nine headers in order. Only `New text` (F) and `New direction` (H) accept proposals. A blank or identical value makes no proposal. Use literal text of up to 32,767 UTF-16 code units per cell. Directions also have a 16,384-byte UTF-8 limit. The decoded workbook limit is 8 MiB and the comparison limit is 16 MiB. The worksheet reader also limits expanded XML.

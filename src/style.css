@@ -19,6 +19,7 @@
   unicode-range: U+0100-024F, U+1E00-1EFF;
 }
 :root {
+  --character-tint: 42%;
   --paper: color-mix(in srgb, var(--background) 48%, var(--surface));
   --panel: color-mix(in srgb, var(--surface) 88%, var(--background));
   --secondary-text: color-mix(in srgb, var(--foreground) 70%, var(--muted));
@@ -29,6 +30,7 @@
   --script: "Courier Prime", ui-monospace, monospace;
 }
 :root[data-theme="light"] {
+  --character-tint: 32%;
   --paper: var(--surface);
   --panel: var(--background);
   color-scheme: light;

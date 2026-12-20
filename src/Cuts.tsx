@@ -42,7 +42,7 @@ import { failure, useT, type Key } from "./i18n"
 import { number, type Scene, type Project } from "./model"
 import { PassageExport } from "./Passage"
 import { useDates } from "./RevisionParts"
-import { Icon, Menu, Popup } from "./ui"
+import { characterInk, Icon, Menu, Popup } from "./ui"
 import type { PassageFocus } from "./usePassage"
 import { Windowed } from "./Windowed"
 import { dualLayout } from "./dualDialogue"
@@ -532,7 +532,7 @@ function CutScript({ data }: { data: SavedPassage }) {
               {b.kind === "dialogue" && (
                 <b
                   style={{
-                    color: c ? "color-mix(in srgb, " + c.color + " 70%,var(--foreground))" : undefined,
+                    color: c ? characterInk(c.color) : undefined,
                   }}
                 >
                   {c?.name || t("dialogue")}

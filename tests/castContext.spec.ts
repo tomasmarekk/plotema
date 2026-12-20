@@ -226,3 +226,45 @@ test("a new character arc and a turning point can be written without leaving the
   expect(draft.scenes[0].blocks).toEqual(p.scenes[0].blocks)
   await expect(page.locator(".script-pane .scene-title")).toHaveText("The Night Watch")
 })
+
+for (const theme of ["light", "dark"]) {
+  test("speaker names and initials stay legible with custom colors in " + theme, async ({ page, signIn }) => {
+    await page.addInitScript((theme) => localStorage.setItem("preferences", JSON.stringify({ theme })), theme)
+    await signIn(page, "editor")
+    const p = example()
+    p.characters.forEach((c, i) => { c.color = ["#FFFFFF", "#000000", "#FFF422"][i % 3] })
+    const read = await enter(page, p)
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme)
+    const labels = page.locator(".outline .initials:visible, .manuscript .speaker > span[title]:visible")
+    await expect(page.locator(".outline .initials").first()).toBeVisible()
+    await expect(page.locator(".manuscript .speaker > span[title]").first()).toBeVisible()
+    // Resolve the browser's color mix and composite the tinted avatar over
+    // its actual panel, including transparent button and ancestor layers.
+    const samples = await labels.evaluateAll((nodes) => {
+      const ctx = document.createElement("canvas").getContext("2d")!
+      function luminance() {
+        const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (n) => {
+          const v = n / 255
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      return nodes.map((node) => {
+        const paint = (color: string) => {
+          ctx.fillStyle = color
+          ctx.fillRect(0, 0, 1, 1)
+        }
+        const layers = []
+        for (let el: Element | null = node; el; el = el.parentElement) layers.push(getComputedStyle(el).backgroundColor)
+        paint("white")
+        layers.reverse().forEach(paint)
+        const paper = luminance()
+        paint(getComputedStyle(node).color)
+        const text = luminance()
+        return { label: node.textContent, ratio: (Math.max(paper, text) + 0.05) / (Math.min(paper, text) + 0.05) }
+      })
+    })
+    expect(samples.filter((item) => item.ratio < 4.5)).toEqual([])
+    expect((await read()).characters.map((c) => c.color)).toEqual(p.characters.map((c) => c.color))
+  })
+}

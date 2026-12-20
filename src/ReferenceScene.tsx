@@ -23,7 +23,7 @@ import { number, type Character, type Emphasis, type LineMeta, type Project, typ
 import type { Target } from "./navigation"
 import { editReference, referenceSceneNames, type LineEdit, type ReferenceLabel, type Wording } from "./referenceSceneModel"
 import { useReferenceLines, type ParagraphTools } from "./ReferenceLines"
-import { Menu, StatusIcon, WritingArea } from "./ui"
+import { characterInk, Menu, StatusIcon, WritingArea } from "./ui"
 import { useAlternateLinks, type AlternateLinks } from "./AlternateLinks"
 import { Windowed } from "./Windowed"
 import { choiceReviews } from "./sceneDraft"
@@ -365,7 +365,7 @@ export function ReferenceScene({
                           style={{
                             color:
                               speaker?.color &&
-                              "color-mix(in srgb," + speaker.color + " var(--rsheet-tint),var(--foreground))",
+                              characterInk(speaker.color),
                           }}
                           onPress={() => open({ kind: "character", targetId: b.speaker })}
                         >

@@ -79,7 +79,7 @@ import { useAlternateLinks } from "./AlternateLinks"
 import { AssetPicker } from "./Assets"
 import { useT } from "./i18n"
 import { pathToScene, sceneLimit, sceneStart } from "./outline"
-import { Icon, Menu, StatusIcon, WritingArea, Popup } from "./ui"
+import { characterInk, Icon, Menu, StatusIcon, WritingArea, Popup } from "./ui"
 import {
   canSplitAfter,
   makeBlock,
@@ -803,7 +803,7 @@ export function Script({
                     title={t("spkQuick") + " · F2"}
                     style={{
                       color: speaker
-                        ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
+                        ? characterInk(speaker.color)
                         : undefined,
                     }}
                   >
@@ -1442,7 +1442,7 @@ export function Initials({ c }: { c: Character }) {
       className="initials"
       style={{
         background: c.color + "28",
-        color: "color-mix(in srgb, " + c.color + " 70%,var(--foreground))",
+        color: characterInk(c.color),
       }}
     >
       {c.name

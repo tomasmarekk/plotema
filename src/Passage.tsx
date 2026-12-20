@@ -22,7 +22,7 @@ import { CutFields, Toggle } from "./CutFields"
 import { defaultTitle, validDetails } from "./cutModel"
 import { number, uid, sceneLabel, type Block, type Scene } from "./model"
 import { caption, stationary, type Edit, type Preview, type Selection } from "./passageModel"
-import { Icon, Picker, Popup } from "./ui"
+import { characterInk, Icon, Picker, Popup } from "./ui"
 import { exportText, preview, type Handoff, type Passage, type Snapshot, type Task } from "./usePassage"
 import "./passage.css"
 
@@ -134,7 +134,7 @@ export function PassageRow({
         {b.pageBreakBefore && <span className="script-break">{t("spManual")}</span>}
         {cue && (
           <b
-            style={{ color: color ? "color-mix(in srgb, " + color + " 72%, var(--foreground))" : undefined }}
+            style={{ color: color ? characterInk(color) : undefined }}
           >
             {name || t("speaker")}
           </b>

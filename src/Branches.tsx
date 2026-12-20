@@ -24,7 +24,7 @@ import {
 import { useT } from "./i18n"
 import { makeBlock, move, number, palette, type Project, type Block, type Scene } from "./model"
 import type { ScriptProps } from "./Script"
-import { Icon, Menu, WritingArea } from "./ui"
+import { characterInk, Icon, Menu, WritingArea } from "./ui"
 import "./branches.css"
 
 type Props = Pick<
@@ -226,7 +226,7 @@ function Reply({
                   <span
                     style={{
                       color: actor
-                        ? "color-mix(in srgb, " + actor.color + " 70%,var(--foreground))"
+                        ? characterInk(actor.color)
                         : undefined,
                     }}
                   >

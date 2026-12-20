@@ -22,6 +22,12 @@ import { Emphasized } from "./Emphasized"
 import { SharedCursors } from "./SharedCursors"
 import { caretBox } from "./caretBox"
 
+// Authors can choose any swatch. Keep the original hue for backgrounds
+// and blend small labels toward the foreground for the current theme.
+export function characterInk(color: string) {
+  return "color-mix(in srgb, " + color + " var(--character-tint), var(--foreground))"
+}
+
 // The editor, inspectors and docks live outside their scrolling tab strips.
 // Link the HeroUI tab to the actual content without remounting that content.
 export function renderTab(panelId: string | undefined, key: string): ComponentProps<typeof Tabs.Tab>["render"] {

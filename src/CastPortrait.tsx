@@ -1,6 +1,7 @@
 import { Avatar } from "@heroui/react"
 import { AssetMedia } from "./Assets"
 import type { Asset, Character } from "./model"
+import { characterInk } from "./ui"
 import "./cast.css"
 
 export function Portrait({ character: c, assets }: { character: Character; assets: Map<string, Asset> }) {
@@ -20,7 +21,7 @@ export function Portrait({ character: c, assets }: { character: Character; asset
         <Avatar.Fallback
           style={{
             background: c.color + "29",
-            color: "color-mix(in srgb," + c.color + " 52%,var(--foreground))",
+            color: characterInk(c.color),
           }}
         >
           {initials}

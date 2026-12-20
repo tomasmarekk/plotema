@@ -1,12 +1,8 @@
 .rsheet {
-  --rsheet-tint: 49%;
   container: reference-scene / inline-size;
   min-width: 0;
   color: var(--ink);
   overflow-wrap: anywhere;
-}
-.light .rsheet {
-  --rsheet-tint: 40%;
 }
 .rsheet-paper {
   --gutter: 32px;

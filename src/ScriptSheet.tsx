@@ -6,7 +6,7 @@ import { number, sceneLabel, type Character, type Scene, type Project } from "./
 import { relevantLine, type Recipe } from "./collectionModel"
 import type { Activate } from "./ScriptFlow"
 import { ScriptRows } from "./ScriptRows"
-import { WritingArea } from "./ui"
+import { characterInk, WritingArea } from "./ui"
 import { dualLayout } from "./dualDialogue"
 
 export function sceneStories(project: Pick<Project, "storylines">, scene: Scene) {
@@ -171,7 +171,7 @@ export const ScriptSheet = memo(function ScriptSheet({
                       <span
                         style={{
                           color: speaker
-                            ? "color-mix(in srgb, " + speaker.color + " 72%, var(--foreground))"
+                            ? characterInk(speaker.color)
                             : undefined,
                         }}
                       >

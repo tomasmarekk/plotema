@@ -2257,6 +2257,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                     ) : page === "breakdown" ? (
                       <BreakdownDesk
                         key={jumpTo?.serial}
+                        contentId={contentId}
                         project={project}
                         change={change}
                         initial={found?.kind === "element" ? { elementId: found.id } : breakdownSeed}

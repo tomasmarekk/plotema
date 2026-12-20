@@ -45,6 +45,7 @@ type Form =
   | { kind: "batch" }
   | { kind: "choose"; item: ProductionElement }
 type Props = Pick<Actions, "project" | "go"> & {
+  contentId: symbol
   change: (next: Project) => void
   world: (id: string) => void
   initial?: { sceneId?: string; blockId?: string; elementId?: string }
@@ -73,11 +74,15 @@ function usePositions(project: Project, revision: number) {
   return { index, waiting: needed && !fresh, error: fresh?.error }
 }
 
-export default function BreakdownDesk({ project, go, change, initial, current, world }: Props) {
+export default function BreakdownDesk({ project, contentId, go, change, initial, current, world }: Props) {
   const t = useT(),
     language = useContext(Language)
   const [revision, refresh] = useState(0)
-  const { index, waiting, error } = usePositions(project, revision)
+  // A save receipt can arrive between selecting a passage and attaching it.
+  // Keep the sheet mounted until the text or tags change. Writes below
+  // still use the current project revision.
+  const content = useMemo(() => project, [contentId])
+  const { index, waiting, error } = usePositions(content, revision)
   const [mode, setMode] = useState<Mode>(initial?.sceneId ? "scene" : "elements")
   const [focus, place] = useState({ sceneId: initial?.sceneId ?? current, blockId: initial?.blockId })
   const [picked, select] = useState(initial?.elementId)

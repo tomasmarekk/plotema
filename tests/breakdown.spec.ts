@@ -76,22 +76,49 @@ test("a shifted quote follows a rewrite, an ambiguous one requires a deliberate 
     ),
   ).toBe("bus fare")
   const changed = "I left bus fare but you paid your own bus fare."
-  await input.fill(changed)
-  await jump(page, coins)
-  await desk(page)
-    .getByRole("button", { name: /^Check tags/ })
-    .click()
-  const issue = page.locator(".bd-review .bd-use").filter({ hasText: coins })
-  await expect(issue).toContainText("Multiple matches")
-  await button(issue, "Reattach tag").click()
-  const text = page.locator("[data-bd-text]").nth(1)
-  await text.evaluate((e) => {
-    const selection = window.getSelection()!
-    const start = e.textContent!.lastIndexOf("bus fare")
-    selection.setBaseAndExtent(e.firstChild!, start, e.firstChild!, start + 8)
-    e.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+  // A save can finish while the author is choosing which occurrence to tag.
+  const saved = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  let intercept = true
+  let checks = 0
+  await page.route("**/api/call", async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === "breakdownCheck") checks++
+    if (!intercept || (action !== "saveScenes" && action !== "save")) return route.continue()
+    intercept = false
+    const response = await route.fetch()
+    saved.resolve()
+    await release.promise
+    await route.fulfill({ response })
   })
-  await button(page, "Use this selection").click()
+  const issue = page.locator(".bd-review .bd-use").filter({ hasText: coins })
+  const apply = button(page, "Use this selection")
+  let checked = 0
+  try {
+    await input.fill(changed)
+    await jump(page, coins)
+    await desk(page)
+      .getByRole("button", { name: /^Check tags/ })
+      .click()
+    await expect(issue).toContainText("Multiple matches")
+    await button(issue, "Reattach tag").click()
+    const text = page.locator("[data-bd-text]").nth(1)
+    await text.evaluate((e) => {
+      const selection = window.getSelection()!
+      const start = e.textContent!.lastIndexOf("bus fare")
+      selection.setBaseAndExtent(e.firstChild!, start, e.firstChild!, start + 8)
+      e.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))
+    })
+    await expect(apply).toBeEnabled()
+    await saved.promise
+    checked = checks
+  } finally {
+    release.resolve()
+  }
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await expect(apply).toBeEnabled()
+  expect(checks).toBe(checked)
+  await apply.click()
   await expect(desk(page)).toContainText("No tags need review in this view.")
   await save(page)
   await expect.poll(async () => (await get()).anchor.start).toBe(changed.lastIndexOf("bus fare"))

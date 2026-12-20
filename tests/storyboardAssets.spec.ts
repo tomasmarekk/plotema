@@ -1180,3 +1180,33 @@ test("distinguish an empty asset library from an empty search in both editors", 
   await check()
   await expect(list).toContainText("PNG, JPEG, WebP")
 })
+
+test("a paged image usage opens its exact panel among repeated scene-local IDs", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = makeProject("Light study", "Harbour")
+  project.scenes.push(makeScene("Sea wall"))
+  project.assets = [await image(page, "cloud", 48)]
+  for (const scene of project.scenes) {
+    scene.shots = [{
+      ...example().scenes[0].shots![0],
+      panels: [
+        { id: "opening", action: "A beam.", durationMs: 1100 },
+        { id: "closing", action: scene.title + " fades.", durationMs: 930, imageId: "cloud" },
+      ],
+    }]
+  }
+  await request(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Assets").click()
+  const info = page.locator(".pg-media-dialog .media-info")
+  await expect(info.getByRole("button", { name: /^Storyboard/ })).toHaveCount(2)
+  await info.getByRole("button", { name: /Storyboard.*Sea wall/ }).click()
+  const modal = page.locator(".pg-timing")
+  await expect(modal.locator(".pg-timing-title")).toContainText("Sea wall")
+  await expect(modal.locator(".sb-screen img")).toHaveJSProperty("naturalWidth", 48)
+  await expect(modal.locator(".sb-entry[aria-pressed=true]")).toContainText("Sea wall fades.")
+  await expect(button(modal, "Save")).toBeDisabled()
+  await button(modal, "Close").click()
+  await expect(page.locator(".pg-tools")).toContainText("Sea wall")
+})

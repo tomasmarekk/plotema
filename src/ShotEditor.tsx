@@ -20,11 +20,13 @@ import {
   type ShotFields,
 } from "./shotModel"
 import { formatClock, type TimingPlan } from "./timing"
+import { ShotLibrary, type PagedLibrary } from "./ShotLibrary"
 import { Icon, Menu } from "./ui"
 import "./shot-editor.css"
 
 type Props = {
   project: Project
+  library?: PagedLibrary
   scene: Scene
   shot?: Shot
   panel?: Panel
@@ -112,11 +114,13 @@ function Participants({
   project,
   scene,
   ids,
+  browse,
   change,
 }: {
   project: Project
   scene: Scene
   ids: string[]
+  browse?: () => void
   change: (ids: string[]) => void
 }) {
   const t = useT()
@@ -138,16 +142,20 @@ function Participants({
             detail: c.profile?.aliases || c.id,
           }))
   }, [ids, full, cast])
-  if (!cast.length && !ids.length) return null
+  if (!browse && !cast.length && !ids.length) return null
   return (
     <div>
-      <Lookup
-        key={ids.length}
-        label={t("seCast")}
-        selected=""
-        rows={rows}
-        choose={(id) => change([...ids, id])}
-      />
+      {browse ? (
+        <Button size="sm" variant="secondary" onPress={browse} isDisabled={full}>{t("seCast")}</Button>
+      ) : (
+        <Lookup
+          key={ids.length}
+          label={t("seCast")}
+          selected=""
+          rows={rows}
+          choose={(id) => change([...ids, id])}
+        />
+      )}
       {full && <p>{t("seCastLimit")}</p>}
       {!!ids.length && (
         <div className="se-cast">
@@ -189,6 +197,7 @@ function PanelImage({
   project,
   scene,
   imageId,
+  browse,
   file,
   select,
   stage,
@@ -196,6 +205,7 @@ function PanelImage({
   project: Project
   scene: Scene
   imageId?: string
+  browse?: () => void
   file?: File
   select: (id?: string) => void
   stage: (file?: File) => void
@@ -260,6 +270,15 @@ function PanelImage({
               <X />
             </Icon>
           </div>
+        ) : browse ? (
+          <div className="se-staged">
+            <Button size="sm" variant="secondary" aria-label={t("seImage")} onPress={browse}>
+              <Image /><span className="ellipsis" dir="auto">{asset?.name || t("seImage")}</span>
+            </Button>
+            {imageId && <Icon label={t("detach") + " · " + t("seImage")} run={() => select()}>
+              <X />
+            </Icon>}
+          </div>
         ) : (
           <Lookup
             label={t("seImage")}
@@ -303,7 +322,10 @@ const cameraFields = {
   setup: "seSetup",
 } as const
 
-export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, close }: Props) {
+export function ShotEditor({ project: source, library, scene, shot, panel, lineId, plan, save, close }: Props) {
+  const [local, extend] = useState(source)
+  const project = library ? local : source
+  const [browse, show] = useState<"image" | "cast">()
   const t = useT(),
     language = useContext(Language)
   const mode = !shot ? "create" : !panel ? "append" : "edit"
@@ -369,14 +391,16 @@ export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, cl
       let updated = project
       // Preview locally. Cancelling the form never adds a file to the workspace.
       if (pending) {
-        const uploaded = await uploadMedia(project, [pending])
-        updated = uploaded.next
+        const uploaded = await uploadMedia(library ? { ...project, paged: true } : project, [pending])
+        if (library) for (const id of uploaded.created) library.uploaded.add(id)
+        updated = { ...project, assets: uploaded.next.assets }
         next.imageId = uploaded.attached[0]
       }
       const result = savePanel(updated, scene.id, mode, details, next)
       if (result === updated) throw { code: "invalid" }
       save(result, next.id)
     } catch (e) {
+      if ((e as { code?: string })?.code === "forbidden") library?.denied()
       fail(failure(t, e))
     } finally {
       wait(false)
@@ -408,6 +432,20 @@ export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, cl
           <div
             className="se-body"
             inert={busy}
+            onFocusCapture={(event) => {
+              const body = event.currentTarget
+              const field = event.target
+              if (!body.contains(field) || !field.matches("textarea,input")) return
+              // On narrow layouts autofocus can expose only the first line
+              // of a multiline field above the fixed action bar.
+              requestAnimationFrame(() => {
+                if (field !== document.activeElement) return
+                const bounds = body.getBoundingClientRect()
+                const rect = field.getBoundingClientRect()
+                if (rect.top < bounds.top + 16 || rect.bottom > bounds.bottom - 8)
+                  body.scrollTop += rect.top - bounds.top - (bounds.height - rect.height) / 2
+              })
+            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.defaultPrevented || disabled) return
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -446,6 +484,7 @@ export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, cl
                 project={project}
                 scene={scene}
                 ids={meta.castIds}
+                browse={library && (() => show("cast"))}
                 change={(castIds) => updateShot({ castIds })}
               />
               <Text label={t("seNotes")} value={meta.notes} multi change={(notes) => updateShot({ notes })} />
@@ -459,6 +498,7 @@ export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, cl
                 project={project}
                 scene={scene}
                 imageId={frame.imageId}
+                browse={library && (() => show("image"))}
                 file={pending}
                 select={(imageId) => updatePanel({ imageId })}
                 stage={stage}
@@ -530,6 +570,24 @@ export function ShotEditor({ project, scene, shot, panel, lineId, plan, save, cl
               {t("save")}
             </Button>
           </div>
+          {library && browse === "cast" && (
+            <ShotLibrary kind="cast" project={project} library={library} close={() => show(undefined)}
+              ids={meta.castIds} select={(person) => {
+                if (!project.characters.some((c) => c.id === person.id))
+                  extend({ ...project, characters: [...project.characters, person] })
+                updateShot({ castIds: [...meta.castIds, person.id] })
+                show(undefined)
+              }} />
+          )}
+          {library && browse === "image" && (
+            <ShotLibrary kind="image" project={project} library={library} close={() => show(undefined)}
+              current={frame.imageId} select={(asset) => {
+                if (!project.assets?.some((a) => a.id === asset.id))
+                  extend({ ...project, assets: [...(project.assets ?? []), asset] })
+                updatePanel({ imageId: asset.id })
+                show(undefined)
+              }} />
+          )}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

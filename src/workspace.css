@@ -12,7 +12,7 @@
 :root[data-theme="light"] {
   --workspace-muted: color-mix(in srgb, var(--muted) 86%, var(--foreground));
 }
-:root[data-theme="light"] .workspace {
+:root[data-theme="light"] :is(.workspace, .pg-timing, .se-editor) {
   --muted: var(--workspace-muted);
 }
 .workspace {

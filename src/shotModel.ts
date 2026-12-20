@@ -85,3 +85,41 @@ export function savePanel(
   next[index] = { ...shot, panels }
   return withShots(project, scene, next)
 }
+
+// Preserve shot identity and compare optional panel references independently
+// of JSON property order, including after a lost save acknowledgement.
+function sameShot(a: Shot, b: Shot) {
+  return a === b || (
+    a.id === b.id && a.title === b.title && a.framing === b.framing &&
+    a.movement === b.movement && a.lens === b.lens && a.setup === b.setup &&
+    a.minutes === b.minutes && a.notes === b.notes &&
+    a.castIds.length === b.castIds.length && a.castIds.every((id, i) => id === b.castIds[i]) &&
+    a.panels.length === b.panels.length && a.panels.every((p, i) => {
+      const row = b.panels[i]
+      return p === row || (p.id === row.id && p.action === row.action && p.durationMs === row.durationMs &&
+        p.imageId === row.imageId && p.lineId === row.lineId)
+    })
+  )
+}
+
+export function sameShots(a: Shot[] = [], b: Shot[] = []) {
+  return a === b || (a.length === b.length && a.every((shot, i) => sameShot(shot, b[i])))
+}
+
+// Keep untouched shots and unrelated catalog entries out of
+// the recovery file. A reorder or deletion needs only the new ID sequence.
+export function storyboardEdit(original: Scene, draft: Project, uploaded: ReadonlySet<string>) {
+  const before = original.shots ?? []
+  const after = draft.scenes[0].shots ?? []
+  if (sameShots(before, after)) return
+  const byId = new Map(before.map((shot) => [shot.id, shot]))
+  const shots = after.filter((shot) => {
+    const prior = byId.get(shot.id)
+    return !prior || !sameShot(prior, shot)
+  })
+  const order = after.length !== before.length || after.some((shot, i) => shot.id !== before[i].id)
+    ? after.map((shot) => shot.id) : undefined
+  const linked = new Set(after.flatMap((shot) => shot.panels.map((p) => p.imageId)))
+  const images = draft.assets?.filter((a) => uploaded.has(a.id) && linked.has(a.id))
+  return { shots, order, images: images?.length ? images : undefined }
+}

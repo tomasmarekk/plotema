@@ -744,3 +744,132 @@ fn timing_navigation_skips_omissions_and_empty_pages_in_both_directions() {
         );
     }
 }
+
+fn still(db: &mut Store, id: &str, byte: u8) -> Value {
+    let mut image = b"\x89PNG\r\n\x1a\n0000IHDR".to_vec();
+    image.push(byte);
+    let mut file = call(
+        db,
+        "putAsset",
+        json!({"mime":"image/png","base64":STANDARD.encode(image)}),
+    );
+    file["id"] = json!(id);
+    file["name"] = json!("Frame.png");
+    file["description"] = json!("");
+    file
+}
+
+#[test]
+fn paged_board_reads_only_linked_art_and_saves_shots_and_audio_atomically() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["characters"].as_array_mut().unwrap().extend([
+        json!({"id":"extra","name":"Guard","color":"#333333","description":"Confidential"}),
+        json!({"id":"remote","name":"Unseen","color":"#111111","description":""}),
+    ]);
+    let picture = still(&mut db, "art", 1);
+    let upload = still(&mut db, "upload", 2);
+    let clip = audio(&mut db, "clip", 1);
+    doc["assets"] = json!([clip, picture, still(&mut db, "unused", 3)]);
+    let cut = json!({"id":"cut1","title":"Gate","framing":"","movement":"","lens":"","setup":"",
+        "minutes":2,"notes":"Overhead","castIds":["extra"],"panels":[
+        {"id":"frame","action":"Guard turns","durationMs":1250,"imageId":"art","lineId":"a1"}]});
+    doc["scenes"][0]["shots"] = json!([cut]);
+    doc["scenes"][2]["shots"] = json!([cut]);
+    call(&mut db, "createPagedScript", json!({"project":doc}));
+    let at = json!({"id":"p","revision":1,"position":0,"sceneId":"s"});
+    let initial = call(&mut db, "scriptScene", at.clone());
+    let plain = call(&mut db, "scriptTiming", at.clone());
+    assert!(plain["scenes"][0].get("shots").is_none());
+    assert!(!plain.to_string().contains("Overhead"));
+    let mut read = at.clone();
+    read["navigation"] = json!(true);
+    read["storyboard"] = json!(true);
+    let scoped = call(&mut db, "scriptTiming", read);
+    let view = &scoped["project"];
+    assert_eq!(view["scenes"][0]["shots"], json!([cut]));
+    assert_eq!(view["assets"], json!([picture]));
+    assert_eq!(view["characters"][1]["name"], "Guard");
+    for absent in [
+        "Confidential",
+        "Unseen",
+        "Private",
+        "Secret direction",
+        "unused",
+        "Arrival",
+    ] {
+        assert!(!view.to_string().contains(absent));
+    }
+    let list = call(
+        &mut db,
+        "scriptCharacters",
+        json!({"id":"p","revision":1,
+        "view":{"kind":"files","imagesOnly":true}}),
+    );
+    assert_eq!(list["matches"], 2);
+    let nav = call(
+        &mut db,
+        "scriptTiming",
+        json!({"id":"p","revision":1,"position":1,"sceneId":"t","navigation":true,"storyboard":true}),
+    );
+    assert!(nav["next"].is_null());
+    assert_eq!(nav["nextBoard"]["id"], "empty");
+
+    let mut updated = cut.clone();
+    updated["panels"][0]["imageId"] = json!("upload");
+    let mut edit = at.clone();
+    edit["changes"] = json!([{"lineId":"a1","timing":{"durationMs":2250,"audioId":"clip"}}]);
+    edit["storyboard"] = json!({"shots":[updated],"images":[upload]});
+    for invalid_board in [
+        json!({"shots":[updated],"images":[picture]}),
+        json!({"shots":[cut],"images":[upload]}),
+        json!({"shots":[cut],"order":["cut1","cut1"]}),
+        json!({"shots":[cut,cut]}),
+        json!({"shots":[],"order":["unknown"]}),
+        json!({"shots":[cut],"order":[]}),
+        json!({"shots":[{"id":"cut1","text":"overwrite"}]}),
+    ] {
+        let mut bad = edit.clone();
+        bad["storyboard"] = invalid_board;
+        invalid(&mut db, "saveScriptTiming", bad);
+    }
+    for (field, value) in [("imageId", json!("clip")), ("durationMs", json!(0))] {
+        let mut bad = edit.clone();
+        bad["storyboard"]["shots"][0]["panels"][0][field] = value;
+        bad["storyboard"]["images"] = json!([]);
+        invalid(&mut db, "saveScriptTiming", bad);
+    }
+    assert_eq!(call(&mut db, "scriptScene", at.clone()), initial);
+    let result = call(&mut db, "saveScriptTiming", edit.clone());
+    let mut expected = initial["scene"].clone();
+    expected["shots"] = json!([updated]);
+    expected["blocks"][1]["timing"] = edit["changes"][0]["timing"].clone();
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["scene"], expected);
+    drop(result);
+    edit["reconcile"] = json!(true);
+    assert_eq!(
+        db.call("saveScriptTiming", edit).unwrap_err().code(),
+        "conflict"
+    );
+    let saved = call(
+        &mut db,
+        "scriptTiming",
+        json!({"id":"p","revision":2,"sceneId":"s","position":0,"storyboard":true}),
+    );
+    assert_eq!(saved["assets"], json!([clip, upload]));
+    let silent = call(
+        &mut db,
+        "saveScriptTiming",
+        json!({"id":"p","revision":2,"sceneId":"empty","position":2,
+        "changes":[],"storyboard":{"shots":[],"order":[]}}),
+    );
+    assert_eq!(silent["revision"], 3);
+    assert!(silent["scene"].get("shots").is_none());
+    let copy = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"p","revision":3,"sceneId":"s","position":0}),
+    );
+    assert_eq!(copy["scene"], expected);
+}

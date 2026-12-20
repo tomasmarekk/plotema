@@ -5,6 +5,8 @@ import {
   castLimit,
   cueDuration,
   savePanel,
+  sameShots,
+  storyboardEdit,
   shotNumber,
   shotRoom,
   shotText,
@@ -140,4 +142,28 @@ test("capacity prevents additions and still allows in-place edits", () => {
   const edited = savePanel(project, "full", "edit", shot, { ...panel, durationMs: 600 })
   assert.equal(edited.scenes[0].shots[0].panels[1].durationMs, 600)
   assert.equal(scene.shots[0].panels[1].durationMs, 1800)
+})
+
+test("paged shots send only changed cuts, keep reorders separate and recover optional references", () => {
+  const first = created.scenes[0].shots[0]
+  const second = { ...first, id: "s2", notes: "Private", panels: [{ ...panel, id: "p2" }] }
+  const scene = { ...created.scenes[0], shots: [first, second] }
+  const edit = (shots) => JSON.parse(JSON.stringify(storyboardEdit(scene, {
+    scenes: [{ ...scene, shots }],
+    assets: [...original.assets, { id: "new" }, { id: "removed" }],
+  }, new Set(["new", "removed"])) ?? null))
+  const clone = structuredClone(scene.shots)
+  clone[0].panels[0] = { imageId: "art", ...clone[0].panels[0] }
+  assert.ok(sameShots(scene.shots, clone))
+  assert.equal(edit(clone), null)
+  assert.deepEqual(edit([second, first]), { order: ["s2", "s1"], shots: [] })
+  assert.deepEqual(edit([]), { order: [], shots: [] })
+  const changed = { ...first, panels: [{ ...panel, imageId: "new" }] }
+  assert.deepEqual(edit([changed, second]), { shots: [changed], images: [{ id: "new" }] })
+  for (const patch of [{ lineId: undefined }, { action: "Look left" }, { imageId: undefined }, { durationMs: 99 }]) {
+    const next = { ...first, panels: [{ ...panel, ...patch }] }
+    assert.equal(sameShots([first], [next]), false)
+  }
+  assert.equal(sameShots([first], [{ ...first, castIds: ["b"] }]), false)
+  assert.equal(sameShots([first], [{ ...first, notes: "Wait" }]), false)
 })

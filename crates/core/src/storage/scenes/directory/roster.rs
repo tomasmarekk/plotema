@@ -66,6 +66,8 @@ enum View {
         offset: usize,
         #[serde(default)]
         exclude: Vec<String>,
+        #[serde(default)]
+        images_only: bool,
     },
     File {
         hash: String,
@@ -346,12 +348,15 @@ impl Store {
                 query,
                 offset,
                 exclude,
+                images_only,
             }) => {
                 let search = Search::new(&query, offset)?;
                 let omit: HashSet<_> = exclude.into_iter().collect();
                 let found = files
                     .iter()
-                    .filter(|a| !omit.contains(&a.id))
+                    .filter(|a| {
+                        !omit.contains(&a.id) && (!images_only || a.mime.starts_with("image/"))
+                    })
                     .filter(|a| {
                         search.0.is_empty() || {
                             let text = fold(

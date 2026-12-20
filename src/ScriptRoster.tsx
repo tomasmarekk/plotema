@@ -36,6 +36,7 @@ type Request = {
   filter?: string
   scene?: { sceneId: string; position: number }
   exclude?: string[]
+  imagesOnly?: boolean
 }
 
 export function Pager({
@@ -81,7 +82,12 @@ export function Pager({
   )
 }
 
-function usePage<T>({ id, revision }: Roster, view: Request, fail: (error: unknown) => void) {
+export function usePage<T>(
+  { id, revision }: Pick<Roster, "id" | "revision">,
+  view: Request,
+  fail?: (error: unknown) => void,
+  denied?: () => void,
+) {
   const [attempt, retry] = useState(0)
   const [state, show] = useState<{
     key: string
@@ -101,7 +107,8 @@ function usePage<T>({ id, revision }: Roster, view: Request, fail: (error: unkno
           .catch((error) => {
             if (!live) return
             show({ key, error })
-            if ((error as Failure)?.code === "conflict") fail(error)
+            if ((error as Failure)?.code === "conflict") fail?.(error)
+            if ((error as Failure)?.code === "forbidden") denied?.()
           })
       },
       delayed ? 110 : 0,
@@ -110,7 +117,7 @@ function usePage<T>({ id, revision }: Roster, view: Request, fail: (error: unkno
       live = false
       window.clearTimeout(timer)
     }
-  }, [key, attempt, delayed, fail])
+  }, [key, attempt, delayed, fail, denied])
   return {
     ...(state?.key === key ? state : {}),
     retry: () => {
@@ -163,7 +170,7 @@ export function useDuplicate(
   return saved ? book?.duplicate : result?.key === key && result.duplicate
 }
 
-function Feedback({ error, retry, empty }: { error?: unknown; retry: () => void; empty: boolean }) {
+export function Feedback({ error, retry, empty }: { error?: unknown; retry: () => void; empty: boolean }) {
   const t = useT()
   return (
     <div className="sk-empty">
@@ -183,7 +190,7 @@ function Feedback({ error, retry, empty }: { error?: unknown; retry: () => void;
   )
 }
 
-function Search({
+export function Search({
   query,
   search,
   label,

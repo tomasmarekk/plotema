@@ -43,10 +43,12 @@ type Props = {
   go: (id: string, b?: string) => void
   change: (next: Project, key?: string) => void
   suspended: boolean
-} & (
-  | { board: boolean; initialPanel?: string; mode: (board: boolean, lineId?: string) => void; pickAudio?: never }
-  | { board: false; initialPanel?: never; mode?: never; pickAudio: (block: Block) => void }
-)
+  board: boolean
+  initialPanel?: string
+  mode: (board: boolean, lineId?: string) => void
+  pickAudio?: (block: Block) => void
+  library?: import("./ShotLibrary").PagedLibrary
+}
 
 const SceneSelector = memo(function SceneSelector({
   scenes,
@@ -114,22 +116,20 @@ export function SceneTiming(props: Props) {
           <Clapperboard size={16} />
           {t(props.board ? "sbTitle" : "tmTitle")}
         </strong>
-        {mode && <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />}
+        {!props.library && <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />}
         <Icon label={t("returnScript")} run={() => go(scene.id, selected)}>
           <CornerUpLeft />
         </Icon>
         <span className="spacer" />
-        {mode && (
-          <Button
-            size="sm"
-            variant="tertiary"
-            aria-label={t(props.board ? "timing" : "storyboard")}
-            onPress={() => mode(!props.board)}
-          >
-            {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
-            <span>{t(props.board ? "timing" : "storyboard")}</span>
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="tertiary"
+          aria-label={t(props.board ? "timing" : "storyboard")}
+          onPress={() => mode(!props.board)}
+        >
+          {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
+          <span>{t(props.board ? "timing" : "storyboard")}</span>
+        </Button>
         {options.length > 0 && (
           <Menu
             label={t("tmSubtitleTrack")}
@@ -243,6 +243,7 @@ function Playback({
   go,
   suspended: inactive,
   pickAudio,
+  library,
   plan,
   pending,
   limit,
@@ -563,6 +564,7 @@ function Playback({
           change,
           go,
           mode,
+          library,
           pause,
           seek,
           transport,

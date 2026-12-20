@@ -152,6 +152,7 @@ pub(super) enum Edit<'a> {
     Writing(&'a scenes::directory::paragraph_links::Links),
     Reconcile,
     RestoreText(i64),
+    Storyboard(&'a [crate::assets::Asset]),
     Choice {
         added: &'a [crate::logic::Variable],
         stale: bool,
@@ -696,7 +697,10 @@ impl Store {
                 self.check_scene_writer(id, scene, caller)?;
             }
         }
-        let mut base = if matches!(edit, Edit::Choice { .. } | Edit::RestoreText(_)) {
+        let mut base = if matches!(
+            edit,
+            Edit::Choice { .. } | Edit::RestoreText(_) | Edit::Storyboard(_)
+        ) {
             self.verified_paged(id, revision, head)?
         } else if let Some(base) = self.verified_base(id, revision, head)? {
             base
@@ -724,7 +728,30 @@ impl Store {
         if let Edit::Writing(links) = edit {
             links.apply(&mut after)?;
         }
-        let valid = if let Edit::Choice { added, stale } = edit {
+        let valid = if let Edit::Storyboard(added) = edit {
+            // The edit starts from a stored scene and can only replace shots
+            // and cue timing. Appending images preserves all existing links,
+            // including unresolved image IDs in previously saved cuts.
+            if !added.is_empty() {
+                after
+                    .assets
+                    .get_or_insert_default()
+                    .extend_from_slice(added);
+            }
+            let mut files = HashSet::new();
+            let mut images = HashSet::new();
+            for asset in after.assets.iter().flatten() {
+                crate::model::check_id(&mut files, &asset.id)?;
+                asset.validate()?;
+                if asset.mime.starts_with("image/") {
+                    images.insert(asset.id.as_str());
+                }
+            }
+            for scene in &after.scenes {
+                scene.validate_shots(&files, &images)?;
+            }
+            base.validate_lines(&before, &after)?
+        } else if let Edit::Choice { added, stale } = edit {
             // The proof for unchanged scenes stays valid because existing
             // variable IDs, domains and defaults can never be replaced here.
             if !added.is_empty() {

@@ -43,6 +43,7 @@ import {
   type Revision,
 } from "./pictureTrack"
 import { ShotEditor } from "./ShotEditor"
+import type { PagedLibrary } from "./ShotLibrary"
 import { picturePool } from "./picturePool"
 import { mediaUrl } from "./media"
 import { LookAhead, ShotRail, ShotTable, Stage, slate, type Sources } from "./ShotViews"
@@ -51,6 +52,7 @@ import { DraftRange, StoryboardReport } from "./StoryboardReport"
 import "./storyboard.css"
 
 type Props = {
+  library?: PagedLibrary
   project: Project
   scene: Scene
   selected: string
@@ -70,6 +72,7 @@ type Props = {
 type Dialog = "new" | "append" | "edit" | "draft" | "export" | "removePanel" | "removeShot" | "join"
 type View = "sbPreview" | "sbList" | "details"
 export function Storyboard({
+  library,
   project,
   scene,
   selected,
@@ -442,10 +445,10 @@ export function Storyboard({
           append={(items) => update([...shots, ...items], items[0].panels[0].id)}
         />
       )}
-      {dialog === "export" && <StoryboardReport {...{ project, scene, grouped, close }} />}
+      {dialog === "export" && <StoryboardReport {...{ project, scene, grouped, close }} sceneNumber={library && library.position + 1} />}
       {(dialog === "new" || dialog === "edit" || dialog === "append") && (
         <ShotEditor
-          {...{ project, scene, plan, save, close }}
+          {...{ project, scene, plan, save, close, library }}
           shot={dialog === "new" ? undefined : shot}
           panel={dialog === "edit" ? panel : undefined}
           lineId={dialog === "new" && sources.lines.has(selected) ? selected : undefined}

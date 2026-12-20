@@ -6330,3 +6330,76 @@ test("paged timing keeps the working cue and retries a missing clip while access
   await button(modal, "Undo").click()
   await expect(button(modal, "Save")).toBeDisabled()
 })
+
+test("paged storyboard respects a scene reservation and retains the review, assignment and access", async ({
+  page, browser, signIn,
+}) => {
+  await signIn(page, "admin")
+  await grant(page, "editor")
+  const access = await api(page, "projectAccess", { id: "salt" })
+  await api(page, "assignScenes", {
+    id: "salt", revision: 1,
+    edit: { scenes: [{ id: "quay", version: 0 }], writer: "@alex", brief: "Hold the shot on Daniel." },
+  })
+  const brief = (revision: number) => api(page, "sceneBrief", { id: "salt", sceneId: "quay", revision })
+  const { assignment } = await brief(1)
+  await api(page, "reviewCreate", {
+    id: "salt", author: "Kit", body: "How far away is the ship?", requestId: crypto.randomUUID(),
+    priority: "normal", anchor: { position: 0, sceneId: "quay", revision: 1, targetId: "radio", kind: "block" },
+  })
+  const review = () => api(page, "reviewList", { id: "salt" })
+  const before = await review()
+  const original = await read(page, 1)
+  const reserve = (edit: object) => api(page, "updateSceneReservation", { id: "salt", sceneId: "quay", edit })
+  const peer = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  try {
+    await signIn(peer, "editor")
+    await button(peer, "Salt Line").click()
+    await button(peer, "Scene timing").click()
+    const modal = sceneTiming(peer)
+    await button(modal, "Storyboard").click()
+    await button(modal, "Draft from cues").click()
+    await button(peer, "Append shots · 3").click()
+    const { current } = await reserve({ kind: "reserve", revision: 1 })
+    await button(modal, "Save").click()
+    await expect(modal.getByRole("alert")).toContainText("Another writer has reserved")
+    expect((await read(page, 1)).scene).toEqual(original.scene)
+    await reserve({ kind: "release", token: current.token })
+    await button(modal, "Save").click()
+    await expect(modal).toHaveCount(0)
+    const result = await read(page, 2)
+    expect(result.scene.shots.map((s: { panels: [{ lineId: string }] }) => s.panels[0].lineId))
+      .toEqual(["start", "radio", "end"])
+    const { shots, ...kept } = result.scene
+    expect(shots).toHaveLength(3)
+    expect(kept).toEqual(original.scene)
+    expect((await review()).threads).toEqual(before.threads)
+    expect((await brief(2)).assignment).toEqual(assignment)
+    expect(await api(page, "projectAccess", { id: "salt" })).toEqual(access)
+    await button(peer, "Scene timing").click()
+    await button(modal, "Storyboard").click()
+    await button(modal, "Edit shot and panel").click()
+    const editor = peer.locator(".se-editor")
+    await editor.getByRole("textbox", { name: "Panel action" }).fill("The pier goes dark.")
+    await button(editor, "Save").click()
+    await expect(button(modal, "Save")).toBeEnabled()
+    await grant(page, "editor", false)
+    const refusal = peer.waitForResponse((response) =>
+      response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptTiming",
+    )
+    await button(modal, "Save").click()
+    expect((await refusal).status()).toBe(403)
+    await expect(modal).toHaveCount(0)
+    const file = peer.waitForEvent("download")
+    await button(peer, "Download draft").click()
+    const patch = JSON.parse(await readFile(await (await file).path(), "utf8"))
+    const first = structuredClone(shots[0])
+    first.panels[0].action = "The pier goes dark."
+    expect(patch).toEqual({
+      ...location, revision: 2, reconcile: true, changes: [], storyboard: { shots: [first] },
+    })
+    expect((await read(page, 2)).scene).toEqual(result.scene)
+  } finally {
+    await peer.close()
+  }
+})

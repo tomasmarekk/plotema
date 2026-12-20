@@ -21,6 +21,7 @@ use std::fmt::{self, Write};
 pub(crate) struct Request {
     project: Project,
     scene_ids: Vec<String>,
+    scene_number: Option<usize>,
     format: Format,
     notes: bool,
     by_setup: bool,
@@ -156,13 +157,16 @@ pub(crate) fn run(request: Request) -> Result<Value> {
     let Request {
         project,
         scene_ids,
+        scene_number,
         format,
         notes,
         by_setup,
     } = request;
     project.validate()?;
     let mut selected = HashSet::new();
-    if scene_ids.is_empty()
+    if scene_number.is_some_and(|n| {
+        project.scenes.len() != 1 || !(1..=crate::model::PAGED_SCENES).contains(&n)
+    }) || scene_ids.is_empty()
         || scene_ids.len() > project.scenes.len()
         || !scene_ids.iter().all(|id| selected.insert(id))
     {
@@ -182,7 +186,13 @@ pub(crate) fn run(request: Request) -> Result<Value> {
     let mut boards = Vec::new();
     for (i, scene) in project.scenes.iter().enumerate() {
         if selected.remove(&scene.id) && !scene.shots.is_empty() {
-            boards.push(board(scene, i + 1, &cast, &images, by_setup));
+            boards.push(board(
+                scene,
+                scene_number.unwrap_or(i + 1),
+                &cast,
+                &images,
+                by_setup,
+            ));
         }
     }
     if !selected.is_empty() {

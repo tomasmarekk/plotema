@@ -251,3 +251,163 @@ test("long camera labels fit beside their values in the German inspector", async
   })
   expect(metrics).toEqual({ lines: 1, separate: true })
 })
+
+async function openPaged(page: Page, project: Project) {
+  const { id } = await request(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, project.scenes[0].blocks.length ? "Scene timing" : "Storyboard").click()
+  const modal = page.locator(".pg-timing")
+  if (project.scenes[0].blocks.length) await button(modal, "Storyboard").click()
+  const board = modal.locator(".sb")
+  await expect(board).toBeVisible()
+  const read = async (revision: number, position = 0) =>
+    (await request<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+      id, revision, position, sceneId: project.scenes[position].id,
+    })).scene
+  return { modal, board, read, id }
+}
+
+test("paged storyboard edits an existing shot and a linked cue in one revision after a lost reply", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = example()
+  const { modal, board, read } = await openPaged(page, story)
+  const before = await read(1)
+  await expect(board.locator(".sb-stage-title")).toContainText("Across the shoals")
+  await button(board, "Edit shot and panel").click()
+  const editor = page.locator(".se-editor")
+  await editor.getByRole("textbox", { name: "Panel action" }).fill("The searchlight pauses.")
+  await button(editor, "Save").click()
+  await expect(board).toContainText("The searchlight pauses.")
+  await button(modal, "Undo").click()
+  await expect(board).not.toContainText("The searchlight pauses.")
+  await expect(button(modal, "Save")).toBeDisabled()
+  await button(modal, "Redo").click()
+  await expect(board).toContainText("The searchlight pauses.")
+  await button(board, "Open in Timing").click()
+  const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
+  await duration.fill("3421")
+  await duration.press("Tab")
+  await button(modal, "Storyboard").click()
+  await expect(board).toContainText("The searchlight pauses.")
+  const writes: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "saveScriptTiming") return route.continue()
+    writes.push(payload)
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    await route.abort()
+  })
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  const expected = structuredClone(before)
+  expected.shots![0].panels[0].action = "The searchlight pauses."
+  expected.blocks[0].timing = { ...before.blocks[0].timing, durationMs: 3421 }
+  expect(writes).toEqual([{
+    id: story.id, sceneId: before.id, position: 0, revision: 1, reconcile: true,
+    changes: [{ lineId: before.blocks[0].id, timing: expected.blocks[0].timing }],
+    storyboard: { shots: [expected.shots![0]] }, receiptOnly: true,
+  }])
+  expect(await read(2)).toEqual(expected)
+  await button(page, "Scene timing").click()
+  await button(modal, "Storyboard").click()
+  await expect(board).toContainText("The searchlight pauses.")
+})
+
+test("paged storyboard finds cast and images beyond the first page without opening a second project", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = example()
+  const data = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1])
+  const file = await request<{ mime: string; bytes: number; hash: string }>(page, "putAsset", {
+    mime: "image/png", base64: data,
+  })
+  story.assets = Array.from({ length: 41 }, (_, i) => ({
+    ...file, id: "art-" + i, name: "Plate " + i + ".png", description: "",
+  }))
+  for (let i = 0; i < 85; i++) story.characters.push({
+    id: "person-" + i, name: "Guard " + i, description: "Never send this biography", color: "#505050",
+  })
+  const actions: string[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) actions.push(req.postDataJSON().action)
+  })
+  const { modal, board, read } = await openPaged(page, story)
+  const original = await read(1)
+  await button(board, "Edit shot and panel").click()
+  const editor = page.locator(".se-editor")
+  await button(editor, "In frame").click()
+  const cast = page.getByRole("dialog", { name: "In frame", exact: true })
+  await cast.getByRole("searchbox").fill("Guard 84")
+  await cast.getByRole("option", { name: /Guard 84/ }).click()
+  await expect(button(editor, "Detach · Guard 84")).toBeVisible()
+  await button(editor, "Panel image").click()
+  const images = page.getByRole("dialog", { name: "Panel image", exact: true })
+  await button(images, "Next page of matches").click()
+  await images.getByRole("button", { name: /Plate 40.png/ }).click()
+  await expect(editor.locator(".se-frame img")).toHaveAttribute("alt", "Plate 40.png")
+  await button(editor, "Save").click()
+  await expect(board.locator(".sb-stage img")).toHaveAttribute("alt", "Plate 40.png")
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  original.shots![0].castIds = ["person-84"]
+  original.shots![0].panels[0].imageId = "art-40"
+  expect(await read(2)).toEqual(original)
+  await button(page, "Scene timing").click()
+  await button(modal, "Storyboard").click()
+  await expect(board.locator(".sb-stage img")).toHaveAttribute("alt", "Plate 40.png")
+  await expect(board.locator(".sb-inspector")).toContainText("Guard 84")
+  expect(actions.filter((a) => ["get", "save", "compactScript", "copyScript"].includes(a))).toEqual([])
+})
+
+test("paged storyboard uploads art to a silent shot, navigates and exports the real scene number", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = makeProject("Orbit", "Prologue")
+  const s = story.scenes[0]
+  s.blocks = []
+  story.scenes.push({ ...s, id: "second", title: "Moonrise", productionNumber: "2A" })
+  const { modal, board, read, id } = await openPaged(page, story)
+  await button(modal, "Next scene").click()
+  await expect(modal.locator(".pg-timing-title")).toContainText("Moonrise")
+  const data = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1])
+  await button(board, "New shot").click()
+  const editor = page.locator(".se-editor")
+  await editor.getByRole("textbox", { name: "Panel action" }).fill("Earth hangs in the sky.")
+  await editor.locator('input[type="file"]').setInputFiles({
+    name: "Orbit.png", mimeType: "image/png", buffer: Buffer.from(data, "base64"),
+  })
+  await expect(editor.locator(".se-frame img")).toBeVisible()
+  await button(editor, "Save").click()
+  await expect(board.locator(".sb-stage img")).toHaveAttribute("alt", "Orbit.png")
+  await button(modal, "Previous scene").click()
+  await button(page, "Keep editing").click()
+  await button(modal, "Undo").click()
+  await expect(button(modal, "Save")).toBeDisabled()
+  const files = (revision: number) => request<{ matches: number }>(page, "scriptAssets", { id, revision, filter: "image" })
+  expect((await files(1)).matches).toBe(0)
+  await button(modal, "Redo").click()
+  await button(modal, "Previous scene").click()
+  await button(page, "Save and continue").click()
+  await expect(modal.locator(".pg-timing-title")).toContainText("Prologue")
+  expect((await files(2)).matches).toBe(1)
+  const saved = await read(2, 1)
+  expect(saved.blocks).toEqual([])
+  expect(saved.shots![0].panels[0].imageId).toBeTruthy()
+  expect((await read(2)).shots).toBeUndefined()
+  await button(modal, "Next scene").click()
+  await button(board, "Export storyboard").click()
+  const report = page.getByRole("dialog", { name: "Export storyboard", exact: true })
+  await report.getByText("Embed panel images").click()
+  const file = page.waitForEvent("download")
+  await button(report, "Export").click()
+  const html = await readFile(await (await file).path(), "utf8")
+  expect(html).toContain("data:image/png;base64," + data)
+  expect(html).toContain("2 · #2A")
+  expect(html).toContain("Earth hangs in the sky.")
+})

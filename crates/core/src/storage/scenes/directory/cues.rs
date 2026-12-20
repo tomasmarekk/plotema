@@ -5,8 +5,15 @@ use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
+    assets::Asset,
     model::{MAX_BYTES, valid_id},
     parse,
+    storage::{
+        Commit,
+        incremental::{Attempt, Edit as BatchEdit},
+        scenes::paged,
+    },
+    storyboard::Shot,
     timing::Timing,
 };
 use serde::Deserialize;
@@ -23,6 +30,9 @@ struct Edit {
     #[serde(default)]
     reconcile: bool,
     changes: Vec<Change>,
+    storyboard: Option<BoardEdit>,
+    #[serde(default)]
+    receipt_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -33,8 +43,73 @@ struct Change {
     timing: Value,
 }
 
+// An absent order means replace existing shots in place. A supplied order
+// is the complete list of retained and inserted shots, including an empty cut.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardEdit {
+    shots: Vec<Shot>,
+    order: Option<Vec<String>>,
+    #[serde(default)]
+    images: Vec<Asset>,
+}
+
+impl BoardEdit {
+    fn apply(self, current: &mut Vec<Shot>) -> Result<Vec<Asset>> {
+        let mut pending = HashMap::new();
+        for shot in self.shots {
+            if pending.insert(shot.id.clone(), shot).is_some() {
+                return Err(Invalid("Duplicate shot change"));
+            }
+        }
+        let mut existing = current
+            .iter()
+            .map(|s| (s.id.as_str(), s))
+            .collect::<HashMap<_, _>>();
+        let order = self
+            .order
+            .unwrap_or_else(|| current.iter().map(|s| s.id.clone()).collect());
+        let mut next = Vec::with_capacity(order.len());
+        let mut seen = HashSet::new();
+        for id in &order {
+            if !seen.insert(id) {
+                return Err(Invalid("Duplicate shot in order"));
+            }
+            next.push(
+                pending
+                    .remove(id)
+                    .or_else(|| existing.remove(id.as_str()).cloned())
+                    .ok_or(Invalid("Unknown shot in order"))?,
+            );
+        }
+        if !pending.is_empty() || *current == next {
+            return Err(Invalid("Unused or unchanged storyboard edits"));
+        }
+        let linked: HashSet<_> = next
+            .iter()
+            .flat_map(|s| &s.panels)
+            .filter_map(|p| p.image_id.as_ref())
+            .collect();
+        if self
+            .images
+            .iter()
+            .any(|a| !a.mime.starts_with("image/") || !linked.contains(&a.id))
+        {
+            return Err(Invalid("New images must be used by a panel"));
+        }
+        *current = next;
+        Ok(self.images)
+    }
+}
+
 impl Store {
     pub(crate) fn script_timing(&self, mut payload: Value) -> Result<Value> {
+        let storyboard = payload
+            .as_object_mut()
+            .and_then(|fields| fields.remove("storyboard"))
+            .map(parse::<bool>)
+            .transpose()?
+            .unwrap_or(false);
         let navigation = payload
             .as_object_mut()
             .and_then(|fields| fields.remove("navigation"))
@@ -61,6 +136,12 @@ impl Store {
                     row["meta"] = json!({"translations":translations});
                 }
                 blocks.push(row);
+            }
+            if storyboard {
+                for shot in &scene.shots {
+                    cast.extend(shot.cast_ids.iter().map(String::as_str));
+                    linked.extend(shot.panels.iter().filter_map(|p| p.image_id.as_deref()));
+                }
             }
             let characters: Vec<_> = project
                 .characters
@@ -94,14 +175,29 @@ impl Store {
                 content["assetIds"] = json!([image]);
             }
             content["blocks"] = Value::Array(blocks);
+            if storyboard {
+                if !scene.shots.is_empty() {
+                    content["shots"] = json!(scene.shots);
+                }
+                if let Some(number) = &scene.production_number {
+                    content["productionNumber"] = json!(number);
+                }
+            }
             let mut view = json!({"id":project.id,"title":project.title,"revision":project.revision,
                 "updatedAt":project.updated_at});
             view["characters"] = Value::Array(characters);
             view["assets"] = Value::Array(assets);
             view["scenes"] = Value::Array(vec![content]);
             if navigation {
-                let (previous, next) = self.timing_neighbors(directory, &project.id, position)?;
+                let (previous, next) =
+                    self.timing_neighbors(directory, &project.id, position, false)?;
                 let mut result = json!({"previous": previous, "next": next});
+                if storyboard {
+                    let (back, forward) =
+                        self.timing_neighbors(directory, &project.id, position, true)?;
+                    result["previousBoard"] = back;
+                    result["nextBoard"] = forward;
+                }
                 result["project"] = view;
                 view = result;
             }
@@ -112,13 +208,14 @@ impl Store {
         })?
     }
 
-    // Look past empty and omitted scenes inside the same authenticated
+    // A picture can exist without dialogue. Look past omissions in the same
     // directory. Do not fetch any neighboring scene bodies or cast records.
     fn timing_neighbors(
         &self,
         directory: &Directory,
         id: &str,
         position: usize,
+        include_silent: bool,
     ) -> Result<(Value, Value)> {
         let current = position / PAGE;
         let entries = directory.page(&self.0, id, current)?;
@@ -135,7 +232,7 @@ impl Store {
                 let mut candidates = rows.iter().enumerate().filter(|(index, row)| {
                     let at = page * PAGE + index;
                     !row.omitted
-                        && row.blocks > 0
+                        && (include_silent || row.blocks > 0)
                         && if back { at < position } else { at > position }
                 });
                 if let Some((index, row)) = if back {
@@ -164,8 +261,10 @@ impl Store {
             scene_id,
             reconcile,
             changes,
+            storyboard,
+            receipt_only,
         } = parse(payload)?;
-        if changes.is_empty() {
+        if changes.is_empty() && storyboard.is_none() {
             return Err(Invalid("Expected a timing change"));
         }
         let mut pending = HashMap::new();
@@ -199,13 +298,44 @@ impl Store {
         if !pending.is_empty() {
             return Err(NotFound);
         }
-        if !changed {
-            return Err(Invalid("No cue timing changed"));
+        // Only this server-reconstructed edit may change a picture track
+        // together with new catalog entries. Never trust a client scene.
+        let mut saved = if let Some(board) = storyboard {
+            let images = board.apply(&mut scene.shots)?;
+            let id = &request.id;
+            let head = self
+                .load_head(id, request.revision, Commit::Save)?
+                .ok_or(NotFound)?;
+            if !paged::is_paged(&head.blob) {
+                return Err(Invalid("Expected a paged script"));
+            }
+            let changes = HashMap::from([(scene.id.clone(), scene)]);
+            let Attempt::Saved(mut result) = self.try_scene_save(
+                id,
+                request.revision,
+                &head,
+                &changes,
+                caller,
+                BatchEdit::Storyboard(&images),
+            )?
+            else {
+                return Err(Corrupt);
+            };
+            if request.revision != revision {
+                result["reconciledFrom"] = json!(revision);
+                result["position"] = json!(request.position);
+            }
+            request.revision = result["revision"].as_i64().ok_or(Corrupt)?;
+            result
+        } else {
+            if !changed {
+                return Err(Invalid("No cue timing changed"));
+            }
+            self.save_selected_scene(&mut request, revision, scene, caller)?
+        };
+        if !receipt_only {
+            saved["scene"] = self.at_scene(request, |s, _| json!(s))?;
         }
-        // The normal scene commit checks assignments, the actual audio catalog,
-        // field limits and all retained anchors in the same transaction.
-        let mut saved = self.save_selected_scene(&mut request, revision, scene, caller)?;
-        saved["scene"] = self.at_scene(request, |s, _| json!(s))?;
         Ok(saved)
     }
 }

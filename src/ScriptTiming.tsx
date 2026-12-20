@@ -11,30 +11,36 @@ import { SceneTiming } from "./SceneTiming"
 import { SceneLookup, type ScenePage, type SceneRow } from "./SceneLookup"
 import { TimingClipPicker } from "./TimingClipPicker"
 import { patchTiming, sameTiming } from "./timing"
+import { sameShots, storyboardEdit } from "./shotModel"
 import { saveShortcut } from "./shortcuts"
 import { Icon, Popup } from "./ui"
 import "./script-timing.css"
+
+type SavedTiming = (SavedParagraph | Omit<SavedParagraph, "scene">) & { position?: number }
 
 type Props = {
   id: string
   position: number
   current: SceneContent
   focus?: string
+  panel?: string
   unsentEdits?: UnsentEdits
   close: (sceneId: string, revision: number, target?: string) => void
-  saved: (previous: number, receipt: SavedParagraph) => void
+  saved: (previous: number, receipt: SavedTiming) => void
   denied: () => void
 }
 type Destination = Pick<SceneRow, "id" | "title" | "position">
 type Visit = Destination & { revision: number; locate?: boolean }
-type Source = { project: Project; previous: Destination | null; next: Destination | null }
-type Step = {
-  index: number
-  before?: Timing
-  after?: Timing
-  previousClip?: Asset
-  nextClip?: Asset
+type Source = {
+  project: Project
+  previous: Destination | null
+  next: Destination | null
+  previousBoard: Destination | null
+  nextBoard: Destination | null
 }
+// Edits share all unchanged scene, media and line objects. A step can restore
+// its exact picture references even after another shot changed or was removed.
+type Step = { before: Project; after: Project; line?: string; key?: string }
 
 async function openTiming(id: string, visit: Visit) {
   const { revision, id: sceneId } = visit
@@ -43,14 +49,14 @@ async function openTiming(id: string, visit: Visit) {
   if (visit.locate) {
     const page = await call<ScenePage>("scriptPage", { id, revision, locate: sceneId })
     const row = page.rows.find((row) => row.id === sceneId)
-    if (!row || row.omitted || !row.blocks) throw { code: "conflict" }
+    if (!row || row.omitted) throw { code: "conflict" }
     position = row.position
   }
-  const data = await call<Source>("scriptTiming", { id, revision, position, sceneId, navigation: true })
+  const data = await call<Source>("scriptTiming", { id, revision, position, sceneId, navigation: true, storyboard: true })
   return { ...data, position }
 }
 
-export default function ScriptTiming({ id, position: start, current, focus, unsentEdits, close, saved, denied }: Props) {
+export default function ScriptTiming({ id, position: start, current, focus, panel, unsentEdits, close, saved, denied }: Props) {
   const t = useT()
   const [base, setBase] = useState<Source & { position: number }>()
   const [visit, move] = useState<Visit | undefined>(() => ({
@@ -67,6 +73,11 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
   const position = base?.position ?? start
   const sceneId = scene.id
   const [project, load] = useState<Project>()
+  const [board, setBoard] = useState(!!panel || !current.scene.blocks.length)
+  const [initialPanel, targetPanel] = useState(panel)
+  const previous = board ? base?.previousBoard : base?.previous
+  const next = board ? base?.nextBoard : base?.next
+  const uploaded = useRef(new Set<string>())
   const [selected, select] = useState(() => scene.blocks.find((b) => b.id === focus)?.id ?? scene.blocks[0]?.id ?? "")
   const [back, undo] = useState<Step[]>([])
   const [ahead, redo] = useState<Step[]>([])
@@ -83,8 +94,14 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
     openTiming(id, visit).then((source) => {
       if (!live) return
       const { blocks } = source.project.scenes[0]
-      const prior = places.current.get(visit.id) ?? (visit.id === current.scene.id ? focus : undefined)
+      const linked = visit.id === current.scene.id && panel
+        ? current.scene.shots?.flatMap((shot) => shot.panels).find((p) => p.id === panel)?.lineId
+        : undefined
+      const prior = places.current.get(visit.id) ?? linked ?? (visit.id === current.scene.id ? focus : undefined)
+      if (visit.id !== current.scene.id) targetPanel(undefined)
       select(blocks.find((b) => b.id === prior)?.id ?? blocks[0]?.id ?? "")
+      if (!blocks.length) setBoard(true)
+      uploaded.current.clear()
       setBase(source)
       load(source.project)
       undo([])
@@ -99,7 +116,7 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
       move(undefined)
     })
     return () => { live = false }
-  }, [id, visit, current.scene.id, focus])
+  }, [id, visit, current.scene, focus, panel])
   useLayoutEffect(() => {
     if (busy || !restore.current) return
     restore.current = false
@@ -110,17 +127,17 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
   }, [error, denied])
 
   const draft = project?.scenes[0]
-  // Only timing deltas cross the write boundary. The playback document has
-  // no notes, private cast profiles, branches or unrelated project records.
+  // Never send the playback document back as a replacement scene.
   const payload = useMemo(() => {
     const changes = []
     if (draft) for (const [i, block] of draft.blocks.entries()) {
       if (!sameTiming(block.timing, scene.blocks[i].timing))
         changes.push({ lineId: block.id, timing: block.timing ?? null })
     }
-    return { id, revision, sceneId, position, reconcile: true, changes }
-  }, [draft, scene, id, revision, sceneId, position])
-  const dirty = payload.changes.length > 0
+    const storyboard = project && storyboardEdit(scene, project, uploaded.current)
+    return { id, revision, sceneId, position, reconcile: true, changes, storyboard }
+  }, [project, draft, scene, id, revision, sceneId, position])
+  const dirty = payload.changes.length > 0 || !!payload.storyboard
   useLayoutEffect(() => {
     if (!dirty || !unsentEdits) return
     unsentEdits.current = () => JSON.stringify(payload, null, 2)
@@ -139,32 +156,33 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
       window.removeEventListener("plotema:before-close", guard)
     }
   }, [busy, dirty, saving, destination])
-  function apply(index: number, timing?: Timing, asset?: Asset) {
-    if (!project || !draft) return
-    const blocks = draft.blocks.slice()
-    blocks[index] = { ...blocks[index], timing }
-    // Bound every preview request to currently linked clips. Undo history
-    // retains the metadata it needs without adding it to the preview.
-    const linked = new Set(blocks.map((b) => b.timing?.audioId))
-    const assets = (project.assets ?? []).filter((a) => linked.has(a.id) || draft.assetIds?.includes(a.id))
-    load({
-      ...project,
-      assets: asset && !assets.some((a) => a.id === asset.id) ? [...assets, asset] : assets,
-      scenes: [{ ...draft, blocks }],
-    })
+  function apply(next: Project) {
+    load(next)
     showCopy(undefined)
     retry(undefined)
     if (error?.code !== "conflict") fail(undefined)
   }
-  function change(index: number, after?: Timing, asset?: Asset) {
-    if (busy || !draft || index < 0) return
-    const before = draft.blocks[index].timing
-    if (sameTiming(before, after)) return
-    const previousClip = project?.assets?.find((a) => a.id === before?.audioId)
-    const nextClip = asset ?? project?.assets?.find((a) => a.id === after?.audioId)
-    undo([...back.slice(-99), { index, before, after, previousClip, nextClip }])
+  function record(after: Project, line?: string, key?: string) {
+    if (busy || !project || project === after) return
+    const prior = back.at(-1)
+    // Coalesce consecutive drag events on the same panel.
+    if (key && prior?.key === key && !ahead.length)
+      undo([...back.slice(0, -1), { ...prior, after }])
+    else undo([...back.slice(-99), { before: project, after, line, key }])
     redo([])
-    apply(index, after, asset)
+    apply(after)
+  }
+  function change(index: number, timing?: Timing, asset?: Asset) {
+    if (busy || !project || !draft || index < 0 || sameTiming(draft.blocks[index].timing, timing)) return
+    const blocks = draft.blocks.slice()
+    blocks[index] = { ...blocks[index], timing }
+    const linked = new Set(blocks.map((b) => b.timing?.audioId))
+    const assets = (project.assets ?? []).filter((a) => linked.has(a.id) || a.mime.startsWith("image/"))
+    record({
+      ...project,
+      assets: asset && !assets.some((a) => a.id === asset.id) ? [...assets, asset] : assets,
+      scenes: [{ ...draft, blocks }],
+    }, blocks[index].id)
   }
   function travel(forward: boolean) {
     const steps = forward ? ahead : back
@@ -172,8 +190,9 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
     if (!step || !draft || busy) return
     undo(forward ? [...back, step] : back.slice(0, -1))
     redo(forward ? ahead.slice(0, -1) : [...ahead, step])
-    select(draft.blocks[step.index].id)
-    apply(step.index, forward ? step.after : step.before, forward ? step.nextClip : step.previousClip)
+    if (step.line) select(step.line)
+    setBoard(!step.line)
+    apply(forward ? step.after : step.before)
   }
   function navigate(next: Visit) {
     // Keep the live draft and its undo stack until the target actually opens.
@@ -204,19 +223,26 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
     retry(undefined)
     wait(true)
     fail(undefined)
-    const finish = (receipt: SavedParagraph & { position?: number }) => {
+    const finish = (receipt: SavedTiming) => {
       saved(revision, receipt)
       if (!next) return close(sceneId, receipt.revision, selected)
       // The write is durable even if opening the next scene fails or is cancelled.
-      const committed = { ...project, revision: receipt.revision, updatedAt: receipt.updatedAt }
+      const published = new Set(payload.storyboard?.images?.map((a) => a.id))
+      const assets = project.assets?.filter((a) => !uploaded.current.has(a.id) || published.has(a.id))
+      const committed = { ...project, assets, revision: receipt.revision, updatedAt: receipt.updatedAt }
       setBase({ ...base, project: committed, position: receipt.position ?? position })
+      uploaded.current.clear()
       load(committed)
       undo([])
       redo([])
       navigate({ ...next, revision: receipt.revision, locate: !!receipt.reconciledFrom })
     }
     try {
-      const result = await call<SavedParagraph>("saveScriptTiming", payload)
+      // Paged readers reload the scene on close. A long picture track can
+      // otherwise dwarf its patch by several orders of magnitude.
+      const result = await call<SavedTiming>("saveScriptTiming",
+        payload.storyboard || scene.shots?.length ? { ...payload, receiptOnly: true } : payload,
+      )
       finish(result)
     } catch (e) {
       // A transport failure may follow a commit. Never repeat the write
@@ -225,6 +251,7 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
         const latest = await latestScene(id, sceneId).catch(() => undefined)
         if (latest && latest.revision === revision + 1 && latest.scene.blocks.length === draft.blocks.length &&
           (revision !== current.revision || sceneId !== current.scene.id || sameDraft(current.scene, latest.scene)) &&
+          sameShots(latest.scene.shots, draft.shots) &&
           draft.blocks.every((b, i) => {
             const row = latest.scene.blocks[i]
             return row.id === b.id && row.kind === b.kind && row.speaker === b.speaker &&
@@ -278,8 +305,8 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
         <Modal.Dialog className="pg-timing" aria-label={t("tmTitle")}>
           <header className="row">
             <div className="pg-timing-scenes row">
-              <Icon label={t("previous")} disabled={busy || !base?.previous}
-                run={() => { if (base?.previous) chooseScene(base.previous) }}>
+              <Icon label={t("previous")} disabled={busy || !previous}
+                run={() => { if (previous) chooseScene(previous) }}>
                 <ChevronLeft />
               </Icon>
               <Button
@@ -294,8 +321,8 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
                 <span className="ellipsis" title={scene.title}>{position + 1} · <bdi dir="auto">{scene.title}</bdi></span>
                 <ChevronDown size={14} />
               </Button>
-              <Icon label={t("next")} disabled={busy || !base?.next}
-                run={() => { if (base?.next) chooseScene(base.next) }}>
+              <Icon label={t("next")} disabled={busy || !next}
+                run={() => { if (next) chooseScene(next) }}>
                 <ChevronRight />
               </Icon>
             </div>
@@ -343,12 +370,20 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
                 selected={selected}
                 choose={(_, id) => { if (id) select(id) }}
                 go={(_, id) => cancel(id)}
-                change={(next) => {
+                change={(next, key) => {
+                  if (next.scenes[0].shots !== draft.shots) return record(next, undefined, key)
                   const blocks = next.scenes[0].blocks
                   const index = blocks.findIndex((b, i) => b !== draft.blocks[i])
                   if (index >= 0) change(index, blocks[index].timing)
                 }}
-                board={false}
+                board={board}
+                initialPanel={initialPanel}
+                mode={(show, lineId) => {
+                  targetPanel(undefined)
+                  if (lineId) select(lineId)
+                  setBoard(show)
+                }}
+                library={{ position, denied, uploaded: uploaded.current }}
                 pickAudio={pick}
                 suspended={busy || !!clip || confirm || lookup || !!destination}
               />
@@ -374,7 +409,7 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
             <Popup title={t("bdPickScene")} close={() => browse(false)}>
               <div className="pg-order pg-timing-lookup">
                 <SceneLookup id={id} revision={revision} start={sceneId} selected={sceneId}
-                  label={t("bdPickScene")} skipOmitted skipEmpty showCount pick={chooseScene} />
+                  label={t("bdPickScene")} skipOmitted skipEmpty={!board} showCount pick={chooseScene} />
               </div>
             </Popup>
           )}

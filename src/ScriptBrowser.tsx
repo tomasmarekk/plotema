@@ -29,6 +29,7 @@ import {
   Network,
   Plus,
   PanelLeft,
+  PanelsTopLeft,
   Play,
   Pencil,
   ArrowRight,
@@ -181,15 +182,17 @@ export default function ScriptBrowser({
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
   const openLocale = useRef<string | undefined>(undefined)
+  const openPanel = useRef<{ scene: string; panel: string } | undefined>(undefined)
   const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets && !initialVisit.openRecording ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // A slow navigation must not pull focus away from a newer command.
   useEffect(() => {
-    if (!autoWrite.current && !autoThread.current && !openLocale.current) return
+    if (!autoWrite.current && !autoThread.current && !openLocale.current && !openPanel.current) return
     const cancel = () => {
       autoWrite.current = false
       autoThread.current = undefined
       openLocale.current = undefined
+      openPanel.current = undefined
     }
     window.addEventListener("pointerdown", cancel, true)
     window.addEventListener("keydown", cancel, true)
@@ -225,7 +228,7 @@ export default function ScriptBrowser({
   const recordingLocation = useRef(initialVisit?.recording)
   const [studio, setStudio] = useState(!!initialVisit?.openRecording && !!entry.paged && !readOnly)
   const [taking, record] = useState(false)
-  const [timing, timeScene] = useState(false)
+  const [timing, timeScene] = useState<boolean | { panel: string }>(false)
   const [translating, translate] = useState(false)
   const [lastLocale, rememberLocale] = useState<string>()
   const language = place.lineFilter?.locale
@@ -327,6 +330,7 @@ export default function ScriptBrowser({
   function visit(next: Place) {
     autoWrite.current = false
     openLocale.current = undefined
+    openPanel.current = undefined
     rememberWriting(undefined)
     placed.current = undefined
     setPage(undefined)
@@ -538,6 +542,15 @@ export default function ScriptBrowser({
       else review({ content: current, position: row.position, threadId })
       return
     }
+    if (current && openPanel.current) {
+      const { scene, panel } = openPanel.current
+      openPanel.current = undefined
+      if (entry.paged && !readOnly && !row?.omitted && scene === current.scene.id &&
+        current.scene.shots?.some((shot) => shot.panels.some((p) => p.id === panel))) {
+        timeScene({ panel })
+        return
+      }
+    }
     if (current && openLocale.current && entry.paged && !readOnly && !row?.omitted) {
       rememberLocale(openLocale.current)
       openLocale.current = undefined
@@ -700,7 +713,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
-    studio || timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
+    studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
     planning || assigning || exporting || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -1305,8 +1318,8 @@ export default function ScriptBrowser({
                   )}
                   <span className="spacer" />
                   {canBranch && current && row && !row.omitted && (
-                    <Icon label={t("tmTitle")} disabled={busy || !current.scene.blocks.length} run={() => timeScene(true)}>
-                      <Timer />
+                    <Icon label={t(current.scene.blocks.length ? "tmTitle" : "storyboard")} disabled={busy} run={() => timeScene(true)}>
+                      {current.scene.blocks.length ? <Timer /> : <PanelsTopLeft />}
                     </Icon>
                   )}
                   {!readOnly && current && row && !row.omitted && (
@@ -1538,6 +1551,8 @@ export default function ScriptBrowser({
                   }
                   list(false)
                   follow(ref.owner ?? ref.id, ref.kind === "cue" ? ref.id : undefined)
+                  if (ref.kind === "panel" && ref.owner)
+                    openPanel.current = { scene: ref.owner, panel: ref.id }
                 }}
               />
             </Suspense>
@@ -1604,6 +1619,7 @@ export default function ScriptBrowser({
           {timing && canBranch && current && row && (
             <Suspense>
               <ScriptTiming
+                panel={typeof timing === "object" ? timing.panel : undefined}
                 key={JSON.stringify([id, current.revision, row.id])}
                 id={id}
                 position={row.position}
@@ -1620,7 +1636,7 @@ export default function ScriptBrowser({
                   } else if (focus) follow(row.id, focus)
                 }}
                 saved={(previous, receipt) => {
-                  updated?.(previous, receipt)
+                  if ("scene" in receipt) updated?.(previous, receipt)
                   setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
                 }}
               />

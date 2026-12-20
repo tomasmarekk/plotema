@@ -275,3 +275,25 @@
     gap: 8px;
   }
 }
+
+.se-staged .button:not(.tool) {
+  min-width: 0;
+  max-width: 100%;
+}
+.se-catalog {
+  height: min(42dvh, 360px);
+  flex: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.se-catalog [role="option"] > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.se-catalog [role="option"] > small {
+  margin-inline-start: auto;
+  max-width: 42%;
+  color: var(--secondary-text);
+}

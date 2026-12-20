@@ -110,11 +110,13 @@ export function StoryboardReport({
   project,
   scene,
   grouped,
+  sceneNumber,
   close,
 }: {
   project: Project
   scene: Scene
   grouped: boolean
+  sceneNumber?: number
   close: () => void
 }) {
   const t = useT()
@@ -141,6 +143,7 @@ export function StoryboardReport({
       submit={async () => {
         const result = await call<{ count: number; content: string }>("storyboardReport", {
           project,
+          sceneNumber,
           sceneIds: scenes.map((s) => s.id),
           format,
           notes,
@@ -154,12 +157,16 @@ export function StoryboardReport({
           close()
       }}
     >
-      <Picker
-        label={t("sbScope")}
-        value={scope}
-        options={{ scene: t("sbSelected"), all: t("sbProject") }}
-        change={setScope}
-      />
+      {sceneNumber ? (
+        <strong>{sceneNumber} · <bdi>{scene.title}</bdi></strong>
+      ) : (
+        <Picker
+          label={t("sbScope")}
+          value={scope}
+          options={{ scene: t("sbSelected"), all: t("sbProject") }}
+          change={setScope}
+        />
+      )}
       <Picker
         label={t("format")}
         value={format}

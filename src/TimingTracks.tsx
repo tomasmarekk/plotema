@@ -23,8 +23,9 @@ import {
   UserRound,
 } from "lucide-react"
 import { useT } from "./i18n"
+import { boundary } from "./emphasis"
 import { Icon } from "./ui"
-import { formatClock, retime, type TimingPlan, type TimingCue } from "./timing"
+import { formatClock, retime, type TimingPlan } from "./timing"
 import type { Timing, Character, Scene } from "./model"
 import {
   arrangeTracks,
@@ -102,18 +103,6 @@ const ClipLayer = memo(function ClipLayer({
 }) {
   const t = useT()
   const cueKey = (n: number) => id + "-tt-" + n
-  function clipName(c: TimingCue, title: string, n: number) {
-    return [
-      t("tmCue") + " " + (n + 1),
-      title,
-      formatClock(c.startMs) + " – " + formatClock(c.endMs),
-      c.missing ? t("tmMissing") : c.text.slice(0, 250),
-      c.estimated ? t("tmEstimate") : null,
-      c.clamped ? t("tmClamped") : null,
-    ]
-      .filter(Boolean)
-      .join(" · ")
-  }
 
   return (
     <>
@@ -133,14 +122,29 @@ const ClipLayer = memo(function ClipLayer({
 
             const block = scene.blocks[n]
             const audio = block.timing?.audioId
-            const name = clipName(c, title, n)
+            const duration = (c.estimated ? "≈ " : "") + formatClock(c.endMs - c.startMs)
+            const text = c.missing ? t("tmMissing") : c.text || t(block.kind)
+            const excerpt = text.length <= 250 ? text : text.slice(0, boundary(text, 250) ? 250 : 249) + "…"
+            const name = [t("tmCue"), n + 1, w > 106 && duration, excerpt, "·", title]
+              .filter(Boolean)
+              .join(" ")
+            const details = [
+              formatClock(c.startMs) + " – " + formatClock(c.endMs),
+              w <= 106 && duration,
+              audio && t("audio"),
+              c.estimated && t("tmEstimate"),
+              c.clamped && t("tmClamped"),
+            ]
+              .filter(Boolean)
+              .join(" · ")
             return (
               <div
                 key={n}
                 role="option"
                 aria-selected={n === index}
                 aria-label={name}
-                title={name}
+                aria-description={details}
+                title={name + " · " + details}
                 aria-posinset={n + 1}
                 aria-setsize={scene.blocks.length}
                 data-tt-index={n}
@@ -156,16 +160,11 @@ const ClipLayer = memo(function ClipLayer({
                     <div>
                       {(c.clamped || c.missing) && <CircleAlert className="tt-alert" size={12} />}
                       {audio && <AudioLines size={13} />}
-                      <span>{n + 1}</span>
-                      {w > 106 && (
-                        <span>
-                          {c.estimated ? "≈ " : ""}
-                          {formatClock(c.endMs - c.startMs)}
-                        </span>
-                      )}
+                      <span>{n + 1}{" "}</span>
+                      {w > 106 && <span>{duration}{" "}</span>}
                     </div>
                     <span className="ellipsis" dir="auto">
-                      {c.missing ? t("tmMissing") : c.text || t(block.kind)}
+                      {excerpt}
                     </span>
                   </div>
                 )}

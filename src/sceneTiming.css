@@ -142,6 +142,7 @@
   padding: 24px;
 }
 .tc .tc-row {
+  position: relative;
   width: 100%;
   min-width: 0;
   display: flex;
@@ -157,7 +158,7 @@
   font-size: 12px;
   justify-content: flex-start;
 }
-.tc-row[aria-current="true"] {
+.tc-row:has(.tc-select[aria-current="true"]) {
   background: var(--tc-tint);
   color: var(--foreground);
 }
@@ -176,12 +177,26 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.tc-row[aria-current="true"] time {
+.tc-row:has(.tc-select[aria-current="true"]) time {
   color: var(--accent-line);
 }
 .tc-entry {
   min-width: 0;
   flex: 1;
+}
+/* Keep one focusable target across the timecode, speaker and transcript. */
+.tc-row .tc-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+}
+.tc-row > time,
+.tc-row .tc-entry {
+  position: relative;
+  pointer-events: none;
 }
 .tc-entry .row {
   gap: 6px;

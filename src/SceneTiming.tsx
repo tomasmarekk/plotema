@@ -417,7 +417,7 @@ function Playback({
             size="sm"
             variant="ghost"
             className="tc-position"
-            aria-label={t("tmGo")}
+            aria-label={t("tmGo") + " · " + formatClock(position)}
             onPress={() => {
               pause()
               setTarget(formatClock(position))

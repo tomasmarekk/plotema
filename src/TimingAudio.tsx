@@ -310,12 +310,11 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
         size="sm"
         variant="secondary"
         isDisabled={!fit || loadError || block.timing?.durationMs === fit}
-        aria-label={t("tmFitAudio")}
         onPress={() => {
           if (fit) edit({ durationMs: fit })
         }}
       >
-        {t("tmFitAudio")}
+        {t("tmFitAudio")}{" "}
         {fit && <time>{formatClock(fit)}</time>}
       </Button>
       {problem && <small role="alert">{problem}</small>}

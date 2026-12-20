@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react"
+import { memo, useId, useMemo, useState } from "react"
 import { Button, Input, Label, NumberField } from "@heroui/react"
 import { AudioLines, CircleAlert, CornerUpLeft, Filter, RotateCcw, Search, Timer, X } from "lucide-react"
 import { useT } from "./i18n"
@@ -46,6 +46,7 @@ export const CueList = memo(function CueList({
   active: string
 }) {
   const t = useT()
+  const prefix = useId()
   const [query, search] = useState(""),
     [only, filter] = useState(false)
   const q = query.trim().toLocaleLowerCase()
@@ -84,7 +85,7 @@ export const CueList = memo(function CueList({
         <Button
           size="sm"
           variant={only ? "secondary" : "ghost"}
-          aria-label={t("tmWarnings")}
+          aria-label={t("tmWarnings") + " · " + flagged}
           aria-pressed={only}
           onPress={() => filter(!only)}
         >
@@ -109,36 +110,46 @@ export const CueList = memo(function CueList({
         >
           {({ cue, block, person, i, rate }) => {
             const title = person?.name || t(block.kind)
+            const id = prefix + "-" + i
+            const issues = [
+              cue.clamped && t("tmClamped"),
+              cue.missing && t("tmMissing"),
+              rate > limit && t("tmFast"),
+            ].filter(Boolean)
             return (
-              <Button
-                key={cue.lineId}
-                variant="ghost"
-                className="tc-row"
-                aria-label={t("tmCue") + " " + (i + 1) + " · " + title}
-                aria-current={cue.lineId === selected}
-                data-running={cue.lineId === active}
-                onPress={() => select(cue.lineId)}
-                onDoubleClick={() => open(cue.lineId)}
-              >
-                <time>{formatClock(cue.startMs)}</time>
+              <div key={cue.lineId} className="tc-row" data-running={cue.lineId === active}>
+                <Button
+                  variant="ghost"
+                  className="tc-select"
+                  aria-labelledby={id + "-title"}
+                  aria-describedby={id + "-time " + id + "-flags " + id + "-text"}
+                  aria-current={cue.lineId === selected}
+                  onPress={() => select(cue.lineId)}
+                  onDoubleClick={() => open(cue.lineId)}
+                />
+                <time id={id + "-time"}>{formatClock(cue.startMs)}</time>
                 <span className="tc-entry" ref={cue.lineId === selected ? followCue : undefined}>
                   <span className="row">
                     <i style={{ background: person?.color }} />
-                    <b className="ellipsis">{title}</b>
+                    <b className="ellipsis" id={id + "-title"}>
+                      <span className="sr-only">{t("tmCue")} {i + 1} · </span>
+                      {title}
+                    </b>
                     <span className="spacer" />
-                    {block.timing?.audioId && <AudioLines size={13} aria-label={t("audio")} />}
-                    {cue.estimated && <Timer size={13} aria-label={t("tmEstimate")} />}
-                    {(cue.clamped || cue.missing || rate > limit) && (
-                      <CircleAlert
-                        className="tc-warn"
-                        size={13}
-                        aria-label={t(cue.clamped ? "tmClamped" : cue.missing ? "tmMissing" : "tmFast")}
-                      />
-                    )}
+                    {block.timing?.audioId && <AudioLines size={13} />}
+                    {cue.estimated && <Timer size={13} />}
+                    {issues.length > 0 && <CircleAlert className="tc-warn" size={13} />}
                   </span>
-                  <span dir="auto">{cue.text || t("emptyBlock")}</span>
+                  <span id={id + "-flags"} className="sr-only">
+                    {[block.timing?.audioId && t("audio"), cue.estimated && t("tmEstimate"), ...issues]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                  <span id={id + "-text"} dir="auto">
+                    {cue.text || t("emptyBlock")}
+                  </span>
                 </span>
-              </Button>
+              </div>
             )
           }}
         </Windowed>
@@ -250,7 +261,6 @@ export const Inspector = memo(function Inspector({
           <Button
             size="sm"
             variant="tertiary"
-            aria-label={t("tmAuto")}
             isDisabled={cue.estimated}
             onPress={() => edit({ durationMs: undefined })}
           >

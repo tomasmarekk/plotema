@@ -34,7 +34,8 @@ async function open(page: Page, project: Project) {
   return { board, read, shots }
 }
 async function seek(page: Page, ms: number) {
-  await button(page, "Go to time").click()
+  const position = await page.locator(".tc-position time").innerText()
+  await button(page, "Go to time · " + position).click()
   const modal = page.getByRole("dialog")
   await modal.getByRole("textbox").fill((ms / 1000).toFixed(3))
   await button(modal, "Go to time").click()

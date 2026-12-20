@@ -305,8 +305,9 @@ test("reuse build settings, change entry scene and protect against invalid impor
 }) => {
   await signIn(page, "editor")
   const project = example()
+  project.scenes[3].productionNumber = "7B"
   const saved = await enter(page, project)
-  await button(page, "Entry scene").click()
+  await button(page, "Entry scene · 01 " + project.scenes[0].title).click()
   await page.getByRole("dialog").getByRole("textbox").fill("stairs")
   await page.locator(".dl-scenes button").filter({ hasText: "stairs" }).click()
   await page.getByTitle("Include action and directions").click()
@@ -334,7 +335,7 @@ test("reuse build settings, change entry scene and protect against invalid impor
   await load(Buffer.from("{}"))
   await expect(page.getByRole("dialog")).toContainText("These settings are invalid")
   await page.keyboard.press("Escape")
-  await expect(button(page, "Entry scene")).toContainText(project.scenes[3].title)
+  await expect(button(page, "Entry scene · #7B " + project.scenes[3].title)).toContainText(project.scenes[3].title)
 })
 
 test("review approved choice text after a writer revises the source", async ({ page, signIn }) => {

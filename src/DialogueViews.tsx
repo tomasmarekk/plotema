@@ -19,12 +19,11 @@ type Props = {
 }
 
 export function DialogueViews(props: Props) {
-  const t = useT()
   return (
     <TableViews
       {...props}
       library="view"
-      presets={[{ label: t("dvBase"), settings: freshView() }]}
+      presets={[{ label: "dvBase", settings: freshView() }]}
       summary={(settings) => <ViewSummary settings={settings} />}
     />
   )

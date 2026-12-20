@@ -38,7 +38,7 @@ async function enter(page: Page, p: Project) {
   await button(page, "Refresh projects").click()
   await button(page, p.title).click()
   await page.locator(".workbench-bar").getByRole("tab", { name: "Dialogue", exact: true }).click()
-  await button(grid(page), "Dialogue workload").click()
+  await button(grid(page), "Workload").click()
   await expect(desk(page).locator(".wl-totals")).toBeVisible()
 }
 const line = (id: string, text: string, speaker = "river", meta?: Block["meta"]): Block => ({
@@ -147,7 +147,7 @@ test("select a studio batch across scenes, compare that scope and export a real 
   await button(detail(page), "Select in Dialogue · 2").click()
   await button(top(page), "Confirm").click()
   await expect(grid(page).locator('[data-marked="true"]')).toHaveCount(2)
-  await button(grid(page), "Dialogue workload").click()
+  await button(grid(page), "Workload").click()
   await expect(button(desk(page), "Line scope")).toContainText("Selected lines · 2")
   await compare(page)
   await expect(totals(page)).toHaveText(["0", "0", "1", "1", "1"])
@@ -252,7 +252,7 @@ test("page a large cast, sort by speaker and gather a filtered translation batch
   await button(desk(page), "Close").click()
   const query = grid(page).locator(".pg-query input")
   await query.fill("Night watch")
-  await button(grid(page), "Dialogue workload").click()
+  await button(grid(page), "Workload").click()
   await expect(button(desk(page), "Line scope")).toContainText("Filtered lines · 85")
   await choose(page, "Text language", "Français")
   await expect(totals(page)).toHaveText(["85", "170", "170", "85", "0"])
@@ -261,7 +261,7 @@ test("page a large cast, sort by speaker and gather a filtered translation batch
   await button(detail(page), "Select in Dialogue · 1").click()
   await button(top(page), "Confirm").click()
   await expect(grid(page).locator('[data-marked="true"]')).toHaveAttribute("data-line-id", "a-crew-84")
-  await expect(button(grid(page), "Translation")).toContainText("Français")
+  await expect(button(grid(page), "Translation · Français")).toContainText("Français")
 })
 
 test("a compact screen reveals the selected lines without overflowing the report", async ({

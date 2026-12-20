@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   lazy,
   Suspense,
@@ -253,6 +254,9 @@ function DialogueTable({
 }: ProductionProps) {
   const t = useT(),
     l = useGridLabels()
+  const modifiedHint = useId()
+  const filterHint = useId()
+  const workloadHint = useId()
   const viewport = useRef<HTMLDivElement>(null)
   const language = useContext(Language)
   const alternates = useContext(AlternateContext)
@@ -302,8 +306,8 @@ function DialogueTable({
   )
   const ready = !!validSettings(filter, defs)
   const modified = useMemo(
-    () => !sameView(filter, current?.settings ?? freshView(compact)),
-    [filter, current, compact],
+    () => !sameView(filter, current?.settings ?? view.preset?.settings ?? freshView(compact)),
+    [filter, current, view.preset, compact],
   )
   const changed = useMemo(
     () => (baseline && baseline.revision === since ? changedDialogue(baseline, project) : undefined),
@@ -361,11 +365,11 @@ function DialogueTable({
     close()
   }
   function patch(data: Partial<ViewSettings>, clearSelection = false) {
-    apply({ current, settings: { ...filter, ...data } }, clearSelection)
+    apply({ ...view, settings: { ...filter, ...data } }, clearSelection)
   }
   function reset(next: Partial<LineFilter>) {
     const settings = next.locale !== undefined ? changeLanguage(filter, next.locale) : filter
-    apply({ current, settings: { ...settings, ...next } })
+    apply({ ...view, settings: { ...settings, ...next } })
   }
   function selectWorkload(matches: DialogueRow[], target: string) {
     if (!matches.length) return
@@ -383,7 +387,7 @@ function DialogueTable({
         missing: l("missing"),
       })
       result = viewRows(lines, settings, catalogForLocale)
-      apply({ current, settings })
+      apply({ ...view, settings })
     }
     const place = result.findIndex((row) => ids.has(row.id))
     check(ids)
@@ -643,7 +647,13 @@ function DialogueTable({
     }
   }
   const selection = selectedRows.length
-  const exportLabel = (selection ? l("exportSelected") : l("exportAll")) + " · " + (selection || rows.length)
+  const csvLabel = "CSV · " + (selection || rows.length)
+  const exportLabel = (selection ? l("exportSelected") : l("exportAll")) + " · " + csvLabel
+  const viewLabel = current?.name ?? t(view.preset?.label ?? "dvBase")
+  const speakerLabel = speakers.find((s) => s.id === filter.speaker)?.label
+  const statusLabel = filter.status === "missing" ? l("missing") : filter.status && t(filter.status)
+  const voiceLabel = filter.voice && t(filter.voice)
+  const languageLabel = locale ? (languages[locale] ?? locale) : l("source")
   return (
     <div className={"production-grid" + (compact ? " pg-compact" : "")} aria-label={t("dialogue")}>
       {!compact && (
@@ -652,14 +662,20 @@ function DialogueTable({
             size="sm"
             variant="tertiary"
             className="dv-current"
-            aria-label={t("dvViews")}
+            aria-label={t("dvViews") + " · " + viewLabel}
+            aria-describedby={modified ? modifiedHint : undefined}
             onPress={() => present("views")}
           >
             <Bookmark />
             <span className="pg-clip" title={current?.name}>
-              {current?.name ?? t("dvBase")}
+              {viewLabel}
             </span>
-            {modified && <i aria-label={t("dvModified")} title={t("dvModified")} />}
+            {modified && (
+              <>
+                <i aria-hidden title={t("dvModified")} />
+                <span hidden id={modifiedHint}>{t("dvModified")}</span>
+              </>
+            )}
             <ChevronDown />
           </Button>
           <Icon label={t("dvSaveAs")} disabled={!ready} run={() => present("save")}>
@@ -674,11 +690,12 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t("dvAdvanced")}
+            aria-describedby={filterHint}
             className={hint ? "on" : ""}
             onPress={() => present("filters")}
           >
             <ListFilter />
+            <span hidden id={filterHint}>{t("dvAdvanced")}</span>
             {t("filter")}
             {hint ? " · " + hint : ""}
             {since ? "  #" + since : ""}
@@ -686,7 +703,6 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t("dvSort")}
             className={sorts.length ? "on" : ""}
             onPress={() => present("sort")}
           >
@@ -706,11 +722,12 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t("wlTitle")}
+            aria-describedby={workloadHint}
             isDisabled={busy || !ready || (!!since && !changed)}
             onPress={() => toggleWorkload(true)}
           >
             <ChartNoAxesColumn />
+            <span hidden id={workloadHint}>{t("wlTitle")}</span>
             {t("wlShort")}
           </Button>
           <Button
@@ -773,18 +790,20 @@ function DialogueTable({
         </div>
         <Menu
           label={l("filterHint") + " · " + t("speakerLabel")}
+          valueLabel={speakerLabel}
           style={"pg-filter" + (filter.speaker ? " on" : "")}
           items={[all, ...speakers]}
           select={(v) => reset({ speaker: v === "*" ? "" : v })}
         >
           <UserRound />
           <span className="pg-clip">
-            {speakers.find((s) => s.id === filter.speaker)?.label ?? t("speakerLabel")}
+            {speakerLabel ?? t("speakerLabel")}
           </span>
           <ChevronDown />
         </Menu>
         <Menu
           label={l("filterHint") + " · " + t("status")}
+          valueLabel={statusLabel}
           style={"pg-filter" + (filter.status ? " on" : "")}
           items={
             locale ? [all, ...statusItems, { id: "missing", label: l("missing") }] : [all, ...statusItems]
@@ -792,18 +811,19 @@ function DialogueTable({
           select={(v) => reset({ status: v === "*" ? "" : (v as LineFilter["status"]) })}
         >
           <span className="pg-clip">
-            {filter.status === "missing" ? l("missing") : t(filter.status || "status")}
+            {statusLabel || t("status")}
           </span>
           <ChevronDown />
         </Menu>
         {!locale && (
           <Menu
             label={l("filterHint") + " · " + t("voice")}
+            valueLabel={voiceLabel}
             style={"pg-filter" + (filter.voice ? " on" : "")}
             items={[all, ...voiceItems]}
             select={(v) => reset({ voice: v === "*" ? "" : (v as Voice) })}
           >
-            <span className="pg-clip">{t(filter.voice || "voice")}</span>
+            <span className="pg-clip">{voiceLabel || t("voice")}</span>
             <ChevronDown />
           </Menu>
         )}
@@ -824,6 +844,7 @@ function DialogueTable({
         {!compact && (
           <Menu
             label={t("translation")}
+            valueLabel={languageLabel}
             style={"pg-filter" + (locale ? " on" : "")}
             items={[
               { id: "*", label: l("source") },
@@ -832,7 +853,7 @@ function DialogueTable({
             select={(v) => reset({ locale: v === "*" ? "" : v, voice: "", status: "" })}
           >
             <Languages />
-            <span className="pg-clip">{locale ? (languages[locale] ?? locale) : l("source")}</span>
+            <span className="pg-clip">{languageLabel}</span>
             <ChevronDown />
           </Menu>
         )}
@@ -871,7 +892,7 @@ function DialogueTable({
           onPress={() => void exportCsv()}
         >
           <Download />
-          <span title={exportLabel}>CSV · {selection || rows.length}</span>
+          <span title={exportLabel}>{csvLabel}</span>
         </Button>
       </DialogueTools>
       {!!selection && (

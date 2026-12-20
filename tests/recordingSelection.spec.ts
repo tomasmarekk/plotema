@@ -54,7 +54,7 @@ test("prepare only the selected speaker's final translations and keep internal d
   await button(dialog, "Import").click()
   await tab(page, "Dialogue").click()
   const grid = page.locator(".production-grid")
-  await button(grid, "Translation").click()
+  await button(grid, "Translation · Source").click()
   await page.getByRole("menuitem", { name: "Español" }).click()
   for (const id of ["a1", "b1", "a2", "a3", "a5"])
     await grid.locator(`[data-line-id="${id}"] .pg-mark [data-slot="checkbox-control"]`).click()

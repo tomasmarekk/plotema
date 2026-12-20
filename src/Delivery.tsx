@@ -332,11 +332,11 @@ export function Delivery({
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label={t("rtStart")}
+                  aria-label={t("rtStart") + " · " + sceneLabel(start.scene, start.index) + " " + start.scene.title}
                   className="dl-entry"
                   onPress={() => choose(true)}
                 >
-                  <small>{sceneLabel(start.scene, start.index)}</small>
+                  <small>{sceneLabel(start.scene, start.index)}</small>{" "}
                   <span className="ellipsis">{start.scene.title}</span>
                   <ChevronDown />
                 </Button>

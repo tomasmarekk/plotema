@@ -148,6 +148,7 @@ export function Properties({
     block?.kind === "dialogue" ? project.characters.find((c) => c.id === block.speaker) : undefined
   const panelId = useId()
   const lineMode = details === "line"
+  const cueLabel = block?.timing?.durationMs ? block.timing.durationMs + " ms" : t("tmEstimate")
   const hasCast = project.characters.length > 0
   const inspecting = hasCast && details === "character"
   const tabs: [Key, ReactNode][] = [
@@ -214,10 +215,10 @@ export function Properties({
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={t("tmTitle")}
+                  aria-label={t("tmTitle") + " · " + cueLabel}
                   onPress={() => props.showTiming(block.id)}
                 >
-                  {block.timing?.durationMs ? block.timing.durationMs + " ms" : t("tmEstimate")}
+                  {cueLabel}
                   <ArrowUpRight size={14} />
                 </Button>
               </div>

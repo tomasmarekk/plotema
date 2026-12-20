@@ -19,7 +19,7 @@ import {
   Undo2,
   X,
 } from "lucide-react"
-import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useGridLabels, useT } from "./i18n"
 import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { Portrait } from "./CastPortrait"
@@ -205,10 +205,12 @@ export function CastSheet({
   const t = useT(),
     l = useGridLabels()
   const [state, setState] = useState<CastView>(() => session.current ?? { settings: freshCast() })
-  const { current, settings } = state
+  const { current, preset, settings } = state
+  const viewName = current?.name ?? (preset && t(preset.label))
   const { columns, query, story, missing, sorts, groups } = settings
   const valid = validCastView(settings, project)
-  const modified = !!current && !sameView(settings, current.settings)
+  const baseline = current?.settings ?? preset?.settings
+  const modified = !!baseline && !sameView(settings, baseline)
   const [panel, present] = useState<"layout" | "filters" | "sort" | "views" | "save">()
   const metrics = measures(settings)
   const withWords = metrics.includes("count:words")
@@ -222,6 +224,8 @@ export function CastSheet({
   const [batch, request] = useState<Batch>()
   const [receipt, report] = useState<{ saved: Project; count: number }>()
   const [cursor, go] = useState({ id: selected, col: columns[0] })
+  const modifiedHint = useId()
+  const filterHint = useId()
   const view = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const rows = useMemo(
@@ -259,7 +263,7 @@ export function CastSheet({
     if (view.current) view.current.scrollLeft = 0
   }
   function patch(values: Partial<CastSettings>) {
-    update({ current, settings: { ...settings, ...values } })
+    update({ ...state, settings: { ...settings, ...values } })
   }
   function paste(id: string, column: Column, text?: string) {
     const from = Math.max(
@@ -369,14 +373,20 @@ export function CastSheet({
         <Button
           size="sm"
           className="dv-current"
-          aria-label={t("dvViews")}
+          aria-label={viewName ? t("dvViews") + " · " + viewName : t("dvViews")}
+          aria-describedby={modified ? modifiedHint : undefined}
           variant="ghost"
           onPress={() => present("views")}
         >
-          <span className="ellipsis" title={current?.name}>
-            {current?.name ?? t("dvViews")}
+          <span className="ellipsis" title={viewName}>
+            {viewName ?? t("dvViews")}
           </span>
-          {modified && <i aria-label={t("dvModified")} title={t("dvModified")} />}
+          {modified && (
+            <>
+              <i aria-hidden title={t("dvModified")} />
+              <span hidden id={modifiedHint}>{t("dvModified")}</span>
+            </>
+          )}
           <ChevronDown />
         </Button>
         <Icon label={t("dvSaveAs")} disabled={!valid} run={() => present("save")}>
@@ -410,6 +420,7 @@ export function CastSheet({
         {(!!project.storylines?.length || !!story) && (
           <Menu
             label={t("storylines")}
+            valueLabel={selectedStory?.title ?? story}
             items={[
               { id: "*", label: t("all") },
               ...(project.storylines ?? []).map((s) => ({ id: s.id, label: s.title })),
@@ -424,6 +435,7 @@ export function CastSheet({
         )}
         <Menu
           label={t("cwMissing")}
+          valueLabel={missing && label(missing, t)}
           items={[{ id: "*", label: t("all") }, ...columns.map((id) => ({ id, label: label(id, t) }))]}
           select={(id) => {
             patch({ missing: id === "*" ? "" : (id as Column) })
@@ -437,11 +449,12 @@ export function CastSheet({
         </Menu>
         <Button
           size="sm"
-          aria-label={t("dvAdvanced")}
+          aria-describedby={filterHint}
           variant={rules ? "secondary" : "ghost"}
           onPress={() => present("filters")}
         >
           <SlidersHorizontal />
+          <span hidden id={filterHint}>{t("dvAdvanced")}</span>
           {t("filter")}
           {rules ? " · " + rules : ""}
         </Button>
@@ -458,7 +471,6 @@ export function CastSheet({
         <span className="spacer" />
         <Button
           size="sm"
-          aria-label={t("dvSort")}
           variant={sorts.length ? "secondary" : "ghost"}
           onPress={() => present("sort")}
         >

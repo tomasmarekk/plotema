@@ -187,7 +187,7 @@ test("ordered translations respect checked lines and blank cells even on the nex
 }) => {
   await signIn(page, "editor")
   const { head, saved } = await open(page, 45)
-  await button(grid(page), "Translation").click()
+  await button(grid(page), "Translation · Source").click()
   await page.getByRole("menuitem", { name: "Français", exact: true }).click()
   await expect(page.getByRole("menuitem", { name: "Français", exact: true })).toBeHidden()
   const row = (n: number) => grid(page).locator('[data-line-id="line' + n + '"]')

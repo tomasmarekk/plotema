@@ -43,6 +43,49 @@ async function confirm(page: Page, label = "Save") {
   await button(modal(page), label).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
 }
+test("dialogue controls announce the current view, filters, language, selection and cue duration", async ({
+  page, signIn,
+}) => {
+  await page.setViewportSize({ width: 1540, height: 980 })
+  await signIn(page, "editor")
+  const project = example()
+  const lines = project.scenes[0].blocks.filter((b) => b.kind === "dialogue")
+  lines[1].timing = { durationMs: 2450 }
+  await call(page, "save", { project })
+  const grid = await enter(page)
+  const view = button(grid, "Views · All dialogue")
+  const csv = grid.locator(".pg-csv")
+  const inspector = page.locator(".properties")
+  await expect(view).toBeVisible()
+  await expect(button(grid, "Workload")).toHaveAccessibleDescription("Dialogue workload")
+  await expect(csv).toHaveAccessibleName("Export results · CSV · 12")
+  await expect(button(grid, "Filter")).toHaveAccessibleDescription("Advanced filters")
+  await expect(button(inspector, "Scene timing · Estimated")).toBeVisible()
+  await grid.locator("[data-line-id]").nth(1).locator(".pg-text").click()
+  await page.keyboard.press("Escape")
+  await expect(button(inspector, "Scene timing · 2450 ms")).toBeVisible()
+  await grid.locator("[data-line-id] .pg-mark [data-slot=checkbox-control]").first().click()
+  await expect(csv).toHaveAccessibleName("Export selection · CSV · 1")
+  async function pick(name: string, value: string) {
+    await button(grid, name).press("Enter")
+    await page.getByRole("menuitem", { name: value, exact: true }).click()
+  }
+  await pick("Filter by · Speaker", "Eli Ward")
+  await expect(button(grid, "Filter by · Speaker · Eli Ward")).toBeVisible()
+  await expect(view).toHaveAccessibleDescription("Modified")
+  await pick("Filter by · Status", "Final")
+  await pick("Filter by · Recording", "Recorded")
+  await expect(button(grid, "Filter by · Status · Final")).toBeVisible()
+  await expect(button(grid, "Filter by · Recording · Recorded")).toBeVisible()
+  await expect(button(grid, "Filter · 3")).toHaveAccessibleDescription("Advanced filters")
+  await pick("Translation · Source", "Français")
+  await expect(button(grid, "Translation · Français")).toBeVisible()
+  await expect(button(grid, "Filter by · Status")).toBeVisible()
+  await expect(button(grid, "Filter · 1")).toHaveAccessibleDescription("Advanced filters")
+  await pick("Translation · Français", "Source")
+  await expect(button(grid, "Translation · Source")).toBeVisible()
+})
+
 test("create a production column, edit across pages and export only approved columns in view order", async ({
   page,
   signIn,
@@ -149,7 +192,7 @@ test("combine checkpoint and rule groups, sort, share a view and return from the
   const grid = await enter(page)
   const form = modal(page)
   const rows = grid.locator("[data-line-id]")
-  await button(grid, "Advanced filters").click()
+  await button(grid, "Filter").click()
   await expect(form.locator(".dv-editor")).toBeVisible()
   await choose(page, form.locator(".select__trigger").first(), "#1 · Table read")
   await button(form, "Add condition").click()
@@ -189,7 +232,7 @@ test("combine checkpoint and rule groups, sort, share a view and return from the
   await tab(page, "Script").click()
   await tab(page, "Dialogue").click()
   await expect(rows).toHaveCount(2)
-  await button(grid, "Views").click()
+  await button(grid, "Views · Director review").click()
   await capture(page, "library")
   await button(form, "Update view").click()
   await form.getByLabel("Name", { exact: true }).fill("Director sign-off")
@@ -198,16 +241,16 @@ test("combine checkpoint and rule groups, sort, share a view and return from the
   try {
     await signIn(admin, "admin")
     const other = await enter(admin)
-    await button(other, "Views").click()
+    await button(other, "Views · All dialogue").click()
     await modal(admin).locator(".dv-row").filter({ hasText: "Director sign-off" }).click()
     await expect(other.locator("[data-line-id]")).toHaveCount(2)
-    await button(other, "Views").click()
+    await button(other, "Views · Director sign-off").click()
     await expect(button(modal(admin), "Delete view")).toHaveCount(0)
     await expect(button(modal(admin), "Update view")).toHaveCount(0)
   } finally {
     await admin.close()
   }
-  await button(grid, "Views").click()
+  await button(grid, "Views · Director sign-off").click()
   await button(form, "Delete view").click()
   await confirm(page, "Delete")
   expect(await call(page, "viewList", { id })).toEqual([])
@@ -261,11 +304,11 @@ test("open a studio view, edit the inspector, detect stale saves and recover a d
   await call(page, "viewSave", seed)
   const grid = await enter(page),
     form = modal(page)
-  const open = async (name: string) => {
-    await button(grid, "Views").click()
+  const open = async (from: string, name: string) => {
+    await button(grid, "Views · " + from).click()
     await form.locator(".dv-row").filter({ hasText: name }).click()
   }
-  await open(seed.name)
+  await open("All dialogue", seed.name)
   const rows = grid.locator("[data-line-id]")
   await expect(rows).toHaveCount(actors.length)
   await rows.first().locator(".pg-text").click()
@@ -278,7 +321,7 @@ test("open a studio view, edit the inspector, detect stale saves and recover a d
   await expect(page.locator(".save-state")).toHaveText("Saved")
   await capture(page, "studio")
   await call(page, "viewSave", { ...seed, version: 1, name: "Updated elsewhere" })
-  await button(grid, "Views").click()
+  await button(grid, "Views · " + seed.name).click()
   await button(form, "Update view").click()
   await button(form, "Save").click()
   await expect(form.getByRole("alert")).toContainText("The saved view changed")
@@ -289,7 +332,7 @@ test("open a studio view, edit the inspector, detect stale saves and recover a d
     viewId: "retired",
     settings: { ...settings, sorts: [], columns: [{ id: "field/removed", width: 115, pinned: true }] },
   })
-  await open("Retired column")
+  await open(seed.name, "Retired column")
   await expect(grid.getByRole("alert")).toContainText("unavailable data")
   await expect(rows).toHaveCount(0)
   await expect(button(grid, "Custom CSV")).toBeDisabled()

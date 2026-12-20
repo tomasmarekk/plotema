@@ -4,7 +4,7 @@ import { Bookmark, Check, Plus, Save, Table2, Trash2, Users } from "lucide-react
 import { call, type Failure } from "./api"
 import { useT, failure } from "./i18n"
 import { uid } from "./model"
-import type { SavedView, ViewState } from "./dialogueView"
+import type { SavedView, ViewPreset, ViewState } from "./dialogueView"
 import { Popup, Field, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import "./dialogueViews.css"
@@ -18,14 +18,14 @@ type Props<T> = {
   close: () => void
   saveAs: boolean
   summary: (settings: T) => ReactNode
-  presets: { label: string; settings: T }[]
+  presets: ViewPreset<T>[]
   sharingHint?: string
 }
 
 export function TableViews<T>({
   library,
   id,
-  state: { current, settings },
+  state: { current, preset, settings },
   valid,
   apply,
   close,
@@ -161,12 +161,20 @@ export function TableViews<T>({
             onChange={(e) => find(e.target.value)}
           />
         )}
-        {presets.map(({ label, settings }, i) => (
-          <Button key={i} size="sm" className="dv-row" variant="ghost" onPress={() => apply({ settings })}>
+        {presets.map((item, i) => (
+          <Button
+            key={item.label}
+            size="sm"
+            className="dv-row"
+            variant={item.label === preset?.label ? "tertiary" : "ghost"}
+            aria-current={item.label === preset?.label || undefined}
+            onPress={() => apply({ preset: item, settings: item.settings })}
+          >
             <Table2 />
-            {label}
+            {t(item.label)}
             <span className="spacer" />
-            {i === 0 ? <small>{t("dvReset")}</small> : summary(settings)}
+            {i === 0 ? <small>{t("dvReset")}</small> : summary(item.settings)}
+            {item.label === preset?.label && <Check />}
           </Button>
         ))}
         {!!error ? (
@@ -182,6 +190,7 @@ export function TableViews<T>({
                   size="sm"
                   className="dv-row"
                   variant={v.viewId === current?.viewId ? "tertiary" : "ghost"}
+                  aria-current={v.viewId === current?.viewId || undefined}
                   onPress={() => apply({ current: v, settings: v.settings })}
                 >
                   {v.shared ? <Users /> : <Bookmark />}

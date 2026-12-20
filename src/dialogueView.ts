@@ -43,7 +43,10 @@ export type SavedView<T = ViewSettings> = {
   canEdit: boolean
   settings: T
 }
-export type ViewState<T = ViewSettings> = { current?: SavedView<T>; settings: T }
+// A built-in view has no server identity or editing rights. Keep its
+// translation key and baseline settings only for the open editor session.
+export type ViewPreset<T> = { label: Key; settings: T }
+export type ViewState<T = ViewSettings> = { current?: SavedView<T>; preset?: ViewPreset<T>; settings: T }
 export type Definition = { id: LineColumn; name: string; field?: LineField; options?: Map<string, string> }
 export type Catalog = Map<LineColumn, Definition>
 export function defaultColumn(id: LineColumn): Column {

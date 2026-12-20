@@ -197,7 +197,7 @@ test("track a split scene through the dialogue grid and recover just the selecte
   await enter(page)
   await page.locator(".workbench-bar").getByRole("tab", { name: "Dialogue", exact: true }).click()
   const grid = page.locator(".production-grid")
-  await button(grid, "Translation").click()
+  await button(grid, "Translation · Source").click()
   await option(page, "Español").click()
   // Wait for the translated row before entering its history with the keyboard.
   await expect(option(page, "Español")).toBeHidden()

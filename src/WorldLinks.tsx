@@ -356,7 +356,7 @@ export function WorldReferences({
           variant="ghost"
           size="sm"
           className="world-compact"
-          aria-label={t("world")}
+          aria-label={t("world") + " · " + rows.length}
           onPress={() => show(true)}
         >
           <BookOpen />

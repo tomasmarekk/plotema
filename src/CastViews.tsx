@@ -114,11 +114,11 @@ export function CastViews({ panel, project, credits, state, valid, apply, close 
       apply={apply}
       close={close}
       presets={[
-        { label: t("castVoice"), settings: freshCast() },
-        { label: t("castProfile"), settings: freshCast("castProfile") },
-        { label: t("castBiography"), settings: freshCast("castBiography") },
-        { label: t("cvUncast"), settings: production("lines") },
-        { label: t("cvPickups"), settings: production("pickup") },
+        { label: "castVoice", settings: freshCast() },
+        { label: "castProfile", settings: freshCast("castProfile") },
+        { label: "castBiography", settings: freshCast("castBiography") },
+        { label: "cvUncast", settings: production("lines") },
+        { label: "cvPickups", settings: production("pickup") },
       ]}
       summary={(settings) => <Summary settings={settings} />}
       sharingHint={t("cvShare")}

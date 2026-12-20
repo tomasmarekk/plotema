@@ -930,6 +930,9 @@ test("a paged review keeps the unsent comment when the quote changes and access 
     await expect(submit).toBeEnabled()
     await grant(page, "reviewer", false)
     await reader.bringToFront()
+    // An already visible tab gets no visibilitychange. Trigger the foreground
+    // check explicitly so the five-second polling interval cannot race the assertion.
+    await reader.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
     const keep = button(reader, "Download unsent comments")
     await expect(keep).toBeVisible()
     const download = reader.waitForEvent("download")

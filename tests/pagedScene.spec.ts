@@ -3623,17 +3623,18 @@ test.describe("paged cast directory", () => {
     const panel = page.locator(".sk-catalog")
     const search = panel.getByRole("searchbox", { name: "Find a character" })
     const list = panel.locator(".sk-list")
-    const filter = async (name: string) => {
-      await button(panel, "Filter characters").click()
+    const filter = async (current: string, name: string) => {
+      await button(panel, "Filter characters · " + current).click()
       await page.getByRole("menuitem", { name, exact: true }).click()
+      await expect(button(panel, "Filter characters · " + name)).toBeVisible()
     }
     await expect(list.getByRole("option")).toHaveCount(40)
-    await filter("In this scene")
+    await filter("All characters", "In this scene")
     await expect(list).toContainText("Performer 81")
     await expect(list).not.toContainText("Performer 82")
-    await filter("No actor assigned")
+    await filter("In this scene", "No actor assigned")
     await expect(panel.locator(".sk-filter small")).toHaveText("87")
-    await filter("No portrait")
+    await filter("No actor assigned", "No portrait")
     await expect(panel.locator(".sk-filter small")).toHaveText("88")
     await search.fill("lea bluebell")
     await expect(list.getByRole("option")).toHaveCount(1)

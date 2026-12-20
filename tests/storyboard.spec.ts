@@ -225,3 +225,28 @@ test("opening a long shot list follows the selection without covering the transp
   await expect(row).toContainText("Shot 72")
   await expect.poll(visible).toBe(true)
 })
+
+test("long camera labels fit beside their values in the German inspector", async ({ page, signIn }) => {
+  await page.setViewportSize({ width: 1024, height: 760 })
+  await signIn(page, "editor")
+  const story = example()
+  story.scenes[0].shots![0].movement = "Steady"
+  const p = await request(page, "save", { project: story })
+  await page.evaluate(() =>
+    localStorage.setItem("preferences", JSON.stringify({ language: "de", theme: "light" })),
+  )
+  await page.reload()
+  await button(page, p.title).click()
+  await page.locator('.workbench-bar [data-view="storyboard"]').click()
+  const field = page.locator(".sb-fields dt").filter({ hasText: "Kamerabewegung" })
+  await expect(field).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const metrics = await field.evaluate((label) => {
+    const range = document.createRange()
+    range.selectNodeContents(label)
+    const value = label.nextElementSibling!.getBoundingClientRect()
+    const lines = Array.from(range.getClientRects())
+    return { lines: lines.length, separate: lines.every((r) => r.right < value.left) }
+  })
+  expect(metrics).toEqual({ lines: 1, separate: true })
+})

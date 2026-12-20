@@ -1,10 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useMemo, useState } from "react"
 import { Button, Input, Label, NumberField } from "@heroui/react"
 import { AudioLines, CircleAlert, CornerUpLeft, Filter, RotateCcw, Search, Timer, X } from "lucide-react"
 import { useT } from "./i18n"
 import { number, type Project, type Scene, type Timing } from "./model"
 import { formatClock, characterCount, type TimingPlan } from "./timing"
-import { Icon } from "./ui"
+import { followRow, Icon } from "./ui"
 import { TimingAudio } from "./TimingAudio"
 import { Windowed } from "./Windowed"
 
@@ -22,6 +22,14 @@ export function warning(row: Row, limit: number) {
   return row.cue.clamped || row.cue.missing || row.rate > limit
 }
 
+// The transport can resize after the active cue mounts. Follow only the
+// selected row in this scroller, without moving focus or the outer page.
+function followCue(entry: HTMLSpanElement | null) {
+  const row = entry?.closest(".tc-row")
+  const list = row?.closest(".tc-rows")
+  if (row && list) return followRow(row, list)
+}
+
 export const CueList = memo(function CueList({
   rows,
   selected,
@@ -37,8 +45,7 @@ export const CueList = memo(function CueList({
   limit: number
   active: string
 }) {
-  const t = useT(),
-    ref = useRef<HTMLDivElement>(null)
+  const t = useT()
   const [query, search] = useState(""),
     [only, filter] = useState(false)
   const q = query.trim().toLocaleLowerCase()
@@ -57,9 +64,6 @@ export const CueList = memo(function CueList({
   )
   const at = hits.findIndex((r) => r.cue.lineId === selected)
   const flagged = rows.filter((r) => warning(r, limit)).length
-  useEffect(() => {
-    ref.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [selected, q, only])
   return (
     <aside className="tc-list" aria-label={t("tmCues")}>
       <div className="tc-filter row">
@@ -94,7 +98,7 @@ export const CueList = memo(function CueList({
           {t("tmCues")} · {hits.length}
         </span>
       </div>
-      <div ref={ref} className="tc-rows">
+      <div className="tc-rows">
         {hits.length === 0 && <small>{t("empty")}</small>}
         <Windowed
           items={hits}
@@ -117,7 +121,7 @@ export const CueList = memo(function CueList({
                 onDoubleClick={() => open(cue.lineId)}
               >
                 <time>{formatClock(cue.startMs)}</time>
-                <span className="tc-entry">
+                <span className="tc-entry" ref={cue.lineId === selected ? followCue : undefined}>
                   <span className="row">
                     <i style={{ background: person?.color }} />
                     <b className="ellipsis">{title}</b>

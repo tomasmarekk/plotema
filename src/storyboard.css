@@ -324,7 +324,7 @@
 }
 .sb-fields dl div {
   display: grid;
-  grid-template-columns: 40% 1fr;
+  grid-template-columns: min(48%, 8rem) minmax(0, 1fr);
   gap: 12px;
 }
 .sb-fields dt {

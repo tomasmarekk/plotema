@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, NumberField, Slider, Spinner } from "@heroui/react"
-import { AudioLines, ChevronDown, Pause, Play, RotateCcw, Unlink2 } from "lucide-react"
+import { AudioLines, ChevronDown, Headphones, Pause, Play, RotateCcw, Unlink2 } from "lucide-react"
 import { mediaUrl, type AssetWave } from "./media"
 import { useT } from "./i18n"
-import type { Asset, Block, Project, Scene, Timing } from "./model"
+import { call, type Failure } from "./api"
+import type { Block, Project, Scene, Timing } from "./model"
 import { formatClock, type TimingCue, type TimingPlan } from "./timing"
-import { cueAudio, releaseAudio, remainingAudio, soundtrack, waveform } from "./timingSound"
+import { audioChoices, clipLabel, type AudioChoice, cueAudio, releaseAudio, remainingAudio, soundtrack, waveform } from "./timingSound"
 import { Icon } from "./ui"
 import "./timingAudio.css"
 
@@ -40,7 +41,8 @@ type Props = {
   cue: TimingCue
   edit: (patch: Partial<Timing>) => void
   playing?: boolean
-  pickAudio?: (block: Block) => void
+  pickAudio: (block: Block) => void
+  paged: boolean
 }
 
 // PCM measurements come from the verified file. For other encodings
@@ -54,7 +56,13 @@ function peaks(bars: Float32Array) {
   }).join("")
 }
 
-function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & { hash: string }) {
+export function Audition({ hash, playing, target, access, onRetry }: {
+  hash: string
+  playing?: boolean
+  target?: Pick<Props, "block" | "cue" | "edit">
+  access?: Pick<Project, "id" | "revision"> & { denied: () => void }
+  onRetry?: () => void
+}) {
   const t = useT()
   const sound = useRef<HTMLAudioElement | null>(null)
   const [loadError, fail] = useState(false)
@@ -65,8 +73,10 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
   const [path, draw] = useState<string>()
   const [position, setPosition] = useState(0)
   const [listening, listen] = useState(false)
-  const offset = block.timing?.offsetMs ?? 0
-  const span = cue.endMs - cue.startMs
+  const offset = target?.block.timing?.offsetMs ?? 0
+  const span = target ? target.cue.endMs - target.cue.startMs : 0
+  const scope = useRef(access)
+  useLayoutEffect(() => { scope.current = access }, [access])
   const fit = remainingAudio(duration, offset)
   const seek = (value: number) => {
     const audio = sound.current
@@ -152,7 +162,19 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
           source = url
           audio.src = url
         },
-        () => {
+        async (error) => {
+          if (!active) return
+          const project = scope.current
+          if (project && error?.code === "not_found") {
+            // A missing file and revoked access both produce a masked media
+            // 404. Check the project before dismissing the timing desk.
+            const { id, revision } = project
+            try {
+              await call("scriptAssets", { id, revision, hashes: [hash] })
+            } catch (reason) {
+              if (active && (reason as Failure)?.code === "forbidden") project.denied()
+            }
+          } else if (error?.code === "forbidden") project?.denied()
           if (active) fail(true)
         },
       )
@@ -202,19 +224,23 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
       if (sound.current === audio && (e as Error)?.name !== "AbortError") failPlay(true)
     }
   }
+  function tryAgain() {
+    onRetry?.()
+    reload(retry + 1)
+  }
   function trim(offsetMs: number) {
     if (Number.isInteger(offsetMs) && offsetMs >= 0 && offsetMs <= 3600000 && offsetMs !== offset)
-      edit({ offsetMs })
+      target?.edit({ offsetMs })
   }
   const problem = playError && !unplayable
     ? t("tmAudioError")
-    : duration > 0 && (offset >= duration ? t("tmOffsetError") : !fit ? t("tmFitHint") : "")
+    : target && duration > 0 && (offset >= duration ? t("tmOffsetError") : !fit ? t("tmFitHint") : "")
   return (
     <>
       {loadError ? (
         <div className="tim-audio-error">
           <small role="alert">{t("mediaMissing")}</small>
-          <Button size="sm" variant="tertiary" onPress={() => reload(retry + 1)}>
+          <Button size="sm" variant="tertiary" onPress={tryAgain}>
             {t("retry")}
           </Button>
         </div>
@@ -234,13 +260,13 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
                 <path className="tim-audio-base" d="M0 24h144" />
                 {path && <path d={path} />}
               </svg>
-              <span
+              {target && <span
                 className="tim-audio-range"
                 style={{
                   left: Math.min(100, (offset * 100) / duration) + "%",
                   right: Math.max(0, 100 - ((offset + span) * 100) / duration) + "%",
                 }}
-              />
+              />}
               <Slider.Thumb aria-valuetext={formatClock(position)} />
             </Slider.Track>
           </Slider>
@@ -269,7 +295,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
           {unplayable && (
             <div className="tim-audio-error">
               <small role="alert">{t("tmAudioError")}</small>
-              <Button size="sm" variant="tertiary" onPress={() => reload(retry + 1)}>
+              <Button size="sm" variant="tertiary" onPress={tryAgain}>
                 {t("retry")}
               </Button>
             </div>
@@ -279,62 +305,63 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
       ) : (
         <Spinner size="sm" aria-label={t("loading")} />
       )}
-      <div className="tim-audio-trim">
-        <NumberField
-          fullWidth
-          minValue={0}
-          maxValue={3600000}
-          step={1}
-          formatOptions={{ useGrouping: false }}
-          value={offset}
-          onChange={trim}
-          isInvalid={duration > 0 && offset >= duration}
-        >
-          <Label>{t("tmOffset")}</Label>
-          <NumberField.Group>
-            <NumberField.DecrementButton />
-            <NumberField.Input />
-            <NumberField.IncrementButton />
-          </NumberField.Group>
-        </NumberField>
-        <Button
-          size="sm"
-          variant="tertiary"
-          isDisabled={loadError || position === offset || position > 3600000 || position >= duration}
-          onPress={() => trim(position)}
-        >
-          {t("tmSetIn")}
-        </Button>
-      </div>
-      <Button
-        className="tim-audio-fit"
-        size="sm"
-        variant="secondary"
-        isDisabled={!fit || loadError || block.timing?.durationMs === fit}
-        onPress={() => {
-          if (fit) edit({ durationMs: fit })
-        }}
-      >
-        {t("tmFitAudio")}{" "}
-        {fit && <time>{formatClock(fit)}</time>}
-      </Button>
+      {target && (
+        <>
+          <div className="tim-audio-trim">
+            <NumberField
+              fullWidth
+              minValue={0}
+              maxValue={3600000}
+              step={1}
+              formatOptions={{ useGrouping: false }}
+              value={offset}
+              onChange={trim}
+              isInvalid={duration > 0 && offset >= duration}
+            >
+              <Label>{t("tmOffset")}</Label>
+              <NumberField.Group>
+                <NumberField.DecrementButton />
+                <NumberField.Input />
+                <NumberField.IncrementButton />
+              </NumberField.Group>
+            </NumberField>
+            <Button
+              size="sm"
+              variant="tertiary"
+              isDisabled={loadError || position === offset || position > 3600000 || position >= duration}
+              onPress={() => trim(position)}
+            >
+              {t("tmSetIn")}
+            </Button>
+          </div>
+          <Button
+            className="tim-audio-fit"
+            size="sm"
+            variant="secondary"
+            isDisabled={!fit || loadError || target.block.timing?.durationMs === fit}
+            onPress={() => {
+              if (fit) target.edit({ durationMs: fit })
+            }}
+          >
+            {t("tmFitAudio")}{" "}
+            {fit && <time>{formatClock(fit)}</time>}
+          </Button>
+        </>
+      )}
       {problem && <small role="alert">{problem}</small>}
     </>
   )
 }
 
-export function TimingAudio({ project, block, cue, edit, playing, pickAudio }: Props) {
+export function TimingAudio({ project, block, cue, edit, playing, pickAudio, paged }: Props) {
   const t = useT()
-  const options = useMemo(
-    () => project.assets?.filter((a) => a.mime.startsWith("audio/")) ?? [],
-    [project.assets],
-  )
+  const options = useMemo(() => audioChoices(project.assets), [project.assets])
   const id = block.timing?.audioId
   const selected = id ? options.find((a) => a.id === id) : undefined
   return (
     <section className="tim-audio" aria-label={t("audio")}>
       <div className="tim-audio-select">
-        {pickAudio ? (
+        {paged ? (
           <Button
             variant="secondary"
             size="sm"
@@ -362,12 +389,18 @@ export function TimingAudio({ project, block, cue, edit, playing, pickAudio }: P
               </ComboBox.Trigger>
             </ComboBox.InputGroup>
             <ComboBox.Popover>
-              <ListBox<Asset> renderEmptyState={() => t("noResults")}>
+              <ListBox<AudioChoice> renderEmptyState={() => t("noResults")}>
                 {(a) => (
-                  <ListBox.Item id={a.id} textValue={a.name}>
+                  <ListBox.Item id={a.id} textValue={a.name}
+                    aria-label={a.duplicate && a.description ? clipLabel(a) + " " + a.description : clipLabel(a)}>
                     <AudioLines size={14} />
-                    <span className="ellipsis" title={a.name}>
-                      {a.name}
+                    <span className="tim-clip-name">
+                      <span className="ellipsis" dir="auto" title={a.name}>{a.name}</span>
+                      {a.duplicate && (
+                        <small className="ellipsis" title={a.description}>
+                          · #{a.position + 1} {a.description}
+                        </small>
+                      )}
                     </span>
                     <ListBox.ItemIndicator />
                   </ListBox.Item>
@@ -377,6 +410,11 @@ export function TimingAudio({ project, block, cue, edit, playing, pickAudio }: P
           </ComboBox>
         ) : (
           <small>{t("tmAudioEmpty")}</small>
+        )}
+        {!paged && options.length > 0 && (
+          <Icon label={t("tmBrowseClips")} run={() => pickAudio(block)}>
+            <Headphones />
+          </Icon>
         )}
         {id && (
           <Icon label={t("detach")} run={() => edit({ audioId: undefined, offsetMs: undefined })}>
@@ -388,10 +426,8 @@ export function TimingAudio({ project, block, cue, edit, playing, pickAudio }: P
         <Audition
           key={block.id + ":" + selected.hash}
           hash={selected.hash}
-          block={block}
-          cue={cue}
+          target={{ block, cue, edit }}
           playing={playing}
-          edit={edit}
         />
       ) : id ? (
         <small role="alert">{t("mediaMissing")}</small>

@@ -93,17 +93,6 @@
   border-bottom: var(--edge);
   background: var(--surface-secondary);
 }
-.pg-cue-audio {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  max-height: 45vh;
-}
-.pg-cue-audio button {
-  justify-content: flex-start;
-  flex: none;
-  min-width: 0;
-}
 @media (max-width: 560px) {
   .pg-timing .pg-timing-title {
     max-width: none;

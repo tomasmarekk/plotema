@@ -18634,6 +18634,39 @@
       "ja": "ドラッグして再生位置を変更します。矢印キーで 100 ミリ秒ずつ、Shift を押しながらだと 1 秒ずつ移動します。",
       "ko": "드래그하여 재생 위치를 바꾸세요. 화살표 키로 100ms씩, Shift를 누르면 1초씩 이동합니다."
     },
+    "tmBrowseClips": {
+      "en": "Browse and preview audio",
+      "cs": "Procházet a přehrát zvuk",
+      "de": "Audio durchsuchen und vorhören",
+      "es": "Explorar y escuchar audios",
+      "fr": "Parcourir et écouter les extraits",
+      "pt-BR": "Explorar e ouvir áudios",
+      "zh-CN": "浏览和试听音频",
+      "ja": "音声を検索・試聴",
+      "ko": "오디오 탐색 및 미리 듣기"
+    },
+    "tmListen": {
+      "en": "Preview audio",
+      "cs": "Poslechnout ukázku",
+      "de": "Audio vorhören",
+      "es": "Escuchar muestra",
+      "fr": "Écouter un extrait",
+      "pt-BR": "Ouvir prévia",
+      "zh-CN": "试听音频",
+      "ja": "音声を試聴",
+      "ko": "오디오 미리 듣기"
+    },
+    "tmAttachClip": {
+      "en": "Use this clip",
+      "cs": "Použít tento klip",
+      "de": "Diesen Clip verwenden",
+      "es": "Usar este clip",
+      "fr": "Utiliser cet extrait",
+      "pt-BR": "Usar este clipe",
+      "zh-CN": "使用此片段",
+      "ja": "この音声を使用",
+      "ko": "이 클립 사용"
+    },
     "tmClip": {
       "en": "Audio clip",
       "cs": "Zvukový klip",

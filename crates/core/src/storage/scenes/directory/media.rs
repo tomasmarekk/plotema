@@ -26,6 +26,8 @@ struct Request {
     #[serde(default)]
     query: String,
     filter: Option<String>,
+    #[serde(default)]
+    audio_details: bool,
     asset_id: Option<String>,
     exclude_id: Option<String>,
     locate_id: Option<String>,
@@ -323,7 +325,7 @@ impl Index {
         let mut offset = input.offset;
         let mut first = Vec::new();
         let mut page = Vec::new();
-        for asset in assets {
+        for (position, asset) in assets.iter().enumerate() {
             if exclude.is_some_and(|a| {
                 a.id == asset.id || a.mime.starts_with("image/") != asset.mime.starts_with("image/")
             }) {
@@ -370,14 +372,34 @@ impl Index {
                     seek = None;
                     offset = matches - page.len();
                 }
-                page.push((asset, uses, hit));
+                page.push((position, asset, uses, hit));
             }
             matches += 1;
         }
         if seek.is_some() && !first.is_empty() {
             page = first;
         }
-        for (asset, uses, hit) in page {
+        // The timing picker identifies a recording even when its namesake
+        // is filtered out or on another page. Count only names on this page.
+        let mut names = HashMap::new();
+        if input.audio_details && !page.is_empty() {
+            for (_, file, _, _) in &page {
+                names.insert(file.name.as_str(), 0usize);
+            }
+            for file in assets.iter().filter(|a| a.mime.starts_with("audio/")) {
+                if let Some(count) = names.get_mut(file.name.as_str()) {
+                    *count += 1;
+                }
+            }
+        }
+        for (position, asset, uses, hit) in page {
+            if input.audio_details {
+                rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,
+                    "bytes":asset.bytes,"hash":asset.hash,"position":position,
+                    "description":excerpt(&asset.description,96),
+                    "duplicate":names[asset.name.as_str()]>1}));
+                continue;
+            }
             let sample = hit
                 .or_else(|| uses.iter().find(|u| u.kind.name() == filter))
                 .or_else(|| uses.first());
@@ -514,6 +536,9 @@ impl Store {
 
     pub(crate) fn script_assets(&self, payload: Value) -> Result<Value> {
         let input: Request = crate::parse(payload)?;
+        if input.audio_details && input.filter.as_deref() != Some("audio") {
+            return Err(Invalid("Expected an audio filter"));
+        }
         if let Some(id) = &input.locate_id {
             valid_id(id)?;
             if input.hashes.is_some() || input.asset_id.is_some() || input.offset != 0 {

@@ -386,3 +386,124 @@ for (const paged of [false, true]) {
     await expect(duration).toBeVisible()
   })
 }
+
+for (const paged of [false, true]) {
+  test((paged ? "paged" : "full") + " timing previews namesakes across pages without changing the cue", async ({
+    page, signIn, browserName,
+  }) => {
+    await signIn(page, "editor")
+    const project = example()
+    const scene = project.scenes[0]
+    scene.blocks[0].timing = { durationMs: 1325, gapMs: 150 }
+    const original = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+    const alternate = Buffer.from(wave(), "base64")
+    for (let i = 0; i < 24000; i++) {
+      alternate.writeInt16LE(Math.round(600 * Math.sin(882 * Math.PI * i / 8000)), 44 + i * 2)
+    }
+    const other = await invoke<Asset>(page, "putAsset", { base64: alternate.toString("base64"), mime: "audio/wav" })
+    expect(other.hash).not.toBe(original.hash)
+    const name = "Signal 127.wav"
+    project.assets = Array.from({ length: 42 }, (_, i) => ({
+      ...(i === 41 ? other : original), id: "take-" + i, name: i === 0 || i === 41 ? name : "Wild " + i + ".wav",
+      description: i === 41 ? "Alternate wording in the booth" : "Rehearsal " + i,
+    }))
+    let id: string
+    if (paged) {
+      id = (await invoke(page, "createPagedScript", { project })).id
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      await button(page, "Scene timing").click()
+    } else {
+      id = (await enter(page, project)).id
+    }
+    const downloads: string[] = []
+    const saves: string[] = []
+    page.on("request", (req) => {
+      if (!req.url().endsWith("/api/call")) return
+      const { action, payload } = req.postDataJSON()
+      if (action === "getAsset") downloads.push(payload.hash)
+      if (action.startsWith("save")) saves.push(action)
+    })
+    const inspector = page.locator(".tc-inspector")
+    const modal = page.getByRole("dialog", { name: "Scene timing", exact: true })
+    const picker = page.getByRole("dialog", { name: "Audio clip", exact: true })
+    const open = button(inspector, paged ? "Audio clip" : "Browse and preview audio")
+    if (!paged) {
+      const field = inspector.getByRole("combobox")
+      await field.fill("Signal 127")
+      await expect(page.getByRole("option", { name: name + " · #1 Rehearsal 0", exact: true })).toContainText("Rehearsal 0")
+      await expect(page.getByRole("option", { name: name + " · #42 Alternate wording in the booth", exact: true })).toContainText("Alternate wording")
+      await field.press("Escape")
+    }
+    await open.click()
+    const query = picker.getByLabel("Find files or uses")
+    const first = button(picker, name + " · #1")
+    const last = button(picker, name + " · #42")
+    await expect(first).toHaveAccessibleDescription("Rehearsal 0")
+    await expect(last).toHaveCount(0)
+    await button(picker, "Next page of matches").click()
+    await expect(last).toHaveAccessibleDescription("Alternate wording in the booth")
+    await query.fill("Signal")
+    await expect(first).toBeVisible()
+    await expect(last).toBeVisible()
+    expect(downloads).toEqual([])
+    const preview = picker.locator(".tim-clip-preview")
+    await button(picker, "Preview audio · " + name + " · #1").press("Enter")
+    await expect(preview).toBeFocused()
+    const wavePath = preview.locator(".tim-audio-wave path").last()
+    await expect(wavePath).toHaveAttribute("d", /.{256}/)
+    const peaks = await wavePath.getAttribute("d")
+    await expect(preview.getByRole("textbox")).toHaveCount(0)
+    await expect(preview.locator("time")).toContainText("00:03.000")
+    expect(downloads).toEqual([original.hash])
+    if (browserName === "chromium") {
+      await button(preview, "Play audio clip").click()
+      await expect(button(preview, "Pause")).toBeVisible()
+    }
+    await button(picker, "Preview audio · " + name + " · #42").click()
+    await expect(preview).toContainText("Alternate wording")
+    await expect(wavePath).toHaveAttribute("d", /.{256}/)
+    expect(await wavePath.getAttribute("d")).not.toEqual(peaks)
+    await expect(button(preview, "Play audio clip")).toBeVisible()
+    expect(downloads).toEqual([original.hash, other.hash])
+    await page.keyboard.press("Escape")
+    await expect(picker).toHaveCount(0)
+    await expect(open).toBeVisible()
+    await expect(inspector.locator(".tim-audio-wave")).toHaveCount(0)
+    if (paged) await expect(button(modal, "Undo")).toBeDisabled()
+    expect(saves).toEqual([])
+    await open.click()
+    await query.fill("booth")
+    await button(picker, "Preview audio · " + name + " · #42").click()
+    await expect(wavePath).toHaveAttribute("d", /.{256}/)
+    await button(preview, "Use this clip").click()
+    await expect(picker).toHaveCount(0)
+    await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+    const reopen = button(inspector, paged ? "Audio clip · " + name : "Browse and preview audio")
+    await reopen.click()
+    await expect(last).toHaveAttribute("aria-current", "true")
+    await expect(last).toBeInViewport()
+    await expect(first).toHaveCount(0)
+    await last.click()
+    await expect(picker).toHaveCount(0)
+    let updated
+    if (paged) {
+      await button(modal, "Undo").click()
+      await expect(open).toBeVisible()
+      await button(modal, "Redo").click()
+      await button(modal, "Save").click()
+      await expect(modal).toHaveCount(0)
+      updated = (await invoke<{ scene: typeof scene }>(page, "scriptScene", {
+        id, sceneId: scene.id, revision: 2, position: 0,
+      })).scene
+    } else {
+      await expect(page.locator(".save-state")).toHaveText("Saved")
+      const saved = await invoke(page, "get", { id })
+      expect(saved.revision).toBe(2)
+      expect(saved.assets).toEqual(project.assets)
+      updated = saved.scenes[0]
+    }
+    expect(updated.blocks[0].timing).toEqual({ durationMs: 1325, gapMs: 150, audioId: "take-41" })
+    expect(saves).toEqual([paged ? "saveScriptTiming" : "saveScenes"])
+  })
+}

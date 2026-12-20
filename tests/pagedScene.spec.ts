@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
+import { wave } from "./wave"
 
 const script = [
   {
@@ -6249,4 +6250,83 @@ test.describe("paged timing navigation", () => {
     expect((await read(page, 2)).scene.blocks[1].text).toBe("New take.")
     expect((await timeDeck(page, 2)).scene).toEqual(destination)
   })
+})
+
+for (const action of ["scriptAssets", "getAsset"]) {
+  test("paged timing preserves unsaved edits if access is lost on " + action, async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    const file = await api(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+    await api(page, "addScriptAssets", {
+      id: "salt", revision: 1, assets: [{ ...file, id: "radio-test", name: "Radio.wav", description: "" }],
+    })
+    await grant(page, "editor")
+    const before = await read(page, 2)
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      const { modal } = await timeRadio(peer)
+      const picker = peer.getByRole("dialog", { name: "Audio clip", exact: true })
+      const open = button(modal, "Audio clip")
+      const preview = button(picker, "Preview audio · Radio.wav")
+      if (action === "getAsset") {
+        await open.click()
+        await expect(preview).toBeVisible()
+      }
+      await grant(page, "editor", false)
+      const denial = peer.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === action,
+      )
+      const access = action === "getAsset" ? peer.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptAssets",
+      ) : denial
+      await (action === "getAsset" ? preview : open).click()
+      // The media response must not reveal that the recording exists.
+      if (action === "getAsset") expect((await denial).status()).toBe(404)
+      expect((await access).status()).toBe(403)
+      await expect(picker).toHaveCount(0)
+      await expect(modal).toHaveCount(0)
+      const file = peer.waitForEvent("download")
+      await button(peer, "Download draft").click()
+      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({
+        ...location, revision: 2, reconcile: true,
+        changes: [{ lineId: "radio", timing: { durationMs: 4150 } }],
+      })
+      expect((await read(page, 2)).scene).toEqual(before.scene)
+    } finally {
+      await peer.close()
+    }
+  })
+}
+
+test("paged timing keeps the working cue and retries a missing clip while access is valid", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "admin")
+  const file = await api(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  await api(page, "addScriptAssets", {
+    id: "salt", revision: 1, assets: [{ ...file, id: "radio-test", name: "Radio.wav", description: "" }],
+  })
+  const { modal, duration } = await timeRadio(page)
+  let attempts = 0
+  await page.route("**/api/call", (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === "getAsset" && !attempts++) return route.fulfill({ status: 404, json: { code: "not_found" } })
+    return route.continue()
+  })
+  await button(modal, "Audio clip").click()
+  const picker = page.getByRole("dialog", { name: "Audio clip", exact: true })
+  await button(picker, "Preview audio · Radio.wav").click()
+  await expect(picker.getByRole("alert")).toHaveText("Media unavailable")
+  await button(picker, "Try again").click()
+  await expect(picker.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+  expect(attempts).toBe(2)
+  await expect(picker.locator(".tim-clip-preview")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(picker).toHaveCount(0)
+  await expect(duration).toHaveValue("4150")
+  await expect(button(modal, "Audio clip")).toBeVisible()
+  await button(modal, "Undo").click()
+  await expect(button(modal, "Save")).toBeDisabled()
 })

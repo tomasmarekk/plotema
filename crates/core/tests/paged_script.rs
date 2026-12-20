@@ -5511,6 +5511,67 @@ fn full_editor_can_reopen_an_oversized_version_after_compaction_in_one_revision(
 }
 
 #[test]
+fn timing_choices_keep_the_catalog_position_and_limit_details_to_matching_audio() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = regular_story();
+    let take = store
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRgQAAABXQVZF"}),
+        )
+        .unwrap();
+    let mut cover = store.call("putAsset",json!({"mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="})).unwrap();
+    cover["id"] = json!("cover");
+    cover["name"] = json!("Cover.png");
+    cover["description"] = json!("Off-topic image");
+    let mut assets = vec![cover];
+    for i in 0..42 {
+        let mut audio = take.clone();
+        audio["id"] = json!(format!("recording-{i}"));
+        audio["name"] = json!(if i == 0 || i == 41 {
+            "Echo.wav"
+        } else {
+            "Room.wav"
+        });
+        audio["description"] = json!(if i == 41 {
+            format!("Booth {}hidden", "海".repeat(220))
+        } else {
+            format!("Outdoor {i}")
+        });
+        assets.push(audio);
+    }
+    project["assets"] = json!(assets);
+    store
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let mut request = json!({"id":"harbor","revision":1,"filter":"audio","offset":40});
+    let plain = store.call("scriptAssets", request.clone()).unwrap();
+    assert!(!plain.to_string().contains("Booth"));
+    request["audioDetails"] = json!(true);
+    let tail = store.call("scriptAssets", request.clone()).unwrap();
+    assert_eq!(tail["matches"], 42);
+    assert_eq!(tail["rows"].as_array().unwrap().len(), 2);
+    let row = &tail["rows"][1];
+    assert_eq!(row["position"], 42);
+    assert_eq!(row["duplicate"], true);
+    assert_eq!(row["description"].as_str().unwrap().chars().count(), 97);
+    assert!(!tail.to_string().contains("hidden"));
+    assert!(!tail.to_string().contains("Off-topic"));
+    request["offset"] = json!(0);
+    request["query"] = json!("hidden");
+    let one = store.call("scriptAssets", request.clone()).unwrap();
+    assert_eq!(one["matches"], 1);
+    assert_eq!(&one["rows"][0], row);
+    assert!(!one.to_string().contains("Outdoor"));
+    request["filter"] = json!("image");
+    assert!(store.call("scriptAssets", request.clone()).is_err());
+    request["filter"] = json!("audio");
+    request["revision"] = json!(2);
+    assert!(store.call("scriptAssets", request).is_err());
+}
+
+#[test]
 fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_revision() {
     let mut store = Store::open(":memory:").unwrap();
     let mut project = regular_story();

@@ -200,6 +200,7 @@ export const Inspector = memo(function Inspector({
   setLimit,
   edit,
   pickAudio,
+  paged,
   open,
 }: {
   project: Project
@@ -208,7 +209,8 @@ export const Inspector = memo(function Inspector({
   limit: number
   setLimit: (n: number) => void
   edit: (patch: Partial<Timing>) => void
-  pickAudio?: (block: Block) => void
+  pickAudio: (block: Block) => void
+  paged: boolean
   open: () => void
 }) {
   const t = useT()
@@ -276,7 +278,7 @@ export const Inspector = memo(function Inspector({
             {t("tmMissing")}
           </small>
         )}
-        <TimingAudio pickAudio={pickAudio} project={project} block={block} cue={cue} edit={edit} playing={playing} />
+        <TimingAudio paged={paged} pickAudio={pickAudio} project={project} block={block} cue={cue} edit={edit} playing={playing} />
         {block.kind === "dialogue" && (
           <section className="tc-cps">
             <div className="row">

@@ -784,6 +784,7 @@
 !src/TestPath.tsx
 !src/TestPlanner.tsx
 !src/TimingAudio.tsx
+!src/TimingClipPicker.tsx
 !src/TimingCues.tsx
 !src/TimingTracks.tsx
 !src/TopicDraft.tsx

@@ -1,6 +1,25 @@
 import type { Asset, Block } from "./model"
 import { indexTimes, type TimingCue } from "./timing.ts"
 
+export type AudioChoice = Asset & { position: number; duplicate: boolean }
+
+// Keep the original catalog order across searches, including intervening artwork.
+export function audioChoices(assets: Asset[] = []): AudioChoice[] {
+  const names = new Map<string, number>()
+  for (const a of assets) {
+    if (a.mime.startsWith("audio/")) names.set(a.name, (names.get(a.name) ?? 0) + 1)
+  }
+  const clips = []
+  for (const [position, a] of assets.entries()) {
+    if (a.mime.startsWith("audio/")) clips.push({ ...a, position, duplicate: names.get(a.name)! > 1 })
+  }
+  return clips
+}
+
+export function clipLabel(clip: AudioChoice) {
+  return clip.duplicate ? clip.name + " · #" + (clip.position + 1) : clip.name
+}
+
 type Clip = TimingCue & { hash: string; offset: number }
 
 export function cueAudio(assets: Asset[] | undefined, blocks: Block[], cues: TimingCue[]) {

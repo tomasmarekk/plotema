@@ -142,8 +142,8 @@ export function usageOffset(offset: number, matches: number, step: number) {
 }
 export type AssetLocation = { current: AssetPlace | undefined }
 
-export function filterAssets(
-  assets: Asset[],
+export function filterAssets<T extends Asset>(
+  assets: T[],
   index: AssetIndex | undefined,
   filter: AssetFilter,
   query: string,

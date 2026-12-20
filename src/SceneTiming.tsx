@@ -29,6 +29,7 @@ import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, type
 import { CueList, Inspector, Monitor, cueRows } from "./TimingCues"
 import { TimingTracks } from "./TimingTracks"
 import { useTimingAudio } from "./TimingAudio"
+import { TimingClipPicker } from "./TimingClipPicker"
 import { SubtitleExport } from "./SubtitleExport"
 import "./sceneTiming.css"
 import { pictureTrack } from "./pictureTrack"
@@ -236,7 +237,7 @@ function Playback({
   change,
   choose,
   go,
-  suspended,
+  suspended: inactive,
   pickAudio,
   plan,
   pending,
@@ -271,6 +272,10 @@ function Playback({
   const [relative, split] = useState(0.39)
   const position = Math.min(clock, duration)
   const panel = track.at(position)
+  const [browsing, browse] = useState<string>()
+  const browseLocal = useCallback((block: Block) => browse(block.id), [])
+  const localPicker = !!browsing && browsing === cue?.lineId && !pickAudio
+  const suspended = inactive || localPicker
   const playing = running && !suspended && !pending
   const start = loop === "tmLoopCue" && cue ? cue.startMs : 0,
     end = loop === "tmLoopCue" && cue ? cue.endMs : duration
@@ -564,6 +569,17 @@ function Playback({
     )
   return (
     <div ref={body} className="tc-deck" data-pane={pane}>
+      {localPicker && (
+        <TimingClipPicker
+          project={project}
+          current={current.block.timing?.audioId}
+          close={() => browse(undefined)}
+          choose={(asset) => {
+            if (asset.id !== current.block.timing?.audioId) editCurrent({ audioId: asset.id, offsetMs: undefined })
+            browse(undefined)
+          }}
+        />
+      )}
       <div className="tc-panes">
         <ToggleButtonGroup
           size="sm"
@@ -596,9 +612,10 @@ function Playback({
         <Inspector
           project={project}
           row={current}
-          playing={playing}
+          playing={playing || suspended}
           edit={editCurrent}
-          pickAudio={pickAudio}
+          pickAudio={pickAudio ?? browseLocal}
+          paged={!!pickAudio}
           open={openSelected}
           limit={limit}
           setLimit={setLimit}

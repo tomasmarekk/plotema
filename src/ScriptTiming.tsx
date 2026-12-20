@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, Modal, Spinner, TextArea } from "@heroui/react"
-import { AudioLines, ChevronDown, ChevronLeft, ChevronRight, Copy, Redo2, Save, Undo2, X } from "lucide-react"
+import { Button, Modal, Spinner, TextArea } from "@heroui/react"
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Redo2, Save, Undo2, X } from "lucide-react"
 import { call, latestScene, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { SceneContent } from "./draftJournal"
@@ -9,7 +9,7 @@ import { sameDraft, type UnsentEdits } from "./sceneDraft"
 import type { SavedParagraph } from "./ScriptRewrite"
 import { SceneTiming } from "./SceneTiming"
 import { SceneLookup, type ScenePage, type SceneRow } from "./SceneLookup"
-import { Pager } from "./ScriptRoster"
+import { TimingClipPicker } from "./TimingClipPicker"
 import { patchTiming, sameTiming } from "./timing"
 import { saveShortcut } from "./shortcuts"
 import { Icon, Popup } from "./ui"
@@ -34,67 +34,6 @@ type Step = {
   after?: Timing
   previousClip?: Asset
   nextClip?: Asset
-}
-type Page = { rows: Omit<Asset, "description">[]; matches: number; pageSize: number }
-
-function AudioPicker({ project, choose, close }: {
-  project: Project
-  choose: (asset: Asset) => void
-  close: () => void
-}) {
-  const t = useT()
-  const { id, revision } = project
-  const [query, search] = useState("")
-  const [offset, move] = useState(0)
-  const [retry, again] = useState(0)
-  const key = JSON.stringify([id, revision, query, offset, retry])
-  const [result, receive] = useState<{ key: string; page?: Page; error?: Failure }>()
-  const { page, error } = result?.key === key ? result : {}
-  useEffect(() => {
-    let live = true
-    const timer = window.setTimeout(() => {
-      call<Page>("scriptAssets", { id, revision, query, offset, filter: "audio" })
-        .then((page) => { if (live) receive({ key, page }) })
-        .catch((error) => { if (live) receive({ key, error }) })
-    }, query && !offset ? 160 : 0)
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [key, id, revision, query, offset])
-  return (
-    <Popup title={t("tmClip")} close={close}>
-      <Input
-        autoFocus
-        aria-label={t("arSearch")}
-        placeholder={t("arSearch")}
-        value={query}
-        onChange={(e) => {
-          search(Array.from(e.target.value).slice(0, 192).join(""))
-          move(0)
-        }}
-      />
-      {error ? (
-        <div role="alert">
-          {failure(t, error)}
-          <Button size="sm" onPress={() => again(retry + 1)}>{t("retry")}</Button>
-        </div>
-      ) : page ? (
-        <>
-          <div className="pg-cue-audio" key={key}>
-            {!page.rows.length && <small>{t("noResults")}</small>}
-            {page.rows.map(({ id, hash, mime, name, bytes }) => (
-              <Button key={id} variant="ghost" onPress={() => choose({ id, hash, mime, name, bytes, description: "" })}>
-                <AudioLines size={15} />
-                <span className="ellipsis" dir="auto">{name}</span>
-              </Button>
-            ))}
-          </div>
-          <Pager offset={offset} step={page.pageSize} count={page.matches} move={move} />
-        </>
-      ) : <Spinner size="sm" aria-label={t("loading")} />}
-    </Popup>
-  )
 }
 
 async function openTiming(id: string, visit: Visit) {
@@ -416,8 +355,11 @@ export default function ScriptTiming({ id, position: start, current, focus, unse
             </div>
           ) : !error && <Spinner aria-label={t("loading")} />}
           {clip && project && draft && (
-            <AudioPicker
+            <TimingClipPicker
+              paged
               project={project}
+              current={clip.timing?.audioId}
+              denied={denied}
               close={() => pick(undefined)}
               choose={(asset) => {
                 if (asset.id !== clip.timing?.audioId) {

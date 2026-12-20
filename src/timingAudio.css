@@ -165,3 +165,91 @@
   position: absolute;
   inset: 0 -6px;
 }
+
+.tim-clip-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+  max-height: min(36vh, 360px);
+  flex: none;
+  gap: 2px;
+}
+.tim-clip-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 4px;
+  border-radius: 9px;
+}
+.tim-clip-row[data-preview] {
+  background: var(--surface-secondary);
+  box-shadow: inset 2px 0 var(--accent);
+}
+.tim-clip-action {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.tim-clip-action > .button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  height: auto;
+  padding: 8px 10px 27px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.tim-clip-action .button span:not(.ellipsis) {
+  flex: none;
+}
+.tim-clip-action .button svg {
+  margin-inline-start: auto;
+}
+.tim-clip-action > small {
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 8px;
+  pointer-events: none;
+  line-height: 1.35;
+}
+.tim-clip-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  text-align: start;
+  gap: 2px;
+  line-height: 1.35;
+}
+.tim-clip-action > small,
+.tim-clip-name small {
+  color: var(--secondary-text);
+  font-weight: 400;
+  font-size: 12px;
+}
+.tim-clip-preview {
+  color: var(--foreground);
+  outline-offset: -2px;
+  border-radius: 9px;
+  gap: 8px;
+  padding: 12px;
+  border: var(--edge);
+  overflow-wrap: anywhere;
+}
+.tim-clip-preview > small {
+  max-height: 4.5em;
+  overflow: auto;
+}
+.tim-clip-preview .row strong {
+  min-width: 0;
+}
+.tim-clip-preview .button:not(.tool) {
+  justify-self: end;
+}
+.tim-clip-preview .row small {
+  flex: none;
+  margin-inline-start: auto;
+}
+.tim-clip-preview .row {
+  gap: 6px;
+}

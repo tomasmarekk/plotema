@@ -31,6 +31,13 @@ export function matchesShortcut(e: KeyEvent, action: keyof typeof control) {
   )
 }
 
+export function findShortcut(e: KeyEvent) {
+  if (matchesShortcut(e, "replace")) return "replace"
+  if (e.ctrlKey === e.metaKey || e.altKey || e.shiftKey) return
+  const key = e.key.toLowerCase()
+  if (key === "f" || key === "k") return "search"
+}
+
 // Option can generate a symbol instead of a letter even with Command held.
 export function commandKey(e: KeyEvent) {
   if (mac && e.metaKey && e.altKey && !/^[a-z]$/i.test(e.key) && /^Key[A-Z]$/.test(e.code))

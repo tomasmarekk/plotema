@@ -1928,3 +1928,42 @@ test("project alternates recover a lost multi-scene acknowledgement without crea
   expect(list.items).toHaveLength(4)
   for (const line of lines) expect(list.items.some((a) => a.text === line.text)).toBe(true)
 })
+
+test("search from the companion saves both scenes once and scopes to the focused choice", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await enter(page, example())
+  await alongside(page, "#5")
+  await writeInPages(page)
+  const main = pagedWriter(page).locator("#scene-write-" + project.scenes[0].blocks[2].id)
+  const other = side(page).locator(".rsheet-choice textarea").first()
+  const prompt = page.getByRole("dialog", { name: "Unsaved changes" })
+  const modal = page.locator(".fs-dialog")
+  const writes: string[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const { action, payload } = request.postDataJSON()
+    if (action === "saveScriptScene") writes.push(payload.companion?.sceneId)
+  })
+  await main.fill("Take the copper lantern.")
+  await other.fill("Leave the copper lantern by the shore.")
+  await other.press("Control+k")
+  await expect(prompt).toContainText(project.scenes[0].title)
+  await expect(prompt).toContainText(project.scenes[4].title)
+  await button(prompt, "Keep editing").click()
+  expect(writes).toEqual([])
+  await expect(main).toHaveValue("Take the copper lantern.")
+  await expect(other).toHaveValue("Leave the copper lantern by the shore.")
+  await other.press("Control+k")
+  await button(prompt, "Save changes").click()
+  await modal.getByLabel("Search script").fill("copper lantern")
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await button(modal, "Search in").click()
+  await page.getByRole("menuitem", { name: /Current scene/ }).click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(1)
+  await expect(modal.locator(".fs-hit")).toContainText("by the shore.")
+  await button(modal, "Open result").click()
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText("Leave the copper lantern by the shore.")
+  expect(writes).toEqual([project.scenes[4].id])
+})

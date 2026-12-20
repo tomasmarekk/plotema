@@ -493,3 +493,73 @@ test("paged search follows a read-only title, a choice and its translated wordin
   })
   expect(result.scene.choices[0]).toEqual(first)
 })
+
+test("search from the writer protects a draft, selects saved text and undoes only the later replacement", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const scene = project.scenes[0]
+  const line = scene.blocks[2]
+  const next = project.scenes[1].blocks[1]
+  next.text = "A silver compass."
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  const editor = page.locator(".scene-writer")
+  const modal = page.locator(".fs-dialog")
+  const guard = page.getByRole("dialog", { name: "Unsaved changes" })
+  const read = async (position: number, revision: number) =>
+    (
+      await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+        id: project.id,
+        sceneId: project.scenes[position].id,
+        position,
+        revision,
+      })
+    ).scene
+  await button(reader, "Edit scene").click()
+  const draft = editor.locator("#scene-write-" + line.id)
+  const text = "Keep the silver compass safe."
+  await draft.fill(text)
+  await draft.press("Control+h")
+  await expect(guard).toContainText("Find and replace")
+  await button(guard, "Keep editing").click()
+  await expect(draft).toHaveValue(text)
+  await expect(modal).toHaveCount(0)
+  expect((await read(0, 1)).blocks[2].text).toBe(line.text)
+  await button(editor, "Search project").click()
+  await expect(guard).toContainText("Search project")
+  await button(guard, "Save changes").click()
+  const query = modal.getByLabel("Search script")
+  await query.fill("silver compass")
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await query.press("Enter")
+  await expect(draft).toBeFocused()
+  await expect
+    .poll(() => draft.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)))
+    .toBe("silver compass")
+  await shot(page, "writer-range")
+  await draft.press("Control+f")
+  await button(modal, "silver compass").click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await modal.locator(".fs-result").last().click()
+  const second = editor.locator("#scene-write-" + next.id)
+  await expect(second).toBeFocused()
+  await second.press("Control+h")
+  await query.fill("silver compass")
+  await modal.getByRole("textbox", { name: "Replace", exact: true }).fill("copper key")
+  await button(modal, "Replace all").click()
+  await button(modal, "Confirm").click()
+  const bar = reader.locator(".pg-wording")
+  await expect(bar).toContainText("Replace · 2 · Revision 3")
+  await expect(reader.locator(".pg-scroll")).toHaveAttribute("aria-label", project.scenes[1].title)
+  expect((await read(0, 3)).blocks[2].text).toBe("Keep the copper key safe.")
+  expect((await read(1, 3)).blocks[1].text).toBe("A copper key.")
+  await button(bar, "Undo").click()
+  await expect(bar).toContainText("Revision 4")
+  expect((await read(0, 4)).blocks[2].text).toBe(text)
+  expect((await read(1, 4)).blocks[1].text).toBe(next.text)
+})

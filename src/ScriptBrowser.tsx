@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
 import type { Hit, Recent } from "./findModel"
-import { matchesShortcut } from "./shortcuts"
+import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   AudioLines,
@@ -557,11 +557,10 @@ export default function ScriptBrowser({
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof HTMLElement) ||
         !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
-      const replace = matchesShortcut(event, "replace")
-      const search = (event.ctrlKey || event.metaKey) && !event.shiftKey && ["k", "f"].includes(event.key.toLowerCase())
-      if ((replace || search) && canBranch && page && !issue && !locked && !discussion) {
+      const command = findShortcut(event)
+      if (command && canBranch && page && !issue && !locked && !discussion) {
         event.preventDefault()
-        findText(replace)
+        findText(command === "replace")
         return
       }
       if (event.shiftKey || !(event.ctrlKey || event.metaKey) || (event.key !== "[" && event.key !== "]")) return
@@ -608,7 +607,14 @@ export default function ScriptBrowser({
     visit({ ...place, index: startIndex })
   }
 
-  function publishWording(base: number, saved: number, count: number, redo: boolean, label: "altTitle" | "replace" = "altTitle") {
+  function publishWording(
+    base: number,
+    saved: number,
+    count: number,
+    redo: boolean,
+    label: "altTitle" | "replace" = "altTitle",
+    origin = sceneId,
+  ) {
     if (!mounted.current) return
     if (saved !== base + 1) throw { code: "conflict" }
     revision.current = saved
@@ -616,8 +622,8 @@ export default function ScriptBrowser({
     markWording({ revision: saved, count, redo, requestId: uid(), label })
     rememberUndo(undefined)
     remember(emptySteps)
-    visit({ ...start, locate: sceneId, fallbackToStart: true })
-    if (sceneId) placed.current = { sceneId, previous: base, insert: false }
+    visit({ ...start, locate: origin, fallbackToStart: true })
+    if (origin) placed.current = { sceneId: origin, previous: base, insert: false }
   }
 
   async function revertWording() {
@@ -687,8 +693,10 @@ export default function ScriptBrowser({
       showFind({ id, revision: page.revision, title: page.title, replace })
     }
   }
-  function openMatch(match: Hit) {
-    if (!match.sceneId || !canBranch || !find || page?.revision !== find.revision) return
+  function openMatch(match: Hit, source = find?.revision) {
+    if (!match.sceneId || !canBranch || source === undefined) return
+    revision.current = source
+    committed.current = undefined
     const locate = match.sceneId
     const text = match.kind === "block" && match.field === "text"
     depart()
@@ -1730,6 +1738,7 @@ export default function ScriptBrowser({
               unsentEdits={unsentEdits}
               id={id}
               projectTitle={page?.title ?? entry.title}
+              search={canBranch ? { recent, history: rememberSearch } : undefined}
               position={manuscriptPosition}
               current={manuscript}
               rejoined={rejoined}
@@ -1745,6 +1754,14 @@ export default function ScriptBrowser({
                 write(false)
                 if (destination) {
                   if (receipt) updated?.(manuscript.revision, receipt)
+                  if ("match" in destination) {
+                    openMatch(destination.match, destination.revision)
+                    return
+                  }
+                  if ("changed" in destination) {
+                    publishWording(destination.base, destination.revision, destination.changed, false, "replace", visible.id)
+                    return
+                  }
                   if (destination.swap) {
                     const key = tabKey(destination.swap)
                     setReferences((state) => openReference(closeReference(state, key), {

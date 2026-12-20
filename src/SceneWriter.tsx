@@ -27,6 +27,7 @@ import {
   Plus,
   Redo2,
   Save,
+  Search,
   Trash2,
   Undo2,
   UsersRound,
@@ -69,7 +70,8 @@ import {
   travel,
   type Difference,
 } from "./sceneDraft"
-import { keys } from "./shortcuts"
+import { findShortcut, keys } from "./shortcuts"
+import type { Hit, Recent } from "./findModel"
 import { afterSceneSave, rememberScene, reopenHistory, sceneHistory, type WritingTimeline } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
 import { Field, Icon, Menu, Popup, WritingArea } from "./ui"
@@ -98,6 +100,7 @@ import "./scene-writer.css"
 const ReferencePicker = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ReferencePicker })))
 const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ScriptReferencePane })))
 
+const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const SceneLineTools = lazy(() => import("./SceneLineTools"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
@@ -106,8 +109,12 @@ type Receipt = SavedParagraph & Content
 type PairedReceipt = Receipt & { companion?: Receipt }
 type PairConflict = { main: PositionedScene; other: PositionedScene; mainDraft?: Scene }
 type Person = Pick<Character, "id" | "name" | "color">
-type Destination = { sceneId: string; blockId: string; swap?: ReferenceTab }
+type Destination =
+  | { sceneId: string; blockId: string; swap?: ReferenceTab }
+  | { match: Hit; revision: number }
+  | { base: number; revision: number; changed: number }
 type Props = {
+  search?: { recent: Recent[]; history: (next: Recent[]) => void }
   references?: ScriptReferences
   id: string
   position: number
@@ -149,6 +156,7 @@ export default function SceneWriter(props: Props) {
 
 function SceneEditor({
   references,
+  search,
   id,
   position: initialPosition,
   initialPlace,
@@ -246,7 +254,11 @@ function SceneEditor({
   const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit" | "line">()
-  const [lineTool, inspectLine] = useState<LineRequest>()
+  const [lineTool, inspectLine] = useState<LineRequest | {
+    kind: "find"
+    replace: boolean
+    sceneId: string
+  }>()
   const [choiceJump, jumpChoice] = useState<{ id: string }>()
   const alternates = useAlternateCounts(id)
   const [placements, showPlacements] = useState<CutImpact>()
@@ -329,6 +341,7 @@ function SceneEditor({
     closing || !!confirm || !!lineTool || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
   const revision = base.revision
+  const source = useMemo(() => ({ id, revision, title: projectTitle }), [id, revision, projectTitle])
   useEffect(() => {
     if (confirm !== "cut") return
     let live = true
@@ -817,6 +830,21 @@ function SceneEditor({
       wait(false)
     }
   }
+  function findText(replace: boolean) {
+    if (!search || locked || saving || uncertain || notice?.held) return
+    // Keep the initiating pane as the current scene through the save dialog.
+    inspectLine({ kind: "find", replace, sceneId: inOther && alongside ? alongside.id : sceneId })
+    if (dirty) ask("line")
+  }
+  function openMatch(match: Hit) {
+    if (match.kind === "block" && match.field === "text" && match.sceneId === sceneId) {
+      cueSelection.current = { id: match.id, start: match.start, end: match.end, direction: "forward" }
+      go(match.id)
+      inspectLine(undefined)
+    } else {
+      void exit(false, { match, revision })
+    }
+  }
   function openLine(kind: LineTool, lineId: string, owner = sceneId, origin?: PositionedScene) {
     if (locked || saving || uncertain || notice?.held || scene.omitted) return
     const source = companion?.base.scene.id === owner ? companion.base : origin
@@ -1030,7 +1058,10 @@ function SceneEditor({
     toolbarKeys.handle(e)
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
     const key = e.key.toLowerCase()
-    if (references && !e.shiftKey && (key === "\\" || e.code === "Backslash")) {
+    const command = findShortcut(e)
+    if (search && command) {
+      if (!e.repeat) findText(command === "replace")
+    } else if (references && !e.shiftKey && (key === "\\" || e.code === "Backslash")) {
       if (!e.repeat) toggleReferences()
     } else if (e.shiftKey && key === "l") {
       const row = (e.target as Element).closest<HTMLElement>(".sw-center [data-alt-id]")
@@ -1215,6 +1246,11 @@ function SceneEditor({
                     </Button>
                   )}
                   <div className="spacer" />
+                  {search && (
+                    <Icon label={t("projectSearch")} disabled={saving || !!uncertain || !!notice?.held} run={() => findText(false)}>
+                      <Search />
+                    </Icon>
+                  )}
                   <Icon label={t("up")} disabled={index <= 0} run={() => move(-1)}>
                     <ArrowUp />
                   </Icon>
@@ -1602,7 +1638,13 @@ function SceneEditor({
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
                         <>
-                          {confirm === "line" && <strong>{t(lineTool?.kind === "history" ? "revLine" : "altTitle")}</strong>}
+                          {confirm === "line" && (
+                            <strong>
+                              {lineTool?.kind === "find"
+                                ? t(lineTool.replace ? "findHeading" : "projectSearch")
+                                : t(lineTool?.kind === "history" ? "revLine" : "altTitle")}
+                            </strong>
+                          )}
                           {edited && <p>{scene.title}</p>}
                           {otherEdited && <p>{alongside?.title}</p>}
                         </>
@@ -1634,11 +1676,27 @@ function SceneEditor({
           )}
           {lineTool && !dirty && !saving && !confirm && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-              <SceneLineTools
-                id={id} revision={revision} request={lineTool} shared={!desktop && !account}
-                close={() => inspectLine(undefined)} refresh={alternates.refresh}
-                saved={lineSaved} jump={jumpToLine}
-              />
+              {lineTool.kind === "find" ? (
+                search && (
+                  <Find
+                    paged
+                    project={source}
+                    scene={lineTool.sceneId === sceneId ? base.scene : companion?.base.scene}
+                    replace={lineTool.replace}
+                    recent={search.recent}
+                    history={search.history}
+                    close={() => inspectLine(undefined)}
+                    open={openMatch}
+                    change={(base, revision, changed) => void exit(false, { base, revision, changed })}
+                  />
+                )
+              ) : (
+                <SceneLineTools
+                  id={id} revision={revision} request={lineTool} shared={!desktop && !account}
+                  close={() => inspectLine(undefined)} refresh={alternates.refresh}
+                  saved={lineSaved} jump={jumpToLine}
+                />
+              )}
             </Suspense>
           )}
           {together && (

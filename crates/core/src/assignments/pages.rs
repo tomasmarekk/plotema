@@ -1,19 +1,22 @@
-//! Read a schedule page without loading dialogue for off-screen scenes.
-use super::Assignment;
+//! Read a schedule page without transferring off-screen briefs or dialogue.
+//! Calendar counts and deadline order need only the scene directory. Measure
+//! the manuscript lazily for word sorting, writer totals and explicit handoff.
+use super::{Assignment, deadlines::writer};
 use crate::{
     Caller,
-    Error::{Invalid, NotFound},
+    Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
     model::{check_id, valid_id},
-    writing_targets::date,
+    writing_targets::{date, measure},
 };
-use rusqlite::params;
-use serde::Deserialize;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
-use unicode_normalization::UnicodeNormalization;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const PAGE: usize = 40;
+const HANDOFF: usize = PAGE * 32;
 
 #[derive(Deserialize, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +31,49 @@ enum Filter {
     Unassigned,
 }
 
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Order {
+    #[default]
+    Script,
+    Words,
+    Writer,
+    Deadline,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Period {
+    Month,
+    Day,
+    Undated,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Calendar {
+    focus: String,
+    mode: Period,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Collect {
+    Csv,
+    Plan,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct Board {
+    calendar: Option<Calendar>,
+    order: Order,
+    writer: Option<String>,
+    workload: bool,
+    collect: Option<Collect>,
+    snapshot: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct View {
@@ -40,10 +86,84 @@ pub(super) struct View {
     offset: usize,
     locate: Option<String>,
     ids: Option<Vec<String>>,
+    board: Option<Board>,
 }
 
-fn fold(text: &str) -> String {
-    text.trim().nfc().collect::<String>().to_lowercase()
+#[derive(Default, Serialize)]
+struct Day {
+    count: usize,
+    overdue: usize,
+}
+
+#[derive(Serialize)]
+struct Member {
+    writer: String,
+    key: String,
+    scenes: usize,
+    words: usize,
+}
+
+#[derive(Serialize)]
+struct Row {
+    id: String,
+    index: usize,
+    status: String,
+    writer: String,
+    #[serde(skip)]
+    key: String,
+    deadline: String,
+    urgent: bool,
+    version: i64,
+    words: i64,
+    lines: i64,
+}
+
+impl Row {
+    fn open(&self) -> bool {
+        self.status != "final"
+    }
+
+    fn in_period(&self, calendar: &Calendar) -> bool {
+        match calendar.mode {
+            Period::Month => self.deadline.starts_with(&calendar.focus[..7]),
+            Period::Day => self.deadline == calendar.focus,
+            Period::Undated => self.deadline.is_empty(),
+        }
+    }
+}
+
+fn order(rows: &mut [Row], board: &Board) {
+    match board.order {
+        Order::Script => {}
+        Order::Writer => rows.sort_by(|a, b| a.key.cmp(&b.key)),
+        Order::Words => rows.sort_by_key(|r| std::cmp::Reverse(r.words)),
+        Order::Deadline => {
+            let month = board
+                .calendar
+                .as_ref()
+                .is_some_and(|c| c.mode == Period::Month);
+            rows.sort_by(|a, b| {
+                let key = |r: &Row| (month || !r.open(), r.deadline.is_empty());
+                key(a)
+                    .cmp(&key(b))
+                    .then_with(|| a.deadline.cmp(&b.deadline))
+                    .then_with(|| b.open().cmp(&a.open()))
+                    .then_with(|| b.urgent.cmp(&a.urgent))
+            });
+        }
+    }
+}
+
+// A script revision alone cannot detect an assignment change between two
+// chunks of an export. Include identity and version in presentation order.
+fn snapshot(rows: &[Row]) -> String {
+    let mut digest = Sha256::new();
+    for row in rows {
+        digest.update((row.id.len() as u64).to_le_bytes());
+        digest.update(row.id.as_bytes());
+        digest.update(row.version.to_le_bytes());
+    }
+    crate::review_copy::hex(&digest.finalize())
 }
 
 impl Store {
@@ -58,6 +178,45 @@ impl Store {
         Ok(())
     }
 
+    fn schedule_sizes(
+        &self,
+        id: &str,
+        revision: i64,
+        found: &mut [Row],
+        team_only: bool,
+    ) -> Result<()> {
+        let missing: Vec<_> = found
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.words < 0 && (!team_only || r.open() && !r.key.is_empty()))
+            .map(|(i, r)| (i, r.index))
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut update = self.0.prepare_cached(
+            "UPDATE temp.inbox_scenes SET words=?3,lines=?4 WHERE project_id=?1 AND scene_id=?2",
+        )?;
+        let mut cursor = missing.iter();
+        self.visit_review_scenes(
+            id,
+            revision,
+            missing.iter().map(|(_, p)| *p),
+            |position, scene, _| {
+                let (i, _) = *cursor.next().ok_or(Corrupt)?;
+                let row = &mut found[i];
+                if row.index != position || row.id != scene.id {
+                    return Err(Corrupt);
+                }
+                let size = measure(scene);
+                row.words = size.words as i64;
+                row.lines = size.lines as i64;
+                update.execute(params![id, row.id, row.words, row.lines])?;
+                Ok(())
+            },
+        )
+    }
+
     pub(super) fn assignment_page(
         &self,
         id: &str,
@@ -65,9 +224,20 @@ impl Store {
         view: View,
         caller: Caller<'_>,
     ) -> Result<Value> {
+        let extended = view.board.is_some();
+        let board = view.board.unwrap_or_default();
+        let collecting = board.collect.is_some();
+        let step = if collecting { HANDOFF } else { PAGE };
         if !date(&view.today)
-            || !view.offset.is_multiple_of(PAGE)
+            || !view.offset.is_multiple_of(step)
             || view.query.chars().count() > 160
+            || board.calendar.as_ref().is_some_and(|c| !date(&c.focus))
+            || board
+                .writer
+                .as_ref()
+                .is_some_and(|w| w.trim().is_empty() || w.chars().count() > 240)
+            || (collecting && (view.locate.is_some() || board.workload))
+            || board.snapshot.is_some() != (collecting && view.offset > 0)
         {
             return Err(Invalid("Invalid schedule page"));
         }
@@ -82,6 +252,7 @@ impl Store {
                 || !view.query.is_empty()
                 || view.filter != Filter::All
                 || view.locate.is_some()
+                || extended
             {
                 return Err(Invalid("Invalid schedule selection"));
             }
@@ -90,80 +261,177 @@ impl Store {
             }
         }
         let mine = match caller {
-            Caller::Named(u) | Caller::Managed(u) => fold(&format!("@{}", u.username)),
+            Caller::Named(u) | Caller::Managed(u) => writer(&format!("@{}", u.username)),
             _ if view.filter == Filter::Mine => {
                 return Err(Invalid("A personal schedule requires an account"));
             }
             _ => String::new(),
         };
-        let term = fold(&view.query);
+        let term = writer(&view.query);
         let mut read = self.0.prepare(
-            "SELECT s.scene_id,s.position,s.title,s.status,a.writer,a.brief,a.deadline,a.urgent
+            "SELECT s.scene_id,s.position,s.title,s.status,a.writer,a.brief,a.deadline,a.urgent,
+                    coalesce(a.version,0),s.words,s.lines
              FROM temp.inbox_scenes s LEFT JOIN scene_assignments a USING(project_id,scene_id)
              WHERE s.project_id=?1 ORDER BY s.position",
         )?;
         let mut rows = read.query([id])?;
         let mut found = vec![];
-        let mut locate = None;
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             if !targets.is_empty() && !targets.contains(key.as_str()) {
                 continue;
             }
             let position = row.get::<_, i64>(1)? as usize;
-            let open = row.get::<_, String>(3)? != "final";
-            let writer = row.get::<_, Option<String>>(4)?.unwrap_or_default();
+            let status = row.get::<_, String>(3)?;
+            let open = status != "final";
+            let name = row.get::<_, Option<String>>(4)?.unwrap_or_default();
+            let person = writer(&name);
             let deadline = row.get::<_, Option<String>>(6)?.unwrap_or_default();
+            let urgent = row.get::<_, Option<bool>>(7)?.unwrap_or(false);
             if !match view.filter {
                 Filter::All => true,
                 Filter::Open => open,
-                Filter::Mine => open && fold(&writer) == mine,
+                Filter::Mine => open && person == mine,
                 Filter::Late => open && !deadline.is_empty() && deadline < view.today,
                 Filter::Today => open && deadline == view.today,
-                Filter::Urgent => open && row.get::<_, Option<bool>>(7)?.unwrap_or(false),
-                Filter::Unassigned => open && writer.is_empty(),
+                Filter::Urgent => open && urgent,
+                Filter::Unassigned => open && name.is_empty(),
             } {
                 continue;
             }
             if !term.is_empty()
-                && !fold(&key).contains(&term)
-                && !fold(&writer).contains(&term)
+                && !writer(&key).contains(&term)
+                && !person.contains(&term)
                 && !format!("#{position}").contains(&term)
                 && !deadline.contains(&term)
-                && !fold(&row.get::<_, String>(2)?).contains(&term)
-                && !fold(&row.get::<_, Option<String>>(5)?.unwrap_or_default()).contains(&term)
+                && !writer(&row.get::<_, String>(2)?).contains(&term)
+                && !writer(&row.get::<_, Option<String>>(5)?.unwrap_or_default()).contains(&term)
             {
                 continue;
             }
-            if view.locate.as_ref() == Some(&key) {
-                locate = Some(found.len() / PAGE * PAGE);
-            }
-            found.push((key, position - 1));
+            found.push(Row {
+                id: key,
+                index: position - 1,
+                status,
+                writer: name,
+                key: person,
+                deadline,
+                urgent,
+                version: row.get(8)?,
+                words: row.get(9)?,
+                lines: row.get(10)?,
+            });
         }
-        if (!targets.is_empty() && found.len() != targets.len())
-            || (view.locate.is_some() && locate.is_none())
-        {
+        drop(rows);
+        if !targets.is_empty() && found.len() != targets.len() {
             return Err(NotFound);
         }
-        let offset =
-            locate.unwrap_or_else(|| view.offset.min(found.len().saturating_sub(1) / PAGE * PAGE));
+        let mut team = HashMap::new();
+        if board.workload {
+            self.schedule_sizes(id, revision, &mut found, true)?;
+            for row in found.iter().filter(|r| r.open() && !r.key.is_empty()) {
+                let member = team.entry(row.key.clone()).or_insert_with(|| Member {
+                    writer: row.writer.clone(),
+                    key: row.key.clone(),
+                    scenes: 0,
+                    words: 0,
+                });
+                member.scenes += 1;
+                member.words += row.words as usize;
+            }
+        }
+        if let Some(name) = &board.writer {
+            let key = writer(name);
+            found.retain(|r| r.open() && r.key == key);
+        }
+        let mut days = BTreeMap::<String, Day>::new();
+        let mut undated = 0;
+        if extended && !collecting {
+            for r in &found {
+                if r.deadline.is_empty() {
+                    undated += 1;
+                } else {
+                    let day = days.entry(r.deadline.clone()).or_default();
+                    day.count += 1;
+                    day.overdue += usize::from(r.open() && r.deadline < view.today);
+                }
+            }
+        }
+        if let Some(calendar) = &board.calendar {
+            found.retain(|r| r.in_period(calendar));
+        }
+        if board.order == Order::Words {
+            self.schedule_sizes(id, revision, &mut found, false)?;
+        }
+        order(&mut found, &board);
+        let matches = found.len();
+        if collecting {
+            let token = snapshot(&found);
+            if board.snapshot.is_some_and(|s| s != token)
+                || (view.offset > 0 && view.offset >= matches)
+            {
+                return Err(Conflict);
+            }
+            let batch = &mut found[view.offset..(view.offset + step).min(matches)];
+            if board.collect == Some(Collect::Csv) {
+                self.schedule_sizes(id, revision, batch, false)?;
+            }
+            let mut title = self.0.prepare_cached(
+                "SELECT title FROM temp.inbox_scenes WHERE project_id=?1 AND scene_id=?2",
+            )?;
+            let mut output = Vec::with_capacity(batch.len());
+            for row in batch {
+                let mut value = json!(row);
+                if board.collect == Some(Collect::Plan) {
+                    let fields = value.as_object_mut().ok_or(Corrupt)?;
+                    fields.remove("words");
+                    fields.remove("lines");
+                }
+                value["title"] =
+                    json!(title.query_row(params![id, row.id], |r| r.get::<_, String>(0))?);
+                output.push(value);
+            }
+            return Ok(
+                json!({"revision":revision,"offset":view.offset,"matches":matches,"pageSize":step,
+                "snapshot":token,"rows":output}),
+            );
+        }
+        let offset = if let Some(target) = &view.locate {
+            found
+                .iter()
+                .position(|row| row.id == *target)
+                .ok_or(NotFound)?
+                / PAGE
+                * PAGE
+        } else {
+            view.offset.min(matches.saturating_sub(1) / PAGE * PAGE)
+        };
         let mut detail=self.0.prepare_cached("SELECT version,writer,deadline,urgent,brief,author FROM scene_assignments WHERE project_id=?1 AND scene_id=?2")?;
         let mut tasks = vec![];
-        for (scene, position) in found.iter().skip(offset).take(PAGE) {
-            use rusqlite::OptionalExtension;
+        for row in found.iter().skip(offset).take(PAGE) {
             let entry = detail
-                .query_row(params![id, scene], Assignment::read)
+                .query_row(params![id, row.id], Assignment::read)
                 .optional()?
                 .unwrap_or_default();
-            let mut task = self.assignment_size(id, revision, scene, *position)?;
-            task["index"] = json!(position);
+            let mut task = self.assignment_size(id, revision, &row.id, row.index)?;
+            task["index"] = json!(row.index);
             task.as_object_mut()
                 .unwrap()
                 .extend(json!(entry).as_object().unwrap().clone());
             tasks.push(task);
         }
-        Ok(
-            json!({"revision":revision,"offset":offset,"pageSize":PAGE,"matches":found.len(),"rows":tasks}),
-        )
+        let mut response = json!({"revision":revision,"offset":offset,"pageSize":PAGE,"matches":matches,"rows":tasks});
+        if extended {
+            let mut team: Vec<_> = team.into_values().collect();
+            team.sort_by(|a, b| {
+                b.words
+                    .cmp(&a.words)
+                    .then_with(|| b.scenes.cmp(&a.scenes))
+                    .then_with(|| a.key.cmp(&b.key))
+            });
+            response["board"] = json!({"days":days,"undated":undated,"team":team,
+                "open":found.iter().filter(|r|r.open()).count()});
+        }
+        Ok(response)
     }
 }

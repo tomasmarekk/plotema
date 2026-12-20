@@ -9,7 +9,7 @@ use crate::{
     Caller,
     Error::{Conflict, Invalid},
     Result, Store,
-    model::{MAX_SCENES, check_id, valid_id},
+    model::{MAX_SCENES, PAGED_SCENES, check_id, valid_id},
     parse,
     writing_targets::date,
 };
@@ -86,7 +86,7 @@ impl Edit {
             return Err(Invalid("Expected a deadline plan"));
         }
         if self.scenes.is_empty()
-            || self.scenes.len() > MAX_SCENES
+            || self.scenes.len() > PAGED_SCENES
             || has_fields == self.plan.is_some()
             || self
                 .writer
@@ -300,9 +300,6 @@ impl Store {
         let mut entries = HashMap::new();
         let project = if paged {
             let change = edit.as_ref().ok_or(Invalid("Expected a schedule page"))?;
-            if change.plan.is_some() {
-                return Err(Invalid("Expected assignment fields"));
-            }
             let mut read = self.0.prepare_cached(
                 "SELECT version,writer,deadline,urgent,brief,author FROM scene_assignments
                  WHERE project_id=?1 AND scene_id=?2",
@@ -326,6 +323,9 @@ impl Store {
                 .map(|s| s.id.as_str())
                 .collect();
             if let Some(change) = &edit {
+                if change.scenes.len() > MAX_SCENES {
+                    return Err(Invalid("Invalid scene assignment"));
+                }
                 for target in &change.scenes {
                     if !active.contains(target.id.as_str()) {
                         return Err(Invalid("Assignment requires an active scene"));
@@ -354,11 +354,8 @@ impl Store {
                 }
             }
             let deadlines = if let Some(plan) = &change.plan {
-                let proposed = plan.schedule(
-                    project.as_ref().ok_or(Invalid("Expected a full project"))?,
-                    &entries,
-                    &change.scenes,
-                )?;
+                let proposed =
+                    plan.schedule(self, &id, project.as_ref(), &entries, &change.scenes)?;
                 if preview {
                     return Ok(json!({"deadlines":proposed}));
                 }

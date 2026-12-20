@@ -1,10 +1,46 @@
 import { Button, Modal, SearchField, Spinner } from "@heroui/react"
-import { ArrowLeft, Check, ChevronDown, ClipboardList, ListFilter, Pencil, RefreshCw, X } from "lucide-react"
-import { useContext, useEffect, useLayoutEffect, useMemo, useState } from "react"
-import { call, type Failure } from "./api"
-import { changes, summary, type Slice, type Task } from "./assignments"
+import {
+  ArrowDownWideNarrow,
+  ArrowLeft,
+  CalendarCheck,
+  CalendarOff,
+  CalendarRange,
+  Check,
+  ChevronDown,
+  ClipboardList,
+  FileDown,
+  ListFilter,
+  Pencil,
+  RefreshCw,
+  UsersRound,
+  X,
+} from "lucide-react"
+import { type SetStateAction, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react"
+import { call, download, type Failure } from "./api"
+import {
+  changes,
+  summary,
+  calendarFocus,
+  calendarTotals,
+  firstWritingDay,
+  scheduleCsv,
+  type CalendarView,
+  type Order,
+  type PlanRow,
+  type Slice,
+  type Task,
+} from "./assignments"
+import { DeadlineCalendar, DeadlineView } from "./DeadlineCalendar"
+import { DeadlinePlan } from "./DeadlinePlan"
+import {
+  collectSchedule,
+  type SchedulePage as Page,
+  type ScheduleView as View,
+  type ScheduleSummary,
+} from "./schedulePages"
+import { Windowed } from "./Windowed"
 import { Language, failure, useT } from "./i18n"
-import { AssignmentRows, EditForm, filters, type Edit } from "./SceneAssignments"
+import { AssignmentRows, EditForm, filters, sorts, type Edit } from "./SceneAssignments"
 import { Pager } from "./ScriptRoster"
 import { useToday } from "./TargetForm"
 import { Icon, Menu, SelectionMark } from "./ui"
@@ -21,8 +57,7 @@ type Props = {
   close: () => void
   visit?: (scene: string) => void
 }
-type View = { offset: number; query: string; filter: Slice; locate?: string }
-type Page = { offset: number; pageSize: number; matches: number; rows: Task[] }
+type Plan = { rows: PlanRow[]; skipped: number; start: string }
 type Draft = { rows: Task[]; edit: Edit }
 const conflict = (e: unknown) => (e as Failure)?.code === "conflict"
 const draft = (rows: Task[]): Draft => ({ rows, edit: { ids: rows.map((row) => row.id), patch: {} } })
@@ -45,8 +80,27 @@ export default function ScriptAssignments({
   const count = (n: number) => n.toLocaleString(language)
   // An inspector opens just its own scene. The schedule can navigate the whole script.
   const single = !visit && current
-  const [view, show] = useState<View>({ query: "", filter: "all", offset: 0, locate: current })
+  const [view, show] = useState<View>({
+    query: "",
+    filter: "all",
+    offset: 0,
+    locate: current,
+    board: { order: "script", workload: false },
+  })
   const [page, receive] = useState<Page>()
+  const [plan, propose] = useState<Plan>()
+  // Keep the calendar mounted during a page request to retain keyboard focus.
+  const [overview, summarize] = useState<ScheduleSummary>()
+  const { calendar, order, workload, writer } = view.board
+  const days = useMemo(() => new Map(Object.entries(overview?.days ?? {})), [overview])
+  const agenda = useMemo(
+    () => calendar && calendarTotals(days, overview?.undated ?? 0, calendar.focus),
+    [calendar, days, overview],
+  )
+  const [orders, remember] = useState<{ list: Order; calendar: Order }>({
+    list: "script",
+    calendar: "deadline",
+  })
   const [pending, change] = useState<Draft>()
   const [selected, select] = useState(new Map<string, Task>())
   const [busy, wait] = useState(false)
@@ -59,26 +113,29 @@ export default function ScriptAssignments({
 
   useEffect(() => {
     if (editing) return
-    let active = true
+    const task = new AbortController()
     receive(undefined)
     warn(undefined)
     const timer = window.setTimeout(
       () => {
         const request = single ? { ids: [single] } : view
-        void call<Page>("sceneAssignments", { id, revision, view: { ...request, today } })
+        void call<Page>("sceneAssignments", { id, revision, view: { ...request, today } }, task.signal)
           .then((result) => {
-            if (!active) return
+            if (task.signal.aborted) return
             if (single) change(draft(result.rows))
-            else receive(result)
+            else {
+              receive(result)
+              summarize(result.board)
+            }
           })
           .catch((e) => {
-            if (active) warn(e)
+            if (!task.signal.aborted) warn(e)
           })
       },
       view.query && !view.offset ? 160 : 0,
     )
     return () => {
-      active = false
+      task.abort()
       window.clearTimeout(timer)
     }
   }, [id, revision, view, today, single, editing])
@@ -118,7 +175,7 @@ export default function ScriptAssignments({
   }
 
   function dismiss() {
-    if (busy) return
+    if (busy || plan) return
     if (dirty) confirm(true)
     else finish()
   }
@@ -180,11 +237,92 @@ export default function ScriptAssignments({
     receive(undefined)
     report(0)
   }
+  function switchCalendar(next: SetStateAction<CalendarView | undefined>) {
+    show((old) => {
+      const current = old.board.calendar
+      const value = typeof next === "function" ? next(current) : next
+      if (current === value) return old
+      return {
+        ...old,
+        offset: 0,
+        locate: undefined,
+        board: { ...old.board, calendar: value, order: value ? orders.calendar : orders.list },
+      }
+    })
+    report(0)
+  }
+
+  function adjust(next: Partial<View["board"]>) {
+    navigate({ board: { ...view.board, ...next } })
+  }
+
+  async function handoff(action: "plan" | "csv") {
+    if (busy || !page) return
+    wait(true)
+    warn(undefined)
+    try {
+      if (action === "csv") {
+        const rows = chosen.length ? chosen : await collectSchedule("csv", id, revision, today, view)
+        await download(
+          [title, t("axSchedule"), "r" + revision].join(" - "),
+          "csv",
+          scheduleCsv(rows, revision),
+        )
+      } else if (calendar) {
+        const rows = chosen.length ? chosen : await collectSchedule("plan", id, revision, today, view)
+        const active = rows.filter((row) => row.status !== "final")
+        if (!active.length) throw { code: "conflict" }
+        propose({
+          rows: active,
+          skipped: rows.length - active.length,
+          start: firstWritingDay(calendar, today),
+        })
+      }
+    } catch (e) {
+      warn(e)
+    } finally {
+      wait(false)
+    }
+  }
+
+  async function reloadPlan() {
+    if (!plan) return
+    // Refresh the exact proposal, including rows that have moved outside
+    // the filter. A capacity change on a different row also needs a preview.
+    const all = await collectSchedule("plan", id, revision, today, {
+      offset: 0,
+      query: "",
+      filter: "all",
+      board: { order: "script", workload: false },
+    })
+    const fresh = new Map(all.map((row) => [row.id, row]))
+    const rows = plan.rows.map((row) => {
+      const latest = fresh.get(row.id)
+      if (!latest || latest.status === "final") throw { code: "conflict" }
+      return latest
+    })
+    propose({ ...plan, rows })
+  }
+  const exact = calendar?.mode === "day" ? calendar.focus : calendar?.mode === "undated" ? "" : undefined
+  const period = !calendar
+    ? ""
+    : calendar.mode === "undated"
+      ? t("adlUndated")
+      : calendar.mode === "day"
+        ? date(calendar.focus)
+        : new Date(calendar.focus + "T12:00:00").toLocaleDateString(language, {
+            month: "long",
+            year: "numeric",
+          })
+  const canPlan = !!page && !!(chosen.length ? totals.open : page.board.open)
+  const showWriter = (name?: string) => {
+    adjust({ writer: name, workload: window.matchMedia("(min-width: 901px)").matches && workload })
+  }
   return (
     <Modal.Backdrop
       isOpen
-      isDismissable={!busy && !dirty}
-      isKeyboardDismissDisabled={busy}
+      isDismissable={!busy && !dirty && !plan}
+      isKeyboardDismissDisabled={busy || !!plan}
       onOpenChange={(open) => {
         if (!open) dismiss()
       }}
@@ -204,8 +342,17 @@ export default function ScriptAssignments({
               {title} · #{revision}
             </small>
             <span className="spacer" />
+            {!editing && !single && (
+              <Icon
+                label={t("axCSV")}
+                disabled={busy || !page || !(chosen.length || page.matches)}
+                run={() => void handoff("csv")}
+              >
+                <FileDown />
+              </Icon>
+            )}
             {!editing && (
-              <Icon label={t("saRefresh")} run={() => show({ ...view })}>
+              <Icon label={t("saRefresh")} disabled={busy} run={() => show({ ...view })}>
                 <RefreshCw />
               </Icon>
             )}
@@ -231,91 +378,258 @@ export default function ScriptAssignments({
               date={date}
             />
           ) : (
-            <div className="ax-grid">
-              {!single && (
-                <div className="sa-page-tools">
-                  <SearchField
-                    aria-label={t("axFilter")}
-                    value={view.query}
-                    onChange={(query) => navigate({ query })}
-                  >
-                    <SearchField.Group>
-                      <SearchField.SearchIcon />
-                      <SearchField.Input maxLength={160} placeholder={t("axFilter")} />
-                      <SearchField.ClearButton aria-label={t("clear")} />
-                    </SearchField.Group>
-                  </SearchField>
-                  <Menu
-                    label={t("filter")}
-                    valueLabel={t(filters[view.filter])}
-                    select={(filter) => navigate({ filter: filter as Slice })}
-                    items={(Object.keys(filters) as Slice[])
-                      .filter((key) => key !== "mine" || account)
-                      .map((key) => ({
-                        id: key,
-                        label: t(filters[key]),
-                        icon: key === view.filter ? <Check /> : undefined,
+            <div className={workload ? "ax-layout" : "sa-main"} data-rail={workload} inert={busy}>
+              {workload && (
+                <aside className="ax-rail">
+                  <div className="ax-team">
+                    <div className="row">
+                      <h3>{t("axWriters")}</h3>
+                      <span className="spacer" />
+                      <Icon label={t("back")} run={() => adjust({ workload: false })}>
+                        <ArrowLeft />
+                      </Icon>
+                    </div>
+                    <Button size="sm" variant="ghost" aria-pressed={!writer} onPress={() => showWriter()}>
+                      {t(filters[view.filter])}
+                    </Button>
+                    {!page && !error && <Spinner aria-label={t("loading")} />}
+                    {page && !page.board.team.length && <small>{t("noResults")}</small>}
+                    {page && (
+                      <Windowed items={page.board.team} label={t("axWriters")} size={30}>
+                        {(member) => (
+                          <Button
+                            size="sm"
+                            key={member.key}
+                            variant="ghost"
+                            aria-pressed={writer === member.writer}
+                            aria-label={member.writer}
+                            onPress={() => showWriter(member.writer)}
+                          >
+                            <span className="ax-pair">
+                              <b dir="auto" className="ellipsis">
+                                {member.writer}
+                              </b>
+                              <small>
+                                {count(member.words)} {t("words")}
+                              </small>
+                            </span>
+                            <strong>{count(member.scenes)}</strong>
+                          </Button>
+                        )}
+                      </Windowed>
+                    )}
+                  </div>
+                </aside>
+              )}
+              <div className="ax-main">
+                {!single && (
+                  <div className="sa-page-tools">
+                    <SearchField
+                      aria-label={t("axFilter")}
+                      value={view.query}
+                      onChange={(query) => navigate({ query })}
+                    >
+                      <SearchField.Group>
+                        <SearchField.SearchIcon />
+                        <SearchField.Input maxLength={160} placeholder={t("axFilter")} />
+                        <SearchField.ClearButton aria-label={t("clear")} />
+                      </SearchField.Group>
+                    </SearchField>
+                    <Menu
+                      label={t("filter")}
+                      valueLabel={t(filters[view.filter])}
+                      select={(filter) => navigate({ filter: filter as Slice })}
+                      items={(Object.keys(filters) as Slice[])
+                        .filter((key) => key !== "mine" || account)
+                        .map((key) => ({
+                          id: key,
+                          label: t(filters[key]),
+                          icon: key === view.filter ? <Check /> : undefined,
+                        }))}
+                    >
+                      <ListFilter />
+                      <span className="ellipsis">{t(filters[view.filter])}</span>
+                      <ChevronDown />
+                    </Menu>
+                    <Menu
+                      label={t("dvSort")}
+                      style="ax-order"
+                      items={(Object.keys(sorts) as Order[]).map((k) => ({
+                        id: k,
+                        label: t(sorts[k]),
+                        icon: k === order ? <Check /> : undefined,
                       }))}
-                  >
-                    <ListFilter />
-                    <span className="ellipsis">{t(filters[view.filter])}</span>
-                    <ChevronDown />
-                  </Menu>
-                  {page && (
-                    <Pager
-                      roster
-                      count={page.matches}
-                      step={page.pageSize}
-                      offset={page.offset}
-                      move={(offset) => navigate({ offset })}
+                      select={(value) => {
+                        const order = value as Order
+                        remember({ ...orders, [calendar ? "calendar" : "list"]: order })
+                        adjust({ order })
+                      }}
+                    >
+                      <ArrowDownWideNarrow />
+                      <span className="ellipsis">{t(sorts[order])}</span>
+                      <ChevronDown />
+                    </Menu>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label={t("axWriters")}
+                      aria-pressed={workload}
+                      className="sa-load"
+                      onPress={() => adjust({ workload: !workload })}
+                    >
+                      <UsersRound />
+                      <span className="ellipsis">{t("axWriters")}</span>
+                    </Button>
+                    {writer && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="sa-writer"
+                        aria-label={t("clear") + " · " + writer}
+                        onPress={() => adjust({ writer: undefined })}
+                      >
+                        <span className="ellipsis">{writer}</span>
+                        <X />
+                      </Button>
+                    )}
+                    <DeadlineView
+                      calendar={!!calendar}
+                      change={(on) => switchCalendar(on ? calendarFocus(days.keys(), today) : undefined)}
                     />
+                  </div>
+                )}
+                <div className={calendar ? "adl-layout" : "adl-list"}>
+                  {calendar && agenda && (
+                    <DeadlineCalendar view={calendar} agenda={agenda} today={today} change={switchCalendar} />
                   )}
-                </div>
-              )}
-              {!!list.length && (
-                <div className="ax-line ax-legend">
-                  <SelectionMark
-                    label={t("axPage")}
-                    checked={visible === list.length}
-                    partial={visible > 0 && visible < list.length}
-                    set={(v) =>
-                      pick(
-                        list.map((r) => r.id),
-                        v,
-                      )
-                    }
-                  />
-                  <div className="ax-columns">
-                    <span>{t("scene")}</span>
-                    <span>{t("axWriter")}</span>
-                    <span>{t("wgtDeadline")}</span>
-                    <span>{t("pcWords")}</span>
-                    <span>{t("wgtLines")}</span>
+                  <div className="ax-grid">
+                    {calendar && (
+                      <div className="adl-heading">
+                        <h3>
+                          {period} <small>{page && count(page.matches)}</small>
+                        </h3>
+                        {exact !== undefined && chosen.some((r) => r.deadline !== exact) && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onPress={() =>
+                              change({
+                                rows: chosen,
+                                edit: { ids: chosen.map((r) => r.id), patch: { deadline: exact } },
+                              })
+                            }
+                          >
+                            {exact ? <CalendarCheck /> : <CalendarOff />}
+                            {t(exact ? "adlSet" : "adlClear")}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          isDisabled={!canPlan}
+                          onPress={() => void handoff("plan")}
+                        >
+                          <CalendarRange />
+                          {t("adlPlan")}
+                        </Button>
+                      </div>
+                    )}
+                    {page && page.matches > page.pageSize && (
+                      <div className="sa-pager">
+                        <Pager
+                          roster
+                          count={page.matches}
+                          step={page.pageSize}
+                          offset={page.offset}
+                          move={(offset) => navigate({ offset })}
+                        />
+                      </div>
+                    )}
+                    {!!list.length && (
+                      <div className="ax-line ax-legend">
+                        <SelectionMark
+                          label={t("axPage")}
+                          checked={visible === list.length}
+                          partial={visible > 0 && visible < list.length}
+                          set={(v) =>
+                            pick(
+                              list.map((r) => r.id),
+                              v,
+                            )
+                          }
+                        />
+                        <div className="ax-columns">
+                          <span>{t("scene")}</span>
+                          <span>{t("axWriter")}</span>
+                          <span>{t("wgtDeadline")}</span>
+                          <span>{t("pcWords")}</span>
+                          <span>{t("wgtLines")}</span>
+                        </div>
+                      </div>
+                    )}
+                    <div className="ax-rows" key={JSON.stringify(view)}>
+                      {!page && !error && (
+                        <div className="ax-empty">
+                          <Spinner aria-label={t("loading")} />
+                        </div>
+                      )}
+                      {page && !list.length && (
+                        <div className="ax-empty">
+                          {calendar && (days.size || page.board.undated) ? (
+                            <>
+                              {t("adlEmpty")}
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onPress={() => switchCalendar(calendarFocus(days.keys(), today))}
+                              >
+                                {t("adlFind")}
+                              </Button>
+                            </>
+                          ) : (
+                            t("noResults")
+                          )}
+                        </div>
+                      )}
+                      {page && (
+                        <AssignmentRows
+                          list={list}
+                          selected={selected}
+                          current={current}
+                          pick={pick}
+                          start={([key]) => change(draft(list.filter((r) => r.id === key)))}
+                          write={([key]) => visit?.(key)}
+                          today={today}
+                          date={date}
+                          busy={busy}
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
-              )}
-              <div className="ax-rows" key={JSON.stringify(view)}>
-                {!page && !error && (
-                  <div className="ax-empty">
-                    <Spinner aria-label={t("loading")} />
-                  </div>
-                )}
-                {page && !list.length && <div className="ax-empty">{t("noResults")}</div>}
-                {page && (
-                  <AssignmentRows
-                    list={list}
-                    selected={selected}
-                    current={current}
-                    pick={pick}
-                    start={([key]) => change(draft(list.filter((r) => r.id === key)))}
-                    write={([key]) => visit?.(key)}
-                    today={today}
-                    date={date}
-                    busy={busy}
-                  />
-                )}
               </div>
             </div>
+          )}
+          {plan && (
+            <DeadlinePlan
+              id={id}
+              revision={revision}
+              rows={plan.rows}
+              skipped={plan.skipped}
+              initial={plan.start}
+              date={date}
+              reload={reloadPlan}
+              close={() => {
+                propose(undefined)
+                show({ ...view })
+              }}
+              done={(changed, first) => {
+                propose(undefined)
+                switchCalendar({ focus: first, mode: "month" })
+                select(new Map())
+                report(changed)
+              }}
+            />
           )}
           <Modal.Footer className="ax-footer">
             {discard ? (
@@ -348,7 +662,7 @@ export default function ScriptAssignments({
                 <>
                   {chosen.length ? (
                     <>
-                      <Icon label={t("lkReset")} run={() => select(new Map())}>
+                      <Icon label={t("lkReset")} disabled={busy} run={() => select(new Map())}>
                         <X />
                       </Icon>
                       <div className="ax-pair sa-selection">
@@ -372,9 +686,20 @@ export default function ScriptAssignments({
                     )
                   )}
                   <span className="spacer" />
+                  {busy ? (
+                    <Spinner aria-label={t("loading")} />
+                  ) : (
+                    !chosen.length &&
+                    !saved &&
+                    page && (
+                      <small>
+                        {t("scenes")} · {count(page.matches)}
+                      </small>
+                    )
+                  )}
                   <Button
                     size="sm"
-                    isDisabled={!chosen.length || !!error}
+                    isDisabled={busy || !chosen.length || !!error}
                     onPress={() => change(draft(chosen))}
                   >
                     <Pencil />

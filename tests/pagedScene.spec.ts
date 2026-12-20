@@ -4737,6 +4737,144 @@ test.describe("paged assignments", () => {
       edit: { scenes: [{ id: "scene96", version }], writer, brief: "Keep the radio off camera." },
     })
 
+  const due = (page: Page, ids: string[], writer: string, deadline: string) =>
+    api(page, "assignScenes", {
+      ...ref,
+      edit: {
+        scenes: ids.map((id) => ({ id, version: 0 })),
+        writer,
+        deadline,
+        brief: "Private instructions",
+      },
+    })
+
+  test("calendar counts, writer totals and a filtered CSV cover more than the displayed page", async ({
+    page,
+    signIn,
+    browserName,
+  }) => {
+    await signIn(page, "admin")
+    await due(
+      page,
+      Array.from({ length: 60 }, (_, i) => "scene" + (i + 3)),
+      "Jamie",
+      "2032-05-09",
+    )
+    await due(page, ["scene96"], "JAMIE", "2032-08-14")
+    await due(page, ["scene71"], "River", "2032-05-10")
+    await button(page, "Salt Line").click()
+    await expect(page.locator(".read-chapter")).toContainText("Is anyone still out there?")
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) requests.push(req.postDataJSON().action)
+    })
+    await button(page, "Scene assignments").click()
+    const ui = desk(page)
+    await ui.getByRole("searchbox").fill("Signal")
+    // The opening scene is also named "A borrowed signal".
+    await expect(ui.locator(".sk-page")).toContainText("1–40 / 95")
+    await button(ui, "Open scenes by writer").click()
+    const member = button(ui.locator(".ax-team"), "Jamie")
+    await expect(member).toContainText("183 words")
+    await expect(member.locator("strong")).toHaveText("61")
+    await member.click()
+    await expect(ui.locator(".sk-page")).toContainText("1–40 / 61")
+    await ui.getByRole("radio", { name: "Calendar" }).click()
+    await expect(ui.locator('[data-date="2032-05-09"] b')).toHaveText("60")
+    await expect(ui.locator(".sk-page")).toContainText("1–40 / 60")
+    if (process.env.PLOTEMA_PAGE_SHOTS) {
+      await page.mouse.move(1, 1)
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/schedule-" + browserName + ".png",
+        animations: "disabled",
+      })
+    }
+    const csv = async () => {
+      const file = page.waitForEvent("download")
+      await button(ui, "Export schedule as CSV").click()
+      return readFile(await (await file).path(), "utf8")
+    }
+    const month = await csv()
+    expect(month.trim().split(/\r?\n/)).toHaveLength(61)
+    expect(month).toContain("Signal 62")
+    for (const hidden of ["Signal 71", "Signal 96", "Private instructions", "Still out there?"])
+      expect(month).not.toContain(hidden)
+    const pick = (n: number) =>
+      ui.getByRole("checkbox", { name: "Selection · Signal " + n, exact: true }).press("Space")
+    await pick(3)
+    await button(ui, "Next page of matches").click()
+    await pick(62)
+    await button(ui, "Next deadline").click()
+    await expect(ui.locator(".ax-task")).toHaveCount(1)
+    await expect(ui.locator(".ax-task")).toContainText("Signal 96")
+    await expect(ui.locator(".sa-selection")).toContainText("Outside this page 2")
+    const checked = await csv()
+    expect(checked.trim().split(/\r?\n/)).toHaveLength(3)
+    expect(checked).toContain("Signal 3")
+    expect(checked).toContain("Signal 62")
+    expect(checked).not.toContain("Signal 96")
+    await button(ui, "Set deadline").click()
+    await button(ui, "Save changes").click()
+    await expect(ui.locator('[data-date="2032-08-14"] b')).toHaveText("3")
+    await expect(ui.locator(".ax-task")).toHaveCount(3)
+    await button(ui.locator(".ax-rail"), "Back").click()
+    await page.setViewportSize({ width: 390, height: 780 })
+    await expect(ui.locator(".adl-calendar")).toBeVisible()
+    await expect(ui.locator(".ax-task")).toHaveCount(3)
+    expect(await ui.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await button(ui, "Previous deadline").click()
+    await expect(ui.locator('[data-date="2032-05-09"] b')).toHaveText("58")
+    await expect(ui.locator(".sk-page")).toContainText("1–40 / 58")
+    expect(requests).not.toContain("get")
+    expect(requests).not.toContain("openProject")
+    expect(requests).not.toContain("scriptScene")
+  })
+
+  test("plan every filtered scene and recheck hidden capacity before confirming new dates", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await due(page, ["scene90", "scene91"], "Alex", "2028-02-25")
+    await due(page, ["scene3"], "alex", "2028-02-25")
+    await button(page, "Salt Line").click()
+    await button(page, "Scene assignments").click()
+    const ui = desk(page)
+    await ui.getByRole("searchbox").fill("Signal 9")
+    await expect(ui.locator(".ax-task")).toHaveCount(8)
+    await ui.getByRole("radio", { name: "Calendar" }).click()
+    await ui.locator('[data-date="2028-02-25"]').click()
+    await expect(ui.locator(".ax-task")).toHaveCount(2)
+    await button(ui, "Plan deadlines").click()
+    const plan = page.getByRole("dialog", { name: "Plan deadlines", exact: true })
+    const date = (key: string) => plan.locator('[data-scene="' + key + '"] time')
+    await expect(date("scene90")).toHaveAttribute("datetime", "2028-02-28")
+    await expect(date("scene91")).toHaveAttribute("datetime", "2028-02-29")
+    await due(page, ["scene78"], "ALEX", "2028-02-28")
+    await button(plan, "Save changes").click()
+    await expect(plan.getByRole("alert")).toContainText("Another editor")
+    await expect(button(plan, "Save changes")).toBeDisabled()
+    const current = async () => (await api(page, "sceneBrief", { ...ref, sceneId: "scene90" })).assignment
+    expect((await current()).deadline).toBe("2028-02-25")
+    await button(plan, "Refresh").click()
+    await expect(date("scene90")).toHaveAttribute("datetime", "2028-02-29")
+    await expect(date("scene91")).toHaveAttribute("datetime", "2028-03-01")
+    expect((await current()).version).toBe(1)
+    await button(plan, "Save changes").click()
+    await expect(ui.locator(".ax-saved")).toContainText("Assignments saved · 2")
+    await expect(ui.locator('[data-date="2028-02-29"] b')).toHaveText("1")
+    expect(await current()).toMatchObject({
+      deadline: "2028-02-29",
+      version: 2,
+      brief: "Private instructions",
+    })
+    await button(ui, "Next deadline").click()
+    await expect(ui.locator(".ax-task")).toContainText("Signal 91")
+    await button(ui, "No deadline").click()
+    await expect(ui.locator(".ax-task")).toHaveCount(6)
+  })
+
   test("review concurrent edits before changing a selection across pages", async ({ page, signIn }) => {
     await signIn(page, "admin")
     await button(page, "Salt Line").click()

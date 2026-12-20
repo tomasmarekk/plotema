@@ -1444,3 +1444,280 @@ fn paired_writing_checks_both_reservations_before_publishing_either_scene() {
     assert_eq!(saved["revision"], 2);
     assert_eq!(saved["companion"]["scene"]["blocks"][0]["text"], "Run!");
 }
+
+#[test]
+fn paged_calendar_counts_hidden_dates_and_word_load_without_exposing_other_briefs() {
+    let mut db = Store::open(":memory:").unwrap();
+    paged_book(&mut db);
+    db.call("assignScenes",change(&[("one",0),("s96",0),("three",0)],json!({
+        "writer":"Zo\u{eb}","deadline":"2028-02-20","urgent":true,"brief":"Do not distribute"
+    }))).unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("s82", 0)],
+            json!({
+                "writer":"ZOE\u{308}","deadline":"2028-03-12"
+            }),
+        ),
+    )
+    .unwrap();
+    let data = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{"workload":true,"order":"words"}})),
+        )
+        .unwrap();
+    let board = &data["board"];
+    assert_eq!(
+        board["team"],
+        json!([{"key":"zo\u{eb}","writer":"Zo\u{eb}","scenes":3,"words":6}])
+    );
+    assert_eq!(board["open"], 94);
+    assert_eq!(board["undated"], 91);
+    assert_eq!(board["days"]["2028-02-20"], json!({"count":3,"overdue":2}));
+    assert_eq!(board["days"]["2028-03-12"]["count"], 1);
+    assert_eq!(data["rows"][0]["id"], "s4");
+    assert_eq!(data["rows"].as_array().unwrap().len(), 40);
+    assert!(!data.to_string().contains("Do not distribute"));
+    let day = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{"writer":"zo\u{eb}",
+        "calendar":{"focus":"2028-02-20","mode":"day"},"order":"deadline"}})),
+        )
+        .unwrap();
+    assert_eq!(day["matches"], 2);
+    assert_eq!(day["rows"][1]["id"], "s96");
+    assert_eq!(day["board"]["days"]["2028-03-12"]["count"], 1);
+    let list = db
+        .call(
+            "sceneAssignments",
+            page(json!({"query":"Train","board":{
+                "calendar":{"focus":"2028-03-01","mode":"month"},"order":"writer","workload":true
+            }})),
+        )
+        .unwrap();
+    assert_eq!(list["matches"], 1);
+    assert_eq!(list["rows"][0]["id"], "s82");
+    assert_eq!(list["board"]["team"][0]["scenes"], 2);
+    let missing = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{
+                "calendar":{"focus":"2028-02-29","mode":"undated"},"order":"deadline"
+            }})),
+        )
+        .unwrap();
+    assert_eq!(missing["matches"], 91);
+    for invalid in [
+        json!({"calendar":{"focus":"2027-02-29","mode":"month"}}),
+        json!({"order":"brief"}),
+        json!({"writer":" "}),
+        json!({"snapshot":"unconfirmed"}),
+    ] {
+        assert!(
+            db.call("sceneAssignments", page(json!({"board":invalid})))
+                .is_err()
+        );
+    }
+    db.call("saveParagraph",json!({"id":"p","revision":1,"sceneId":"s96","position":95,"lineId":"line96","text":"Hush."})).unwrap();
+    let mut cmd = page(json!({"board":{"workload":true}}));
+    cmd["revision"] = json!(2);
+    assert_eq!(
+        db.call("sceneAssignments", cmd).unwrap()["board"]["team"][0]["words"],
+        4
+    );
+}
+
+#[test]
+fn paged_deadline_plan_rechecks_hidden_capacity_at_commit_and_keeps_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("calendar.db");
+    let mut a = Store::open(&path).unwrap();
+    paged_book(&mut a);
+    let mut b = Store::open(&path).unwrap();
+    a.call(
+        "assignScenes",
+        change(
+            &[("one", 0), ("s96", 0)],
+            json!({"writer":"Jo","brief":"Morning"}),
+        ),
+    )
+    .unwrap();
+    b.call(
+        "assignScenes",
+        change(
+            &[("s49", 0), ("three", 0)],
+            json!({"writer":"JO","deadline":"2028-02-25"}),
+        ),
+    )
+    .unwrap();
+    let agenda = a
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{"collect":"plan"}})),
+        )
+        .unwrap();
+    assert_eq!(agenda["rows"][0]["writer"], "Jo");
+    assert!(agenda["rows"][0].get("words").is_none());
+    assert!(agenda["rows"][0].get("brief").is_none());
+    let mut proposal = plan(&[("s96", 1), ("one", 1), ("s4", 0)]);
+    let preview = a.call("planDeadlines", proposal.clone()).unwrap();
+    assert_eq!(
+        preview["deadlines"],
+        json!({"one":"2028-02-28","s96":"2028-02-29","s4":"2028-02-25"})
+    );
+    assert!(a.call("planDeadlines", plan(&[("three", 1)])).is_err());
+    assert!(a.call("planDeadlines", plan(&[("two", 0)])).is_err());
+    proposal["edit"]["plan"]["deadlines"] = preview["deadlines"].clone();
+    b.call(
+        "assignScenes",
+        change(
+            &[("s50", 0)],
+            json!({"writer":"jo","deadline":"2028-02-28"}),
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        a.call("assignScenes", proposal.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        a.call("sceneBrief", brief(1)).unwrap()["assignment"]["version"],
+        1
+    );
+    proposal["edit"]["plan"]["deadlines"] =
+        json!({"one":"2028-02-29","s96":"2028-03-01","s4":"2028-02-25"});
+    let receipt = a.call("assignScenes", proposal).unwrap();
+    assert_eq!(receipt["entries"].as_object().unwrap().len(), 3);
+    assert_eq!(receipt["entries"]["s96"]["brief"], "Morning");
+    assert_eq!(receipt["entries"]["s96"]["deadline"], "2028-03-01");
+    assert_eq!(
+        a.call("assignmentHistory", history(2)).unwrap()["entries"][0]["version"],
+        1
+    );
+    assert_eq!(
+        a.call("sceneAssignments", page(json!({"board":{"writer":"Jo"}})))
+            .unwrap()["matches"],
+        4
+    );
+}
+
+#[test]
+fn paged_schedule_handoff_spans_chunks_and_rejects_mixed_versions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let count = 1281;
+    p["scenes"] = json!([]);
+    let mut lines =
+        vec![json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string()];
+    for i in 1..=count {
+        lines.push(
+            json!({"id":format!("s{i}"),"title":format!("Part {i}"),"status":"draft",
+            "heading":"","synopsis":"","notes":"","choices":[],"blocks":[]})
+            .to_string(),
+        );
+    }
+    db.import_paged(std::io::Cursor::new(lines.join("\n")))
+        .unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("s1281", 0)],
+            json!({"brief":"Private direction","writer":"Jo"}),
+        ),
+    )
+    .unwrap();
+    let read = |db: &mut Store, offset, token: Value| {
+        db.call(
+            "sceneAssignments",
+            page(json!({
+                "offset":offset,"board":{"collect":"csv","snapshot":token}
+            })),
+        )
+    };
+    let first = read(&mut db, 0, Value::Null).unwrap();
+    let offset = first["pageSize"].as_u64().unwrap();
+    assert_eq!(offset, 1280);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 1280);
+    let token = first["snapshot"].clone();
+    assert!(read(&mut db, offset, Value::Null).is_err());
+    let last = read(&mut db, offset, token.clone()).unwrap();
+    assert_eq!(last["rows"][0]["index"], 1280);
+    assert_eq!(last["rows"][0]["writer"], "Jo");
+    assert!(last["rows"][0].get("brief").is_none());
+    assert!(last["rows"][0].get("author").is_none());
+    db.call("assignScenes", change(&[("s1", 0)], json!({"urgent":true})))
+        .unwrap();
+    assert_eq!(read(&mut db, offset, token).unwrap_err().code(), "conflict");
+}
+
+#[test]
+fn paged_planner_schedules_beyond_the_full_scene_limit_and_measures_variable_text() {
+    // More than 10,000 active scenes with a different recording cue on each
+    // line. Include short, long, multilingual and punctuation-heavy dialogue.
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let count = 10_037;
+    p["scenes"] = json!([]);
+    p["characters"] = json!([{"id":"actor","name":"Ray","description":"","color":"#ccddee"}]);
+    let mut script =
+        json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string();
+    let mut ids = Vec::new();
+    let mut expected = 0;
+    for n in 0..count {
+        let id = format!("cue-{n}");
+        let mut text = format!("Take {n} ");
+        let repeat = if n % 239 == 0 { 2048 } else { n * 79 % 97 };
+        for j in 0..repeat {
+            text.push_str(match (n + j) % 6 {
+                0 => "train, ",
+                1 => "lumi\u{e8}re! ",
+                2 => "\u{96e8} ",
+                3 => "\u{0646}\u{0648}\u{0631} ",
+                4 => "e\u{301}cho ",
+                _ => "\u{1f682} ",
+            });
+        }
+        expected += unicode_segmentation::UnicodeSegmentation::unicode_words(text.as_str()).count();
+        script.push('\n');
+        script.push_str(
+            &json!({"id":id,"title":format!("Departure {n}"),"status":"draft",
+            "heading":"","synopsis":"","notes":"","choices":[],
+            "blocks":[{"id":format!("line-{n}"),"kind":"dialogue","text":text,"speaker":"actor"}]})
+            .to_string(),
+        );
+        ids.push(id);
+    }
+    db.import_paged(std::io::Cursor::new(script)).unwrap();
+    let targets: Vec<_> = ids.iter().rev().map(|id| (id.as_str(), 0)).collect();
+    db.call("assignScenes", change(&targets, json!({"writer":"Ray"})))
+        .unwrap();
+    let targets: Vec<_> = ids.iter().rev().map(|id| (id.as_str(), 1)).collect();
+    let mut request = plan(&targets);
+    request["edit"]["plan"]["limit"] = json!(100);
+    let dates = db.call("planDeadlines", request.clone()).unwrap();
+    assert_eq!(dates["deadlines"].as_object().unwrap().len(), count);
+    assert_eq!(dates["deadlines"]["cue-0"], "2028-02-25");
+    assert_eq!(dates["deadlines"]["cue-100"], "2028-02-28");
+    let last = dates["deadlines"]["cue-10036"].clone();
+    request["edit"]["plan"]["deadlines"] = dates["deadlines"].clone();
+    let saved = db.call("assignScenes", request).unwrap();
+    assert_eq!(saved["revision"], 1);
+    assert_eq!(saved["entries"]["cue-10036"]["version"], 2);
+    let active = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{"workload":true,"writer":"ray",
+        "calendar":{"focus":last,"mode":"day"}}})),
+        )
+        .unwrap();
+    assert_eq!(active["board"]["team"][0]["scenes"], count);
+    assert_eq!(active["board"]["team"][0]["words"], expected);
+    assert_eq!(active["matches"], 37);
+    assert_eq!(active["rows"][36]["index"], 10036);
+    assert_eq!(active["rows"][36]["lines"], 1);
+    assert_eq!(active["board"]["days"].as_object().unwrap().len(), 101);
+    assert!(!active.to_string().contains("Take 10036"));
+}

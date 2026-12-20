@@ -76,7 +76,7 @@ export const filters = {
   urgent: "notePriority",
   unassigned: "noteUnassigned",
 } as const
-const sorts = {
+export const sorts = {
   script: "scriptOrder",
   deadline: "wgtDeadline",
   words: "wgtLargest",

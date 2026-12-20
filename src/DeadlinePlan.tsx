@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useState } from "react"
 import { Button, Label, Modal, NumberField, Spinner } from "@heroui/react"
 import { ArrowRight, CalendarRange, Check, RefreshCw, X } from "lucide-react"
 import { call, type Failure } from "./api"
-import type { Schedule, Task } from "./assignments"
+import type { Schedule, PlanRow } from "./assignments"
 import { failure, Language, useT } from "./i18n"
 import { WritingDays, WritingDeadline } from "./TargetForm"
 import { Icon, StatusIcon } from "./ui"
@@ -11,18 +11,30 @@ import { Windowed } from "./Windowed"
 type Props = {
   id: string
   revision: number
-  rows: Task[]
+  rows: PlanRow[]
   skipped: number
   initial: string
   date: (value: string) => string
-  update: (next: Schedule) => void
+  update?: (next: Schedule) => void
+  reload?: () => Promise<void>
   done: (count: number, first: string) => void
   close: () => void
 }
 type Proposal = { deadlines: Record<string, string> }
 type Reply = { request: object; proposal?: Proposal; error?: Failure }
 
-export function DeadlinePlan({ id, revision, rows, skipped, initial, date, update, done, close }: Props) {
+export function DeadlinePlan({
+  id,
+  revision,
+  rows,
+  skipped,
+  initial,
+  date,
+  update,
+  reload,
+  done,
+  close,
+}: Props) {
   const t = useT(),
     language = useContext(Language)
   const [start, setStart] = useState(initial)
@@ -81,9 +93,9 @@ export function DeadlinePlan({ id, revision, rows, skipped, initial, date, updat
   const refresh = async () => {
     lock(true)
     try {
-      const next = await call<Schedule>("sceneAssignments", { id, revision })
+      if (reload) await reload()
+      else update?.(await call<Schedule>("sceneAssignments", { id, revision }))
       notify(error?.code === "conflict")
-      update(next)
     } catch (error) {
       const failure = error as Failure
       if (failure.code === "conflict") block(true)
@@ -101,7 +113,7 @@ export function DeadlinePlan({ id, revision, rows, skipped, initial, date, updat
         revision,
         edit: { scenes, plan: { ...request.edit.plan, ...proposal } },
       })
-      update(next)
+      update?.(next)
       done(changed.length, changed[0].due)
     } catch (error) {
       setReply({ request, error: error as Failure })

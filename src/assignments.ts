@@ -5,6 +5,11 @@ export type Fields = { writer: string; deadline: string; urgent: boolean; brief:
 export type Assignment = Fields & { version: number; author: string }
 export type Schedule = { revision: number; entries: Record<string, Assignment> }
 export type Task = Book["snapshot"]["scenes"][number] & Assignment & { index: number }
+export type ScheduleRow = Pick<
+  Task,
+  "id" | "index" | "title" | "status" | "writer" | "deadline" | "urgent" | "words" | "lines" | "version"
+>
+export type PlanRow = Omit<ScheduleRow, "words" | "lines">
 export type Order = "script" | "deadline" | "words" | "writer"
 export type Slice = "all" | "open" | "mine" | "late" | "today" | "urgent" | "unassigned"
 export const blank: Fields = { writer: "", deadline: "", urgent: false, brief: "" }
@@ -128,7 +133,7 @@ export function changes(rows: Task[], patch: Partial<Fields>) {
 
 // A schedule export is an explicit handoff. Do not include script text,
 // instructions or editing identities in a production count.
-export function scheduleCsv(rows: Task[], revision: number) {
+export function scheduleCsv(rows: ScheduleRow[], revision: number) {
   return (
     "\ufeff" +
     [
@@ -155,9 +160,16 @@ export function scheduleCsv(rows: Task[], revision: number) {
 export type CalendarView = { focus: string; mode: "month" | "day" | "undated" }
 
 export function calendarStart(rows: Task[], today: string): CalendarView {
+  return calendarFocus(
+    rows.map((r) => r.deadline),
+    today,
+  )
+}
+
+export function calendarFocus(dates: Iterable<string>, today: string): CalendarView {
   let upcoming = "",
     past = ""
-  for (const { deadline } of rows) {
+  for (const deadline of dates) {
     if (deadline >= today) {
       if (!upcoming || deadline < upcoming) upcoming = deadline
     } else if (deadline > past) past = deadline
@@ -171,10 +183,7 @@ export function calendarAgenda(rows: Task[], view: CalendarView, today: string, 
   const month = focus.slice(0, 7)
   const days = new Map<string, { count: number; overdue: number }>()
   const visible: Task[] = []
-  let inMonth = 0,
-    undated = 0,
-    previous = "",
-    next = ""
+  let undated = 0
   for (const row of rows) {
     const day = row.deadline
     if (!day) {
@@ -187,14 +196,28 @@ export function calendarAgenda(rows: Task[], view: CalendarView, today: string, 
     if (late(row, today)) counts.overdue++
     days.set(day, counts)
     const here = day.startsWith(month)
-    if (here) inMonth++
     if (mode === "day" ? day === focus : mode === "month" && here) visible.push(row)
-    if (day < focus && day > previous) previous = day
-    if (day > focus && (!next || day < next)) next = day
   }
   // Within the month keep completed scenes alongside other work on the same day.
   if (order === "deadline" && mode === "month") visible.sort((a, b) => a.deadline.localeCompare(b.deadline))
-  return { visible, days, previous, next, inMonth, undated }
+  return { visible, ...calendarTotals(days, undated, focus) }
+}
+
+export function calendarTotals(
+  days: Map<string, { count: number; overdue: number }>,
+  undated: number,
+  focus: string,
+) {
+  const month = focus.slice(0, 7)
+  let inMonth = 0,
+    previous = "",
+    next = ""
+  for (const [day, counts] of days) {
+    if (day.startsWith(month)) inMonth += counts.count
+    if (day < focus && day > previous) previous = day
+    if (day > focus && (!next || day < next)) next = day
+  }
+  return { days, previous, next, inMonth, undated }
 }
 
 export function firstWritingDay({ focus, mode }: CalendarView, today: string) {

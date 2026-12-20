@@ -4,7 +4,7 @@ import { parseDate } from "@internationalized/date"
 import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, List } from "lucide-react"
 import { Language, useT } from "./i18n"
 import { Icon } from "./ui"
-import type { calendarAgenda, CalendarView } from "./assignments"
+import type { calendarTotals, CalendarView } from "./assignments"
 
 export function DeadlineView({ calendar, change }: { calendar: boolean; change: (show: boolean) => void }) {
   const t = useT()
@@ -32,7 +32,7 @@ export function DeadlineView({ calendar, change }: { calendar: boolean; change: 
 
 type Props = {
   view: CalendarView
-  agenda: ReturnType<typeof calendarAgenda>
+  agenda: ReturnType<typeof calendarTotals>
   today: string
   change: (view: SetStateAction<CalendarView | undefined>) => void
 }

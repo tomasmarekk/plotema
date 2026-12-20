@@ -30,7 +30,7 @@ import { number, uid } from "./model"
 import type { ChangeReason, Log, RecordingSource, Row, Session, Sync } from "./recordingModel"
 import { Icon, Menu, Popup } from "./ui"
 import { AudioHandoff } from "./AudioHandoff"
-import { ReadAudio } from "./ReadAudio"
+import { ReadAudio, type AudioPlace } from "./ReadAudio"
 import { WaveIntake } from "./WaveIntake"
 import { audioCsv, concerns, ready, type ApplyAudio } from "./wav"
 import "./take-desk.css"
@@ -47,6 +47,8 @@ interface Props {
   locate: (lineId: string) => void
   refresh: () => Promise<void>
   onDirty?: (dirty: boolean) => void
+  initial?: TakePlace
+  remember: (place: TakePlace) => void
 }
 type Command =
   | { action: "take"; takeId: string; actual: string; note: string }
@@ -73,6 +75,14 @@ const filters = [
   "waChosen",
 ] as const
 type Filter = (typeof filters)[number]
+export type TakePlace = {
+  readId: string
+  empty: boolean
+  query: string
+  filter: Filter
+  audio: boolean
+  monitor?: AudioPlace
+}
 const reasons: Record<ChangeReason, Key> = {
   missing: "removed",
   speaker: "speakerLabel",
@@ -124,6 +134,27 @@ function matches(entry: Entry, filter: Filter, dirty: Set<string>, fps: number) 
   }
 }
 
+function contains(entry: Entry, q: string) {
+  const { row, order, log } = entry
+  return (
+    !q ||
+    [
+      number(order),
+      String(row.scene),
+      row.filename,
+      row.text,
+      row.variant,
+      row.listener,
+      row.direction,
+      row.cue,
+      log.pickup,
+    ].some((value) => value.toLocaleLowerCase().includes(q)) ||
+    log.takes.some(
+      (take) => take.actual.toLocaleLowerCase().includes(q) || take.note.toLocaleLowerCase().includes(q),
+    )
+  )
+}
+
 const Queue = memo(function Queue({
   entries,
   position,
@@ -142,8 +173,11 @@ const Queue = memo(function Queue({
   const stop = start + pageSize
   const range = (offset: number) => offset + 1 + "–" + Math.min(entries.length, offset + pageSize)
   useLayoutEffect(() => {
-    const option = list.current?.querySelector('[aria-selected="true"]')
-    if (option) option.scrollIntoView({ block: "nearest" })
+    // The list box can finish mounting its collection after the queue.
+    const frame = requestAnimationFrame(() => {
+      list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [selected, entries])
   if (!entries.length) return <p className="take-none">{t("noResults")}</p>
   return (
@@ -231,7 +265,20 @@ export function TakeDesk(props: Props) {
   return <Desk key={props.id + "/" + props.session.summary.sessionId} {...props} />
 }
 
-function Desk({ id, session, update, locate, refresh, onDirty, visible, project, link, undo }: Props) {
+function Desk({
+  id,
+  session,
+  update,
+  locate,
+  refresh,
+  onDirty,
+  visible,
+  project,
+  link,
+  undo,
+  initial,
+  remember,
+}: Props) {
   const t = useT()
   const language = useContext(Language)
   const date = useMemo(
@@ -246,12 +293,11 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
     [language],
   )
   const [linked, acknowledge] = useState<{ saved: RecordingSource; version: number; count: number }>()
-  const [picked, choose] = useState("")
-  const [audio, audition] = useState(false)
+  const [picked, choose] = useState(initial?.readId ?? "")
+  const [audio, audition] = useState(initial?.audio ?? false)
+  const [monitor, compare] = useState(initial?.monitor)
   const [start, jump] = useState<{ readId: string; takeId: string }>()
   const [panel, present] = useState<"link" | "zip" | { readId?: string; takeId?: string }>()
-  const [query, search] = useState("")
-  const [filter, setFilter] = useState<Filter>("all")
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
   const [error, warn] = useState<unknown>()
   const [busy, wait] = useState(false)
@@ -274,30 +320,28 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
   // Keep the queue stable when typing several lines of notes into one draft.
   const draftKeys = JSON.stringify([...drafts.keys()])
   const dirty = useMemo(() => new Set<string>(JSON.parse(draftKeys)), [draftKeys])
+  // A colleague may have changed the read's status or notes since the
+  // last visit. Relax only the criteria that would hide the selected read.
+  const [restored] = useState(() => {
+    const row =
+      initial?.readId && !initial.empty
+        ? entries.find((entry) => entry.row.readId === initial.readId)
+        : undefined
+    const filter = initial?.filter ?? "all"
+    const query = initial?.query ?? ""
+    return {
+      filter: row && !matches(row, filter, dirty, packet.fps) ? ("all" as const) : filter,
+      query: row && !contains(row, query.trim().toLocaleLowerCase()) ? "" : query,
+    }
+  })
+  const [query, search] = useState(restored.query)
+  const [filter, setFilter] = useState<Filter>(restored.filter)
   const q = query.trim().toLocaleLowerCase()
   const shown = useMemo(
     () =>
       entries.filter((entry) => {
         if (!matches(entry, filter, dirty, packet.fps)) return false
-        const { row, order, log } = entry
-        return (
-          !q ||
-          [
-            number(order),
-            String(row.scene),
-            row.filename,
-            row.text,
-            row.variant,
-            row.listener,
-            row.direction,
-            row.cue,
-            log.pickup,
-          ].some((value) => value.toLocaleLowerCase().includes(q)) ||
-          log.takes.some(
-            (take) =>
-              take.actual.toLocaleLowerCase().includes(q) || take.note.toLocaleLowerCase().includes(q),
-          )
-        )
+        return contains(entry, q)
       }),
     [entries, filter, q, dirty, packet.fps],
   )
@@ -307,6 +351,16 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
   )
   const current = shown[position]
   const active = current?.row.readId ?? ""
+  useLayoutEffect(() => {
+    remember({
+      readId: active || picked,
+      empty: !active,
+      query,
+      filter: filter === "unsaved" ? "all" : filter,
+      audio,
+      monitor,
+    })
+  }, [remember, active, picked, query, filter, audio, monitor])
   const draft = drafts.get(active) ?? blank
   const saving = busy || drafts.size > 0 || !!panel
   useLayoutEffect(() => {
@@ -671,6 +725,8 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
                     row={row}
                     log={log}
                     initial={start?.readId === active ? start.takeId : undefined}
+                    monitor={monitor?.readId === active ? monitor : undefined}
+                    remember={compare}
                     select={(takeId) => void send({ action: "choose", takeId })}
                     attach={(takeId) => present({ readId: active, takeId })}
                     visible={visible && !panel && !modal}
@@ -882,11 +938,14 @@ function Desk({ id, session, update, locate, refresh, onDirty, visible, project,
           <AudioHandoff
             session={session}
             project={project}
-            apply={link && (async (...args) => {
-              const saved = await link(...args)
-              if (saved.revision > args[2]) acknowledge({ saved, version: args[1], count: args[3].length })
-              return saved
-            })}
+            apply={
+              link &&
+              (async (...args) => {
+                const saved = await link(...args)
+                if (saved.revision > args[2]) acknowledge({ saved, version: args[1], count: args[3].length })
+                return saved
+              })
+            }
             mode={panel}
             close={() => present(undefined)}
           />

@@ -1,5 +1,5 @@
 import { Emphasized } from "./Emphasized"
-import { useMemo, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, Pagination, Tabs, TextArea, TextField } from "@heroui/react"
 import {
   AlertCircle,
@@ -47,6 +47,8 @@ type Props = {
   index: RecordingIndex
   revision: number
   limited?: string[]
+  initial?: PlanPlace
+  remember: (place: PlanPlace | undefined) => void
   change: (d: Draft) => void
   locate: (lineId: string) => void
   issues: Map<string, Key>
@@ -54,6 +56,13 @@ type Props = {
 const pageSize = 30
 const modes = ["recSource", "recOrder", "details"] as const
 const panels = ["recPlan", "recDetails"] as const
+export type PlanPlace = {
+  readId?: string
+  pane: (typeof panels)[number]
+  column: (typeof modes)[number]
+  query: string
+  scene: string
+}
 const empty: Source[] = []
 
 function Options({
@@ -240,16 +249,27 @@ function RestoreSpeaker({
   )
 }
 
-export function SessionBuilder({ draft, index, issues, revision, change, limited, locate }: Props) {
+export function SessionBuilder({
+  draft,
+  index,
+  issues,
+  revision,
+  change,
+  limited,
+  locate,
+  initial,
+  remember,
+}: Props) {
   const t = useT(),
     l = useGridLabels()
   const { plan, speaker, summary } = draft
   const { reads, locale } = plan
-  const [active, focus] = useState(reads[0]?.readId)
-  const [pane, show] = useState<(typeof panels)[number]>("recPlan")
-  const [column, reveal] = useState<(typeof modes)[number]>("recSource")
-  const [query, search] = useState("")
-  const [filter, scope] = useState("*")
+  const order = useRef<HTMLDivElement>(null)
+  const [active, focus] = useState(initial?.readId ?? reads[0]?.readId)
+  const [pane, show] = useState<PlanPlace["pane"]>(initial?.pane ?? "recPlan")
+  const [column, reveal] = useState<PlanPlace["column"]>(initial?.column ?? "recSource")
+  const [query, search] = useState(initial?.query ?? "")
+  const [scene, scope] = useState(initial?.scene ?? "*")
   const [only, restrict] = useState(!!limited)
   const [cue, chooseCue] = useState(false)
   const [newRole, switchRole] = useState<string>()
@@ -284,6 +304,14 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
       sceneNames.set(entry.scene.id, sceneLabel(entry.scene, entry.sceneIndex) + " · " + entry.scene.title)
     return Array.from(sceneNames, ([id, name]) => ({ id, name }))
   }, [rows])
+  const filter = scene !== "*" && scenes.some((item) => item.id === scene) ? scene : "*"
+  const readId = read?.readId
+  useLayoutEffect(() => {
+    remember(summary.version ? { readId, pane, column, query, scene: filter } : undefined)
+  }, [remember, summary.version, readId, pane, column, query, filter])
+  useLayoutEffect(() => {
+    order.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
+  }, [readId, i, column])
   const tags = useMemo(() => {
     const entries = new Map(index.locales)
     if (locale) entries.set(locale.toLowerCase(), locale)
@@ -493,7 +521,7 @@ export function SessionBuilder({ draft, index, issues, revision, change, limited
         {!!summary.revision && summary.revision !== revision && (
           <p className="rec-info">{t("recChangedHint")}</p>
         )}
-        <div className="rec-scroller">
+        <div ref={order} className="rec-scroller">
           {reads.length === 0 && (
             <div className="rec-intro">
               <Mic size={30} />

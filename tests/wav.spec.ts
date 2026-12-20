@@ -234,3 +234,53 @@ test("reconcile a lost acknowledgement before continuing the next read", async (
   expect(final.summary.version).toBe(3)
   await expect(desk.locator(".wa-tools")).toContainText("2/2")
 })
+
+test("switching editors restores the audition pair without logging, selecting or playing a take", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { desk, modal, one, get, receive } = await prepare(page)
+  await receive([
+    wav(one.filename),
+    wav(one.filename.replace(".wav", "_T02.wav"), 3),
+    wav(one.filename.replace(".wav", "_T03.wav"), 1),
+  ])
+  await button(modal, "Import takes · 3").click()
+  const take = (index: number) => button(desk, "Audition take " + index)
+  await take(2).click()
+  await button(desk, "Compare with").click()
+  await page.getByRole("menuitem", { name: "Take 03", exact: true }).click()
+  const before = await get()
+  const verify = async () => {
+    await expect(take(2)).toHaveAttribute("aria-pressed", "true")
+    await expect(take(3)).toHaveText("B")
+    await expect(desk.locator(".wp-player audio")).toHaveCount(2)
+    expect(
+      await desk
+        .locator(".wp-player audio")
+        .evaluateAll((els) => els.every((e) => (e as HTMLAudioElement).paused)),
+    ).toBe(true)
+  }
+  await verify()
+  await button(page, "File").click()
+  const expand = "Switch to paged script"
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await expect(page.locator(".pg-studio")).toBeVisible()
+  await verify()
+  await button(desk, "Compare with").click()
+  await page.getByRole("menuitem", { name: "No comparison" }).click()
+  await expect(desk.locator(".wp-player audio")).toHaveCount(1)
+  await button(page.locator(".rec-header"), "Close").click()
+  const compact = "Switch to full editor"
+  await button(page.locator(".pg-head"), compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await page.locator(".workbench-bar").getByRole("tab", { name: "Recording", exact: true }).click()
+  await expect(take(2)).toHaveAttribute("aria-pressed", "true")
+  await expect(desk.locator(".wp-player audio")).toHaveCount(1)
+  const after = await get()
+  expect(after.currentRevision).toBe(3)
+  expect(after.logs).toEqual(before.logs)
+  expect(after.summary).toEqual(before.summary)
+})

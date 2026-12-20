@@ -45,10 +45,10 @@ import {
 } from "./recordingModel"
 import { Icon, Menu, Popup } from "./ui"
 import { Windowed } from "./Windowed"
-import { SessionBuilder } from "./SessionBuilder"
+import { SessionBuilder, type PlanPlace } from "./SessionBuilder"
 import { missingSpeaker } from "./sessionRecovery"
 import type { ApplyAudio } from "./wav"
-import { TakeDesk } from "./TakeDesk"
+import { TakeDesk, type TakePlace } from "./TakeDesk"
 import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
 
@@ -64,7 +64,13 @@ type PagedTools = {
   close: () => void
 }
 
+type RecordingItem = { draftId: string; plan?: PlanPlace } | { sessionId: string; takes?: TakePlace }
+// Only keep the position for this visit. Always re-read the authorized
+// recording and its source when crossing the editor boundary.
+export type RecordingPlace = { id: string; query: string; item?: RecordingItem }
+
 type Props = {
+  position: React.RefObject<RecordingPlace | undefined>
   project: RecordingSource
   paged?: PagedTools
   visible: boolean
@@ -88,6 +94,7 @@ type Contents = { sessions: SessionSummary[]; drafts: DraftSummary[] }
 export const Recordings = memo(RecordingRoom, (prev, next) => !prev.visible && !next.visible)
 
 function RecordingRoom({
+  position,
   project,
   paged,
   flush,
@@ -101,6 +108,14 @@ function RecordingRoom({
 }: Props) {
   const t = useT()
   const { id } = project
+  const [initial, forget] = useState(() =>
+    !seed && position.current?.id === id ? position.current : undefined,
+  )
+  const [resuming, resume] = useState(!!initial?.item)
+  const [query, search] = useState(initial?.query ?? "")
+  function remember(item?: RecordingItem) {
+    position.current = { id, query, item }
+  }
   const index = useMemo(() => recordingIndex(project), [project])
   const [library, list] = useState<Contents>()
   const [draft, setDraft] = useState<Draft | undefined>(() => (seed ? seedDraft(index, seed) : undefined))
@@ -113,6 +128,7 @@ function RecordingRoom({
   const [error, warn] = useState<unknown>()
   const [saved, ack] = useState(false)
   const request = useRef(0)
+  const opened = useRef<string | undefined>(undefined)
   const lock = useRef(false)
   const room = useRef<HTMLElement>(null)
   const issues = useMemo(() => (draft ? checkReads(index, draft) : new Map()), [index, draft])
@@ -167,14 +183,38 @@ function RecordingRoom({
     }
   }
   const inLibrary = !draft && !session
+  useLayoutEffect(() => {
+    if (inLibrary && !resuming) remember()
+  }, [inLibrary, resuming, query, id])
+  async function openItem(item: RecordingItem) {
+    if ("draftId" in item) {
+      const value = await call<Draft>("recordingDraftGet", { id, draftId: item.draftId })
+      await paged?.prepare(value)
+      if (!resuming) reset()
+      setDraft(value)
+    } else {
+      await flush()
+      const value = await call<Session>("recordingGet", { id, sessionId: item.sessionId })
+      await paged?.prepare(value)
+      if (!resuming) reset()
+      opened.current = value.summary.sessionId
+      load(value)
+    }
+  }
   useEffect(() => {
     if (!visible) return
-    if (inLibrary) void catalog()
-    else if (activeSession) void refresh()
+    if (resuming && initial?.item) {
+      const item = initial.item
+      void run(() => openItem(item).finally(() => resume(false)))
+    } else if (inLibrary) void catalog()
+    else if (activeSession && opened.current !== activeSession) void refresh()
+    // Opening an issued session already fetched its snapshot. Refresh only
+    // when returning to the tab or when the manuscript changes afterward.
+    opened.current = undefined
     return () => {
       request.current++
     }
-  }, [visible, inLibrary, activeSession, project.revision])
+  }, [visible, inLibrary, activeSession, project.revision, resuming, initial])
   async function run(task: () => Promise<void>) {
     if (lock.current) return
     lock.current = true
@@ -190,6 +230,8 @@ function RecordingRoom({
     }
   }
   function reset() {
+    forget(undefined)
+    remember()
     request.current++
     warn(undefined)
     show(undefined)
@@ -279,6 +321,7 @@ function RecordingRoom({
       plan: draft.plan,
     })
     reset()
+    opened.current = value.summary.sessionId
     load(value)
   }
   function locate(lineId: string) {
@@ -467,9 +510,12 @@ function RecordingRoom({
         </div>
       )}
       {inLibrary &&
+        !resuming &&
         (library ? (
           <SessionLibrary
             {...library}
+            query={query}
+            search={search}
             index={index}
             busy={busy}
             start={start}
@@ -488,22 +534,8 @@ function RecordingRoom({
                 ))
             }
             remove={(draft) => prompt({ kind: "delete", draft })}
-            openDraft={(draftId) =>
-              void run(async () => {
-                const value = await call<Draft>("recordingDraftGet", { id, draftId })
-                await paged?.prepare(value)
-                startSaved(value)
-              })
-            }
-            openSession={(sessionId) =>
-              void run(async () => {
-                await flush()
-                const value = await call<Session>("recordingGet", { id, sessionId })
-                await paged?.prepare(value)
-                reset()
-                load(value)
-              })
-            }
+            openDraft={(draftId) => void run(() => openItem({ draftId }))}
+            openSession={(sessionId) => void run(() => openItem({ sessionId }))}
           />
         ) : (
           !error && <Spinner className="rec-loading" aria-label={t("loading")} />
@@ -513,6 +545,12 @@ function RecordingRoom({
           <SessionBuilder
             key={draft.summary.draftId}
             draft={draft}
+            initial={
+              initial?.item && "draftId" in initial.item && initial.item.draftId === draft.summary.draftId
+                ? initial.item.plan
+                : undefined
+            }
+            remember={(plan) => remember(plan && { draftId: draft.summary.draftId, plan })}
             revision={project.revision}
             index={index}
             limited={limited}
@@ -532,6 +570,12 @@ function RecordingRoom({
             link={applyAudio}
             undo={undo}
             session={session}
+            initial={
+              initial?.item && "sessionId" in initial.item && initial.item.sessionId === activeSession
+                ? initial.item.takes
+                : undefined
+            }
+            remember={(takes) => remember({ sessionId: session.summary.sessionId, takes })}
             update={update}
             locate={locate}
             refresh={refresh}
@@ -577,13 +621,11 @@ function RecordingRoom({
       )}
     </section>
   )
-  function startSaved(value: Draft) {
-    reset()
-    setDraft(value)
-  }
 }
 
 function SessionLibrary({
+  query,
+  search,
   index,
   sessions,
   drafts,
@@ -594,6 +636,8 @@ function SessionLibrary({
   busy,
   selection,
 }: Contents & {
+  query: string
+  search: (query: string) => void
   selection?: (catalog: React.ReactNode) => React.ReactNode
   index: RecordingIndex
   start: (draft: Draft) => void
@@ -604,7 +648,6 @@ function SessionLibrary({
 }) {
   const t = useT()
   const locale = useContext(Language)
-  const [query, search] = useState("")
   const [filter, find] = useState("")
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" })
   const matches = (a: string) => a.toLowerCase().includes(query.trim().toLowerCase())

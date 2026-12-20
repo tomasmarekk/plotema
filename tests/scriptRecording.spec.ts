@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test"
 import { wave } from "./wave"
+import { asRead, blankDraft, type DraftSummary, type Session } from "../src/recordingModel"
 import { readFile } from "node:fs/promises"
-import { makeBlock, makeProject, makeScene } from "../src/model"
+import { makeBlock, makeProject, makeScene, uid } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 function script() {
@@ -249,4 +250,196 @@ test("export privately, then link audio and apply a voice decision to the same s
   expect(await source(3)).toEqual({ ...linked, meta: { ...before.meta, voice: "recorded" } })
   await button(desk.locator(".rec-header"), "Close").click()
   await expect(reader(page).locator("header").first()).toContainText("Revision 3")
+})
+
+async function changeEditor(page: Page, toPaged: boolean) {
+  const name = toPaged ? "Switch to paged script" : "Switch to full editor"
+  if (toPaged) {
+    await button(page, "File").click()
+    await page.getByRole("menuitem", { name }).click()
+  } else {
+    await button(page.locator(".pg-head"), name).click()
+  }
+  await button(page.getByRole("dialog", { name }), name).click()
+  if (!toPaged) {
+    await expect(page.locator(".scene-title")).toHaveText("North pier")
+    await page.locator(".workbench-bar").getByRole("tab", { name: "Recording", exact: true }).click()
+  }
+}
+
+async function studioCall<T>(page: Page, action: string, payload: object): Promise<T> {
+  const { origin } = new URL(page.url())
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload: { id: "watch", ...payload } },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+
+test("the recording queue follows the same read and filter between editors", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const plan = blankDraft("lia").plan
+  plan.alias = "Harbor radio"
+  plan.role = "Dispatcher"
+  plan.reads = Array.from({ length: 154 }, (_, i) => ({
+    ...asRead("line" + (i % 84)),
+    variant: "Radio " + i,
+  }))
+  const ref = { sessionId: uid() }
+  const issued = await studioCall<Session>(page, "recordingIssue", { ...ref, revision: 1, plan })
+  await open(page)
+  const desk = page.locator(".recording-workspace")
+  await button(desk, "Harbor radio · Dispatcher").click()
+  const query = desk.getByRole("textbox", { name: "Search reads" })
+  await query.fill("Radio ")
+  await button(desk.locator(".take-queue"), "Filter").click()
+  await page.getByRole("menuitem", { name: "No audio", exact: true }).click()
+  await button(desk, "Read queue · 101–154").click()
+  await desk.locator(".take-option").filter({ hasText: "Radio 139" }).click()
+  const selection = desk.locator('.take-option[aria-selected="true"]')
+  await expect(selection).toContainText("Radio 139")
+  await desk.getByRole("tab", { name: /^Audio/ }).click()
+  const verify = async () => {
+    await expect(query).toHaveValue("Radio ")
+    await expect(desk.locator(".take-filter")).toContainText("No audio")
+    await expect(selection).toContainText("Radio 139")
+    await expect(selection).toBeInViewport()
+    await expect(desk.locator(".take-desk")).toHaveAttribute("data-audio", "true")
+    await expect(desk.locator(".take-copy")).toContainText("Still waiting 55")
+  }
+  const exit = () => button(desk.locator(".rec-header"), "Close").click()
+  let reads = 0
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call") && req.postDataJSON()?.action === "recordingGet") reads++
+  })
+  await exit()
+  await changeEditor(page, false)
+  await verify()
+  await changeEditor(page, true)
+  await expect(studio(page)).toBeVisible()
+  await verify()
+  await exit()
+  await button(reader(page), "Recording").click()
+  await verify()
+  expect(reads).toBe(3)
+  await desk.getByRole("tab", { name: "Take log" }).click()
+  await desk.getByLabel("Take notes", { exact: true }).fill("Lift the final word.")
+  await button(desk, "Log take").click()
+  await expect(button(desk, "Select take 1")).toBeVisible()
+  const saved = await studioCall<Session>(page, "recordingGet", ref)
+  expect(saved.currentRevision).toBe(3)
+  expect(saved.summary.version).toBe(issued.summary.version + 1)
+  expect(Object.keys(saved.logs)).toEqual([plan.reads[139].readId])
+  expect(saved.logs[plan.reads[139].readId].takes[0].note).toBe("Lift the final word.")
+  await button(desk, "Sessions").click()
+  await expect(button(desk, "Harbor radio · Dispatcher")).toBeVisible()
+  await button(desk, "Harbor radio · Dispatcher").click()
+  await expect(query).toHaveValue("")
+  await expect(selection).toContainText("Radio 0")
+  await button(desk, "Sessions").click()
+  await exit()
+  await button(reader(page), "Recording").click()
+  await expect(button(desk, "Harbor radio · Dispatcher")).toBeVisible()
+  await button(desk, "Harbor radio · Dispatcher").click()
+  await expect(query).toHaveValue("")
+  await expect(selection).toContainText("Radio 0")
+})
+
+test("a saved recording draft returns to the selected read across both switches", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await open(page)
+  const desk = page.locator(".recording-workspace")
+  await button(desk, "Prepare recording").click()
+  await desk.getByLabel("Internal session name").fill("Harbor pickup")
+  await button(desk.locator(".rec-pagination"), "Next page").click()
+  await button(desk, "Read 53").click()
+  await desk.getByLabel("Direction", { exact: true }).fill("Break on the last word.")
+  await button(desk, "Save draft").click()
+  await expect(desk.locator(".rec-header")).toContainText("Saved")
+  const verify = async () => {
+    await expect(desk.locator(".rec-header h2")).toHaveText("Harbor pickup")
+    await expect(button(desk, "Read 53")).toHaveAttribute("aria-current", "true")
+    await expect(button(desk, "Read 53")).toBeInViewport()
+    await expect(desk.getByLabel("Direction", { exact: true })).toHaveValue("Break on the last word.")
+  }
+  await button(desk.locator(".rec-header"), "Close").click()
+  await changeEditor(page, false)
+  await verify()
+  await changeEditor(page, true)
+  await verify()
+  await page.reload()
+  await open(page)
+  await expect(button(desk, "Harbor pickup")).toBeVisible()
+})
+
+test("a removed recording draft cannot return as a stale editable copy", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await open(page)
+  const desk = page.locator(".recording-workspace")
+  await button(desk, "Prepare recording").click()
+  await desk.getByLabel("Internal session name").fill("Replaced session")
+  await button(desk, "Save draft").click()
+  await expect(desk.locator(".rec-header")).toContainText("Saved")
+  await button(desk.locator(".rec-header"), "Close").click()
+  const [draft] = await studioCall<DraftSummary[]>(page, "recordingDraftList", {})
+  await studioCall(page, "recordingDraftDelete", { draftId: draft.draftId, version: draft.version })
+  await changeEditor(page, false)
+  await expect(desk.getByRole("alert")).toBeVisible()
+  await expect(button(desk, "New session")).toBeEnabled()
+  await expect(desk.locator(".rec-builder")).toHaveCount(0)
+  await expect(desk).not.toContainText("Replaced session")
+  await changeEditor(page, true)
+  await expect(studio(page).locator(".pg-rec-summary")).toContainText("1–84 / 84")
+  await expect(desk.getByRole("alert")).toHaveCount(0)
+  expect(await studioCall(page, "recordingDraftList", {})).toEqual([])
+})
+
+test("a teammate recording the current read cannot redirect the returning writer to a different line", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const plan = blankDraft("lia", "", ["line2", "line4", "line5"]).plan
+  plan.alias = "Lookout"
+  plan.role = "Dispatcher"
+  const ref = { sessionId: uid() }
+  const issued = await studioCall<Session>(page, "recordingIssue", { ...ref, revision: 1, plan })
+  await open(page)
+  const desk = page.locator(".recording-workspace")
+  await button(desk, "Lookout · Dispatcher").click()
+  const query = desk.getByRole("textbox", { name: "Search reads" })
+  await query.fill("Still waiting")
+  await button(desk.locator(".take-queue"), "Filter").click()
+  await page.getByRole("menuitem", { name: "Pending", exact: true }).click()
+  await desk.locator(".take-option").filter({ hasText: "Still waiting 4" }).click()
+  await button(desk.locator(".rec-header"), "Close").click()
+  const updated = await studioCall<Session>(page, "recordingLog", {
+    ...ref,
+    version: issued.summary.version,
+    readId: plan.reads[1].readId,
+    action: "take",
+    takeId: uid(),
+    actual: "",
+    note: "Keep the breath.",
+  })
+  await changeEditor(page, false)
+  const selected = desk.locator('.take-option[aria-selected="true"]')
+  await expect(selected).toContainText("Still waiting 4")
+  await expect(desk.locator(".take-filter")).toHaveText("All")
+  await expect(query).toHaveValue("Still waiting")
+  await expect(desk.getByText("Keep the breath.", { exact: true })).toBeVisible()
+  await query.fill("intentional empty search")
+  await expect(desk.locator(".take-queue .take-none")).toHaveText("No matches")
+  await changeEditor(page, true)
+  await expect(query).toHaveValue("intentional empty search")
+  await expect(desk.locator(".take-queue .take-none")).toHaveText("No matches")
+  await query.clear()
+  await expect(selected).toContainText("Still waiting 4")
+  const fresh = await studioCall<Session>(page, "recordingGet", ref)
+  expect(fresh.logs).toEqual(updated.logs)
+  expect(fresh.summary.version).toBe(updated.summary.version)
 })

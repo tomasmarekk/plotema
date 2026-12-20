@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useLayoutEffect, useState } from "react"
 import { Button } from "@heroui/react"
 import {
   AudioLines,
@@ -21,7 +21,11 @@ import { Icon, Menu, Popup } from "./ui"
 import { concerns, slot } from "./wav"
 import { Windowed } from "./Windowed"
 
+export type AudioPlace = { readId: string; focus?: string; other?: string }
+
 type Props = {
+  monitor?: AudioPlace
+  remember: (place: AudioPlace) => void
   id: string
   session: Session
   row: Row
@@ -33,17 +37,35 @@ type Props = {
   busy: boolean
   visible: boolean
 }
-export function ReadAudio({ id, session, row, log, initial, select, attach, update, busy, visible }: Props) {
+export function ReadAudio({
+  id,
+  session,
+  row,
+  log,
+  initial,
+  monitor,
+  remember,
+  select,
+  attach,
+  update,
+  busy,
+  visible,
+}: Props) {
   const t = useT()
   const { sessionId, version } = session.summary
   const files = log.takes.flatMap((take, i) =>
     take.audio ? [{ take, i, label: t("takeNumber") + " " + number(i) }] : [],
   )
-  const [focus, show] = useState(initial || log.chosen)
-  const [other, compare] = useState<string>()
+  const [focus, show] = useState(initial || monitor?.focus || log.chosen)
+  const [other, compare] = useState(initial ? undefined : monitor?.other)
   const [prompt, ask] = useState<{ take: Take; op: "remove" | "original" | "clean"; version: number }>()
   const a = files.find((v) => v.take.takeId === focus) ?? files[0]
   const b = files.find((v) => v.take.takeId === (other ?? files.find((v) => v !== a)?.take.takeId) && v !== a)
+  const first = a?.take.takeId
+  const second = b?.take.takeId
+  useLayoutEffect(() => {
+    remember({ readId: row.readId, focus: first, other: other === "" ? "" : second })
+  }, [remember, row.readId, first, second, other])
   const windowMs = slot(row, session.plan.fps)
   const close = () => ask(undefined)
   async function confirm() {

@@ -7,7 +7,7 @@ import { failure, useGridLabels, useT } from "./i18n"
 import type { Voice } from "./model"
 import { Chapter } from "./ReadingChapter"
 import { blankDraft, type Draft, type RecordingSource } from "./recordingModel"
-import { Recordings } from "./Recordings"
+import { Recordings, type RecordingPlace } from "./Recordings"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import { FindPerson, RecordingStatus, TargetLanguage } from "./ScriptLineFilters"
 import { Icon, Picker, Popup, SelectionMark } from "./ui"
@@ -15,6 +15,7 @@ import { Windowed } from "./Windowed"
 import "./script-recording.css"
 
 type Props = {
+  position: React.RefObject<RecordingPlace | undefined>
   id: string
   revision: number
   current?: SceneContent
@@ -43,7 +44,7 @@ type Batch = {
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
-export default function ScriptRecording({ id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
+export default function ScriptRecording({ position, id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
   const [place, inspect] = useState<Place>()
@@ -130,6 +131,7 @@ export default function ScriptRecording({ id, revision: initialRevision, current
       <Modal.Container placement="center" size="full">
         <Modal.Dialog aria-label={t("recordings")} className="pg-studio">
           <Recordings
+            position={position}
             project={project}
             visible
             onDirty={mark}

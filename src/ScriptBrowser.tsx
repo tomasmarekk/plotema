@@ -176,7 +176,7 @@ export default function ScriptBrowser({
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
   const openLocale = useRef<string | undefined>(undefined)
-  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets ? initialVisit.reviews.selected : undefined)
+  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets && !initialVisit.openRecording ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // A slow navigation must not pull focus away from a newer command.
   useEffect(() => {
@@ -217,7 +217,8 @@ export default function ScriptBrowser({
   const assetLocation = useRef(initialVisit?.assets)
   const [assets, browseAssets] = useState(!!initialVisit?.openAssets && !!entry.paged && !readOnly)
   const [compacting, compact] = useState(false)
-  const [studio, setStudio] = useState(false)
+  const recordingLocation = useRef(initialVisit?.recording)
+  const [studio, setStudio] = useState(!!initialVisit?.openRecording && !!entry.paged && !readOnly)
   const [taking, record] = useState(false)
   const [translating, translate] = useState(false)
   const [lastLocale, rememberLocale] = useState<string>()
@@ -1468,6 +1469,7 @@ export default function ScriptBrowser({
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
                   position: positionInScript,
                   assets: assetLocation.current,
+                  recording: recordingLocation.current,
                   navigation,
                   reviews: reviewPlace,
                   replyDrafts,
@@ -1477,9 +1479,10 @@ export default function ScriptBrowser({
               }}
             />
           )}
-          {studio && canBranch && page && (
+          {studio && canBranch && page && (!row || current || !!issue) && (
             <Suspense>
               <ScriptRecording
+                position={recordingLocation}
                 id={id}
                 revision={page.revision}
                 current={current}

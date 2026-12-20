@@ -410,6 +410,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const panelId = useId()
   const dockId = useId()
   const assetLocation = useRef(initialVisit?.assets)
+  const recordingLocation = useRef(initialVisit?.recording)
   const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
@@ -2078,6 +2079,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                         project={project}
                         flush={flush}
                         seed={rec.seed}
+                        position={recordingLocation}
                         onDirty={markRecording}
                         go={go}
                       />
@@ -2864,6 +2866,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 undo: writingHistory(saved.revision),
                 assets: assetLocation.current,
                 openAssets: page === "assets",
+                recording: recordingLocation.current,
+                openRecording: page === "recordings",
                 references: { state: references, scrolls: referenceScroll.current },
                 replyDrafts: reviews.pendingReplies(),
                 reviews: {

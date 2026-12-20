@@ -12,6 +12,8 @@ export type WritingVisit = {
   write?: boolean
   assets?: import("./assetIndex").AssetPlace
   openAssets?: boolean
+  recording?: import("./Recordings").RecordingPlace
+  openRecording?: boolean
   undo?: WritingTimeline
   navigation?: import("./navigation").Trail
   reviews?: import("./reviewPlace").ReviewPlace

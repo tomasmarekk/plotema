@@ -28,6 +28,8 @@ struct Scope {
     id: String,
     revision: i64,
     story: String,
+    #[serde(default, rename = "includeOmitted")]
+    include_omitted: bool,
 }
 
 #[derive(Default, Serialize)]
@@ -95,6 +97,7 @@ impl Store {
             id,
             revision,
             story,
+            include_omitted,
         } = parse(payload)?;
         let source = self.script_wording_source(&id, revision)?;
         let mut beats = HashSet::new();
@@ -116,7 +119,7 @@ impl Store {
             .map(|c| c.id.as_str())
             .collect();
         source.visit(|scene, _| {
-            if scene.omitted
+            if (scene.omitted && !include_omitted)
                 || (!story.is_empty()
                     && !beats.contains(scene.id.as_str())
                     && !scene.storyline_ids.iter().flatten().any(|id| id == &story))

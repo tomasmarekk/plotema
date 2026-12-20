@@ -18,6 +18,7 @@ mod map;
 mod map_scope;
 mod media;
 mod mentions;
+mod merge_cast;
 mod metadata;
 mod paragraph;
 pub(in crate::storage) mod paragraph_links;

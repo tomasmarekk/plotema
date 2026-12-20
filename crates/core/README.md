@@ -655,6 +655,26 @@ Send the following form to `worldCopyPreview`. Here an incoming template maps to
 
 Limits are 256 templates, 500 entries, 500 locations, 5,000 links, 128 MiB of distinct files by hash and either 8 MiB for a Full project or 32 MiB for paged metadata. See the [integration tests](tests/world_copy.rs).
 
+## Merging characters
+
+Use `castMergePreview` in a Full project or `previewScriptMerge` in a paged script. Both require editor access to an active project and the exact saved revision. The retained character keeps its ID, name and color. Choose 1 to 100 distinct source IDs.
+
+```json
+{
+  "id": "episode",
+  "revision": 8,
+  "keepId": "lead",
+  "removeIds": ["operator", "offscreen"],
+  "choices": [{"field": "actor", "characterId": "operator"}]
+}
+```
+
+Start without choices. For each field in `conflicts`, select one of the proposed nonempty values by its character ID and preview again. Inspect the combined `character`, `impact` and `losses`. The paged preview adds `paged.affected`, `paged.cleared`, `paged.clips`, linked asset descriptors and the conflicting relationships, facts and world links. It leaves `affectedIds` and `losses.listeners` empty. Use `scriptCastCounts` with `includeOmitted: true` when comparing identities across the entire manuscript, including omitted scenes.
+
+For a paged review, call `scriptMergeLines` with the same project and character IDs, revision, `query` (up to 512 characters) and `cleared` (true for removed listeners only). A page scans up to 128 scenes and returns up to 64 rows, targeting 1 MiB. Continue with `cursor` set to the returned `next` pair even after an empty page. Stop at null. A revision change invalidates every page.
+
+Apply with `castMergeApply` or `applyScriptMerge`. Send the reviewed selection and choices and set `acknowledge` to true if any connections or aliases will be lost, including a nonzero `paged.cleared`. Include a new UUID `requestId` for the paged write. Retrying the identical request as the same editor recovers the retained profile while that revision is current. The store recomputes the plan, checks reservations, redirects references, preserves source text and linked audio, and reopens affected approvals. Each merge creates one revision. To undo a paged merge, call `restoreScriptRevision` against that exact revision with the preceding `fromRevision`. See the [integration tests](tests/cast_merge.rs).
+
 ## Renaming a character
 
 All three commands require editor access to an active project and the exact saved revision. Send the following payload to `castNameScan`. All fields are required. The server reads the project from storage.

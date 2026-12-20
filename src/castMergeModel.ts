@@ -1,5 +1,5 @@
 import type { Key } from "./i18n"
-import type { Character, Project } from "./model.ts"
+import type { Asset, Character, Fact, Project, Relationship, WorldEntry } from "./model.ts"
 import { fold } from "./navigation.ts"
 
 export const mergeFields = {
@@ -55,6 +55,15 @@ export type CastPreview = {
   }
   losses: Record<"aliases" | "relationships" | "turns" | "tells" | "worldLinks" | "listeners", string[]>
   affectedIds: string[]
+  paged?: {
+    affected: number
+    cleared: number
+    clips: number
+    assets: Asset[]
+    relationships: Relationship[]
+    facts: Pick<Fact, "title" | "events">[]
+    world: { entries: Pick<WorldEntry, "id" | "name" | "links">[] }
+  }
 }
 
 export function valueOf(c: Character, field: Field) {
@@ -205,6 +214,7 @@ export function distinctNames(people: Character[]) {
 }
 
 export function describeLosses(project: Project, preview: CastPreview, selection: CastSelection) {
+  const context = preview.paged ?? project
   const { losses } = preview
   const lostLabels = new Set(losses.worldLinks)
   const lostRelationships = new Set(losses.relationships)
@@ -215,7 +225,7 @@ export function describeLosses(project: Project, preview: CastPreview, selection
   const pair = (a: string, b: string) => [cast.get(a) ?? a, cast.get(b) ?? b].join(" → ")
   const rows: { key: Key; title: string; details: string }[] = []
   for (const id of losses.aliases) rows.push({ key: "cmAliasLoss", title: cast.get(id) ?? id, details: id })
-  for (const rel of project.relationships ?? []) {
+  for (const rel of context.relationships ?? []) {
     if (!lostRelationships.has(rel.id)) continue
     rows.push({
       key: "castRelation",
@@ -229,7 +239,7 @@ export function describeLosses(project: Project, preview: CastPreview, selection
         details: turn.description,
       })
   }
-  for (const fact of project.facts ?? [])
+  for (const fact of context.facts ?? [])
     for (const event of fact.events)
       if (lostEvents.has(event.id))
         rows.push({
@@ -245,7 +255,7 @@ export function describeLosses(project: Project, preview: CastPreview, selection
           title: pair(b.speaker, b.meta?.listener ?? ""),
           details: [scene.title, b.text].join(" · "),
         })
-  for (const entry of project.world?.entries ?? [])
+  for (const entry of context.world?.entries ?? [])
     if (lostLabels.has(entry.id)) {
       const links = entry.links.filter(
         (link) => link.kind === "character" && merged.has(link.target) && link.label.trim(),
@@ -260,4 +270,28 @@ export function describeLosses(project: Project, preview: CastPreview, selection
           })
     }
   return rows
+}
+
+export type MergeCursor = [number, number]
+export type MergeStart = { cursor: MergeCursor; skip: number }
+export const mergePageSize = 12
+
+// A storage page may finish at a byte limit or after 128 scenes with no
+// matches. Keep reader pages stable and look ahead before enabling Next.
+// History only stores coordinates, even when every line in a script changes.
+export async function mergeLinePage<T>(
+  start: MergeStart | undefined,
+  read: (cursor: MergeCursor) => Promise<{ rows: T[]; next: MergeCursor | null }>,
+) {
+  let { cursor, skip } = start ?? { cursor: [0, 0] as MergeCursor, skip: 0 }
+  const rows: T[] = []
+  for (;;) {
+    const part = await read(cursor)
+    const end = Math.min(skip + mergePageSize - rows.length, part.rows.length)
+    rows.push(...part.rows.slice(skip, end))
+    if (end < part.rows.length) return { rows, next: { cursor, skip: end } }
+    if (!part.next) return { rows, next: null }
+    cursor = part.next
+    skip = 0
+  }
 }

@@ -24,11 +24,13 @@ export async function restoreCopy<T extends Summary>(copy: CopyUndo<T>, revision
 
 export function ScriptCopyNotice({
   world,
+  merged,
   disabled,
   undo,
   close,
 }: {
   world?: boolean
+  merged?: boolean
   disabled: boolean
   undo: () => void
   close: () => void
@@ -37,7 +39,7 @@ export function ScriptCopyNotice({
   return (
     <div role="status" className="row script-copy-notice">
       <Check size={15} />
-      <span className="ellipsis">{t(world ? "wlibSaved" : "ccSaved")}</span>
+      <span className="ellipsis">{t(world ? "wlibSaved" : merged ? "cmDone" : "ccSaved")}</span>
       <Button size="sm" variant="ghost" isDisabled={disabled} onPress={undo}>
         <Undo2 size={14} />
         {t("undo")}

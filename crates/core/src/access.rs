@@ -688,6 +688,7 @@ impl Store {
             | "applyScriptPaste"
             | "saveScriptWorld"
             | "applyScriptCast"
+            | "applyScriptMerge"
             | "saveScriptCards"
             | "previewScriptDialogue"
             | "previewScriptPaste"
@@ -700,6 +701,8 @@ impl Store {
             | "scriptCastTable"
             | "scriptCopyTarget"
             | "scriptCastCounts"
+            | "previewScriptMerge"
+            | "scriptMergeLines"
             | "restoreText"
             | "restore"
             | "archive"
@@ -901,6 +904,7 @@ impl Store {
             | "applyScriptPaste"
             | "saveScriptWorld"
             | "applyScriptCast"
+            | "applyScriptMerge"
             | "saveScriptCards"
             | "previewScriptDialogue"
             | "previewScriptPaste"
@@ -913,6 +917,8 @@ impl Store {
             | "scriptCastTable"
             | "scriptCopyTarget"
             | "scriptCastCounts"
+            | "previewScriptMerge"
+            | "scriptMergeLines"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}

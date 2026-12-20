@@ -56,7 +56,7 @@ fn strip_translations<K: Borrow<str> + Ord, Text: AsRef<str>>(
     Ok(())
 }
 
-fn without_translations(scene: &mut Scene) -> Result<usize> {
+pub(super) fn without_translations(scene: &mut Scene) -> Result<usize> {
     strip_translations(scene)?;
     Ok(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len())
 }

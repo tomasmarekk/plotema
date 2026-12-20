@@ -6,7 +6,7 @@ use crate::{
     Result, Store,
     bible::{Field, Profile, aliases, cast_key},
     merge::approvals::invalidate_words,
-    model::{Block, Character, Kind, Project, Status, Voice},
+    model::{Block, Character, Kind, Project, Scene, Status, Voice},
     storage::Commit,
     world::{Target, WorldEntry},
 };
@@ -17,9 +17,9 @@ use std::collections::{HashMap, HashSet};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Request {
-    id: String,
-    revision: i64,
-    keep_id: String,
+    pub(crate) id: String,
+    pub(crate) revision: i64,
+    pub(crate) keep_id: String,
     remove_ids: Vec<String>,
     #[serde(default)]
     choices: Vec<Choice>,
@@ -200,7 +200,10 @@ fn combine<'a>(
     })
 }
 
-struct Plan<'a> {
+pub(crate) struct Plan<'a> {
+    index: usize,
+    conflicts: Vec<&'static str>,
+    clips: usize,
     keep: &'a str,
     remove: HashSet<&'a str>,
     impact: Impact,
@@ -238,16 +241,15 @@ impl Plan<'_> {
     }
 
     fn block(&mut self, b: &mut Block, scene_status: Status) {
-        let listener = b.meta.as_ref().and_then(|m| m.listener.as_deref());
+        let clear = self.clears_listener(b);
         let dialogue = b.kind == Kind::Dialogue;
-        let distinct = listener.is_some_and(|id| id != b.speaker);
         let speaker_changed = self.replace(&mut b.speaker);
         let mut listener_changed = false;
         if let Some(meta) = &mut b.meta
             && let Some(id) = &mut meta.listener
         {
             listener_changed = self.replace(id);
-            if distinct && id == self.keep && b.speaker == self.keep {
+            if clear {
                 self.losses.listeners.push(b.id.clone());
                 meta.listener = None;
                 listener_changed = true;
@@ -257,6 +259,12 @@ impl Plan<'_> {
             return;
         }
         self.affected.push(b.id.clone());
+        self.clips += usize::from(
+            b.timing
+                .as_ref()
+                .and_then(|t| t.audio_id.as_ref())
+                .is_some(),
+        );
         self.impact.speakers += usize::from(speaker_changed);
         self.impact.listeners += usize::from(listener_changed);
         // Match workflow.trackChanges. Every translated passage is sensitive
@@ -322,18 +330,46 @@ impl Plan<'_> {
             .retain(|l| l.kind != Target::Character || !self.remove.contains(l.target.as_str()));
     }
 
-    fn redirect(&mut self, project: &mut Project) {
-        for scene in &mut project.scenes {
-            if let Some(ids) = &mut scene.cast_ids {
-                self.impact.scene_casts += usize::from(self.members(ids) != 0);
-            }
-            for shot in &mut scene.shots {
-                self.impact.shot_casts += usize::from(self.members(&mut shot.cast_ids) != 0);
-            }
-            for block in &mut scene.blocks {
-                self.block(block, scene.status);
-            }
+    pub(crate) fn affected(&self, b: &Block) -> bool {
+        self.remove.contains(b.speaker.as_str())
+            || b.meta
+                .as_ref()
+                .and_then(|m| m.listener.as_deref())
+                .is_some_and(|id| self.remove.contains(id))
+    }
+
+    pub(crate) fn touches(&self, scene: &Scene) -> bool {
+        scene
+            .cast_ids
+            .iter()
+            .flatten()
+            .chain(scene.shots.iter().flat_map(|s| &s.cast_ids))
+            .any(|id| self.remove.contains(id.as_str()))
+            || scene.blocks.iter().any(|b| self.affected(b))
+    }
+
+    pub(crate) fn clears_listener(&self, b: &Block) -> bool {
+        let merged = |id: &str| id == self.keep || self.remove.contains(id);
+        merged(&b.speaker)
+            && b.meta
+                .as_ref()
+                .and_then(|m| m.listener.as_deref())
+                .is_some_and(|id| id != b.speaker && merged(id))
+    }
+
+    pub(crate) fn scene(&mut self, scene: &mut Scene) {
+        if let Some(ids) = &mut scene.cast_ids {
+            self.impact.scene_casts += usize::from(self.members(ids) != 0);
         }
+        for shot in &mut scene.shots {
+            self.impact.shot_casts += usize::from(self.members(&mut shot.cast_ids) != 0);
+        }
+        for block in &mut scene.blocks {
+            self.block(block, scene.status);
+        }
+    }
+
+    fn redirect(&mut self, project: &mut Project) {
         for event in project.events.iter_mut().flatten() {
             self.impact.events += usize::from(self.members(&mut event.character_ids) != 0);
         }
@@ -395,16 +431,71 @@ impl Plan<'_> {
             }
         }
     }
+
+    pub(crate) fn preview(&self, project: &Project) -> Value {
+        json!({
+            "character":project.characters[self.index], "conflicts":self.conflicts,
+            "impact":self.impact,"losses":self.losses,"affectedIds":self.affected,
+        })
+    }
+
+    // Only the conflicting references belong in the review. The paged
+    // reader requests the actual dialogue and removed listeners separately.
+    pub(crate) fn paged_preview(mut self, previous: &Project, project: &Project) -> Value {
+        let affected = self.affected.len();
+        let cleared = self.losses.listeners.len();
+        self.affected.clear();
+        self.losses.listeners.clear();
+        let mut preview = self.preview(project);
+        let lost = |ids: &[String]| ids.iter().cloned().collect::<HashSet<_>>();
+        let rel = lost(&self.losses.relationships);
+        let tells = lost(&self.losses.tells);
+        let entries = lost(&self.losses.world_links);
+        let relationships: Vec<_> = previous
+            .relationships
+            .iter()
+            .flatten()
+            .filter(|r| rel.contains(&r.id))
+            .collect();
+        let facts: Vec<_> = previous
+            .facts
+            .iter()
+            .flatten()
+            .filter_map(|fact| {
+                let events: Vec<_> = fact
+                    .events
+                    .iter()
+                    .filter(|e| tells.contains(&e.id))
+                    .collect();
+                (!events.is_empty()).then(|| json!({"title":fact.title,"events":events}))
+            })
+            .collect();
+        let world: Vec<_> = previous
+            .world
+            .iter()
+            .flat_map(|w| &w.entries)
+            .filter(|e| entries.contains(&e.id))
+            .map(|e| {
+                let links: Vec<_> = e
+                    .links
+                    .iter()
+                    .filter(|l| {
+                        l.kind == Target::Character
+                            && (l.target == self.keep || self.remove.contains(l.target.as_str()))
+                    })
+                    .collect();
+                json!({"id":e.id,"name":e.name,"links":links})
+            })
+            .collect();
+        preview["paged"] = json!({"affected":affected,"cleared":cleared,"clips":self.clips,
+            "relationships":relationships, "facts":facts,"world":{"entries":world}});
+        preview
+    }
 }
 
-impl Store {
-    pub(super) fn cast_merge(
-        &self,
-        request: Request,
-        apply: bool,
-        caller: Caller<'_>,
-    ) -> Result<Value> {
-        let mut project = self.snapshot(&request.id, None, true)?;
+impl Request {
+    pub(crate) fn build(&self, project: &Project, apply: bool) -> Result<(Plan<'_>, Character)> {
+        let request = self;
         if request.revision != project.revision {
             return Err(Conflict);
         }
@@ -439,33 +530,60 @@ impl Store {
             &mut losses,
             apply,
         )?;
-        project
-            .characters
-            .retain(|c| !remove.contains(c.id.as_str()));
         let index = project
             .characters
             .iter()
+            .filter(|c| !remove.contains(c.id.as_str()))
             .position(|c| c.id == request.keep_id)
             .ok_or(Invalid("Unknown cast member"))?;
-        project.characters[index] = character;
-        let mut plan = Plan {
+        let plan = Plan {
             keep: &request.keep_id,
+            index,
+            conflicts,
+            clips: 0,
             remove,
             impact: Impact::default(),
             losses,
             affected: Vec::new(),
         };
-        plan.redirect(&mut project);
-        project.validate()?;
-        if !apply {
-            return Ok(json!({
-                "character":project.characters[index], "conflicts":conflicts,
-                "impact":plan.impact,"losses":plan.losses,"affectedIds":plan.affected,
-            }));
-        }
-        if !request.acknowledge && plan.losses.any() {
+        Ok((plan, character))
+    }
+
+    pub(crate) fn prepare(&self, project: &mut Project, apply: bool) -> Result<Plan<'_>> {
+        let (mut plan, character) = self.build(project, apply)?;
+        project
+            .characters
+            .retain(|c| !plan.remove.contains(c.id.as_str()));
+        project.characters[plan.index] = character;
+        plan.redirect(project);
+        Ok(plan)
+    }
+
+    pub(crate) fn confirm(&self, plan: &Plan<'_>) -> Result<()> {
+        if !self.acknowledge && plan.losses.any() {
             return Err(Invalid("Confirm the references that will be removed"));
         }
+        Ok(())
+    }
+}
+
+impl Store {
+    pub(super) fn cast_merge(
+        &self,
+        request: Request,
+        apply: bool,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let mut project = self.snapshot(&request.id, None, true)?;
+        let mut plan = request.prepare(&mut project, apply)?;
+        for scene in &mut project.scenes {
+            plan.scene(scene);
+        }
+        project.validate()?;
+        if !apply {
+            return Ok(plan.preview(&project));
+        }
+        request.confirm(&plan)?;
         self.write(project, Commit::Save, caller)
     }
 }

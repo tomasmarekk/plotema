@@ -308,6 +308,7 @@ impl Store {
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
+            "applyScriptMerge" => self.merge_script_cast(payload, caller, true),
             "applyScriptCast" => self.cast_sheet(action, payload, caller),
             "castCopyApply" => self.cast_copy(action, payload, caller),
             "worldCopyApply" => self.world_copy(action, payload, caller),
@@ -371,6 +372,7 @@ impl Store {
                     | "applyScriptPaste"
                     | "saveScriptWorld"
                     | "applyScriptCast"
+                    | "applyScriptMerge"
                     | "saveScriptCards"
                     | "castCopyApply"
                     | "worldCopyApply"
@@ -392,6 +394,14 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if action == "applyScriptMerge" {
+                    let person = project
+                        .characters
+                        .iter()
+                        .position(|c| payload["keepId"] == c.id)
+                        .ok_or(Corrupt)?;
+                    return Ok(super::roster::sheet(&project, Some(person)));
+                }
                 if matches!(action, "castCopyApply" | "worldCopyApply") {
                     return super::transfer::replay(&project, action, &payload);
                 }

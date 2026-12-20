@@ -501,6 +501,17 @@
 .cm-dialog .cm-ack .label {
   font-weight: 550;
 }
+.cm-dialog .cm-return {
+  display: flex;
+  color: var(--cm-orange);
+  margin-bottom: 8px;
+}
+.cm-lines .cm-cleared {
+  margin-block: 8px;
+}
+.cm-lines .play-pages {
+  margin-block: 6px;
+}
 .cm-line-head {
   justify-content: space-between;
 }

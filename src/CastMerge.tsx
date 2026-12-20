@@ -16,7 +16,7 @@ import {
   sourcesFor,
   useSourceValues,
   valueOf,
-  type ApplyCast,
+  type CastPlan,
   type CastPreview,
   type Decisions,
   type Field,
@@ -25,20 +25,20 @@ import type { Credits } from "./castModel"
 import type { Asset, Character, Project } from "./model"
 import "./castMerge.css"
 
-type Props = {
+type Props<Saved> = {
   project: Project
   active: Character
   scan: boolean
   assets: Map<string, Asset>
-  credits: Map<string, Credits>
-  flush: () => Promise<Project>
-  apply: ApplyCast
-  close: () => void
-  done: (id: string, saved: Project) => void
+  credits: ReadonlyMap<string, Credits | { lines: number; scenes: number }>
+  flush: () => Promise<Pick<Project, "id" | "revision">>
+  apply: (revision: number, plan: CastPlan) => Promise<Saved>
+  close: (reload?: boolean) => void
+  done: (id: string, saved: Saved) => void
 }
 
 type Directory = ReturnType<typeof castIndex>
-type Roster = Pick<Props, "assets" | "credits"> & { index: Directory }
+type Roster = Pick<Props<unknown>, "assets" | "credits"> & { index: Directory }
 
 function Identity({ c, assets, credits }: { c: Character } & Pick<Roster, "assets" | "credits">) {
   const t = useT(),
@@ -51,7 +51,8 @@ function Identity({ c, assets, credits }: { c: Character } & Pick<Roster, "asset
         <strong dir="auto">{c.name}</strong>
         {details && <span dir="auto">{details}</span>}
         <small>
-          {t("lines")} {stat?.spoken ?? 0} · {t("scenes")} {stat?.appearances.length ?? 0}
+          {t("lines")} {stat && "lines" in stat ? stat.lines : (stat?.spoken ?? 0)} · {t("scenes")}{" "}
+          {stat && "scenes" in stat ? stat.scenes : (stat?.appearances.length ?? 0)}
         </small>
         <code dir="ltr">{c.id}</code>
       </span>
@@ -279,7 +280,17 @@ function Resolve({
 
 type Step = "cmCast" | "cmChoose" | "cmFields" | "cmReview"
 
-export function CastMerge({ project, active, scan, assets, credits, flush, apply, close, done }: Props) {
+export function CastMerge<Saved>({
+  project,
+  active,
+  scan,
+  assets,
+  credits,
+  flush,
+  apply,
+  close,
+  done,
+}: Props<Saved>) {
   const t = useT()
   const [step, move] = useState<Step>(scan ? "cmCast" : "cmChoose")
   const [people, choose] = useState([active])
@@ -293,7 +304,8 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
   const index = useMemo(() => castIndex(project.characters), [project.characters])
   const roster = { assets, credits, index }
   const fields = preview?.conflicts ?? []
-  const needsAck = preview && Object.values(preview.losses).some((ids) => ids.length > 0)
+  const needsAck =
+    preview && (preview.paged?.cleared || Object.values(preview.losses).some((ids) => ids.length > 0))
   const answered = fields.filter((f) => answers[f]).length
   const stale =
     (error as Failure)?.code === "conflict" || (revision !== undefined && revision !== project.revision)
@@ -304,6 +316,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
     }),
     [people],
   )
+  const dismiss = () => close(stale)
   const confirming = step === "cmReview"
   const ready =
     people.length > 1 &&
@@ -349,7 +362,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
         })
         done(selection.keepId, saved)
       } else {
-        const data = await call<CastPreview>("castMergePreview", {
+        const data = await call<CastPreview>(project.paged ? "previewScriptMerge" : "castMergePreview", {
           id: head.id,
           revision: head.revision,
           ...selection,
@@ -370,7 +383,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
       isDismissable={!busy}
       isKeyboardDismissDisabled={busy}
       onOpenChange={(v) => {
-        if (!v && !busy) close()
+        if (!v && !busy) dismiss()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="cm-shell">
@@ -379,7 +392,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
             <Combine size={18} />
             <Modal.Heading>{t("cmMerge")}</Modal.Heading>
             <span className="spacer" />
-            <Icon label={t("close")} disabled={busy} run={close}>
+            <Icon label={t("close")} disabled={busy} run={dismiss}>
               <X />
             </Icon>
           </Modal.Header>
@@ -434,6 +447,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
                 assets={assets}
                 acknowledged={acknowledged}
                 acknowledge={acknowledge}
+                stale={warn}
               />
             )}
           </Modal.Body>
@@ -455,7 +469,7 @@ export function CastMerge({ project, active, scan, assets, credits, flush, apply
               </span>
             )}
             <span className="spacer" />
-            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+            <Button size="sm" variant="ghost" onPress={dismiss} isDisabled={busy}>
               {t("cancel")}
             </Button>
             {step !== "cmCast" && (

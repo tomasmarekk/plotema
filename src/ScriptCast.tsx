@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChartSpline,
+  Combine,
   CopyPlus,
   Download,
   Images,
@@ -176,12 +177,14 @@ function AppearancesList({
   )
 }
 
+const ScriptCastMerge = lazy(() => import("./ScriptCastMerge"))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
 type Intent =
   | { kind: "table" }
   | { kind: "copy" }
+  | { kind: "merge" }
   | { kind: "close" }
   | { kind: "choose"; personId?: string }
   | { kind: "visit"; target: Target }
@@ -204,7 +207,8 @@ export default function ScriptCast({
   const [book, receive] = useState<Roster>()
   const [table, showTable] = useState(false)
   const [copying, copy] = useState(false)
-  const [transfer, remember] = useState<CopyUndo<Roster>>()
+  const [merging, merge] = useState(false)
+  const [transfer, remember] = useState<CopyUndo<Roster> & { merged?: boolean }>()
   const session = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const [draft, set] = useState<Character>()
   const [assets, link] = useState<Asset[]>([])
@@ -274,11 +278,12 @@ export default function ScriptCast({
     }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
-    if (next.kind === "table" || next.kind === "copy") {
+    if (next.kind === "table" || next.kind === "copy" || next.kind === "merge") {
       uploads.current.clear()
       link(book.assets)
       set(base)
-      if (next.kind === "copy") copy(true)
+      if (next.kind === "merge") merge(true)
+      else if (next.kind === "copy") copy(true)
       else showTable(true)
       return
     }
@@ -478,7 +483,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying}
+      isKeyboardDismissDisabled={busy || !!intent || copying || merging}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -502,6 +507,13 @@ export default function ScriptCast({
                 <span>{t("ccOpen")}</span>
               </Button>
             )}
+            {current && book?.character && book.total > 1 && (
+              <Button size="sm" variant="ghost" className="sk-copy" aria-label={t("cmMerge")}
+                isDisabled={busy || stale} onPress={() => request({ kind: "merge" })}>
+                <Combine size={15} />
+                <span>{t("cmMerge")}</span>
+              </Button>
+            )}
             {!assigning && draft?.id && (
               <Button size="sm" variant="secondary" isDisabled={busy || stale} onPress={() => request({ kind: "table" })}>
                 <Sheet size={15} />
@@ -513,7 +525,7 @@ export default function ScriptCast({
             </Icon>
           </header>
           {transfer && book?.revision === transfer.previous.revision + 1 && (
-            <ScriptCopyNotice disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
+            <ScriptCopyNotice merged={transfer.merged} disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
           )}
           {book && draft ? (
             <div className="sk-content" inert={busy}>
@@ -853,6 +865,22 @@ export default function ScriptCast({
                 <Spinner aria-label={t("loading")} />
               )}
             </div>
+          )}
+          {merging && book?.character && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptCastMerge
+                book={book}
+                close={(reload) => {
+                  merge(false)
+                  if (reload) close(true)
+                }}
+                done={(next) => {
+                  merge(false)
+                  remember({ previous: book, requestId: uid(), merged: true })
+                  displayTransfer(next)
+                }}
+              />
+            </Suspense>
           )}
           {copying && book && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>

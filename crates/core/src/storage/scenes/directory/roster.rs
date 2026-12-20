@@ -160,7 +160,7 @@ pub(super) fn brief(asset: &Asset) -> Value {
         "hash":asset.hash,"description":""})
 }
 
-fn sheet(project: &Project, index: Option<usize>) -> Value {
+pub(super) fn sheet(project: &Project, index: Option<usize>) -> Value {
     let person = index.map(|i| &project.characters[i]);
     let links: HashSet<_> = person
         .and_then(|c| c.profile.as_ref())

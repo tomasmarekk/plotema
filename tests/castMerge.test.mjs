@@ -7,6 +7,7 @@ import {
   sourcesFor,
   useSourceValues,
   mergedLines,
+  mergeLinePage,
   describeLosses,
 } from "../src/castMergeModel.ts"
 
@@ -140,8 +141,21 @@ test("show exact losses and affected lines without losing repeated appearances",
       ["Jetty", "l2", false],
     ],
   )
+  const selection = { keepId: "a", removeIds: ["b"] }
+  const compact = { characters: project.characters, scenes: [] }
+  const { relationships, facts, world } = project
+  const paged = {
+    ...preview,
+    losses: { ...preview.losses, listeners: [] },
+    affectedIds: [],
+    paged: { relationships, facts, world, cleared: 1, affected: 2 },
+  }
   assert.deepEqual(
-    describeLosses(project, preview, { keepId: "a", removeIds: ["b"] }).map((r) => [r.key, r.details]),
+    describeLosses(compact, paged, selection),
+    describeLosses(project, preview, selection).filter((row) => row.key !== "cmListener"),
+  )
+  assert.deepEqual(
+    describeLosses(project, preview, selection).map((r) => [r.key, r.details]),
     [
       ["cmAliasLoss", "b"],
       ["castRelation", "Sibling · Uncertain"],
@@ -157,4 +171,27 @@ test("a repeated alias in a large cast produces a linear number of candidate row
   const index = castIndex(roster)
   assert.equal(index.duplicates.size, 5000)
   assert.equal(mergeCandidates(index, "3456").filter((r) => r.reason === "cmAlias").length, 4999)
+})
+
+test("paged line review crosses sparse scans, byte cuts and multiple windows inside a single scene", async () => {
+  const values = Array.from({ length: 60 }, (_, i) => i + 1)
+  const chunks = [[1], [], [], values.slice(1, 25), values.slice(25), [], []]
+  const read = async ([i]) => ({ rows: chunks[i], next: i + 1 < chunks.length ? [i + 1, 0] : null })
+  let start
+  const trail = []
+  const all = []
+  do {
+    trail.push(start)
+    const page = await mergeLinePage(start, read)
+    assert.equal(page.rows.length, 12)
+    all.push(...page.rows)
+    start = page.next
+  } while (start)
+  assert.deepEqual(all, values)
+  assert.equal(trail.length, 5)
+  assert.deepEqual((await mergeLinePage(trail[1], read)).rows, values.slice(12, 24))
+  assert.deepEqual(await mergeLinePage(undefined, async () => ({ rows: [], next: null })), {
+    rows: [],
+    next: null,
+  })
 })

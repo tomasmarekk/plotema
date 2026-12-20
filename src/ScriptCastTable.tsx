@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
 import { Redo2, Save, Undo2, X } from "lucide-react"
-import { call, commitScriptRevision, type Failure } from "./api"
+import { commitScriptRevision, type Failure } from "./api"
+import { readCast } from "./scriptCastData"
 import { failure, useT } from "./i18n"
 import { uid, type Asset, type Character } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
@@ -26,12 +27,6 @@ type Props = {
   unsentEdits?: UnsentEdits
   saved: (receipt: Receipt, character: Character) => void
   close: (reload: boolean, personId?: string) => void
-}
-type Page = Pick<CastData, "id" | "revision" | "storylines"> & {
-  total: number
-  offset: number
-  rows: Character[]
-  assets?: Asset[]
 }
 
 export default function ScriptCastTable({ book, selected, session, unsentEdits, saved, close }: Props) {
@@ -64,27 +59,10 @@ export default function ScriptCastTable({ book, selected, session, unsentEdits, 
   useEffect(() => {
     const task = new AbortController()
     async function read() {
-      const characters: Character[] = []
-      let first: Page | undefined
-      do {
-        const offset = characters.length
-        const part = await call<Page>("scriptCastTable", { id, revision, offset }, task.signal)
-        if (task.signal.aborted) return
-        if (
-          part.id !== id ||
-          part.revision !== revision ||
-          part.offset !== offset ||
-          part.total !== total ||
-          !part.rows.length ||
-          part.rows.length + offset > total
-        )
-          throw { code: "invalid" }
-        first ??= part
-        characters.push(...part.rows)
-        update(characters.length)
-      } while (characters.length < total)
-      link(new Map(first.assets?.map((a) => [a.id, a])))
-      const loaded = { id, title, revision, updatedAt, characters, storylines: first.storylines }
+      const { characters, storylines, assets } = await readCast({ id, revision, total }, task.signal, update)
+      if (task.signal.aborted) return
+      link(assets)
+      const loaded = { id, title, revision, updatedAt, characters, storylines }
       base.current = loaded
       display(loaded)
     }

@@ -109,7 +109,7 @@ fn line(b: &Block, index: usize, preview: bool) -> Value {
         "meta":{"listener":b.meta.as_ref().and_then(|m| m.listener.as_deref())}})
 }
 
-fn fold(value: &str) -> String {
+pub(super) fn fold(value: &str) -> String {
     let mut latin = false;
     value
         .trim()

@@ -2062,7 +2062,6 @@ export default function ScriptBrowser({
                     id,
                     revision: r.revision,
                     updatedAt: r.updatedAt,
-                    scene: current.scene,
                   })
                 }
                 close={(reload, target) => {

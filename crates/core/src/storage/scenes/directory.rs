@@ -15,6 +15,7 @@ mod library;
 mod map;
 mod map_scope;
 mod media;
+mod mentions;
 mod metadata;
 mod paragraph;
 pub(in crate::storage) mod paragraph_links;

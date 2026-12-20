@@ -28,7 +28,7 @@ import {
 } from "./worldModel"
 import "./world-links.css"
 
-export type OpenWorldTarget = (kind: WorldKind, id: string, block?: string) => void
+export type OpenWorldTarget = (kind: WorldKind, id: string, block?: string, choice?: string) => void
 export type EventLink = {
   field: "character" | "location" | "arc" | "scene"
   id: string
@@ -51,6 +51,7 @@ type PagedConnections = Pick<Connections, "project" | "change" | "open" | "libra
     protected: ReadonlySet<string>
     references: ReadonlyMap<string, WorldReferences>
     dirty: boolean
+    scanFailed: (error: unknown) => void
   }
   continuity?: never
   objectives?: never

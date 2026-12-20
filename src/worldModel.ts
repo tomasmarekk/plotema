@@ -268,7 +268,13 @@ export function matchesEntry(
 }
 
 // Suggestions never become references until the writer confirms them.
-export type Mention = { scene: Scene; block?: string; text: string }
+export type Mention = {
+  scene: Pick<Scene, "id" | "title" | "productionNumber">
+  position: number
+  block?: string
+  choice?: string
+  text: string
+}
 export function mentions(scenes: Scene[], entry: WorldEntry) {
   const names = Array.from(
     new Set([entry.name, ...entry.aliases.split(/[,;，、\n]/)].map(norm).filter(Boolean)),
@@ -304,28 +310,86 @@ export function mentions(scenes: Scene[], entry: WorldEntry) {
     }
   }
   if (chunk.length) patterns.push(new RegExp(chunk.join("|"), "iu"))
-  for (const scene of scenes) {
+  for (const [position, scene] of scenes.entries()) {
     if (linked.has(scene.id)) continue
-    const check = (text: string, block?: string) => {
+    const check = (text: string, block?: string, choice?: string) => {
+      let match: RegExpExecArray | null = null
       for (const pattern of patterns) {
-        const m = pattern.exec(text)
-        if (!m) continue
-        const start = Math.max(0, m.index - 38)
-        hits.push({
-          scene,
-          block,
-          text:
-            (start ? "…" : "") +
-            text.slice(start, m.index + m[0].length + 74) +
-            (m.index + m[0].length + 74 < text.length ? "…" : ""),
-        })
-        return true
+        const candidate = pattern.exec(text)
+        if (candidate && (!match || candidate.index < match.index)) match = candidate
+        if (match?.index === 0) break
       }
-      return false
+      if (!match) return false
+      let start = Math.max(0, match.index - 38)
+      let end = match.index + match[0].length + 74
+      // Do not display half of a supplementary character at either edge.
+      const trailing = (i: number) => text.charCodeAt(i) >= 0xdc00 && text.charCodeAt(i) <= 0xdfff
+      if (trailing(start)) start++
+      if (trailing(end)) end--
+      hits.push({
+        scene,
+        position,
+        block,
+        choice,
+        text: (start ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : ""),
+      })
+      return true
     }
     if (check(scene.title) || check(scene.heading) || check(scene.synopsis)) continue
     if (scene.blocks.some((b) => check(b.text, b.id))) continue
-    scene.choices.some((c) => check(c.label))
+    scene.choices.some((c) => check(c.label, undefined, c.id))
   }
+  return hits
+}
+
+export type MentionPage = {
+  id: string
+  revision: number
+  total: number
+  offset: number
+  scanned: number
+  rows: Mention[]
+}
+
+// Advance by scenes inspected, including batches with no matches. Use the
+// catalog from this revision to reject a mismatched scene before linking it.
+export async function collectMentions(
+  project: Project,
+  read: (offset: number) => Promise<MentionPage>,
+  progress: (offset: number, total: number) => void,
+) {
+  const scenes = [...worldTargets(project).values()].filter((row) => row.kind === "scene")
+  const hits: Mention[] = []
+  let offset = 0
+  do {
+    const page = await read(offset)
+    const end = offset + page.scanned
+    if (
+      page.id !== project.id ||
+      page.revision !== project.revision ||
+      page.offset !== offset ||
+      page.total !== scenes.length ||
+      !Number.isSafeInteger(page.scanned) ||
+      page.scanned < 1 ||
+      end > scenes.length
+    )
+      throw { code: "conflict" }
+    let previous = offset - 1
+    for (const row of page.rows) {
+      if (
+        !Number.isSafeInteger(row.position) ||
+        row.position <= previous ||
+        row.position >= end ||
+        scenes[row.position].target !== row.scene.id ||
+        scenes[row.position].name !== row.scene.title ||
+        (row.block && row.choice)
+      )
+        throw { code: "invalid" }
+      previous = row.position
+      hits.push(row)
+    }
+    offset = end
+    progress(offset, scenes.length)
+  } while (offset < scenes.length)
   return hits
 }

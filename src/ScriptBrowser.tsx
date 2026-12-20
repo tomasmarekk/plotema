@@ -1970,13 +1970,14 @@ export default function ScriptBrowser({
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
-                close={(reload, scene) => {
+                close={(reload, scene, focus, choice) => {
                   showWorld(false)
                   if (scene) {
                     depart()
                     list(false)
+                    setThreadMode(false)
                     revision.current = undefined
-                    visit({ ...start, locate: scene })
+                    visit({ ...start, locate: scene, focus, choice })
                   } else if (reload) refreshDialogueReader()
                 }}
               />

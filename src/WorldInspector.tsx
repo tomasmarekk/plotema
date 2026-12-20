@@ -1,5 +1,6 @@
-import { useId, useMemo, useState } from "react"
-import { Button } from "@heroui/react"
+import { useEffect, useEffectEvent, useId, useMemo, useState } from "react"
+import { Button, Spinner } from "@heroui/react"
+import { call, type Failure } from "./api"
 import {
   ArrowUpRight,
   Check,
@@ -23,7 +24,10 @@ import { tabPanel, Field, Icon, Menu, StatusIcon } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldValues } from "./WorldTemplates"
 import { useWorldRecords, WorldEdge, WorldSearch } from "./WorldLinks"
-import { worldKindKeys, worldTargets, storeEntry, mentions, setWorldLink, type Incoming } from "./worldModel"
+import {
+  worldKindKeys, worldTargets, storeEntry, mentions, setWorldLink, collectMentions,
+  type Incoming, type Mention, type MentionPage,
+} from "./worldModel"
 
 export type WorldForm =
   | { mode: "newTemplate" | "editTemplate" | "removeTemplate"; template?: WorldTemplate }
@@ -41,28 +45,81 @@ type Props = {
 const statuses = ["draft", "review", "final"] as const
 
 function Mentions({ entry }: { entry: WorldEntry }) {
-  const { project, change, open } = useWorldRecords()
+  const { project, change, open, paged } = useWorldRecords()
   const t = useT()
   const [err, fail] = useState(false)
-  const matches = useMemo(() => mentions(project.scenes, entry), [entry, project.scenes])
-  const numbers = useMemo(
-    () => new Map(project.scenes.map((s, i) => [s.id, sceneLabel(s, i)])),
-    [project.scenes],
-  )
+  const [found, setFound] = useState<Mention[]>()
+  const [progress, report] = useState("")
+  const [error, warn] = useState<unknown>()
+  const [attempt, retry] = useState(0)
+  const { id, revision } = project
+  const { name, aliases } = entry
+  const remote = !!paged
+  const failed = useEffectEvent((reason: unknown) => paged?.scanFailed(reason))
+  useEffect(() => {
+    if (!remote) return
+    const task = new AbortController()
+    const { signal } = task
+    report("")
+    warn(undefined)
+    setFound(undefined)
+    collectMentions(
+      project,
+      (offset) => {
+        signal.throwIfAborted()
+        return call<MentionPage>("scriptWorldMentions", { id, revision, name, aliases, offset }, signal)
+      },
+      (count, total) => {
+        if (!signal.aborted) report(count + " / " + total)
+      },
+    ).then(
+      (rows) => {
+        if (!signal.aborted) setFound(rows)
+      },
+      (reason) => {
+        if (signal.aborted) return
+        warn(reason)
+        failed(reason)
+      },
+    )
+    return () => task.abort()
+  }, [remote, id, revision, name, aliases, attempt])
+  const matches = useMemo(() => {
+    if (!remote) return mentions(project.scenes, entry)
+    const linked = new Set(entry.links.filter((link) => link.kind === "scene").map((link) => link.target))
+    return found?.filter((row) => !linked.has(row.scene.id)) ?? []
+  }, [remote, entry, project.scenes, found])
+  const loading = remote && !found && !error
   return (
     <div className="world-mentions">
       <h3>
-        {t("worldMention")} · {matches.length}
+        {t("worldMention")}{!loading && !error && " · " + matches.length}
       </h3>
       <p>{t("worldMentionHint")}</p>
       {err && <small role="alert">{t("worldLimit")}</small>}
-      {!matches.length && <small>{t("noResults")}</small>}
+      {loading && (
+        <div role="status" className="row">
+          <Spinner size="sm" aria-label={t("loading")} />
+          <small>{progress || t("loading")}</small>
+        </div>
+      )}
+      {!!error && (
+        <div role="alert">
+          <p>{failure(t, error)}</p>
+          {(error as Failure).code !== "conflict" && (
+            <Button size="sm" variant="secondary" onPress={() => retry(attempt + 1)}>
+              {t("retry")}
+            </Button>
+          )}
+        </div>
+      )}
+      {!loading && !error && !matches.length && <small>{t("noResults")}</small>}
       <Windowed items={matches} size={8} label={t("worldMention")}>
-        {({ scene, block, text }) => (
+        {({ scene, position, block, choice, text }) => (
           <div className="world-mention" key={scene.id}>
             <div className="row">
-              <Button size="sm" variant="ghost" onPress={() => open("scene", scene.id, block)}>
-                <small>{numbers.get(scene.id)}</small>
+              <Button size="sm" variant="ghost" onPress={() => open("scene", scene.id, block, choice)}>
+                <small>{sceneLabel(scene, position)}</small>
                 <span className="ellipsis">{scene.title}</span>
                 <ArrowUpRight />
               </Button>
@@ -77,7 +134,7 @@ function Mentions({ entry }: { entry: WorldEntry }) {
                 <Plus />
               </Icon>
             </div>
-            <p>{text}</p>
+            <p dir="auto">{text}</p>
           </div>
         )}
       </Windowed>
@@ -156,7 +213,7 @@ function Relations({ entry, incoming, show }: Pick<Props, "entry" | "incoming" |
 export function WorldInspector({ entry, template, incoming, show, hide, panel, tab }: Props) {
   const t = useT()
   const panelId = useId()
-  const { project, change, continuity, paged } = useWorldRecords()
+  const { project, change, continuity } = useWorldRecords()
   const [copied, mark] = useState(false)
   const [error, warn] = useState<unknown>()
   const cover = project.assets?.find((a) => a.id === entry.cover)
@@ -247,7 +304,7 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
         tabs={[
           ["worldOverview", <FileText />],
           ["worldLinks", <Link2 />],
-          ...(!paged ? [["worldMention", <ScanText />] as [Key, React.ReactNode]] : []),
+          ["worldMention", <ScanText />],
           ["assets", <Images />],
         ]}
         label={t("worldEntry")}
@@ -303,7 +360,7 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
         ) : panel === "worldLinks" ? (
           <Relations entry={entry} incoming={incoming} show={show} />
         ) : panel === "worldMention" ? (
-          <Mentions entry={entry} />
+          <Mentions key={JSON.stringify([project.revision, entry.name, entry.aliases])} entry={entry} />
         ) : (
           <>
             {cover && <AssetMedia asset={cover} key={cover.id} className="world-cover" />}

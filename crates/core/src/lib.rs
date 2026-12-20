@@ -560,6 +560,7 @@ impl Store {
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptReferencePage" => self.script_reference_page(payload),
             "scriptWorld" => self.script_world(payload),
+            "scriptWorldMentions" => self.script_world_mentions(payload),
             "scriptWorldCsv" => self.script_world_csv(payload),
             "scriptMediaPage" => self.script_media_page(payload),
             "scriptAssets" => self.script_assets(payload),

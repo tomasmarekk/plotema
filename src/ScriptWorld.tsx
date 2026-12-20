@@ -40,7 +40,7 @@ type Props = {
   username?: string
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
-  close: (reload: boolean, scene?: string) => void
+  close: (reload: boolean, scene?: string, block?: string, choice?: string) => void
   denied: () => void
 }
 export type WorldEdit = Catalog & { removeTemplates: string[]; removeEntries: string[]; assets: Asset[] }
@@ -134,7 +134,7 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
   const [after, redoStack] = useState<Project[]>([])
   const [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
-  const [leaving, confirm] = useState<{ scene?: string }>()
+  const [leaving, confirm] = useState<{ scene?: string; block?: string; choice?: string }>()
   const [related, inspect] = useState<Target>()
   const [jump, select] = useState({ id: "", key: 0 })
   const [recovery, copy] = useState(false)
@@ -148,7 +148,15 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
   const dirty = draft !== base
   const stale = (error as Failure)?.code === "conflict"
   const changed = stale || (!!base && base.revision !== revision)
-  const paged = useMemo(() => ({ ...dependencies, dirty }), [dependencies, dirty])
+  const paged = useMemo(() => ({
+    ...dependencies,
+    dirty,
+    scanFailed: (error: unknown) => {
+      const code = (error as Failure)?.code
+      if (code === "forbidden") denied()
+      else if (code === "conflict") fail(error)
+    },
+  }), [dependencies, dirty, denied])
   useEffect(() => {
     const task = new AbortController()
     const { signal } = task
@@ -316,15 +324,15 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
       saving.current = false
     }
   }
-  function leave(scene?: string) {
+  function leave(scene?: string, block?: string, choice?: string) {
     if (saving.current) return
-    if (dirty) confirm({ scene })
-    else close(changed, scene)
+    if (dirty) confirm({ scene, block, choice })
+    else close(changed, scene, block, choice)
   }
-  function visit(target: Target) {
+  function visit(target: Target, block?: string, choice?: string) {
     inspect(undefined)
     if (target.kind === "entry") select({ id: target.targetId, key: jump.key + 1 })
-    else if (target.kind === "scene") leave(target.targetId)
+    else if (target.kind === "scene") leave(target.targetId, block, choice)
     else inspect(target)
   }
   return (
@@ -420,7 +428,7 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
                     project: draft,
                     change,
                     library: importLibrary,
-                    open: (kind, targetId) => visit({ kind, targetId }),
+                    open: (kind, targetId, block, choice) => visit({ kind, targetId }, block, choice),
                     paged,
                   }}
                 >
@@ -445,7 +453,19 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
                 danger
                 close={() => confirm(undefined)}
                 button={t("takeReset")}
-                submit={() => close(changed, leaving.scene)}
+                leading={leaving.scene && !stale && (
+                  <Button
+                    type="button"
+                    onPress={async () => {
+                      confirm(undefined)
+                      if (await save()) close(true, leaving.scene, leaving.block, leaving.choice)
+                    }}
+                  >
+                    <Save />
+                    {t("save")}
+                  </Button>
+                )}
+                submit={() => close(changed, leaving.scene, leaving.block, leaving.choice)}
               >
                 <p>{title}</p>
               </Popup>

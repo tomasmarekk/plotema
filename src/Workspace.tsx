@@ -624,7 +624,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
       setDialog({ kind: "choice", value })
     },
   }
-  const openTarget: OpenWorldTarget = (kind, id, block) => {
+  const openTarget: OpenWorldTarget = (kind, id, block, choiceId) => {
     close()
     switch (kind) {
       case "entry":
@@ -637,9 +637,12 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
       case "storyline":
         showStory(id)
         break
-      case "scene":
-        go(id, block)
+      case "scene": {
+        const choice = choiceId && project.scenes.find((s) => s.id === id)?.choices.find((c) => c.id === choiceId)
+        if (choice) checkActions.edit(id, choice)
+        else go(id, block)
         break
+      }
       case "location":
         showLocation(id)
         break

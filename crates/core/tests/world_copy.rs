@@ -1270,3 +1270,225 @@ fn transfer_between_large_scripts_resolves_historical_scene_names_without_compac
     );
     assert_eq!(restored["catalog"]["world"], destination()["world"]);
 }
+
+#[test]
+#[ignore = "above-limit mixed-language script and team handoff"]
+fn world_links_and_transferred_media_survive_growth_mentions_and_return_with_the_same_team() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut db = Store::open(&path).unwrap();
+    db.enable_project_access().unwrap();
+    let mut upload = |n| managed(&mut db, "Source", "putAsset", image(n)).unwrap();
+    let (map, detail, hidden) = (upload(1), upload(2), upload(3));
+    managed(
+        &mut db,
+        "Source",
+        "save",
+        json!({"project":illustrated(&map,&detail,&hidden)}),
+    )
+    .unwrap();
+    managed(&mut db, "Local", "save", json!({"project":destination()})).unwrap();
+    grant(&mut db, "Source", Some("editor"));
+    grant(&mut db, "Local", Some("editor"));
+    let id = json!({"id":"local"});
+    let rights = managed(&mut db, "Local", "projectAccess", id.clone()).unwrap();
+    let mut p = managed(&mut db, "Writer", APPLY, media_request()).unwrap()["project"].clone();
+    assert_eq!(p["revision"], 2);
+    assert_eq!(
+        p["locations"][0]["mapId"],
+        p["world"]["entries"][0]["cover"]
+    );
+    let parent = p["world"]["entries"][0].clone();
+    let thread = json!({"id":"local","author":"Reader","priority":"normal","body":"Confirm the final prop.",
+        "requestId":Uuid::new_v4().to_string(),
+        "anchor":{"revision":2,"sceneId":"local","kind":"block","targetId":"line","start":0,"end":5}});
+    managed(&mut db, "Reader", "reviewCreate", thread).unwrap();
+    let discussion =
+        managed(&mut db, "Reader", "reviewList", id.clone()).unwrap()["threads"].clone();
+    managed(
+        &mut db,
+        "Local",
+        "assignScenes",
+        json!({"id":"local","revision":2,"edit":{
+        "scenes":[{"id":"local","version":0}],"writer":"@Writer","brief":"Check the harbor"}}),
+    )
+    .unwrap();
+    let brief = |revision| json!({"id":"local","revision":revision,"sceneId":"local"});
+    let job = managed(&mut db, "Writer", "sceneBrief", brief(2)).unwrap();
+
+    // Realistic variability in length, punctuation, direction and compressibility.
+    let mut seed = 0x31a7_4e03u32;
+    let mut passage = |count: usize| {
+        let phrases = [
+            "harbor",
+            "岸辺",
+            "الميناء",
+            "ferry",
+            "버스",
+            "escalier",
+            "ñandú",
+            "桟橋",
+            "barque",
+            "Maré",
+            "Θύρα",
+        ];
+        let mut text = String::new();
+        for _ in 0..count {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            write!(
+                text,
+                "{}-{:08x} ",
+                phrases[seed as usize % phrases.len()],
+                seed
+            )
+            .unwrap();
+        }
+        text
+    };
+    for i in 1..=2600 {
+        let mut text = passage(28 + (i * 71) % 116);
+        if matches!(i, 512 | 1023 | 2600) {
+            text.push_str(" A signal from the copper bell.");
+        }
+        p["scenes"].as_array_mut().unwrap().push(json!({
+            "id":format!("wharf{i}"),"title":format!("Departure {i}"),"status":"draft","synopsis":"",
+            "heading":"","notes":"Copper bell in production notes only","choices":[],
+            "blocks":[{"kind":"dialogue","id":format!("cue{i}"),"speaker":"local","text":text}]
+        }));
+    }
+    let scenes = p["scenes"].clone();
+    p["worldTracks"] = json!([{"id":"stage","title":"Custody","entryId":"a","initial":"lost","notes":"",
+        "states":[{"id":"lost","label":"Lost"},{"id":"found","label":"Found","link":{"kind":"entry","target":"temp"}}],"events":[]}]);
+    p["mapMarks"] = json!([{"id":"spot","locationId":"bank","label":"Dock","notes":"Exit","kind":"spot",
+        "points":[{"x":0.2,"y":0.25}],"color":"#f2de88","link":{"kind":"entry","target":"temp"}}]);
+    p["elements"] = json!([{"id":"bell","name":"Bell","category":"Props","owner":"","notes":"","status":"planned","entryId":"temp"}]);
+    let mut temp = entry("temp", "research", "Research excerpts");
+    p["world"]["templates"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"research","name":"Research","color":"#404040","fields":[]}));
+    let baseline = serde_json::to_vec(&p).unwrap().len();
+    assert!(baseline < 7 * 1024 * 1024);
+    temp["description"] = json!(passage((9 * 1024 * 1024 - baseline) / 16));
+    p["world"]["entries"].as_array_mut().unwrap().push(temp);
+    assert!(serde_json::to_vec(&p).unwrap().len() > 8 * 1024 * 1024);
+    let expand = json!({"id":"local","revision":2,"project":p});
+    managed(&mut db, "Writer", "expandScript", expand).unwrap();
+    let version = json!({"id":"local","revision":3});
+    assert_eq!(
+        managed(&mut db, "Writer", "compactScript", version.clone())
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    let catalog = managed(&mut db, "Writer", "scriptWorld", version.clone()).unwrap();
+    assert_eq!(
+        catalog["catalog"]["references"]["temp"],
+        json!({"states":1,"marks":1,"elements":1})
+    );
+    assert_eq!(catalog["catalog"]["protected"], json!(["a"]));
+    let mut scan =
+        json!({"id":"local","revision":3,"offset":0,"name":"Beacon","aliases":"Copper bell"});
+    forbidden(&mut db, "Reader", "scriptWorldMentions", scan.clone());
+    let mut hits = vec![];
+    let mut pages = 0;
+    loop {
+        let result = managed(&mut db, "Writer", "scriptWorldMentions", scan.clone()).unwrap();
+        assert_eq!(result["offset"], scan["offset"]);
+        assert_eq!(result["total"], 2601);
+        let count = result["scanned"].as_u64().unwrap();
+        assert!((1..=512).contains(&count));
+        hits.extend(
+            result["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["block"].clone()),
+        );
+        pages += 1;
+        scan["offset"] = json!(result["offset"].as_u64().unwrap() + count);
+        if scan["offset"] == result["total"] {
+            break;
+        }
+    }
+    assert!(pages >= 6);
+    assert_eq!(hits, [json!("cue512"), json!("cue1023"), json!("cue2600")]);
+    let mut draft = parent.clone();
+    draft["aliases"] = json!("Copper bell");
+    draft["links"].as_array_mut().unwrap().extend([
+        json!({"kind":"character","target":"local","label":"Witness"}),
+        json!({"kind":"scene","target":"wharf2600","label":"Signal"}),
+    ]);
+    draft["tags"] = json!("dawn");
+    let mut copy = draft.clone();
+    copy["id"] = json!("duplicate");
+    copy["name"] = json!("Backup beacon");
+    let edit = json!({"id":"local","revision":3,"assets":[],"templates":[],"entries":[draft,copy],
+        "removeEntries":["temp"],"removeTemplates":["research"],"requestId":Uuid::new_v4().to_string()});
+    let receipt = managed(&mut db, "Writer", "saveScriptWorld", edit.clone()).unwrap();
+    assert_eq!(receipt["revision"], 4);
+    assert_eq!(
+        managed(&mut db, "Writer", "saveScriptWorld", edit).unwrap(),
+        receipt
+    );
+    scan["offset"] = json!(512);
+    assert_eq!(
+        managed(&mut db, "Writer", "scriptWorldMentions", scan)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    db.enable_project_access().unwrap();
+    let full = managed(
+        &mut db,
+        "Writer",
+        "compactScript",
+        json!({"id":"local","revision":4}),
+    )
+    .unwrap();
+    assert_eq!(full["revision"], 5);
+    assert_eq!(full["id"], "local");
+    assert_eq!(full["scenes"], scenes);
+    assert_eq!(full["world"]["entries"][0], draft);
+    assert_eq!(full["world"]["entries"][2], copy);
+    assert_eq!(full["world"]["templates"].as_array().unwrap().len(), 1);
+    assert_eq!(full["assets"], p["assets"]);
+    assert_eq!(full["locations"], p["locations"]);
+    assert!(full["mapMarks"][0].get("link").is_none());
+    assert!(full["worldTracks"][0]["states"][1].get("link").is_none());
+    assert!(full["elements"][0].get("entryId").is_none());
+    assert_eq!(
+        managed(&mut db, "Local", "projectAccess", id.clone()).unwrap(),
+        rights
+    );
+    assert_eq!(
+        managed(&mut db, "Writer", "sceneBrief", brief(5)).unwrap(),
+        job
+    );
+    assert_eq!(
+        managed(&mut db, "Reader", "reviewList", id.clone()).unwrap()["threads"],
+        discussion
+    );
+    assert_eq!(
+        managed(&mut db, "Writer", "history", id)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert_eq!(
+        managed(&mut db, "Writer", "get", json!({"id":"local","revision":2})).unwrap()["world"]["entries"]
+            [0],
+        parent
+    );
+    for (n, asset) in [(1, map), (2, detail)] {
+        assert_eq!(
+            managed(&mut db, "Local", "getAsset", json!({"hash":asset["hash"]})).unwrap(),
+            image(n)
+        );
+    }
+    assert!(managed(&mut db, "Local", "getAsset", json!({"hash":hidden["hash"]})).is_err());
+}

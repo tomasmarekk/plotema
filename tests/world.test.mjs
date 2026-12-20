@@ -6,6 +6,7 @@ import { removeStoryline } from "../src/storylineBoard.ts"
 import { byName, cell, updateWorldRows, worldRows } from "../src/worldGrid.ts"
 import {
   blankEntry,
+  collectMentions,
   entryProblem,
   matchesEntry,
   mentions,
@@ -402,6 +403,8 @@ test("mentions preserve the first excerpt per scene, escape literals and exclude
   assert.equal(hits[3].block, "first")
   assert.ok(hits[3].text.startsWith("…") && hits[3].text.endsWith("…") && hits[3].text.includes("[red].*"))
   assert.equal(hits[4].block, undefined)
+  assert.equal(hits[4].choice, lines[4].choices[0].id)
+  assert.deepEqual(hits.map((hit) => hit.position), [0, 1, 2, 3, 4])
   assert.deepEqual(entry, before)
 })
 
@@ -421,6 +424,9 @@ test("a long alias list keeps matches across multiple pattern chunks", () => {
   const item = { ...blankEntry("a", "prop", "Key"), aliases }
   assert.equal(entryProblem(fixture(), item), undefined)
   const scenes = [scene("first", "Use K0."), scene("last", "Take K204."), scene("partial", "K2049")]
+  const context = ".".repeat(37) + "K204" + "-".repeat(73)
+  const both = scene("both", "🪸" + context + "🪸 and K0.")
+  assert.equal(mentions([both], item)[0].text, "…" + context + "…")
   assert.deepEqual(
     mentions(scenes, item).map((hit) => hit.scene.id),
     ["first", "last"],
@@ -522,4 +528,45 @@ test("one invalid tag or a UTF-8 overflow prevents the entire batch", () => {
   assert.deepEqual(p, before)
   const exact = updateWorldRows(p, ids, { action: "add", tag: "AB" })
   assert.equal(Buffer.byteLength(exact.world.entries[1].tags), 4096)
+})
+
+test("paged suggestions advance across empty batches and reject mixed revisions, scenes and anchors", async () => {
+  const p = { ...makeProject("Coast", "Night"), revision: 3, paged: true, scenes: [] }
+  p.worldCatalog = [
+    { kind: "character", target: "s0", name: "Ann" },
+    ...Array.from({ length: 5 }, (_, i) => ({ kind: "scene", target: "s" + i, name: "Sea " + i })),
+  ]
+  const hit = (n) => ({
+    scene: { id: "s" + n, title: "Sea " + n },
+    position: n,
+    text: "Jetty",
+    block: "line" + n,
+  })
+  const read = (offset) => ({
+    id: p.id,
+    revision: 3,
+    total: 5,
+    offset,
+    scanned: Math.min(2, 5 - offset),
+    rows: offset === 2 ? [] : [hit(offset)],
+  })
+  const counts = []
+  const rows = await collectMentions(p, read, (n, total) => counts.push([n, total]))
+  assert.deepEqual(counts, [[2, 5], [4, 5], [5, 5]])
+  assert.deepEqual(rows, [hit(0), hit(4)])
+  for (const patch of [
+    { id: "other" },
+    { revision: 4 },
+    { total: 6 },
+    { scanned: 0 },
+    { scanned: 1.5 },
+    { offset: 1 },
+    { rows: [hit(1)] },
+    { rows: [hit(3), hit(2)] },
+    { rows: [hit(3), hit(3)] },
+    { rows: [{ ...hit(2), choice: "c" }] },
+    { rows: [{ ...hit(3), position: 2 }] },
+    { rows: [{ ...hit(2), scene: { id: "s2", title: "Wrong" } }] },
+  ])
+    await assert.rejects(collectMentions(p, (n) => n === 2 ? { ...read(n), ...patch } : read(n), () => {}))
 })

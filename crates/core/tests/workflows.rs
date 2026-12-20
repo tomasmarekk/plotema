@@ -1572,6 +1572,10 @@ fn paged_world_enforces_access_and_protects_continuity_owners() {
     for (action, body) in [
         ("scriptWorld", read.clone()),
         (
+            "scriptWorldMentions",
+            json!({"id":"a","revision":1,"offset":0,"name":"Key","aliases":""}),
+        ),
+        (
             "scriptWorldCsv",
             json!({"id":"a","revision":1,"ids":["key"]}),
         ),
@@ -1585,4 +1589,92 @@ fn paged_world_enforces_access_and_protects_continuity_owners() {
         full["worldTracks"][0]["states"][1],
         json!({"id":"found","label":"Found"})
     );
+}
+
+#[test]
+fn paged_world_mentions_match_complete_fields_boundaries_and_literal_aliases_only() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let scenes = p["scenes"].as_array_mut().unwrap();
+    scenes[0]["productionNumber"] = json!("14A");
+    scenes[1]["blocks"][1]["text"] =
+        json!(format!("{} [red].* {}", "🗝".repeat(90), "🚋".repeat(80)));
+    for (i, title) in [
+        "To the BAY!",
+        "Bayonet, eBay, Bay3, Bay\u{301}, Pier 20, AAB and red",
+        "白い海岸を歩く",
+        "メリーに会う",
+        "항구에서",
+        "このしおの香り",
+        "Try A+B",
+        "The end",
+        "No more",
+        "Text here",
+        "At Pier 24",
+    ]
+    .iter()
+    .enumerate()
+    {
+        scenes.push(
+            json!({"id":format!("slot{i}"),"title":title,"heading":"","notes":"Bay",
+            "synopsis":"","status":"draft","blocks":[],"choices":[]}),
+        );
+    }
+    scenes[9]["heading"] = json!("EXT. PIER 2 – NIGHT");
+    scenes[10]["synopsis"] = json!("A+B");
+    scenes[11]["blocks"] =
+        json!([{"id":"late","kind":"action","speaker":"","text":"Later on the Bay."}]);
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let action = "scriptWorldMentions";
+    let query = json!({"id":"a","revision":1,"offset":0,"name":"Bay",
+        "aliases":"Pier 2, A+B; [red].*, Bay, Key, 海岸,メリー、항구，しお, Pier 24"});
+    let found = store.call(action, query.clone()).unwrap();
+    let rows = found["rows"].as_array().unwrap();
+    assert_eq!(found["scanned"], 13);
+    assert_eq!(
+        rows.iter()
+            .map(|r| r["position"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    );
+    assert_eq!(rows[0]["choice"], "take");
+    assert_eq!(rows[0]["scene"]["productionNumber"], "14A");
+    assert_eq!(rows[1]["block"], "b3");
+    let snippet = rows[1]["text"].as_str().unwrap();
+    assert!(snippet.starts_with('…') && snippet.ends_with('…') && snippet.contains("[red].*"));
+    assert!(snippet.encode_utf16().count() <= 38 + 7 + 74 + 2);
+    assert_eq!(rows[10]["block"], "late");
+    for absent in ["internal", "Whistle blows", "notes", "Bayonet", "!key"] {
+        assert!(!found.to_string().contains(absent));
+    }
+    let mut many = query.clone();
+    many["aliases"] = json!(
+        (0..205)
+            .map(|i| format!("K{i}"))
+            .chain(["Pier 24".to_owned()])
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    assert_eq!(
+        store.call(action, many).unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["position"],
+        12
+    );
+    for (key, value) in [
+        ("name", json!("")),
+        ("aliases", json!("x".repeat(1025))),
+        ("aliases", json!("A\tB")),
+        ("offset", json!(13)),
+        ("revision", json!(2)),
+        ("regex", json!(true)),
+    ] {
+        let mut bad = query.clone();
+        bad[key] = value;
+        assert!(store.call(action, bad).is_err(), "{key}");
+    }
 }

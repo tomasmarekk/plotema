@@ -1034,6 +1034,8 @@ To save, send `saveScriptWorld` with the project ID, revision and five arrays. I
 
 The server validates the resulting catalog in one operation. Include updates to any entries that would otherwise point to missing templates, fields or destinations. Removing an entry detaches its map annotations, breakdown elements and links from continuity states. Delete its own continuity tracks first. A stale write leaves the saved project unchanged.
 
+To suggest scene links, call `scriptWorldMentions` with `id`, `revision`, `offset` (initially zero) and the entry's current `name` and `aliases`. Draft names are allowed. Each response covers at most 512 scenes and stops after the first scene reaching 4 MiB of cumulative scene data. Advance by `scanned` until `total` is reached, even on a page with no matches. Each row has a zero-based `position`, scene identity, a short `text` excerpt and an optional `block` or `choice` ID. Search order is title, heading, synopsis, paragraph text, then choice labels. Notes and translations are excluded. Filter out already linked scene IDs using the current draft. Suggestions never change the project. Confirm links explicitly and save with `saveScriptWorld`.
+
 Use `scriptWorldCsv` with `id`, `revision` and ordered entry `ids` for the same spreadsheet from the saved revision. Save local edits before exporting.
 
 ### World spreadsheet

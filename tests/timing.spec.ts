@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import { expect, type Page, type Locator } from "@playwright/test"
+import { expect, type Page, type Locator, type Request } from "@playwright/test"
 import { wave } from "./wave"
 import { example } from "../src/example"
 import { makeBlock, makeScene, type Asset, type Project } from "../src/model"
@@ -795,3 +795,52 @@ test("paged subtitles discard earlier pages when the script changes before the n
   await button(form, "Cancel").click()
   await expect(form).toHaveCount(0)
 })
+
+for (const paged of [false, true]) {
+  test((paged ? "paged" : "full") + " timing retains an edit and selection during a delayed clock refresh", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = example()
+    project.scenes[0].blocks[0].timing = { durationMs: 1200 }
+    if (paged) {
+      await invoke(page, "createPagedScript", { project })
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      await button(page, "Scene timing").click()
+    } else await enter(page, project)
+    const panel = page.locator(".tc-inspector")
+    const duration = panel.getByRole("textbox", { name: "Duration (ms)", exact: true })
+    await expect(duration).toHaveValue("1200")
+    const clock = (request: Request, ms: number) => {
+      if (!request.url().endsWith("/api/call")) return false
+      const { action, payload } = request.postDataJSON()
+      return action === "sceneTiming" && payload.project.scenes[0].blocks[0].timing?.durationMs === ms
+    }
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await page.route("**/api/call", async (route) => {
+      if (clock(route.request(), 4150)) await held
+      await route.continue()
+    })
+    try {
+      const requested = page.waitForRequest((req) => clock(req, 4150))
+      await numeric(duration, 4150)
+      await requested
+      // The inspector must reflect the edit before the new clock arrives.
+      await expect(duration).toHaveValue("4150")
+      await duration.selectText()
+      release()
+      await expect(panel.locator(".tc-bounds")).toContainText("00:04.150")
+      expect(await duration.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd])).toEqual([0, 4])
+      const fresh = page.waitForResponse((response) => clock(response.request(), 5500))
+      await page.keyboard.insertText("5500")
+      await duration.press("Tab")
+      expect((await fresh).ok()).toBe(true)
+      await expect(duration).toHaveValue("5500")
+      await expect(panel.locator(".tc-bounds")).toContainText("00:05.500")
+    } finally {
+      release()
+    }
+  })
+}

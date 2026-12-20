@@ -216,7 +216,9 @@ export const Inspector = memo(function Inspector({
   const t = useT()
   const { block, cue, person, i, rate, amount } = row
   const timing = block.timing
-  const span = cue.endMs - cue.startMs
+  // The clock can lag behind an edit. Replaying its old duration resets the next selection.
+  const span = timing?.durationMs ?? cue.endMs - cue.startMs
+  const estimated = timing?.durationMs === undefined
   const required = Math.ceil((1000 * amount) / limit)
   return (
     <aside className="tc-inspector" aria-label={t("tmTitle")}>
@@ -265,11 +267,11 @@ export const Inspector = memo(function Inspector({
           <Button
             size="sm"
             variant="tertiary"
-            isDisabled={cue.estimated}
+            isDisabled={estimated}
             onPress={() => edit({ durationMs: undefined })}
           >
             <Timer />
-            {t(cue.estimated ? "tmEstimate" : "tmAuto")}
+            {t(estimated ? "tmEstimate" : "tmAuto")}
           </Button>
           <small className={cue.clamped ? "tc-warn" : ""}>{t(cue.clamped ? "tmClamped" : "tmOverlap")}</small>
         </div>

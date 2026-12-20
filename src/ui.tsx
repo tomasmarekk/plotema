@@ -499,15 +499,23 @@ export function followRow(row: Element, area: Element, header?: Element | null) 
 export function PageJump({
   data,
   jump,
+  pending = false,
   className = "graph-pages script-map-jump",
 }: {
   data: { total: number; offset: number; pageSize: number }
   jump: (offset: number) => void
+  pending?: boolean
   className?: string
 }) {
   const t = useT()
   const count = Math.ceil(data.total / data.pageSize)
-  const [value, setValue] = useState(String(1 + data.offset / data.pageSize))
+  const current = String(1 + data.offset / data.pageSize)
+  const [value, setValue] = useState(current)
+  const input = useRef<HTMLInputElement>(null)
+  // Keep the input mounted while navigating, including during remote page loads.
+  useLayoutEffect(() => {
+    setValue(current)
+  }, [current, count])
   const n = Number(value)
   const valid = /^\d+$/.test(value) && n >= 1 && n <= count
   if (count < 2) return null
@@ -516,14 +524,25 @@ export function PageJump({
       className={className}
       onSubmit={(e) => {
         e.preventDefault()
-        if (valid) jump((n - 1) * data.pageSize)
+        if (pending || !valid) return
+        setValue(String(n))
+        if (document.activeElement === input.current) input.current?.select()
+        jump((n - 1) * data.pageSize)
       }}
     >
       <label>
         {t("spPage")}
         <Input
+          ref={input}
           aria-label={t("spPage")}
           inputMode="numeric"
+          readOnly={pending}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || pending || value === current || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            e.stopPropagation()
+            setValue(current)
+          }}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onFocus={(e) => e.target.select()}
@@ -531,7 +550,7 @@ export function PageJump({
         />
         / {count}
       </label>
-      <Button size="sm" type="submit" variant="secondary" isDisabled={!valid}>
+      <Button size="sm" type="submit" variant="secondary" isDisabled={!valid || pending}>
         {t("spOpenPage")}
       </Button>
     </form>

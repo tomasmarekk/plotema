@@ -55,18 +55,6 @@
   flex: none;
   white-space: nowrap;
 }
-.pd-jump,
-.pd-jump label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.pd-jump input {
-  width: 76px;
-  height: 28px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
 .pd-sheet > footer .pagination__summary {
   color: var(--pd-muted);
 }

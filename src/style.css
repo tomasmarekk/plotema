@@ -100,6 +100,21 @@ button.tool:hover,
 :is(input, textarea):focus-visible {
   outline-offset: 1px;
 }
+.dialogue-jump,
+.dialogue-jump label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--secondary-text);
+  white-space: nowrap;
+}
+.dialogue-jump input {
+  width: 65px;
+  height: 28px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .kbd--light {
   padding: 0;
   word-spacing: normal;

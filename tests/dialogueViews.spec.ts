@@ -86,6 +86,61 @@ test("dialogue controls announce the current view, filters, language, selection 
   await expect(button(grid, "Translation · Source")).toBeVisible()
 })
 
+test("jump between filtered dialogue pages by number without losing focus or checked lines", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  project.scenes[0].blocks = Array.from({ length: 91 }, (_, i) => ({
+    id: "cue" + i,
+    speaker: project.characters[0].id,
+    kind: "dialogue" as const,
+    text: "Night watch " + (i + 1),
+  }))
+  await call(page, "save", { project })
+  const grid = await enter(page)
+  const search = grid.locator(".pg-query input")
+  await search.fill("Night watch")
+  const rows = grid.locator("[data-line-id]")
+  const target = grid.getByLabel("Page", { exact: true })
+  const go = button(grid, "Go to page")
+  for (const width of [1440, 1024, 880]) {
+    await page.setViewportSize({ width, height: 660 })
+    for (const control of [target, go, button(grid, "Next page"), button(grid, "Previous page")])
+      await expect(control).toBeInViewport({ ratio: 1 })
+    expect(await grid.locator(".table__footer").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const input = (await target.boundingBox())!
+    const arrow = (await button(grid, "Next page").boundingBox())!
+    expect(Math.abs(input.y + input.height / 2 - arrow.y - arrow.height / 2)).toBeLessThan(2)
+    await capture(page, "pages-" + width)
+  }
+  await rows.first().locator(".pg-mark [data-slot=checkbox-control]").click()
+  for (const value of ["0", "4", "1.5", "-1"]) {
+    await target.fill(value)
+    await expect(go).toBeDisabled()
+    await target.press("Enter")
+    await expect(rows.first()).toHaveAttribute("data-line-id", "cue0")
+  }
+  await target.press("Escape")
+  await expect(target).toHaveValue("1")
+  await target.fill("3")
+  await target.press("Enter")
+  await expect(rows).toHaveCount(11)
+  await expect(rows.first()).toHaveAttribute("data-line-id", "cue80")
+  await expect(target).toBeFocused()
+  await rows.last().locator(".pg-mark [data-slot=checkbox-control]").click()
+  await expect(grid.locator(".pg-csv")).toHaveAccessibleName("Export selection · CSV · 2")
+  await button(grid, "Previous page").click()
+  await expect(target).toHaveValue("2")
+  await target.fill("1")
+  await go.click()
+  await expect(rows.first()).toHaveAttribute("data-marked", "true")
+  await expect(grid.locator(".pg-csv")).toHaveAccessibleName("Export selection · CSV · 2")
+  await search.fill("Night watch 91")
+  await expect(rows).toHaveCount(1)
+  await expect(target).toHaveCount(0)
+})
+
 test("create a production column, edit across pages and export only approved columns in view order", async ({
   page,
   signIn,

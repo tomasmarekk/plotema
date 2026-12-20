@@ -109,6 +109,8 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
   }>()
   const current = result?.request === request && result.offset === offset ? result : undefined
   const page = current?.data
+  // Only keep the page control for a request with identical filters and revision.
+  const navigation = page ?? (!current && result?.request === request ? result.data : undefined)
   const deny = useEffectEvent(denied)
   useEffect(() => {
     // Closing during validation must leave the previous revision intact.
@@ -522,11 +524,16 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               {l("selected")} · {selected.size}
             </span>
             <span className="spacer" />
-            {page && !busy && (
-              <PageJump className="pd-jump" key={offset} data={page} jump={(offset) => change({ offset })} />
+            {navigation && !busy && (
+              <PageJump
+                className="dialogue-jump"
+                data={navigation}
+                pending={!page}
+                jump={(offset) => change({ offset })}
+              />
             )}
             <Pagination size="sm" aria-label={t("lines")}>
-              <Pagination.Summary>
+              <Pagination.Summary aria-live="polite">
                 {page && (page.total ? offset + 1 + "–" + (offset + rows.length) + " / " + page.total : "0")}
               </Pagination.Summary>
               <Pagination.Content>

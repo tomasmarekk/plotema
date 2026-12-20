@@ -304,9 +304,35 @@ test("jump to the last dialogue page and change the export selection with the mo
   const target = table.getByLabel("Page", { exact: true })
   await target.fill("4")
   await expect(button(table, "Go to page")).toBeDisabled()
-  await target.fill("3")
-  await target.press("Enter")
+  await target.press("Escape")
+  await expect(target).toHaveValue("1")
+  let release!: () => void
+  const pause = new Promise<void>((done) => { release = done })
+  const requests: number[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "scriptDialogue") {
+      requests.push(payload.offset)
+      await pause
+    }
+    await route.continue()
+  })
+  try {
+    await target.fill("3")
+    await target.press("Enter")
+    await expect.poll(() => requests).toEqual([80])
+    await expect(target).toBeFocused()
+    await expect(target).not.toBeEditable()
+    await target.press("Enter")
+    await expect(button(table, "Go to page")).toBeDisabled()
+  } finally {
+    release()
+  }
   await expect(table.locator("[data-line-id]")).toHaveCount(11)
+  expect(requests).toEqual([80])
+  await expect(target).toBeEditable()
+  await expect(target).toBeFocused()
+  await expect(target).toHaveValue("3")
   await table.locator("th [data-slot=checkbox-control]").first().click()
   await expect(button(table, "Export selection · CSV · 11")).toBeVisible()
   await table.locator("[data-line-id=line-90] [data-slot=checkbox-control]").click()

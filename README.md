@@ -1084,9 +1084,11 @@ Click a highlighted line by your character to select the repeated words in **Exc
 
 ## Preparing a dialogue handoff
 
+Both dialogue tables show 40 rows per page. For longer results, enter a page number and press **Enter** or choose **Go to page**. Use **Escape** to discard an unfinished page number. Changing pages keeps the checked lines.
+
 ### From a paged script
 
-Choose **Dialogue** in the reader to see 40 lines at a time in script order. Each row identifies the speaker, listener, scene, source text, line ID, approval and recording status. Use **Page** to jump directly to a later page. **Include omitted scenes** starts on. Omitted lines can be exported but cannot be edited from this table.
+Choose **Dialogue** in the reader to see 40 lines at a time in script order. Each row identifies the speaker, listener, scene, source text, line ID, approval and recording status. **Include omitted scenes** starts on. Omitted lines can be exported but cannot be edited from this table.
 
 1. Choose **Filter** to select a speaker, listener, conversation in either direction, recording status or target language. With a target language, search checks the source and translation. Choose **Missing** in the translation status filter to find missing work.
 2. Open a source line with the arrow or use **Ctrl+Enter** (**Command+Enter** on macOS). With a target language, use the translation icon to open that line in **Translate scene**. **F2** opens the current language.

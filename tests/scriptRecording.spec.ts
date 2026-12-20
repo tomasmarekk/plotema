@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { wave } from "./wave"
-import { asRead, blankDraft, type DraftSummary, type Session } from "../src/recordingModel"
+import { asRead, blankDraft, type Draft, type DraftSummary, type Session } from "../src/recordingModel"
 import { readFile } from "node:fs/promises"
 import { makeBlock, makeProject, makeScene, uid } from "../src/model"
 import { button, test, users } from "./accountServer"
@@ -442,4 +442,169 @@ test("a teammate recording the current read cannot redirect the returning writer
   const fresh = await studioCall<Session>(page, "recordingGet", ref)
   expect(fresh.logs).toEqual(updated.logs)
   expect(fresh.summary.version).toBe(updated.summary.version)
+})
+
+test("a saved plan can grow beyond its source page without changing existing reads or saving implicitly", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await open(page)
+  const desk = studio(page)
+  await pick(page, "Script", "Current scene")
+  await expect(desk.locator(".pg-rec-summary")).toContainText("1–1 / 1")
+  await button(desk, "Prepare recording").click()
+  await desk.getByLabel("Internal session name").fill("Harbor dispatch")
+  await desk.getByLabel("Public title").fill("Night watch")
+  await desk.getByLabel("Public role").fill("Dispatcher")
+  const save = async () => {
+    await button(desk, "Save draft").click()
+    await expect(desk.locator(".rec-header")).toContainText("Saved")
+  }
+  await save()
+  const [summary] = await studioCall<DraftSummary[]>(page, "recordingDraftList", {})
+  const read = () => studioCall<Draft>(page, "recordingDraftGet", { draftId: summary.draftId })
+  const before = await read()
+  expect(before.plan.reads).toHaveLength(1)
+  await page.reload()
+  await open(page)
+  await button(desk, "Harbor dispatch").click()
+  await button(desk, "Read 1").click()
+  await desk.getByLabel("Direction", { exact: true }).fill("Leave the microphone open.")
+  const whole = button(desk, "Entire script")
+  const more = page.getByRole("dialog", { name: "Script lines", exact: true })
+  const preview = (value: string) => more.getByRole("checkbox", { name: value, exact: true })
+  const choose = (value: string) =>
+    more
+      .locator(".rec-append-line")
+      .filter({ has: page.getByRole("checkbox", { name: value, exact: true }) })
+      .click()
+  const requests: string[][] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    if (action === "recordingSource") requests.push(payload.lineIds)
+  })
+  await whole.click()
+  await expect(preview("Scene 1 · Is anyone there?")).toBeDisabled()
+  await expect(more).not.toContainText("Stay on the line.")
+  await button(more, "Next page").click()
+  await choose("Scene 27 · Still waiting 26")
+  const search = more.getByRole("searchbox", { name: "Search text" })
+  await search.fill("Still waiting 83")
+  await choose("Scene 84 · Still waiting 83")
+  await search.fill("Still waiting 26")
+  await expect(preview("Scene 27 · Still waiting 26")).toBeChecked()
+  await more.getByRole("tab", { name: "Selection · 2" }).click()
+  await expect(more.locator(".rec-append-line")).toHaveCount(2)
+  await expect(more.locator(".rec-append-line").first()).toContainText("Still waiting 26")
+  await expect(more.locator(".rec-append-line").last()).toContainText("Still waiting 83")
+  await button(more, "Add · 2").click()
+  await expect(more).toHaveCount(0)
+  expect(requests).toEqual([["line0", "line26", "line83"]])
+  await expect(button(desk, "Read 2")).toHaveAttribute("aria-current", "true")
+  await expect(desk.locator(".rec-read")).toHaveCount(3)
+  await expect(desk.locator(".rec-read").last()).toContainText("Still waiting 83")
+  expect(await read()).toEqual(before)
+  await whole.click()
+  await expect(preview("Scene 1 · Is anyone there?")).toBeDisabled()
+  await choose("Scene 2 · Still waiting 1")
+  await button(more, "Cancel").click()
+  await expect(desk.locator(".rec-read")).toHaveCount(3)
+  await save()
+  const after = await read()
+  expect(after.summary.version).toBe(before.summary.version + 1)
+  expect(after.plan.reads.map((r) => r.lineId)).toEqual(["line0", "line26", "line83"])
+  expect(after.plan.reads[0]).toEqual({ ...before.plan.reads[0], direction: "Leave the microphone open." })
+  await button(desk, "Preview sides").click()
+  await expect(desk.locator(".rec-paper")).toContainText("Still waiting 83")
+})
+
+test("extending a translated plan uses only approved lines and keeps the plan after a failed source read", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await open(page)
+  const desk = studio(page)
+  await pick(page, "Script", "Current scene")
+  await pick(page, "Language", "Translation")
+  await expect(desk.locator(".pg-rec-summary")).toContainText("1–1 / 1")
+  await button(desk, "Prepare recording").click()
+  await expect(desk.locator(".rec-read")).toHaveCount(1)
+  await button(desk, "Entire script").click()
+  const more = page.getByRole("dialog", { name: "Script lines", exact: true })
+  await expect(more).toContainText("Excluded without final translation · 82")
+  await expect(more).not.toContainText("Still waiting")
+  await expect(more).not.toContainText("In attesa.")
+  await expect(more.getByRole("checkbox", { name: "Mi sentite?" })).toBeDisabled()
+  await more.getByRole("searchbox", { name: "Search original or translation" }).fill("Still waiting 83")
+  await expect(more).toContainText("Rientriamo.")
+  await expect(more).not.toContainText("Still waiting 83")
+  await more.locator(".rec-append-line").filter({ hasText: "Rientriamo." }).click()
+  let failed = false
+  await page.route("**/api/call", (route) => {
+    if (!failed && route.request().postDataJSON().action === "recordingSource") {
+      failed = true
+      return route.fulfill({ status: 409, json: { code: "conflict" } })
+    }
+    return route.continue()
+  })
+  await button(more, "Add · 1").click()
+  await expect(more.getByRole("alert")).toBeVisible()
+  expect(failed).toBe(true)
+  await expect(more.getByRole("checkbox", { name: "Rientriamo." })).toBeChecked()
+  await expect(desk.locator(".rec-read")).toHaveCount(1)
+  await button(more, "Add · 1").click()
+  await expect(more).toHaveCount(0)
+  await expect(desk.locator(".rec-read")).toHaveCount(2)
+  await expect(desk.locator(".rec-read").last()).toContainText("Rientriamo.")
+})
+
+test("select a page by keyboard, review identical dialogue by scene and keep only the chosen lines", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await open(page)
+  const desk = studio(page)
+  await pick(page, "Script", "Current scene")
+  await button(desk, "Choose speaker").click()
+  await page.getByRole("option", { name: "Ben", exact: true }).click()
+  await expect(desk.locator(".pg-rec-summary")).toContainText("1–1 / 1")
+  await button(desk, "Prepare recording").click()
+  await button(desk, "Entire script").click()
+  const more = page.getByRole("dialog", { name: "Script lines", exact: true })
+  const box = (name: string) => more.getByRole("checkbox", { name, exact: true })
+  await expect(box("Scene 1 · Stay on the line.")).toBeDisabled()
+  await page.setViewportSize({ width: 320, height: 740 })
+  const tabs = more.getByRole("tab")
+  await expect(tabs.last()).toBeInViewport({ ratio: 0.98 })
+  const search = more.getByRole("searchbox", { name: "Search text" })
+  await expect.poll(() => search.evaluate((el) => el.clientWidth)).toBeGreaterThan(100)
+  const prev = button(more, "Previous page")
+  const next = button(more, "Next page")
+  await expect
+    .poll(async () => Math.abs((await prev.boundingBox())!.y - (await next.boundingBox())!.y))
+    .toBeLessThan(2)
+  await box("Select this page").press("Space")
+  await expect(button(more, "Add · 24")).toBeEnabled()
+  await search.fill("Stay on the line")
+  await search.press("Enter")
+  await expect(box("Scene 2 · Stay on the line.")).toBeChecked()
+  await next.click()
+  await box("Scene 34 · Stay on the line.").press("Space")
+  await expect(button(more, "Add · 25")).toBeEnabled()
+  await prev.click()
+  await expect(box("Scene 2 · Stay on the line.")).toBeChecked()
+  await expect(box("Select this page")).toBeChecked()
+  await box("Select this page").press("Space")
+  await expect(button(more, "Add · 1")).toBeEnabled()
+  await tabs.last().click()
+  await expect(more.locator(".rec-append-line")).toHaveCount(1)
+  await expect(box("Scene 34 · Stay on the line.")).toBeChecked()
+  await button(more, "Add · 1").click()
+  await expect(more).toHaveCount(0)
+  await expect(button(desk, "Read 2")).toBeInViewport()
+  await expect(button(desk, "Read 2")).toContainText("Watch 34")
 })

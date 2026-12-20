@@ -633,6 +633,7 @@
 !src/ReadingChapter.tsx
 !src/Readthrough.tsx
 !src/ReconnectPaths.tsx
+!src/RecordingLines.tsx
 !src/Recordings.tsx
 !src/ReferenceDetails.tsx
 !src/ReferenceLines.tsx
@@ -1010,6 +1011,7 @@
 !src/reconnect.ts
 !src/recording.css
 !src/recordingModel.ts
+!src/recordingQueue.ts
 !src/reference-scene.css
 !src/referenceModel.ts
 !src/referenceSceneModel.ts

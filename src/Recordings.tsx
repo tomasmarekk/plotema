@@ -554,6 +554,7 @@ function RecordingRoom({
             revision={project.revision}
             index={index}
             limited={limited}
+            paged={paged && { id, prepare: paged.prepare }}
             issues={issues}
             change={edit}
             locate={locate}

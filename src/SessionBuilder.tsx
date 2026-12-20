@@ -37,6 +37,7 @@ import {
   type RecordingIndex,
   type Source,
 } from "./recordingModel"
+import { RecordingLines } from "./RecordingLines"
 import { missingSpeaker, recoverDraft, replacementSpeakers } from "./sessionRecovery"
 import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -46,6 +47,7 @@ type Props = {
   draft: Draft
   index: RecordingIndex
   revision: number
+  paged?: { id: string; prepare: (draft: Draft) => Promise<void> }
   limited?: string[]
   initial?: PlanPlace
   remember: (place: PlanPlace | undefined) => void
@@ -256,6 +258,7 @@ export function SessionBuilder({
   revision,
   change,
   limited,
+  paged,
   locate,
   initial,
   remember,
@@ -271,6 +274,7 @@ export function SessionBuilder({
   const [query, search] = useState(initial?.query ?? "")
   const [scene, scope] = useState(initial?.scene ?? "*")
   const [only, restrict] = useState(!!limited)
+  const [adding, addMore] = useState(false)
   const [cue, chooseCue] = useState(false)
   const [newRole, switchRole] = useState<string>()
   const i = Math.max(
@@ -397,6 +401,17 @@ export function SessionBuilder({
             <LockKeyhole />
             {t("recSource")}
           </h2>
+          {paged && role && (
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={reads.length >= maxReads}
+              onPress={() => addMore(true)}
+            >
+              <Plus />
+              {t("readAll")}
+            </Button>
+          )}
           {limited && (
             <div className="row">
               <SelectionMark
@@ -746,6 +761,29 @@ export function SessionBuilder({
           </div>
         )}
       </aside>
+      {adding && paged && role && (
+        <RecordingLines
+          id={paged.id}
+          revision={revision}
+          speaker={speaker}
+          name={role.name}
+          locale={locale}
+          existing={selected}
+          count={reads.length}
+          close={() => addMore(false)}
+          append={async (ids) => {
+            const extra = ids.map(asRead)
+            const next = { ...draft, plan: { ...plan, reads: [...reads, ...extra] } }
+            await paged.prepare(next)
+            change(next)
+            focus(extra[0].readId)
+            search("")
+            scope("*")
+            reveal("recOrder")
+            addMore(false)
+          }}
+        />
+      )}
       {cue && source && (
         <CueDialog
           source={source}

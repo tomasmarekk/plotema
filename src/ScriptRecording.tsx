@@ -8,6 +8,7 @@ import type { Voice } from "./model"
 import { Chapter } from "./ReadingChapter"
 import { blankDraft, type Draft, type RecordingSource } from "./recordingModel"
 import { Recordings, type RecordingPlace } from "./Recordings"
+import { useRecordingQueue } from "./recordingQueue"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import { FindPerson, RecordingStatus, TargetLanguage } from "./ScriptLineFilters"
 import { Icon, Picker, Popup, SelectionMark } from "./ui"
@@ -33,14 +34,6 @@ type Filters = {
   language: string
   limit: number
   offset: number
-}
-type Batch = {
-  total: number
-  lineIds: string[]
-  rows: { scene: number; text: string; voice: Voice }[]
-  first: number | null
-  last: number | null
-  unapproved: number
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
@@ -257,35 +250,11 @@ function Selection({
   const locale = translated ? language.trim() : ""
   const ready = !!person && (!translated || validRuntimeLocale(locale))
   const sceneId = scope === "scene" ? current?.scene.id : undefined
-  const [result, show] = useState<{ request: Filters; batch?: Batch; error?: Failure }>()
-  const { batch, error } = result?.request === filters ? result : {}
-  useEffect(() => {
-    if (!ready) return
-    let active = true
-    const timer = setTimeout(() => {
-      const selection = {
-        speaker: person.id,
-        sceneId,
-        query,
-        locale,
-        offset,
-        limit,
-        voice: !translated && voice !== "all" ? voice : undefined,
-      }
-      void call<Batch>("recordingQueue", { id, revision, selection }).then(
-        (batch) => {
-          if (active) show({ request: filters, batch })
-        },
-        (error) => {
-          if (active) show({ request: filters, error })
-        },
-      )
-    }, 180)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [filters, ready, id, revision, person, sceneId, query, locale, offset, limit, translated, voice])
+  const { batch, error } = useRecordingQueue(id, revision, {
+    speaker: ready ? person.id : undefined,
+    sceneId, query, locale, offset, limit,
+    voice: !translated && voice !== "all" ? voice : undefined,
+  })
 
   const selected = batch?.lineIds.filter((id) => !excluded.has(id)) ?? []
   const end = offset + (batch?.lineIds.length ?? 0)

@@ -383,7 +383,7 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
                   if (lineId) select(lineId)
                   setBoard(show)
                 }}
-                library={{ position, denied, uploaded: uploaded.current }}
+                library={{ position, denied, uploaded: uploaded.current, storyboard: payload.storyboard }}
                 pickAudio={pick}
                 suspended={busy || !!clip || confirm || lookup || !!destination}
               />

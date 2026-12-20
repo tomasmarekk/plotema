@@ -559,3 +559,197 @@ fn report_requires_editor_grants_on_an_active_project() {
         "forbidden"
     );
 }
+
+#[test]
+fn paged_board_reports_match_the_working_document_including_omissions_and_draft_art() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = with_media(&mut db);
+    let mut other = p["scenes"][1].clone();
+    other["id"] = json!("landing");
+    other["omitted"] = json!(true);
+    other["productionNumber"] = json!("01B");
+    other["blocks"] = json!([]);
+    other["shots"][0]["panels"][0]["action"] = json!("Alternate angle");
+    other["shots"][0]["panels"][0]["imageId"] = json!("frame");
+    p["scenes"].as_array_mut().unwrap().insert(1, other);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    p["revision"] = json!(1);
+    let mut pending = p["assets"][0].clone();
+    pending["id"] = json!("sketch");
+    pending["name"] = json!("Draft.png");
+    let bytes = pending["bytes"].as_u64().unwrap();
+    p["assets"].as_array_mut().unwrap().push(pending.clone());
+    p["scenes"][2]["shots"][0]["panels"][0]["imageId"] = json!("sketch");
+    p["scenes"][2]["shots"][0]["panels"][0]["action"] = json!("=Draft action");
+    let mut req = json!({"id":"p","revision":1,"draft":{
+        "position":2,"sceneId":"cabin","storyboard":{"shots":p["scenes"][2]["shots"],"images":[pending]}
+    }});
+    let info = db.call("scriptStoryboard", req.clone()).unwrap();
+    assert_eq!(
+        info,
+        json!({
+            "included":{"scenes":2,"panels":5,"hasArt":true,"imageBytes":bytes*2},
+            "omitted":{"scenes":1,"panels":1,"hasArt":true,"imageBytes":bytes}
+        })
+    );
+    for format in ["csv", "sheets"] {
+        for omitted in [false, true] {
+            for notes in [false, true] {
+                let mut reference = request(&p, format, !notes, notes);
+                if omitted {
+                    reference["sceneIds"] = json!(["cabin", "landing", "port"]);
+                }
+                req["output"] = json!({"format":format,"omitted":omitted,"bySetup":!notes,"notes":notes,"images":format=="sheets"});
+                let part = db.call("scriptStoryboard", req.clone()).unwrap();
+                let full = db.call("storyboardReport", reference).unwrap();
+                assert_eq!(part["next"], Value::Null);
+                assert_eq!(part["count"], full["count"]);
+                assert_eq!(part["content"], full["content"]);
+                let content = part["content"].as_str().unwrap();
+                assert!(content.contains("Draft action"));
+                assert_eq!(content.contains("Alternate angle"), omitted);
+                assert_eq!(content.contains("Private plan"), notes);
+                assert_eq!(
+                    part["assets"].as_array().unwrap().len(),
+                    if format == "sheets" { 2 } else { 0 }
+                );
+                for excluded in [
+                    "Confidential",
+                    "Scene note",
+                    "Character note",
+                    "Asset note",
+                    "description",
+                ] {
+                    assert!(!part.to_string().contains(excluded));
+                }
+            }
+        }
+    }
+    let stored = db
+        .call(
+            "scriptScene",
+            json!({"id":"p","revision":1,"position":2,"sceneId":"cabin"}),
+        )
+        .unwrap();
+    assert_eq!(stored["scene"]["shots"], sample()["scenes"][1]["shots"]);
+    req["draft"]["storyboard"] = json!({"shots":[],"order":[]});
+    req["output"] = Value::Null;
+    assert_eq!(
+        db.call("scriptStoryboard", req).unwrap()["included"]["panels"],
+        4
+    );
+}
+
+#[test]
+fn paged_board_rejects_bad_draft_positions_invalid_shots_and_reused_image_ids() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = with_media(&mut db);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut bad = p["scenes"][0]["shots"][0].clone();
+    bad["panels"][0]["durationMs"] = json!(0);
+    for draft in [
+        json!({"position":1,"sceneId":"port","storyboard":{"order":[],"shots":[]}}),
+        json!({"position":0,"sceneId":"port","storyboard":{"shots":[bad]}}),
+        json!({"position":0,"sceneId":"port","storyboard":{"shots":[],"order":["open"],"images":p["assets"]}}),
+        json!({"position":0,"sceneId":"port","storyboard":{"shots":[],"order":["unknown"]}}),
+    ] {
+        let req = json!({"id":"p","revision":1,"draft":draft});
+        assert_eq!(
+            db.call("scriptStoryboard", req).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    for cursor in [
+        json!({"position":1,"bytes":0}),
+        json!({"position":2,"bytes":10}),
+        json!({"position":0,"bytes":1}),
+    ] {
+        let payload = json!({"id":"p","revision":1,"cursor":cursor,"output":{"format":"csv","omitted":false,"images":false,"notes":false,"bySetup":false}});
+        assert_eq!(
+            db.call("scriptStoryboard", payload).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn board_pages_keep_the_header_and_cut_order_and_refuse_to_continue_after_a_write() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    let panels: Vec<_> = (0..640).map(|i|json!({
+        "id":format!("frame{i}"),"durationMs":1327,"action":format!("Cut {i} {}", "x".repeat(3520))
+    })).collect();
+    p["scenes"][0]["shots"][0]["panels"] = json!(panels);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    p["revision"] = json!(1);
+    let mut req = json!({"id":"p","revision":1});
+    for format in ["sheets", "csv"] {
+        req["output"] =
+            json!({"format":format,"omitted":false,"bySetup":true,"notes":false,"images":false});
+        req["cursor"] = Value::Null;
+        let first = db.call("scriptStoryboard", req.clone()).unwrap();
+        assert_eq!(first["count"], 642);
+        let prefix = first["content"].as_str().unwrap();
+        assert_eq!(first["next"], json!({"position":1,"bytes":prefix.len()}));
+        req["cursor"] = first["next"].clone();
+        let second = db.call("scriptStoryboard", req.clone()).unwrap();
+        assert_eq!(second["count"], 1);
+        assert!(second["next"].is_null());
+        let reference = db
+            .call("storyboardReport", request(&p, format, true, false))
+            .unwrap();
+        let complete = [prefix, second["content"].as_str().unwrap()].concat();
+        assert!(complete == reference["content"].as_str().unwrap());
+        let mut oversized = req.clone();
+        oversized["cursor"]["bytes"] = json!(64 * 1024 * 1024);
+        assert_eq!(
+            db.call("scriptStoryboard", oversized).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    db.call(
+        "saveScriptTiming",
+        json!({"id":"p","revision":1,"sceneId":"port","position":0,
+        "changes":[{"lineId":"rope","timing":{"durationMs":2300}}]}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptStoryboard", req).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn paged_boards_require_current_editor_rights_for_counts_and_each_page() {
+    let accounts = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [owner, writer] = &accounts;
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call =
+        |actor: &Account, act: &str, body: Value| db.managed_call(actor, &accounts, act, body);
+    call(owner, "createPagedScript", json!({"project":sample()})).unwrap();
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        call(owner,"updateProjectAccess",json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]})).unwrap();
+        let output =
+            json!({"format":"sheets","omitted":true,"bySetup":false,"notes":true,"images":true});
+        for extra in [
+            json!({}),
+            json!({"output":output}),
+            json!({"output":output,"cursor":{"position":1,"bytes":100}}),
+        ] {
+            let mut req = extra;
+            req["id"] = json!("p");
+            req["revision"] = json!(1);
+            let result = call(writer, "scriptStoryboard", req);
+            if access == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+}

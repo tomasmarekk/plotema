@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { example } from "../src/example"
-import { type Project, makeProject } from "../src/model"
+import { type Project, makeProject, makeScene } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -410,4 +411,241 @@ test("paged storyboard uploads art to a silent shot, navigates and exports the r
   expect(html).toContain("data:image/png;base64," + data)
   expect(html).toContain("2 · #2A")
   expect(html).toContain("Earth hangs in the sky.")
+})
+
+const reportDialog = (page: Page) => page.getByRole("dialog", { name: "Export storyboard", exact: true })
+async function allBoards(page: Page, board: Locator) {
+  await button(board, "Export storyboard").click()
+  const form = reportDialog(page)
+  await form.getByRole("button", { name: /Report range/ }).click()
+  await page.getByRole("option", { name: "All scenes with shots", exact: true }).click()
+  return form
+}
+async function downloadBoard(page: Page, form: Locator) {
+  const waiting = page.waitForEvent("download")
+  await button(form, "Export").click()
+  const file = await waiting
+  await expect(form).toHaveCount(0)
+  return readFile(await file.path(), "utf8")
+}
+
+test("paged report keeps the draft, remote artwork and real scene numbers without publishing", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = example()
+  delete story.outline
+  const data = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1])
+  const file = await request<{ mime: string; bytes: number; hash: string }>(page, "putAsset", {
+    mime: "image/png", base64: data,
+  })
+  story.assets = [{ ...file, id: "art", name: "Reference.png", description: "Private reference" }]
+  const first = story.scenes[0]
+  for (const s of story.scenes.slice(1)) delete s.shots
+  while (story.scenes.length < 41) story.scenes.push(makeScene("Cutaway " + story.scenes.length))
+  const remote = makeScene("Back to shore")
+  remote.shots = [structuredClone(first.shots![0])]
+  remote.shots[0].notes = "Second unit can wrap"
+  remote.shots[0].panels[0] = {
+    id: first.shots![0].panels[0].id, durationMs: 915, action: "Set down the lantern", imageId: "art",
+  }
+  const omitted = makeScene("Unused scene")
+  omitted.shots = structuredClone(remote.shots)
+  omitted.shots[0].panels[0].action = "Unused angle"
+  omitted.omitted = true
+  omitted.productionNumber = "43A"
+  story.scenes.push(remote, omitted)
+  const { modal, board, read, id } = await openPaged(page, story)
+  const before = await read(1)
+  await button(board, "Edit shot and panel").click()
+  const editor = page.locator(".se-editor")
+  await editor.getByRole("textbox", { name: "Panel action" }).fill("Camera follows the ferry")
+  await button(editor, "Save").click()
+  await expect(board).toContainText("Camera follows the ferry")
+  const actions: string[] = []
+  const payloads: { id: string; revision: number; draft: { storyboard: { shots: unknown[] } } }[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    actions.push(action)
+    if (action === "scriptStoryboard") payloads.push(payload)
+  })
+  const form = await allBoards(page, board)
+  await expect(form).toContainText("Scenes · 2")
+  await expect(form).toContainText("Panels · 8")
+  await form.getByText("Embed panel images").click()
+  const html = await downloadBoard(page, form)
+  expect(html).toContain("Camera follows the ferry")
+  expect(html).toContain("Scene 42")
+  expect(html).toContain("Set down the lantern")
+  expect(html).toContain("data:image/png;base64," + data)
+  expect(html).not.toMatch(/Second unit can wrap|Private reference|Unused angle|Fog swallows|Time the sweep/)
+  await allBoards(page, board)
+  await form.getByText("Include omitted scenes").click()
+  await expect(form).toContainText("Scenes · 3")
+  await form.getByRole("button", { name: /File format/ }).click()
+  await page.getByRole("option", { name: "Shot list (CSV)", exact: true }).click()
+  await form.getByText("Include private shot notes").click()
+  await form.getByText("Group by setup").click()
+  const csv = await downloadBoard(page, form)
+  expect(csv).toContain("Camera follows the ferry")
+  expect(csv).toContain("Unused angle")
+  expect(csv).toContain("Second unit can wrap")
+  expect(csv).toContain("43A")
+  expect(csv).not.toMatch(/data:image|Private reference|Fog swallows/)
+  expect(actions.filter((a) => a !== "getAsset" && a !== "scriptStoryboard")).toEqual([])
+  expect(actions.filter((a) => a === "getAsset")).toHaveLength(1)
+  expect(payloads).toHaveLength(4)
+  for (const body of payloads) {
+    expect(body).toMatchObject({ id, revision: 1, draft: { position: 0, sceneId: first.id } })
+    expect(body.draft.storyboard.shots).toHaveLength(1)
+    expect(JSON.stringify(body)).not.toMatch(/"blocks"|"project"|"characters"|Set down the lantern/)
+  }
+  await expect(button(modal, "Save")).toBeEnabled()
+  await expect(board).toContainText("Camera follows the ferry")
+  await button(modal, "Undo").click()
+  await expect(button(modal, "Save")).toBeDisabled()
+  expect(await read(1)).toEqual(before)
+})
+
+test("export a board from a different scene when the active scene has no shots", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = example()
+  story.scenes[1].shots = story.scenes[0].shots
+  delete story.scenes[0].shots
+  const { modal, board } = await openPaged(page, story)
+  await button(board, "Export storyboard").click()
+  const form = reportDialog(page)
+  await expect(form).toContainText("Scenes · 1")
+  const html = await downloadBoard(page, form)
+  expect(html).toContain("Scene 02")
+  expect(html).not.toContain("Scene 01")
+  await expect(button(modal, "Save")).toBeDisabled()
+})
+
+test("a new revision interrupts a multi-part board report before the download", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(60000)
+  await signIn(page, "editor")
+  const story = example()
+  const first = story.scenes[0]
+  const wide = makeScene("Storm")
+  wide.shots = [{
+    ...first.shots![0],
+    panels: Array.from({ length: 270 }, (_, i) => ({
+      id: "frame" + i, durationMs: 500, action: i + "&".repeat(2000),
+    })),
+  }]
+  delete story.outline
+  story.scenes.push(wide, makeScene("Credits"))
+  const { board, id } = await openPaged(page, story)
+  const form = await allBoards(page, board)
+  await expect(button(form, "Export")).toBeEnabled()
+  const files: string[] = []
+  page.on("download", (file) => files.push(file.suggestedFilename()))
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "scriptStoryboard" && payload.cursor) {
+      expect(payload.cursor.position).toBe(story.scenes.length - 1)
+      await request(page, "saveScriptTiming", {
+        id, revision: 1, position: 0, sceneId: first.id,
+        changes: [{ lineId: first.blocks[0].id, timing: { durationMs: 1100 } }],
+      })
+    }
+    await route.continue()
+  })
+  const stale = page.waitForResponse((response) =>
+    response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptStoryboard" &&
+    !!response.request().postDataJSON().payload.cursor,
+  )
+  await button(form, "Export").click()
+  expect((await stale).status()).toBe(409)
+  await expect(form.getByRole("alert")).toBeVisible()
+  expect(files).toEqual([])
+  await button(form, "Cancel").click()
+  await expect(board).toBeVisible()
+})
+
+test("the same shot list, discussion, assignment and access survive both editor switches", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(75000)
+  await signIn(page, "editor")
+  const story = example()
+  const source = story.scenes[0]
+  story.scenes[1].shots = structuredClone(source.shots!)
+  story.scenes[1].shots[0].panels[0].action = "Lantern in the second scene"
+  const { board, read } = await open(page, story)
+  const saved = await read()
+  const ref = { id: saved.id }
+  const access = await request<{ owner: string; version: number }>(page, "projectAccess", ref)
+  await request(page, "updateProjectAccess", {
+    ...ref, owner: access.owner, version: access.version,
+    members: [
+      { username: users.reviewer.username, access: "reviewer" },
+      { username: users.successor.username, access: "editor" },
+    ],
+  })
+  await request(page, "reviewCreate", {
+    ...ref, author: users.editor.displayName, body: "Which lens will we use?", requestId: randomUUID(),
+    priority: "normal", anchor: {
+      position: 0, sceneId: source.id, revision: 1, targetId: source.blocks[0].id, kind: "block",
+    },
+  })
+  await request(page, "assignScenes", {
+    ...ref, revision: 1, edit: {
+      scenes: [{ id: source.id, version: 0 }], writer: "Noa", deadline: "2028-02-25", brief: "Capture both shots.",
+    },
+  })
+  async function production(revision: number) {
+    const roles = await request<{ members: unknown[] }>(page, "projectAccess", ref)
+    const { threads } = await request<{ threads: unknown[] }>(page, "reviewList", ref)
+    const { assignment } = await request<{ assignment: { brief: string } }>(page, "sceneBrief", {
+      ...ref, revision, sceneId: source.id,
+    })
+    expect(await request<unknown[]>(page, "history", ref)).toHaveLength(revision)
+    expect(assignment.brief).toBe("Capture both shots.")
+    expect(roles.members).toHaveLength(2)
+    expect(threads).toHaveLength(1)
+    return { roles, threads, assignment }
+  }
+  async function shotList() {
+    const form = await allBoards(page, board)
+    await form.getByRole("button", { name: /File format/ }).click()
+    await page.getByRole("option", { name: "Shot list (CSV)", exact: true }).click()
+    await expect(form).toContainText("Scenes · 2")
+    const csv = await downloadBoard(page, form)
+    expect(csv).toContain("Lantern in the second scene")
+    expect(csv).not.toMatch(/Capture both shots|Which lens/)
+    return csv
+  }
+  const before = await production(1)
+  const original = await shotList()
+  const expand = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  const reader = page.locator(".script-browser")
+  await expect(reader.locator(".pg-head")).toContainText("Revision 2")
+  await button(reader, "Scene timing").click()
+  const modal = page.locator(".pg-timing")
+  await button(modal, "Storyboard").click()
+  expect(await shotList()).toEqual(original)
+  expect(await production(2)).toEqual(before)
+  await page.keyboard.press("Escape")
+  await expect(modal).toHaveCount(0)
+  const compact = "Switch to full editor"
+  await button(reader, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await expect(reader).toHaveCount(0)
+  await expect(page.locator(".scene-title")).toHaveText(source.title)
+  const after = await read()
+  expect(after.id).toBe(saved.id)
+  expect(after.revision).toBe(3)
+  expect(after.scenes).toEqual(saved.scenes)
+  expect(await production(3)).toEqual(before)
+  expect(await request<unknown[]>(page, "list", {})).toHaveLength(1)
 })

@@ -140,9 +140,8 @@ impl Readers {
     fn for_action(&self, action: &str) -> Option<&Mutex<Store>> {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
-            | "scriptCharacters" | "scriptTiming" | "scriptSubtitles" | "reviewList" => {
-                self.script.as_ref()
-            }
+            | "scriptCharacters" | "scriptTiming" | "scriptSubtitles" | "scriptStoryboard"
+            | "reviewList" => self.script.as_ref(),
             "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
                 self.media.as_ref()
             }

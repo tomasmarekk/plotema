@@ -119,4 +119,4 @@ impl Scene {
     }
 }
 
-pub(super) use report::run as report;
+pub(crate) use report::{Format, Writer, run as report};

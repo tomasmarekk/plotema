@@ -243,7 +243,7 @@ export function Storyboard({
           aria-label={t("sbExport")}
           variant="ghost"
           onPress={() => edit("export")}
-          isDisabled={!frame && !project.scenes.some((s) => s.shots?.length)}
+          isDisabled={!library && !frame && !project.scenes.some((s) => s.shots?.length)}
         >
           <Download />
           <span>{t("sbExport")}</span>
@@ -445,7 +445,7 @@ export function Storyboard({
           append={(items) => update([...shots, ...items], items[0].panels[0].id)}
         />
       )}
-      {dialog === "export" && <StoryboardReport {...{ project, scene, grouped, close }} sceneNumber={library && library.position + 1} />}
+      {dialog === "export" && <StoryboardReport {...{ project, scene, grouped, close, library }} />}
       {(dialog === "new" || dialog === "edit" || dialog === "append") && (
         <ShotEditor
           {...{ project, scene, plan, save, close, library }}

@@ -710,11 +710,6 @@
   }
 }
 
-/* Allow the scrollable HeroUI body room for its focus ring. */
-.dialog-form:has(.subtitle-summary) {
-  margin-inline: -3px;
-  padding-inline: 3px;
-}
 .fields .subtitle-endpoint {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

@@ -7,7 +7,12 @@ import { Feedback, Pager, Search, usePage } from "./ScriptRoster"
 import { Popup } from "./ui"
 import "./assets.css"
 
-export type PagedLibrary = { position: number; denied: () => void; uploaded: Set<string> }
+export type PagedLibrary = {
+  position: number
+  denied: () => void
+  uploaded: Set<string>
+  storyboard?: ReturnType<typeof import("./shotModel").storyboardEdit>
+}
 type Person = Pick<Character, "id" | "name" | "color"> & { detail?: string }
 type Props = { project: Project; library: PagedLibrary; close: () => void } & (
   | { kind: "cast"; ids: string[]; select: (person: Character) => void }

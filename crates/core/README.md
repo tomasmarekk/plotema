@@ -263,6 +263,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
+| `storyboardReport` | `project`, `sceneIds`, `format`, `notes`, `bySetup`, optional `sceneNumber` | Panel count and CSV or printable HTML |
+| `scriptStoryboard` | `id`, `revision`, optional `draft`, `output` and `cursor` | Board totals or a page of a project report |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
 | `editionList` | `id` | Edition summaries, newest first |
@@ -1501,6 +1503,20 @@ Omit `output` to check the selection. The result gives `scenes`, `spoken`, `esti
 Add `"output":{"format":"vtt","speakers":true,"locale":"pt-BR"}` to request translated WebVTT with speaker names. Use `srt` for SubRip. Omit `locale` for the original language. Append each returned `text` verbatim. While `next` is non-null, pass it unchanged as the top-level `cursor` on the same request. Each response contains up to 4 MiB of subtitle text in complete cues. The server checks permissions and the current revision again on each call. If a call fails, discard all parts and restart with the current project after resolving the error.
 
 The export supports up to 100,001 visits, 400,000 blocks across visits and 128 MiB of assembled UTF-8 output. A single scene can contain up to 16 MiB of escaped caption bodies. Use a smaller range for larger cuts.
+
+## Storyboard reports
+
+These read-only operations require editor access to an active managed project. Reports follow script order and retain the original scene and shot numbers. Each scene starts its own picture clock. Grouping by setup changes the presentation order only. Panel actions, camera settings, cast names and line references appear in the report. Dialogue and scene notes stay out of it. Set `notes` to true only when the recipient should see private shot notes.
+
+For `storyboardReport`, select distinct scene IDs from the working document. Pass `format` as `csv` or `sheets` and supply both booleans `notes` and `bySetup`. A document containing just one scene may specify its original one-based `sceneNumber`. The response contains `count` panels and the report `content`.
+
+For a saved paged project, request `scriptStoryboard` with the project ID and current revision. Without `output`, the result gives separate `included` and `omitted` totals. Each contains `scenes` with shots, `panels`, `hasArt` and `imageBytes`. A repeated image contributes its size once per placement. The client limits embedded images to 48 MiB before base64 encoding.
+
+To preview unsaved work on a single scene, supply a `draft` containing the zero-based `position`, `sceneId` and `storyboard` from the pending timing edit. The latter holds changed `shots`, an optional complete shot ID `order` and optional newly uploaded `images`. The server validates the edit against the saved scene. It leaves the stored project and its revision unchanged.
+
+Add `"output":{"format":"sheets","notes":false,"bySetup":true,"omitted":false,"images":true}` to generate printable boards. Set `omitted` to include omitted scenes. For CSV set `images` to false. Each response contains the page's panel `count`, `content`, `assets` and a nullable `next` cursor. Append the content verbatim and repeat the same request with `cursor` set to the previous `next` until it is null. Pages end between scenes and target 2 MiB. A single scene can cross that target. The assembled report before embedding images is limited to 64 MiB.
+
+When images are requested, the response lists only referenced image IDs, hashes, byte counts and MIME types. Resolve each hash with `getAsset` and fill the generated image slots by ID. Every page checks access and revision again. Discard all accumulated pages if a request fails.
 
 ## Screenplay layout
 

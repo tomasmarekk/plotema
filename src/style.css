@@ -630,6 +630,11 @@ footer i {
   min-height: 0;
   gap: 14px;
 }
+/* Allow the scrollable HeroUI body room for its focus ring. */
+.dialog-form:has(.subtitle-summary, .sb-report) {
+  margin-inline: -3px;
+  padding-inline: 3px;
+}
 .fields {
   display: flex;
   flex-direction: column;

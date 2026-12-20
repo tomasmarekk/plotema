@@ -4,6 +4,7 @@ use super::{Panel, Shot};
 use crate::{
     Error::Invalid,
     Result,
+    assets::Asset,
     interchange::{
         check_size, csv_cell,
         html::{Document, Text},
@@ -27,9 +28,9 @@ pub(crate) struct Request {
     by_setup: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Format {
+pub(crate) enum Format {
     Csv,
     Sheets,
 }
@@ -172,58 +173,111 @@ pub(crate) fn run(request: Request) -> Result<Value> {
     {
         return Err(Invalid("Select distinct storyboard scenes"));
     }
-    let cast = project
-        .characters
-        .iter()
-        .map(|c| (c.id.as_str(), c.name.as_str()))
-        .collect();
-    let images = project
-        .assets
-        .iter()
-        .flatten()
-        .map(|a| (a.id.as_str(), a.name.as_str()))
-        .collect();
-    let mut boards = Vec::new();
+    let mut report = Writer::new(&project, &[], format, notes, by_setup, true)?;
     for (i, scene) in project.scenes.iter().enumerate() {
         if selected.remove(&scene.id) && !scene.shots.is_empty() {
-            boards.push(board(
-                scene,
-                scene_number.unwrap_or(i + 1),
-                &cast,
-                &images,
-                by_setup,
-            ));
+            report.append(scene, scene_number.unwrap_or(i + 1))?;
         }
     }
     if !selected.is_empty() {
         return Err(Invalid("Unknown storyboard scene"));
     }
-    if boards.is_empty() {
+    if report.count == 0 {
         return Err(Invalid("No storyboard panels in the selected scenes"));
     }
-    let content = match format {
-        Format::Csv => csv(&boards, notes)?,
-        Format::Sheets => {
-            let mut out = Document(String::new());
-            sheets(
-                &mut out,
-                &project.title,
-                project.revision,
-                &boards,
-                notes,
-                by_setup,
-            )
-            .map_err(|_| Invalid("Export exceeds 64 MiB"))?;
-            out.0
-        }
-    };
-    let count: usize = boards.iter().map(|b| b.count).sum();
+    let count = report.count;
     let mut response = json!({"count":count});
-    response["content"] = Value::String(content);
+    response["content"] = Value::String(report.finish(true)?);
     Ok(response)
 }
 
-fn csv(boards: &[Board], notes: bool) -> Result<String> {
+// Both storage layouts use the same writer. A page may end between scenes,
+// never between panels in a setup or between fields in a CSV record.
+pub(crate) struct Writer<'a> {
+    project: &'a Project,
+    format: Format,
+    notes: bool,
+    by_setup: bool,
+    cast: Names<'a>,
+    images: Names<'a>,
+    out: Document,
+    pub(crate) count: usize,
+}
+
+const TOO_LARGE: crate::Error = Invalid("Export exceeds 64 MiB");
+
+impl<'a> Writer<'a> {
+    pub(crate) fn new(
+        project: &'a Project,
+        added: &'a [Asset],
+        format: Format,
+        notes: bool,
+        by_setup: bool,
+        first: bool,
+    ) -> Result<Self> {
+        let cast = project
+            .characters
+            .iter()
+            .map(|c| (c.id.as_str(), c.name.as_str()))
+            .collect();
+        let images = project
+            .assets
+            .iter()
+            .flatten()
+            .chain(added)
+            .map(|a| (a.id.as_str(), a.name.as_str()))
+            .collect();
+        let mut out = Document(String::new());
+        if first {
+            match format {
+                Format::Csv => out.0 = csv_header(notes),
+                Format::Sheets => sheet_header(&mut out, &project.title).map_err(|_| TOO_LARGE)?,
+            }
+        }
+        Ok(Self {
+            project,
+            format,
+            notes,
+            by_setup,
+            cast,
+            images,
+            out,
+            count: 0,
+        })
+    }
+
+    pub(crate) fn append(&mut self, scene: &Scene, number: usize) -> Result<()> {
+        let cut = board(scene, number, &self.cast, &self.images, self.by_setup);
+        self.count += cut.count;
+        match self.format {
+            Format::Csv => csv(&mut self.out.0, &[cut], self.notes),
+            Format::Sheets => sheets(
+                &mut self.out,
+                &self.project.title,
+                self.project.revision,
+                &[cut],
+                self.notes,
+                self.by_setup,
+            )
+            .map_err(|_| TOO_LARGE),
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        self.out.0.len()
+    }
+
+    pub(crate) fn finish(mut self, last: bool) -> Result<String> {
+        if last && matches!(self.format, Format::Sheets) {
+            self.out
+                .write_str("</body></html>")
+                .map_err(|_| TOO_LARGE)?;
+        }
+        Ok(self.out.0)
+    }
+}
+
+fn csv_header(notes: bool) -> String {
     let mut out = String::from(
         "\u{feff}scene_id,scene_number,production_number,scene_title,omitted,shot_id,shot_number,shot_title,setup,framing,movement,lens,shot_minutes,cast_ids,cast,panel_id,panel_number,cut_order,in_ms,out_ms,duration_ms,in_timecode,out_timecode,action,image_id,image_name,line_id,paragraph,warnings",
     );
@@ -231,6 +285,10 @@ fn csv(boards: &[Board], notes: bool) -> Result<String> {
         out.push_str(",shot_notes");
     }
     out.push_str("\r\n");
+    out
+}
+
+fn csv(out: &mut String, boards: &[Board], notes: bool) -> Result<()> {
     for board in boards {
         let scene = board.scene;
         for cut in &board.cuts {
@@ -244,7 +302,7 @@ fn csv(boards: &[Board], notes: bool) -> Result<String> {
                 } else {
                     String::new()
                 };
-                csv_cell(&mut out, [&scene.id])?;
+                csv_cell(out, [&scene.id])?;
                 for field in [
                     board.number.to_string().as_str(),
                     scene.production_number.as_deref().unwrap_or_default(),
@@ -260,12 +318,12 @@ fn csv(boards: &[Board], notes: bool) -> Result<String> {
                     &minutes,
                 ] {
                     out.push(',');
-                    csv_cell(&mut out, [field])?;
+                    csv_cell(out, [field])?;
                 }
                 out.push(',');
-                csv_cell(&mut out, &shot.cast_ids)?;
+                csv_cell(out, &shot.cast_ids)?;
                 out.push(',');
-                csv_cell(&mut out, &cut.cast)?;
+                csv_cell(out, &cut.cast)?;
                 for field in [
                     panel.id.as_str(),
                     &(p + 1).to_string(),
@@ -282,7 +340,7 @@ fn csv(boards: &[Board], notes: bool) -> Result<String> {
                     &frame.paragraph.map(|i| i.to_string()).unwrap_or_default(),
                 ] {
                     out.push(',');
-                    csv_cell(&mut out, [field])?;
+                    csv_cell(out, [field])?;
                 }
                 out.push(',');
                 let mut warnings: Vec<_> = cut
@@ -296,17 +354,17 @@ fn csv(boards: &[Board], notes: bool) -> Result<String> {
                 if !frame.line().is_empty() && frame.paragraph.is_none() {
                     warnings.push(format!("Missing line: {}", frame.line()));
                 }
-                csv_cell(&mut out, warnings)?;
+                csv_cell(out, warnings)?;
                 if notes {
                     out.push(',');
-                    csv_cell(&mut out, [if p == 0 { shot.notes.as_str() } else { "" }])?;
+                    csv_cell(out, [if p == 0 { shot.notes.as_str() } else { "" }])?;
                 }
                 out.push_str("\r\n");
-                check_size(&out)?;
+                check_size(out)?;
             }
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 const STYLE: &str = r#"
@@ -328,6 +386,17 @@ img{width:100%;height:100%;object-fit:contain;min-height:0}figcaption{flex:1;min
 @media print{body{background:white}article{padding:0;margin:0;max-width:none}}
 "#;
 
+fn sheet_header(out: &mut Document, title: &str) -> fmt::Result {
+    write!(
+        out,
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{} — Storyboard</title><style>{STYLE}</style></head><body>"#,
+        Text(title)
+    )
+}
+
 fn sheets(
     out: &mut Document,
     title: &str,
@@ -336,14 +405,6 @@ fn sheets(
     notes: bool,
     by_setup: bool,
 ) -> fmt::Result {
-    write!(
-        out,
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{} — Storyboard</title><style>{STYLE}</style></head><body>"#,
-        Text(title)
-    )?;
     for board in boards {
         let scene = board.scene;
         write!(
@@ -475,5 +536,5 @@ fn sheets(
         }
         out.write_str("</article>")?;
     }
-    out.write_str("</body></html>")
+    Ok(())
 }

@@ -679,3 +679,16 @@
     min-height: 42px;
   }
 }
+
+@media (max-height: 680px) {
+  .dialog-form:has(.sb-report) {
+    gap: 6px;
+  }
+  .fields:has(.sb-report) {
+    gap: 9px;
+  }
+  .fields .sb-report {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+}

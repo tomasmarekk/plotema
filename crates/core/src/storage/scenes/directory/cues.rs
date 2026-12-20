@@ -47,7 +47,7 @@ struct Change {
 // is the complete list of retained and inserted shots, including an empty cut.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BoardEdit {
+pub(super) struct BoardEdit {
     shots: Vec<Shot>,
     order: Option<Vec<String>>,
     #[serde(default)]
@@ -55,7 +55,7 @@ struct BoardEdit {
 }
 
 impl BoardEdit {
-    fn apply(self, current: &mut Vec<Shot>) -> Result<Vec<Asset>> {
+    pub(super) fn apply(self, current: &mut Vec<Shot>) -> Result<Vec<Asset>> {
         let mut pending = HashMap::new();
         for shot in self.shots {
             if pending.insert(shot.id.clone(), shot).is_some() {

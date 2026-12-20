@@ -219,6 +219,7 @@
 !crates/core/src/storage/scenes.rs
 !crates/core/src/storage/scenes/directory.rs
 !crates/core/src/storage/scenes/directory/arcs.rs
+!crates/core/src/storage/scenes/directory/boards.rs
 !crates/core/src/storage/scenes/directory/characters.rs
 !crates/core/src/storage/scenes/directory/choices.rs
 !crates/core/src/storage/scenes/directory/cues.rs

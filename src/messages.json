@@ -1090,26 +1090,26 @@
       "ko": "대본 읽기"
     },
     "pdNoneAvailable": {
-      "en": "None of the selected lines are in these results. Select other lines or clear the selection.",
-      "cs": "Ve výsledcích není žádná z vybraných replik. Vyberte jiné repliky nebo výběr zrušte.",
-      "de": "Keine der ausgewählten Zeilen ist in den Ergebnissen enthalten. Wählen Sie andere Zeilen aus oder heben Sie die Auswahl auf.",
-      "es": "Ninguna de las líneas seleccionadas aparece en los resultados. Elige otras líneas o borra la selección.",
-      "fr": "Aucune réplique sélectionnée ne figure dans ces résultats. Sélectionnez-en d’autres ou effacez la sélection.",
-      "pt-BR": "Nenhuma das falas selecionadas aparece nos resultados. Selecione outras falas ou limpe a seleção.",
-      "zh-CN": "所选台词均不在结果中。请选择其他台词或清空选择。",
-      "ja": "選択した台詞はどれも結果に含まれていません。他の台詞を選ぶか、選択を解除してください。",
-      "ko": "선택한 대사가 결과에 없습니다. 다른 대사를 선택하거나 선택을 모두 해제하세요."
+      "en": "None of the selected lines are in these results. Change the filters or clear the selection.",
+      "cs": "Ve výsledcích není žádná z vybraných replik. Změňte filtry nebo výběr zrušte.",
+      "de": "Keine der ausgewählten Zeilen ist in den Ergebnissen enthalten. Ändern Sie die Filter oder heben Sie die Auswahl auf.",
+      "es": "Ninguna de las líneas seleccionadas aparece en los resultados. Cambia los filtros o borra la selección.",
+      "fr": "Aucune réplique sélectionnée ne figure dans ces résultats. Modifiez les filtres ou effacez la sélection.",
+      "pt-BR": "Nenhuma das falas selecionadas aparece nos resultados. Altere os filtros ou limpe a seleção.",
+      "zh-CN": "所选台词均不在结果中。请更改筛选条件或清空选择。",
+      "ja": "選択した台詞はどれも結果に含まれていません。フィルターを変更するか、選択を解除してください。",
+      "ko": "선택한 대사가 결과에 없습니다. 필터를 변경하거나 선택을 해제하세요."
     },
     "pdUnavailable": {
-      "en": "Some selected lines are no longer in these results. Remove them from the selection to export.",
-      "cs": "Některé vybrané repliky už ve výsledcích nejsou. Před exportem je odeberte z výběru.",
-      "de": "Einige ausgewählte Zeilen sind nicht mehr in den Ergebnissen. Entfernen Sie sie vor dem Export aus der Auswahl.",
-      "es": "Algunas líneas seleccionadas ya no aparecen en los resultados. Quítalas de la selección para exportar.",
-      "fr": "Certaines répliques sélectionnées ne figurent plus dans les résultats. Retirez-les de la sélection pour exporter.",
-      "pt-BR": "Algumas falas selecionadas não estão mais nos resultados. Remova-as da seleção para exportar.",
-      "zh-CN": "部分已选台词不再出现在结果中。请取消选择这些台词后再导出。",
-      "ja": "選択した台詞の一部が結果に含まれなくなりました。該当する台詞の選択を解除してからエクスポートしてください。",
-      "ko": "선택한 대사 중 일부가 결과에서 제외되었습니다. 해당 대사의 선택을 해제한 후 내보내세요."
+      "en": "Some selected lines are no longer in these results. Change the filters or remove those lines from the selection.",
+      "cs": "Některé vybrané repliky už ve výsledcích nejsou. Změňte filtry nebo tyto repliky odeberte z výběru.",
+      "de": "Einige ausgewählte Zeilen sind nicht mehr in den Ergebnissen. Ändern Sie die Filter oder entfernen Sie diese Zeilen aus der Auswahl.",
+      "es": "Algunas líneas seleccionadas ya no aparecen en los resultados. Cambia los filtros o quita esas líneas de la selección.",
+      "fr": "Certaines répliques sélectionnées ne figurent plus dans les résultats. Modifiez les filtres ou retirez ces répliques de la sélection.",
+      "pt-BR": "Algumas falas selecionadas não estão mais nos resultados. Altere os filtros ou remova essas falas da seleção.",
+      "zh-CN": "部分已选台词不再出现在结果中。请更改筛选条件或取消选择这些台词。",
+      "ja": "選択した台詞の一部が結果に含まれなくなりました。フィルターを変更するか、該当する台詞の選択を解除してください。",
+      "ko": "선택한 대사 중 일부가 결과에서 제외되었습니다. 필터를 변경하거나 해당 대사의 선택을 해제하세요."
     },
     "pgChanged": {
       "en": "The script changed while you were reading. Load the latest revision to continue.",

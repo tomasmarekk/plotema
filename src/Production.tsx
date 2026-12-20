@@ -80,6 +80,7 @@ import { Language, failure, languages, useT, useGridLabels } from "./i18n"
 import { sceneLabel, type Block, type Project, type Status, type Voice } from "./model"
 import { Field, Icon, Menu, PageJump, Popup, StatusIcon, SelectionMark } from "./ui"
 import { AlternateButton, AlternateContext } from "./AlternateLinks"
+import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
 import "./production.css"
 import "./dialogueViews.css"
 
@@ -129,6 +130,15 @@ function DialogueTools({ children, className = "" }: { children: ReactNode; clas
   )
 }
 
+export type SheetSession = {
+  projectId: string
+  view: ViewState
+  checked: Set<string>
+  selected: string
+  page: number
+  anchor?: string
+}
+
 interface ProductionProps {
   flush: () => Promise<Project>
   workload: boolean
@@ -136,7 +146,7 @@ interface ProductionProps {
   pasteRows: (scope: import("./GridPaste").Scope) => void
   responses: (lineIds: string[]) => void
   toggleWorkload: (visible: boolean) => void
-  session?: RefObject<ViewState | undefined>
+  session?: RefObject<SheetSession | undefined>
   lineHistory: (id: string, locale?: string) => void
   record: (ids: string[], locale: string, speaker: string) => void
   translations: () => void
@@ -260,7 +270,8 @@ function DialogueTable({
   const viewport = useRef<HTMLDivElement>(null)
   const language = useContext(Language)
   const alternates = useContext(AlternateContext)
-  const [view, setView] = useState<ViewState>(() => session?.current ?? { settings: freshView(compact) })
+  const [saved] = useState(() => session?.current?.projectId === project.id ? session.current : undefined)
+  const [view, setView] = useState<ViewState>(() => saved?.view ?? { settings: freshView(compact) })
   const { current, settings: filter } = view
   const { locale, sorts, groups, since } = filter
   const sort = sorts[0]
@@ -270,9 +281,6 @@ function DialogueTable({
   const [loadError, fail] = useState<unknown>()
   const [retry, reload] = useState(0)
   const [room, resize] = useState(0)
-  useLayoutEffect(() => {
-    if (session) session.current = view
-  }, [view, session])
   useLayoutEffect(() => {
     const area = viewport.current!
     const observer = new ResizeObserver(() => resize(area.clientWidth))
@@ -313,8 +321,8 @@ function DialogueTable({
     () => (baseline && baseline.revision === since ? changedDialogue(baseline, project) : undefined),
     [baseline, project, since],
   )
-  const [page, setPage] = useState(0)
-  const [checked, check] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState(saved?.page ?? 0)
+  const [checked, check] = useState(() => saved?.checked ?? new Set<string>())
   const [editing, edit] = useState<string>()
   const [assign, setAssign] = useState<string>()
   const [error, setError] = useState("")
@@ -326,6 +334,12 @@ function DialogueTable({
     () => (checked.size ? rows.filter((row) => checked.has(row.id)) : []),
     [rows, checked],
   )
+  const loaded = ready && (!since || !!changed)
+  const missing = checked.size - selectedRows.length
+  const blocked = !loaded || !!missing
+  // A checked line can disappear on edit or while the table is closed. A
+  // partial or empty selection must never silently become all matching lines.
+  const targets = checked.size ? selectedRows : rows
   const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
   const start = Math.min(page, lastPage) * pageSize
   const visible = rows.slice(start, start + pageSize)
@@ -339,17 +353,36 @@ function DialogueTable({
     since
   )
 
-  // Follow selection from the outline or script without overriding deliberate
-  // page changes. Navigation and bulk selection are independent.
+  // Deliberate paging can leave the script cursor on a different page.
+  // Keep the first visible line in that case, but follow a new script cursor.
+  const anchor = visible.some((r) => r.id === selected) ? selected : visible[0]?.id
   useLayoutEffect(() => {
-    const index = rows.findIndex((row) => row.id === selected)
+    if (!session) return
+    session.current = {
+      projectId: project.id,
+      view,
+      checked,
+      selected,
+      page: loaded ? start / pageSize : page,
+      anchor: loaded ? anchor : session.current?.anchor,
+    }
+  }, [session, project.id, view, checked, selected, loaded, start, page, anchor])
+  const followed = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (!loaded || followed.current === selected) return
+    const returning = followed.current === undefined && saved?.selected === selected
+    followed.current = selected
+    const target = returning ? saved.anchor : selected
+    if (!target) return
+    const index = rows.findIndex((row) => row.id === target)
     if (index < 0) return
     setPage(Math.floor(index / pageSize))
     const frame = requestAnimationFrame(() => {
-      viewport.current?.querySelector('[data-current-line="true"]')?.scrollIntoView({ block: "nearest" })
+      const row = viewport.current?.querySelector(`[data-line-id="${CSS.escape(target)}"]`)
+      row?.scrollIntoView({ block: "nearest", inline: "nearest" })
     })
     return () => cancelAnimationFrame(frame)
-  }, [selected])
+  }, [selected, loaded, saved, rows])
   useLayoutEffect(() => {
     if (viewport.current) viewport.current.scrollTop = 0
   }, [start, filter, sort])
@@ -357,15 +390,14 @@ function DialogueTable({
   function close() {
     present(undefined)
   }
-  function apply(next: ViewState, clearSelection = true) {
+  function apply(next: ViewState) {
     setView(next)
     setPage(0)
-    if (clearSelection) check(new Set())
     edit(undefined)
     close()
   }
-  function patch(data: Partial<ViewSettings>, clearSelection = false) {
-    apply({ ...view, settings: { ...filter, ...data } }, clearSelection)
+  function patch(data: Partial<ViewSettings>) {
+    apply({ ...view, settings: { ...filter, ...data } })
   }
   function reset(next: Partial<LineFilter>) {
     const settings = next.locale !== undefined ? changeLanguage(filter, next.locale) : filter
@@ -402,7 +434,7 @@ function DialogueTable({
     const added = (next.lineFields ?? []).filter((f) => !project.lineFields?.some((old) => old.id === f.id))
     for (const f of added) columns.push(defaultColumn(`field/${f.id}`))
     if (!columns.length) columns.push(defaultColumn("text"))
-    patch({ columns, sorts: sorts.filter((s) => !s.column.startsWith("field/") || ids.has(s.column)) }, true)
+    patch({ columns, sorts: sorts.filter((s) => !s.column.startsWith("field/") || ids.has(s.column)) })
     change(next)
   }
   function toggleSort(next: LineSort) {
@@ -420,6 +452,7 @@ function DialogueTable({
     if (next !== project) change(next)
   }
   function bulk(apply: (b: Block) => Block) {
+    if (blocked) return
     update(selectedRows, apply)
     check(new Set())
   }
@@ -459,7 +492,8 @@ function DialogueTable({
     e.stopPropagation()
   }
   async function exportCsv() {
-    const lineIds = (selectedRows.length ? selectedRows : rows).map((r) => r.id)
+    if (blocked || !targets.length) return
+    const lineIds = targets.map((r) => r.id)
     setBusy(true)
     setError("")
     try {
@@ -646,7 +680,7 @@ function DialogueTable({
       }
     }
   }
-  const selection = selectedRows.length
+  const selection = checked.size
   const csvLabel = "CSV · " + (selection || rows.length)
   const exportLabel = (selection ? l("exportSelected") : l("exportAll")) + " · " + csvLabel
   const viewLabel = current?.name ?? t(view.preset?.label ?? "dvBase")
@@ -655,7 +689,7 @@ function DialogueTable({
   const voiceLabel = filter.voice && t(filter.voice)
   const languageLabel = locale ? (languages[locale] ?? locale) : l("source")
   return (
-    <div className={"production-grid" + (compact ? " pg-compact" : "")} aria-label={t("dialogue")}>
+    <div className={"production-grid" + (compact ? " pg-compact" : "")} role="group" aria-label={t("dialogue")}>
       {!compact && (
         <DialogueTools className="dv-toolbar">
           <Button
@@ -723,7 +757,7 @@ function DialogueTable({
             size="sm"
             variant="ghost"
             aria-describedby={workloadHint}
-            isDisabled={busy || !ready || (!!since && !changed)}
+            isDisabled={busy || blocked}
             onPress={() => toggleWorkload(true)}
           >
             <ChartNoAxesColumn />
@@ -733,10 +767,10 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
-            isDisabled={busy || !ready || (!!since && !changed)}
+            isDisabled={busy || blocked}
             onPress={() =>
               workbook(
-                (selection ? selectedRows : rows).map((r) => r.id),
+                targets.map((r) => r.id),
                 !!selection,
               )
             }
@@ -747,10 +781,10 @@ function DialogueTable({
           <Button
             size="sm"
             variant="ghost"
-            isDisabled={busy || !ready || !rows.length || (!!since && !changed)}
+            isDisabled={busy || blocked || !targets.length}
             onPress={() =>
               pasteRows({
-                ids: (selection ? selectedRows : rows).map((r) => r.id),
+                ids: targets.map((r) => r.id),
                 selected: !!selection,
                 locale,
               })
@@ -763,7 +797,7 @@ function DialogueTable({
             size="sm"
             variant="ghost"
             aria-label={t("dvReport")}
-            isDisabled={!rows.length || busy}
+            isDisabled={busy || blocked || !targets.length}
             onPress={() => present("report")}
           >
             <Download />
@@ -830,7 +864,7 @@ function DialogueTable({
         {activeFilters && (
           <Icon
             label={l("clear")}
-            run={() => patch({ ...initialFilter, locale, groups: [], since: undefined }, true)}
+            run={() => patch({ ...initialFilter, locale, groups: [], since: undefined })}
           >
             <X />
           </Icon>
@@ -871,10 +905,10 @@ function DialogueTable({
           size="sm"
           variant="ghost"
           aria-label={t("recOpen")}
-          isDisabled={!rows.length || busy}
+          isDisabled={busy || blocked || !targets.length}
           onPress={() =>
             record(
-              (selection ? selectedRows : rows).map((row) => row.id),
+              targets.map((row) => row.id),
               locale,
               filter.speaker,
             )
@@ -888,14 +922,22 @@ function DialogueTable({
           variant="tertiary"
           className="pg-csv"
           aria-label={exportLabel}
-          isDisabled={!rows.length || busy}
+          isDisabled={busy || blocked || !targets.length}
           onPress={() => void exportCsv()}
         >
           <Download />
           <span title={exportLabel}>{csvLabel}</span>
         </Button>
       </DialogueTools>
-      {!!selection && (
+      {loaded && missing > 0 && (
+        <DialogueSelectionWarning
+          count={selection}
+          missing={missing}
+          clear={() => check(new Set())}
+          remove={() => check(new Set(selectedRows.map((row) => row.id)))}
+        />
+      )}
+      {!!selection && !blocked && (
         <DialogueTools className="pg-bulk">
           <Icon label={t("clear")} run={() => check(new Set())}>
             <X />
@@ -1162,7 +1204,7 @@ function DialogueTable({
         )}
       </Table>
       {workload &&
-        (!ready || (!!since && !changed) ? (
+        (!loaded ? (
           <Popup title={t("wlTitle")} close={() => toggleWorkload(false)}>
             <div role="status">
               {!ready ? t("dvStale") : loadError ? failure(t, loadError) : t("loading")}
@@ -1172,6 +1214,10 @@ function DialogueTable({
                 {t("retry")}
               </Button>
             )}
+          </Popup>
+        ) : missing ? (
+          <Popup title={t("wlTitle")} close={() => toggleWorkload(false)}>
+            <p role="alert">{t(selection === missing ? "pdNoneAvailable" : "pdUnavailable")}</p>
           </Popup>
         ) : (
           <Suspense fallback={<Spinner size="sm" />}>
@@ -1190,7 +1236,7 @@ function DialogueTable({
         ))}
       {panel === "layout" && <ArrangeColumns {...data} compact={compact} apply={patch} />}
       {panel === "sort" && <SortLines {...data} apply={patch} />}
-      {panel === "filters" && <FilterLines {...data} id={project.id} apply={(v) => patch(v, true)} />}
+      {panel === "filters" && <FilterLines {...data} id={project.id} apply={patch} />}
       {(panel === "views" || panel === "save") && (
         <DialogueViews
           id={project.id}
@@ -1201,8 +1247,8 @@ function DialogueTable({
           saveAs={panel === "save"}
         />
       )}
-      {panel === "report" && ready && (
-        <LineReport {...data} project={project} rows={selection ? selectedRows : rows} />
+      {panel === "report" && !blocked && (
+        <LineReport {...data} project={project} rows={targets} />
       )}
       {panel === "schema" && <LineFields project={project} change={schema} close={close} />}
       {cells && (

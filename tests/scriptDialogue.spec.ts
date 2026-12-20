@@ -62,7 +62,7 @@ test("dialogue selection spans pages, survives reopening and exports only checke
   const check = (id: string) => table.locator('[data-line-id="' + id + '"]').getByRole("checkbox")
   await check("line-2").press("Space")
   await expect(check("line-2")).toBeChecked()
-  await expect(button(table, "Filter")).toBeDisabled()
+  await expect(button(table, "Filter")).toBeEnabled()
   await button(table, "Next page").click()
   await check("line-46").press("Space")
   await expect(button(table, "Export selection · CSV · 2")).toBeEnabled()
@@ -342,4 +342,87 @@ test("jump to the last dialogue page and change the export selection with the mo
   await expect(table.locator("[data-line-id=line-0]")).toBeVisible()
   await expect(button(table, "Export selection · CSV · 10")).toBeVisible()
   await expect(table.getByRole("checkbox", { name: "Select page", exact: true })).not.toBeChecked()
+})
+
+test("paged searches validate checked lines and ignore obsolete answers without a second read", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table } = await start(page, 91)
+  const row = (n: number) => table.locator(`[data-line-id="line-${n}"]`)
+  await row(2).getByRole("checkbox").press("Space")
+  const target = table.getByLabel("Page", { exact: true })
+  await target.fill("3")
+  await target.press("Enter")
+  await row(90).getByRole("checkbox").press("Space")
+  const field = table.getByRole("searchbox")
+  const csv = button(table, "Export selection · CSV · 2")
+  const pending = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  const requests: { query: string; resume?: { includePage?: boolean; lineIds: string[] } }[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "scriptDialogue") {
+      requests.push(payload)
+      if (payload.query === "Car 2") {
+        started.resolve()
+        await pending.promise
+      }
+    }
+    await route.continue()
+  })
+  try {
+    await field.fill("Car 2")
+    await started.promise
+    await expect(csv).toBeDisabled()
+    await expect(field).toBeFocused()
+    await field.fill("Car 90")
+    await expect(row(90).getByRole("checkbox")).toBeChecked()
+    await expect(table.getByRole("alert")).toContainText("Some selected lines")
+    expect(requests.map((p) => p.query)).toEqual(["Car 2", "Car 90"])
+    for (const { resume } of requests)
+      expect(resume).toMatchObject({ includePage: true, lineIds: ["line-2", "line-90"] })
+  } finally {
+    pending.resolve()
+  }
+  await expect(csv).toBeDisabled()
+  await field.fill("Car")
+  await expect(csv).toBeEnabled()
+  await expect(row(2).getByRole("checkbox")).toBeChecked()
+  await expect(table.getByRole("alert")).toHaveCount(0)
+  await field.fill("Car 90")
+  const remove = button(table, "Remove from selection · 1")
+  await page.setViewportSize({ width: 360, height: 720 })
+  await expect(remove).toBeInViewport({ ratio: 1 })
+  await remove.click()
+  await expect(button(table, "Export selection · CSV · 1")).toBeEnabled()
+  await expect(row(90).getByRole("checkbox")).toBeChecked()
+})
+
+test("paged dialogue can recheck filters on a server that returns validation and rows separately", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const reads: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "scriptDialogue") return route.continue()
+    const response = await route.fetch()
+    const json = await response.json()
+    if (payload.resume) {
+      expect(payload.resume.includePage).toBeUndefined()
+      reads.push("validation")
+    } else {
+      delete json.resumePage
+      reads.push("rows")
+    }
+    await route.fulfill({ response, json })
+  })
+  const { table } = await start(page)
+  await table.locator('[data-line-id="line-2"]').getByRole("checkbox").press("Space")
+  await table.getByRole("searchbox").fill("Car 41")
+  await expect(table.locator('[data-line-id="line-41"]')).toBeVisible()
+  await expect(table.getByRole("alert")).toContainText("None of the selected lines")
+  await expect(button(table, "Export selection · CSV · 1")).toBeDisabled()
+  expect(reads).toEqual(["rows", "validation", "rows"])
 })

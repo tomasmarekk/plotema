@@ -778,3 +778,43 @@ body:has(.session-lock) :is(.studio, .modal__backdrop:not(:has(.session-lock))) 
   width: max-content;
   max-width: min(20rem, calc(100vw - 24px));
 }
+
+.dialogue-warning.alert {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  flex: none;
+  gap: 6px 10px;
+  padding: 9px 16px;
+  border-radius: 0;
+  border-bottom: var(--hair);
+  background: color-mix(in srgb, var(--warning) 8%, var(--paper));
+}
+.dialogue-warning .alert__description {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dialogue-warning .alert__content {
+  height: auto;
+}
+.dialogue-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+@container (max-width: 760px) {
+  .dialogue-warning.alert {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .dialogue-warning-actions {
+    grid-column: 2;
+  }
+  .dialogue-warning-actions button {
+    max-width: 100%;
+    height: auto;
+    min-height: 32px;
+    white-space: normal;
+  }
+}

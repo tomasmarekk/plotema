@@ -86,11 +86,9 @@ test("dialogue controls announce the current view, filters, language, selection 
   await expect(button(grid, "Translation · Source")).toBeVisible()
 })
 
-test("jump between filtered dialogue pages by number without losing focus or checked lines", async ({
-  page, signIn,
-}) => {
-  await signIn(page, "editor")
+async function nightWatch(page: Page) {
   const project = example()
+  project.scenes[0].title = "On the bridge"
   project.scenes[0].blocks = Array.from({ length: 91 }, (_, i) => ({
     id: "cue" + i,
     speaker: project.characters[0].id,
@@ -101,6 +99,14 @@ test("jump between filtered dialogue pages by number without losing focus or che
   const grid = await enter(page)
   const search = grid.locator(".pg-query input")
   await search.fill("Night watch")
+  return { grid, search }
+}
+
+test("jump between filtered dialogue pages by number without losing focus or checked lines", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { grid, search } = await nightWatch(page)
   const rows = grid.locator("[data-line-id]")
   const target = grid.getByLabel("Page", { exact: true })
   const go = button(grid, "Go to page")
@@ -531,4 +537,84 @@ test("keep the next CSV column under the pointer when the preview arrives", asyn
   } finally {
     pending.resolve()
   }
+})
+
+test("full dialogue restores the checked set and chosen page and never exports a partial selection", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { grid, search } = await nightWatch(page)
+  const rows = grid.locator("[data-line-id]")
+  const mark = (id: string) => grid.locator(`[data-line-id="${id}"] .pg-mark [data-slot=checkbox-control]`)
+  await mark("cue0").click()
+  const target = grid.getByLabel("Page", { exact: true })
+  await target.fill("3")
+  await target.press("Enter")
+  await mark("cue90").click()
+  await button(grid, "Previous page").click()
+  await expect(rows.first()).toHaveAttribute("data-line-id", "cue40")
+  await tab(page, "Script").click()
+  await tab(page, "Dialogue").click()
+  await expect(search).toHaveValue("Night watch")
+  await expect(rows.first()).toHaveAttribute("data-line-id", "cue40")
+  const csv = button(grid, "Export selection · CSV · 2")
+  await expect(csv).toBeEnabled()
+  await search.fill("Night watch 91")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toHaveAttribute("data-marked", "true")
+  const warning = grid.getByRole("alert")
+  await expect(warning).toContainText("Some selected lines are no longer in these results.")
+  await expect(csv).toBeDisabled()
+  for (const name of ["Prepare recording", "Excel review", "Paste rows", "Custom CSV", "Workload"])
+    await expect(button(grid, name)).toBeDisabled()
+  await expect(grid.locator(".pg-bulk")).toHaveCount(0)
+  await button(page, "Tools").click()
+  await page.getByRole("menuitem", { name: "Dialogue workload", exact: true }).click()
+  await expect(modal(page).getByRole("alert")).toContainText("Some selected lines")
+  await page.keyboard.press("Escape")
+  await expect(modal(page)).toHaveCount(0)
+  await search.fill("Night watch")
+  await expect(warning).toHaveCount(0)
+  await expect(rows.first()).toHaveAttribute("data-marked", "true")
+  await expect(csv).toBeEnabled()
+  await search.fill("Night watch 91")
+  await tab(page, "Script").click()
+  await tab(page, "Dialogue").click()
+  await expect(csv).toBeDisabled()
+  await page.setViewportSize({ width: 880, height: 660 })
+  const remove = button(warning, "Remove from selection · 1")
+  await expect(remove).toBeInViewport({ ratio: 1 })
+  await capture(page, "hidden-selection")
+  await remove.click()
+  await expect(warning).toHaveCount(0)
+  const single = button(grid, "Export selection · CSV · 1")
+  await expect(single).toBeEnabled()
+  await search.fill("Night watch 80")
+  await expect(single).toBeDisabled()
+  await expect(warning).toContainText("None of the selected lines are in these results.")
+  await button(warning, "Clear selection · 1").click()
+  await expect(button(grid, "Export results · CSV · 1")).toBeEnabled()
+})
+
+test("editing a checked line out of the results does not widen the CSV to the remaining lines", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { grid, search } = await nightWatch(page)
+  const line = grid.locator('[data-line-id="cue0"]')
+  await line.locator(".pg-mark [data-slot=checkbox-control]").click()
+  await line.locator(".pg-text").click()
+  await line.locator("textarea").fill("Revised after the reading")
+  await search.focus()
+  await expect(line).toHaveCount(0)
+  await expect(button(grid, "Export selection · CSV · 1")).toBeDisabled()
+  await expect(grid.getByRole("alert")).toContainText("None of the selected lines")
+  await search.fill("Revised")
+  await expect(line).toHaveAttribute("data-marked", "true")
+  const file = page.waitForEvent("download")
+  await button(grid, "Export selection · CSV · 1").click()
+  const csv = await readFile(await (await file).path(), "utf8")
+  expect(csv).toContain('"Revised after the reading"')
+  expect(csv).not.toContain("Night watch")
+  expect(csv.split("\r\n").filter(Boolean)).toHaveLength(2)
 })

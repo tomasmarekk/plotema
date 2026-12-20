@@ -551,6 +551,7 @@
 !src/Delivery.tsx
 !src/DialogueEchoes.tsx
 !src/DialoguePass.tsx
+!src/DialogueSelectionWarning.tsx
 !src/DialoguePatterns.tsx
 !src/DialogueViews.tsx
 !src/DraftCompare.tsx

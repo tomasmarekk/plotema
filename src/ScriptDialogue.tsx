@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
-import { Alert, Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
+import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
 import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide-react"
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
 import { Icon, PageJump, SelectionMark } from "./ui"
 import { ScriptLineFilters, lineRequest, useLineLabel, type LineFilter } from "./ScriptLineFilters"
+import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
 import "./script-dialogue.css"
 
 type Row = {
@@ -26,16 +27,25 @@ type Row = {
   tags: string
   assignee: string
 }
-type Page = { rows: Row[]; total: number; offset: number; pageSize: number; csvMaxRows?: number }
+type Page = {
+  rows: Row[]
+  total: number
+  offset: number
+  pageSize: number
+  csvMaxRows?: number
+  resumePage?: boolean
+}
 type Part = { text: string; count: number; total: number; bytes: number }
 type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
-type Resume = { offset: number; total: number; unavailable: string[] }
+type Resume = { offset: number; total: number; unavailable: string[]; page?: Page }
+type Validation = { selected: Set<string>; anchor?: string; includePage?: boolean; revisit: boolean }
 export type DialogueSession = {
   id: string
   revision: number
   scope: Scope
   selected: Set<string>
   unavailable: string[]
+  resumePage?: boolean
   anchor?: { id: string; translation: boolean }
 }
 type Props = {
@@ -80,9 +90,12 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
   const [selected, select] = useState(() => saved?.selected ?? new Set<string>())
   const [unavailable, setUnavailable] = useState<string[]>(saved?.unavailable ?? [])
   const [anchor, setAnchor] = useState(saved?.anchor)
-  const [restoring, setRestoring] = useState(
-    !!saved && saved.revision !== revision && !!(anchor || saved.scope.offset || saved.selected.size),
+  const [validation, validate] = useState<Validation | undefined>(() =>
+    saved && saved.revision !== revision && (anchor || saved.scope.offset || selected.size)
+      ? { selected, anchor: anchor?.id, includePage: saved.resumePage, revisit: true }
+      : undefined,
   )
+  const restoring = !!validation
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
   const [progress, report] = useState<number>()
@@ -108,51 +121,63 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
     error?: unknown
   }>()
   const current = result?.request === request && result.offset === offset ? result : undefined
-  const page = current?.data
+  const page = restoring ? undefined : current?.data
+  const resumePage = result?.data?.resumePage ?? validation?.includePage ?? saved?.resumePage
   // Only keep the page control for a request with identical filters and revision.
   const navigation = page ?? (!current && result?.request === request ? result.data : undefined)
   const deny = useEffectEvent(denied)
   useEffect(() => {
     // Closing during validation must leave the previous revision intact.
-    if (!restoring) session.current = { id, revision, scope, selected, unavailable, anchor }
-  }, [session, id, revision, scope, selected, unavailable, anchor, restoring])
+    if (!restoring) session.current = { id, revision, scope, selected, unavailable, anchor, resumePage }
+  }, [session, id, revision, scope, selected, unavailable, anchor, restoring, resumePage])
   useEffect(() => () => task.current?.abort(), [])
   useEffect(() => {
+    if (page) return
     const controller = new AbortController()
     const { signal } = controller
     async function read() {
       try {
-        if (restoring && saved) {
-          const ids = [...saved.selected]
-          const missing: string[] = []
-          let next = offset
+        let next = offset
+        let data: Page | undefined
+        const missing: string[] = []
+        if (validation) {
+          const ids = [...validation.selected]
           // Even 128-byte IDs fit the 16 MiB request limit in these groups.
           for (let i = 0; i < Math.max(1, ids.length); i += 100_000) {
-            const resume = { anchor: saved.anchor?.id, lineIds: ids.slice(i, i + 100_000) }
+            const resume = {
+              anchor: validation.anchor,
+              lineIds: ids.slice(i, i + 100_000),
+              includePage: validation.includePage && i + 100_000 >= ids.length ? true : undefined,
+            }
             const result = await call<Resume>("scriptDialogue", { ...request, offset, resume }, signal)
             if (signal.aborted) return
             next = result.offset
             for (const id of result.unavailable) missing.push(id)
+            data = result.page
+            if (data && (data.offset !== next || data.total !== result.total)) throw { code: "invalid" }
           }
-          setUnavailable(missing)
-          setScope((scope) => ({ ...scope, offset: next }))
-          setRestoring(false)
-          return
         }
-        const data = await call<Page>("scriptDialogue", { ...request, offset }, signal)
-        if (!signal.aborted) receive({ request, offset, data })
+        // Older servers only return the validated offset and missing IDs.
+        data ??= await call<Page>("scriptDialogue", { ...request, offset: next }, signal)
+        if (signal.aborted) return
+        if (validation) {
+          setUnavailable(missing)
+          if (next !== offset) setScope((scope) => ({ ...scope, offset: next }))
+          validate(undefined)
+        }
+        receive({ request, offset: next, data })
       } catch (error) {
         if (signal.aborted) return
         if ((error as Failure)?.code === "forbidden") deny()
         else receive({ request, offset, error })
       }
     }
-    const timer = setTimeout(() => void read(), request.query && !restoring ? 160 : 0)
+    const timer = setTimeout(() => void read(), request.query && !validation?.revisit ? 160 : 0)
     return () => {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [request, offset, attempt, restoring, saved])
+  }, [request, offset, attempt, validation, page])
 
   const busy = progress !== undefined
   const rows = page?.rows ?? []
@@ -194,15 +219,22 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
       scope,
       selected,
       unavailable,
+      resumePage,
       anchor: { id: row.id, translation: !!locale },
     }
     open(row.sceneId, row.id, locale)
   }
   function clearSelection() {
+    if (validation) {
+      validate(undefined)
+      receive(undefined)
+    }
     select(new Set())
     setUnavailable([])
   }
   function change(values: Partial<Scope>) {
+    if (values.offset === undefined && selected.size)
+      validate({ selected, includePage: resumePage, revisit: false })
     setAnchor(undefined)
     setScope({ ...scope, offset: 0, ...values })
     fail(undefined)
@@ -283,7 +315,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             <SearchField
               aria-label={language ? t("pgSearchPair") : t("search")}
               value={query}
-              isDisabled={busy || restoring || !!selected.size}
+              isDisabled={busy || validation?.revisit}
               onChange={(v) => change({ query: v })}
             >
               <SearchField.Group>
@@ -295,13 +327,13 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             <Button
               size="sm"
               variant={label ? "secondary" : "ghost"}
-              isDisabled={busy || restoring || !!selected.size}
+              isDisabled={busy || validation?.revisit}
               onPress={() => showFilters(true)}
             >
               <ListFilter />
               <span className="ellipsis">{[t("filter"), label].filter(Boolean).join(" · ")}</span>
             </Button>
-            {!busy && !restoring && !selected.size && (
+            {!busy && !validation?.revisit && (
               <SelectionMark
                 caption
                 label={t("cbOmitted")}
@@ -310,7 +342,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               />
             )}
             <span className="spacer" />
-            {!!selected.size && !busy && !restoring && (
+            {!!selected.size && !busy && !validation?.revisit && (
               <Button size="sm" variant="ghost" onPress={clearSelection}>
                 <X />
                 {t("findExclude")} · {selected.size}
@@ -347,28 +379,16 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             )}
           </div>
           {!!unavailable.length && !restoring && (
-            <Alert className="pd-error" status="warning" role="alert">
-              <Alert.Indicator aria-hidden="true" />
-              <Alert.Content>
-                <Alert.Description>
-                  {t(selected.size === unavailable.length ? "pdNoneAvailable" : "pdUnavailable")}
-                </Alert.Description>
-              </Alert.Content>
-              {unavailable.length < selected.size && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => {
-                    const next = new Set(selected)
-                    for (const key of unavailable) next.delete(key)
-                    select(next)
-                    setUnavailable([])
-                  }}
-                >
-                  {t("cmRemove")} · {unavailable.length}
-                </Button>
-              )}
-            </Alert>
+            <DialogueSelectionWarning
+              count={selected.size}
+              missing={unavailable.length}
+              remove={() => {
+                const next = new Set(selected)
+                for (const key of unavailable) next.delete(key)
+                select(next)
+                setUnavailable([])
+              }}
+            />
           )}
           {!!error && (
             <div role="alert" className="row pd-error">

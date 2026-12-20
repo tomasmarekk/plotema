@@ -1084,7 +1084,9 @@ Click a highlighted line by your character to select the repeated words in **Exc
 
 ## Preparing a dialogue handoff
 
-Both dialogue tables show 40 rows per page. For longer results, enter a page number and press **Enter** or choose **Go to page**. Use **Escape** to discard an unfinished page number. Changing pages keeps the checked lines.
+Both dialogue tables show 40 rows per page. For longer results, enter a page number and press **Enter** or choose **Go to page**. Use **Escape** to discard an unfinished page number. Changing pages, searching and filtering keep the checked lines. You can leave **Dialogue** and return to your selection during the same project session.
+
+If a filter or edit hides checked lines, both tables pause export. The full editor also pauses batch changes and recording preparation. Broaden the search to recover the lines, choose **Remove from selection** to keep only the matching lines, or choose **Clear selection** to start again.
 
 ### From a paged script
 
@@ -1092,7 +1094,7 @@ Choose **Dialogue** in the reader to see 40 lines at a time in script order. Eac
 
 1. Choose **Filter** to select a speaker, listener, conversation in either direction, recording status or target language. With a target language, search checks the source and translation. Choose **Missing** in the translation status filter to find missing work.
 2. Open a source line with the arrow or use **Ctrl+Enter** (**Command+Enter** on macOS). With a target language, use the translation icon to open that line in **Translate scene**. **F2** opens the current language.
-3. Press **Space** on a row or use its checkbox. **Select page** affects only the current page. The selection stays marked as you move between pages. Use **Clear selection** to change the search or filters. Within the same project session, return to **Dialogue** after saving a scene or translation. The table follows the edited line to its new page. If it leaves the results, the table reopens the previous page or the last available one.
+3. Press **Space** on a row or use its checkbox. **Select page** affects only the current page. Within the same project session, return to **Dialogue** after saving a scene or translation. The table follows the edited line to its new page. If it leaves the results, the table reopens the previous page or the last available one.
 4. Check the selection after a save. If any checked lines are missing from the current results, export stays disabled. Choose **Remove from selection** to keep just the matching lines. If none remain, select other lines or use **Clear selection** to start again.
 5. Choose **CSV** to export the marked lines or all matching dialogue if nothing is marked. Check the count beside the button. The file uses stable line IDs and includes only the requested translation track. Choose **Cancel** while loading to discard the export. Choosing **CSV** again starts at the beginning. A revision change or loss of access between requests interrupts the export before any partial file is downloaded.
 

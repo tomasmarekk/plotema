@@ -1462,7 +1462,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
       }}
     />
   )
-  const sheet = useRef<import("./dialogueView").ViewState | undefined>(undefined)
+  const sheet = useRef<import("./Production").SheetSession | undefined>(undefined)
   const castSheet = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const grid = (compact: boolean) => (
     <Production

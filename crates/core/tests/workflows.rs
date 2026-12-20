@@ -959,6 +959,58 @@ fn dialogue_resume_follows_a_line_and_reports_unavailable_checks_in_order() {
 }
 
 #[test]
+fn dialogue_resume_includes_only_the_resolved_page_and_checks_the_whole_selection() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = production();
+    for scene in 0..2 {
+        p["scenes"][scene]["blocks"] = json!(((scene * 61)..(scene * 61 + 61)).map(|i|{
+            json!({"id":format!("take-{i}"),"kind":"dialogue","speaker":"c","text":format!("Train {i}")})
+        }).collect::<Vec<_>>());
+    }
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":true,"query":"train"});
+    let first = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(first["resumePage"], true);
+    for (offset, anchor, start) in [
+        (0, "take-0", 0),
+        (0, "take-40", 40),
+        (0, "take-119", 80),
+        (120, "take-39", 0),
+        (80, "take-60", 40),
+        (40, "take-121", 120),
+        (0, "gone", 0),
+        (40, "gone", 40),
+        (80, "gone", 80),
+        (120, "gone", 120),
+        (160, "gone", 120),
+    ] {
+        req["offset"] = json!(start);
+        let expected = db.call("scriptDialogue", req.clone()).unwrap();
+        let mut resume = req.clone();
+        resume["offset"] = json!(offset);
+        resume["resume"] =
+            json!({"anchor":anchor,"lineIds":["take-0","missing","take-121"],"includePage":true});
+        let found = db.call("scriptDialogue", resume).unwrap();
+        assert_eq!(found["offset"], start);
+        assert_eq!(found["total"], 122);
+        assert_eq!(found["unavailable"], json!(["missing"]));
+        assert_eq!(found["page"], expected);
+        assert_eq!(found["page"]["rows"][0]["id"], format!("take-{start}"));
+    }
+    req["offset"] = json!(0);
+    req["resume"] = json!({"lineIds":["take-2","take-100"],"includePage":true});
+    req["query"] = json!("train 1");
+    let filtered = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(filtered["unavailable"], json!(["take-2"]));
+    assert_eq!(filtered["page"]["rows"].as_array().unwrap().len(), 33);
+    req["query"] = json!("cancelled");
+    let empty = db.call("scriptDialogue", req).unwrap();
+    assert_eq!(empty["page"]["rows"], json!([]));
+    assert_eq!(empty["page"]["offset"], 0);
+    assert_eq!(empty["unavailable"], json!(["take-2", "take-100"]));
+}
+
+#[test]
 fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
     use plotema_core::{Account, Role};
     let accounts = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {

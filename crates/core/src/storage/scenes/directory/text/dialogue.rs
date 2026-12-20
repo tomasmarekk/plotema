@@ -34,6 +34,8 @@ struct Request {
 struct Resume {
     anchor: Option<String>,
     line_ids: Vec<String>,
+    #[serde(default)]
+    include_page: bool,
 }
 
 // Older clients expect 512 rows. Let new clients fill more of the byte
@@ -127,10 +129,14 @@ impl Store {
             revision,
             locale.map(str::to_ascii_lowercase),
         )?;
-        let mut total = 0;
+        let mut total: usize = 0;
         let mut anchor = None;
         let mut count = 0;
-        let mut rows = Vec::new();
+        // A resume can move to a different page. Remember only the requested
+        // fallback and the page that might contain the anchor. Decode neither
+        // until the final selection is known.
+        let mut page = Vec::new();
+        let mut fallback = Vec::new();
         let mut text = if csv.is_some() && offset == 0 {
             interchange::csv_header(locale)?
         } else {
@@ -158,9 +164,23 @@ impl Store {
                 let checked = selected
                     .as_mut()
                     .is_none_or(|keys| keys.remove(line.id.as_ref()));
-                if let Some(view) = &resume {
-                    if view.anchor.as_deref() == Some(line.id.as_ref()) {
-                        anchor = Some(total);
+                if csv.is_none() {
+                    let hit = (position, i, scene.id.as_str(), line.id.as_ref());
+                    if let Some(view) = &resume {
+                        if view.include_page && anchor.is_none() && total.is_multiple_of(PAGE) {
+                            if total == offset + PAGE {
+                                std::mem::swap(&mut page, &mut fallback);
+                            }
+                            page.clear();
+                        }
+                        if view.anchor.as_deref() == Some(line.id.as_ref()) {
+                            anchor = Some(total);
+                        }
+                        if view.include_page && page.len() < PAGE {
+                            page.push(hit);
+                        }
+                    } else if total >= offset && page.len() < PAGE {
+                        page.push(hit);
                     }
                     total += 1;
                     continue;
@@ -186,42 +206,69 @@ impl Store {
                 {
                     return Err(Corrupt);
                 }
-                let row = DialogueRow::new(source, i, &names, locale);
-                if csv.is_some() {
-                    row.write_csv(&mut text)?;
-                    if bytes + text.len() > MAX_EXPORT {
-                        return Err(Invalid("Export exceeds 64 MiB"));
-                    }
-                } else {
-                    let mut value = json!(row);
-                    value["position"] = json!(position);
-                    value["productionNumber"] = json!(source.production_number);
-                    value["omitted"] = json!(source.omitted);
-                    rows.push(value);
+                DialogueRow::new(source, i, &names, locale).write_csv(&mut text)?;
+                if bytes + text.len() > MAX_EXPORT {
+                    return Err(Invalid("Export exceeds 64 MiB"));
                 }
                 count += 1;
             }
         }
-        if let Some(view) = resume.as_ref() {
+        if resume.is_none()
+            && (selected.as_ref().is_some_and(|ids| !ids.is_empty())
+                || offset > 0 && offset >= total)
+        {
+            return Err(Invalid("Dialogue selection is outside this view"));
+        }
+        if csv.is_some() {
+            return Ok(json!({"text":text,"bytes":bytes+text.len(),"count":count,"total":total}));
+        }
+        let start = anchor.unwrap_or(offset.min(total.saturating_sub(1))) / PAGE * PAGE;
+        let mut response = if let Some(view) = &resume {
             let missing = selected.ok_or(Corrupt)?;
             let unavailable: Vec<_> = view
                 .line_ids
                 .iter()
                 .filter(|id| missing.contains(id.as_str()))
                 .collect();
-            let position = anchor.unwrap_or(offset.min(total.saturating_sub(1)));
-            return Ok(json!({
-                "offset":position / PAGE * PAGE,"total":total,"unavailable":unavailable
-            }));
+            let info = json!({"offset":start,"total":total,"unavailable":unavailable});
+            if !view.include_page {
+                return Ok(info);
+            }
+            if anchor.is_none() && !fallback.is_empty() {
+                page = fallback;
+            }
+            info
+        } else {
+            Value::Null
+        };
+
+        let mut rows = Vec::with_capacity(page.len());
+        for chunk in page.chunk_by(|a, b| a.0 == b.0) {
+            let (position, _, scene_id, _) = chunk[0];
+            let source = self.read_member_at(&id, manifest, position, 0)?;
+            if source.id != scene_id {
+                return Err(Corrupt);
+            }
+            for &(_, i, _, line_id) in chunk {
+                if source.blocks.get(i).is_none_or(|b| b.id != line_id) {
+                    return Err(Corrupt);
+                }
+                let mut value = json!(DialogueRow::new(&source, i, &names, locale));
+                value["position"] = json!(position);
+                value["productionNumber"] = json!(source.production_number);
+                value["omitted"] = json!(source.omitted);
+                rows.push(value);
+            }
         }
-        if selected.is_some_and(|ids| !ids.is_empty()) || offset > 0 && offset >= total {
-            return Err(Invalid("Dialogue selection is outside this view"));
+        let data = json!({
+            "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true
+        });
+        if resume.is_some() {
+            response["page"] = data;
+            Ok(response)
+        } else {
+            Ok(data)
         }
-        if csv.is_some() {
-            return Ok(json!({"text":text,"bytes":bytes+text.len(),"count":count,"total":total}));
-        }
-        Ok(json!({
-            "offset":offset,"pageSize":PAGE,"total":total,"rows":rows,"csvMaxRows":MAX_CSV_ROWS
-        }))
     }
 }

@@ -888,7 +888,7 @@ export function Outline(props: Props) {
   )
   if (!wide)
     return (
-      <aside className="outline">
+      <aside className="outline" aria-label={t("outline")}>
         {searchTools}
         <div className="row nav-title">
           <h2>{label}</h2>

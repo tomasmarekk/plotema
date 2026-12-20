@@ -263,7 +263,7 @@ export function ViewBar({
             onPress={go}
           >
             <LayoutGrid />
-            <span>{t("navGo")}</span>
+            <span>{t("navGo")}</span>{" "}
             <Kbd variant="light">{keys.navPalette}</Kbd>
           </Button>
           <Tooltip.Content>{t("navPalette")}</Tooltip.Content>

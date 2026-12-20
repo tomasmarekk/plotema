@@ -1001,14 +1001,16 @@ function DialogueTable({
                 </Table.Column>
               ))}
               {alternates && (
-                <Table.Column
-                  id="alternates"
-                  className="pg-alternate"
-                  aria-label={t(locale ? "altSource" : "altTitle")}
-                />
+                <Table.Column id="alternates" className="pg-alternate">
+                  <span className="sr-only">{t(locale ? "altSource" : "altTitle")}</span>
+                </Table.Column>
               )}
-              <Table.Column id="history" className="pg-history" aria-label={t("revLine")} />
-              <Table.Column id="open" className="pg-open" aria-label={l("open")} />
+              <Table.Column id="history" className="pg-history">
+                <span className="sr-only">{t("revLine")}</span>
+              </Table.Column>
+              <Table.Column id="open" className="pg-open">
+                <span className="sr-only">{l("open")}</span>
+              </Table.Column>
             </Table.Header>
             <Table.Body
               renderEmptyState={() => (

@@ -1831,7 +1831,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 ref={searchShortcut}
               >
                 <Search />
-                <span>{t("projectSearch")}</span>
+                <span>{t("projectSearch")}</span>{" "}
                 <Kbd variant="light">{keys.search}</Kbd>
               </Button>
               <Tooltip.Content>{t("projectSearch")}</Tooltip.Content>
@@ -2051,6 +2051,11 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           </div>
         )}
         <main>
+          {page !== "script" && (
+            <h1 className="sr-only">
+              {t(page)} · <bdi>{project.title}</bdi>
+            </h1>
+          )}
           {showLeft && (
             <>
               <Outline {...hierarchy} choose={outlineSelect} />

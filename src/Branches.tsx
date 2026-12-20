@@ -55,6 +55,7 @@ export function Branches({
   const targets = new Map(project.scenes.map((s) => [s.id, s]))
   return (
     <div className="branch-list">
+      <h2 className="sr-only">{t("choices")}</h2>
       {scene.choices.map((c, index) => {
         const { condition, effect } = choiceLabels(c, vars, t, labels)
         const target = targets.get(c.target)

@@ -263,6 +263,8 @@ test("workspace controls name the open project and current tab set even when onl
     await expect(project).toHaveAccessibleName("Projects · The Last Signal")
     await expect(views).toHaveAccessibleName("Switch tab set · All views")
     await expect(go).toHaveAccessibleName("Go to " + display + "G")
+    await expect(go).toHaveText("Go to " + display + "G")
+    await expect(search).toHaveText("Search project " + display + "K")
     await expect(go).toHaveAttribute("aria-keyshortcuts", modifier + "G")
     await expect(search).toHaveAccessibleName("Search project " + display + "K")
     await expect(search).toHaveAttribute("aria-keyshortcuts", modifier + "K")
@@ -272,4 +274,28 @@ test("workspace controls name the open project and current tab set even when onl
     await expect(views).toBeFocused()
     await select(page, "All views")
   }
+})
+
+test("headings follow the workspace and action columns announce their purpose", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await button(page, "Sample project").click()
+  const main = page.getByRole("main")
+  const primary = main.getByRole("heading", { level: 1 })
+  await expect(primary).toHaveText("The Night Watch")
+  await expect(main.getByRole("complementary", { name: "Outline" })).toBeVisible()
+  await expect(main.locator(".branch-list").getByRole("heading", { level: 2 })).toHaveText("Choices")
+
+  for (const name of ["Structure", "Knowledge", "Objectives", "Dialogue"]) {
+    await bar(page).getByRole("tab", { name, exact: true }).click()
+    await expect(primary).toHaveAccessibleName(name + " · The Last Signal")
+    if (name === "Knowledge") {
+      await expect(main.getByRole("heading", { name: "Known at the start", level: 3 })).toHaveCount(1)
+    }
+  }
+  const headers = main.getByRole("columnheader")
+  for (const title of ["Line alternates", "Line history", "Open in script"]) {
+    await expect(headers.filter({ hasText: title })).toHaveAccessibleName(title)
+  }
+  await bar(page).getByRole("tab", { name: "Script", exact: true }).click()
+  await expect(primary).toHaveText("The Night Watch")
 })

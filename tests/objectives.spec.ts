@@ -75,7 +75,7 @@ test("trace the shortest playable route, inspect prior progress, rewind and keep
   await button(page, "Move stage down").click()
   await expect(button(page, "Stage 6 · Guide the ferry through")).toHaveAttribute("aria-pressed", "true")
   await button(page, "Duplicate objective").click()
-  await expect(desk.locator(".obj-plan h1")).toHaveText(/· Copy/)
+  await expect(desk.locator(".obj-sheet > header > h2")).toHaveText(/· Copy/)
   const output = page.waitForEvent("download")
   await button(page, "Export all objectives (CSV)").click()
   const csv = await readFile(await (await output).path(), "utf8")
@@ -122,7 +122,7 @@ test("write a linked objective and choose an explicit stage trigger in a fresh p
   })
   await button(page, "Mara Vale").click()
   await button(page, "Objectives · 1").first().click()
-  await expect(page.locator(".obj-plan h1")).toHaveText("Talk to Eli")
+  await expect(page.locator(".obj-sheet > header > h2")).toHaveText("Talk to Eli")
 })
 
 test("fix delivery translations, preview journal content and exclude all editorial context", async ({
@@ -205,7 +205,7 @@ test("explain impossible prerequisites, repair a draft and follow the plan on a 
   await expect(page.locator(".obj-plan")).toBeVisible()
   await button(page, "Show objective list").click()
   await button(page, "Open objective · Read the last name").click()
-  await expect(page.locator(".obj-plan h1")).toHaveText("Read the last name")
+  await expect(page.locator(".obj-sheet > header > h2")).toHaveText("Read the last name")
 })
 
 test("review a concurrent publication before newly written private text can enter an export", async ({

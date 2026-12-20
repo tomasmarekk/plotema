@@ -394,7 +394,7 @@ export function ObjectiveDesk({ focus, select, editChoice, launch, flush, run }:
             </div>
             <div className="obj-sheet" key={o.id}>
               <header>
-                <h1 dir="auto">{o.title}</h1>
+                <h2 dir="auto">{o.title}</h2>
                 {o.notes && <p dir="auto">{o.notes}</p>}
                 {!!related.length && (
                   <div className="row obj-connections">

@@ -233,7 +233,7 @@ export default function KnowledgeDesk({ project, initial, change, character, rep
                     {fact.notes}
                   </p>
                 )}
-                <h4>{t("knAtStart")}</h4>
+                <h3>{t("knAtStart")}</h3>
                 <Holders key={fact.id} ids={fact.initial} index={index} character={character} />
                 <div className="kn-row kn-event-head">
                   <h3>

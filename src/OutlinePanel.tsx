@@ -696,12 +696,15 @@ export function Outline(props: Props) {
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return
     e.preventDefault()
     if (
+      !filtered &&
       r.node.type === "group" &&
       ((key === "ArrowRight" && closed.has(r.node.id)) || (key === "ArrowLeft" && !closed.has(r.node.id)))
     ) {
       toggle(r.node.id)
       return
     }
+    // Filtering reveals matching paths temporarily. Only descend into a visible child.
+    if (key === "ArrowRight" && (r.node.type !== "group" || rows[i + 1]?.parent !== r.node.id)) return
     const idx =
       key === "Home"
         ? 0
@@ -759,8 +762,8 @@ export function Outline(props: Props) {
             variant="ghost"
             data-node-action
             className="tree-group"
-            aria-label={r.title}
-            aria-expanded={wide ? undefined : !hidden}
+            aria-label={wide ? r.title : r.title + " · " + r.count + " " + t(r.count === 1 ? "scene" : "scenes")}
+            aria-expanded={wide || filtered ? undefined : !hidden}
             aria-pressed={wide ? active : undefined}
             onPress={() =>
               wide
@@ -777,7 +780,7 @@ export function Outline(props: Props) {
             <span className="ellipsis" title={r.title}>
               {r.title}
             </span>
-            {!wide && <small>{r.count}</small>}
+            {!wide && <small> {r.count}</small>}
           </Button>
         ) : (
           s && (

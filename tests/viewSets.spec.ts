@@ -227,7 +227,7 @@ test("switching tabs and sets keeps pending session work and the compact toolbar
   await button(page, "Sample project").click()
   await bar(page).getByRole("tab", { name: "Recording", exact: true }).click()
   const desk = page.locator(".recording-workspace")
-  await button(desk, "Prepare recording · Mara Vale").click()
+  await button(desk, "Prepare recording · Mara Vale · 4 Lines").click()
   const title = desk.getByLabel("Internal session name")
   await title.fill("Unissued session")
   await select(page, "Writing")

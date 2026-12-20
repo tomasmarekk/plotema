@@ -271,6 +271,12 @@ test("snapping and moving a whole route preserve shape under zoom and pan", asyn
 test("camera, layer toggles and floor transitions change only the view", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const { read, original } = await setup(page, true)
+  const pin = board(page).locator(".location-pin").first()
+  await expect(pin).toHaveAccessibleName("01 · The Night Watch")
+  await act(page, "Map layers")
+  await page.getByRole("menuitem", { name: "Hide · Labels", exact: true }).click()
+  await expect(pin).toHaveText("01")
+  await expect(pin).toHaveAccessibleName("01 · The Night Watch")
   await act(page, "Zoom in")
   await expect(board(page).locator(".at-camera")).toContainText("133%")
   await act(page, "Fit to view")

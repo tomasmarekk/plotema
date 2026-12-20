@@ -772,12 +772,12 @@ function SessionLibrary({
                     variant="ghost"
                     className="rec-cast-row"
                     isDisabled={busy}
-                    aria-label={t("recOpen") + " · " + c.name}
+                    aria-label={t("recOpen") + " · " + c.name + " · " + lines.length + " " + t(lines.length === 1 ? "line" : "lines")}
                     onPress={() => start(blankDraft(key))}
                   >
                     <UserRound style={{ color: c.color }} />
                     <span className="ellipsis">{c.name}</span>
-                    <small>{lines.length}</small>
+                    <small> {lines.length}</small>
                     <Plus />
                   </Button>
                 )

@@ -117,7 +117,7 @@ test("a stale recording draft can be saved separately without replacing a newer 
   await button(page, "Sample project").click()
   await tab(page, "Recording").click()
   const desk = page.locator(".recording-workspace")
-  await button(desk, "Prepare recording · Mara Vale").click()
+  await button(desk, "Prepare recording · Mara Vale · 4 Lines").click()
   await button(desk, "Add matching lines").click()
   await desk.getByLabel("Internal session name").fill("Retakes")
   await button(desk, "Save draft").click()

@@ -51,7 +51,7 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   await tab(page, "Recording").click()
   const desk = page.locator(".recording-workspace")
   const btn = (name: string) => button(desk, name)
-  await btn("Prepare recording · Mara Vale").click()
+  await btn("Prepare recording · Mara Vale · 4 Lines").click()
   await desk.getByLabel("Internal session name").fill("Confidential estimate")
   await desk.getByLabel("Public title").fill("Blue hour")
   await desk.getByLabel("Public role").fill("The keeper")

@@ -449,7 +449,7 @@ export function AtlasCanvas({
           <Button
             key={s.id}
             isDisabled={!!draft}
-            aria-label={s.title}
+            aria-label={sceneLabel(s, numbers.get(s.id)!) + " · " + s.title}
             className="location-pin"
             excludeFromTabOrder={s !== active || !!chosen}
             size="sm"
@@ -457,7 +457,7 @@ export function AtlasCanvas({
             aria-pressed={s === active && !chosen}
             onPress={() => select(s)}
           >
-            {sceneLabel(s, numbers.get(s.id)!)}
+            {sceneLabel(s, numbers.get(s.id)!)}{" "}
             {!hidden.labels && (
               <span dir="auto" className="location-caption">
                 {s.title}

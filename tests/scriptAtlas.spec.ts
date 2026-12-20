@@ -236,6 +236,10 @@ test("location plan refresh uses the new paged revision and a conflicting draft 
   await button(plans, "Save SVG").click()
   expect(await readFile(await (await file).path(), "utf8")).toContain("The light changes")
   expect(actions).not.toContain("get")
+  await expect(button(plans, "Save SVG")).toBeFocused()
+  // The dialog also receives focus when the browser drops the initiating control.
+  await plans.focus()
+  await expect(plans).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(plans).toHaveCount(0)
   const description = board.locator(".location-properties").getByLabel("Description")

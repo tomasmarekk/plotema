@@ -117,13 +117,15 @@ function Desk({
   const { request, rows, total, problem } = selection
   const printArea = useRef<HTMLDivElement>(null)
   const exportButton = useRef<HTMLElement | null>(null)
-  // Disabling the export controls can move keyboard focus to the document
-  // body. Restore the initiating button when the verified download ends.
+  // Disabling an export button can leave focus on the document body or
+  // the dialog itself. Respect a user who moved to another control.
   useLayoutEffect(() => {
     if (busy) return
     const trigger = exportButton.current
     exportButton.current = null
-    if (trigger?.isConnected && document.activeElement === document.body && !document.querySelector(".session-lock"))
+    if (!trigger?.isConnected || document.querySelector(".session-lock")) return
+    const focused = document.activeElement
+    if (focused === document.body || focused === trigger.closest(".lp-desk"))
       trigger.focus({ preventScroll: true })
   }, [busy])
   const active = useRef(false),
@@ -236,7 +238,8 @@ function Desk({
       // Route Escape back to the map without dismissing the parent editor.
       if (
         e.key === "Escape" && !e.isComposing && !locked.current &&
-        e.target instanceof Element && e.target.closest(".lp-desk .lp-download")
+        e.target instanceof Element &&
+        (e.target.matches(".lp-desk") || e.target.closest(".lp-desk .lp-download"))
       ) {
         e.preventDefault()
         e.stopPropagation()

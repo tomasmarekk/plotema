@@ -321,6 +321,73 @@ test("pan a tall map card and edit a conditional choice at the end of its outgoi
   expect((await head()).scenes.find((s) => s.id === "answer")!.choices).toEqual(expected)
 })
 
+test("fit preserves readable targets, card placement and keyboard return from scene detail", async ({
+  page,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await signIn(page, "editor")
+  const { graph, group, node, saved, head, dialog } = await setup(page)
+  await group.click()
+  const transform = () => graph.locator(".graph-world").evaluate((el) => (el as HTMLElement).style.transform)
+  const targets = async () => {
+    const controls = graph.locator(".graph-node button")
+    await expect(controls.first()).toBeVisible()
+    const smallest = await controls.evaluateAll((buttons) =>
+      Math.min(
+        ...buttons.map((b) => {
+          const { width, height } = b.getBoundingClientRect()
+          return Math.min(width, height)
+        }),
+      ),
+    )
+    expect(smallest).toBeGreaterThanOrEqual(24)
+  }
+  await button(graph, "Fit to view").click()
+  await targets()
+  const fitted = await transform()
+  const card = node("answer").getByRole("button")
+  await expect(card).toHaveCount(1)
+  await expect(card).toHaveAccessibleName(/02 A Familiar Voice/)
+  const placement = () => node("answer").boundingBox()
+  const box = (await placement())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 40, y - 24, { steps: 6 })
+  await page.mouse.up()
+  await expect(node("watch")).toHaveClass(/current/)
+  expect(await transform()).toBe(fitted)
+  const moved = (await placement())!
+  expect(Math.abs(moved.x - box.x - 40)).toBeLessThan(1)
+  await card.press("Enter")
+  const header = button(graph, "02 A Familiar Voice")
+  await expect(header).toBeFocused()
+  await expect(node("answer").locator(".graph-choice")).toBeInViewport()
+  await targets()
+  await page.keyboard.press("Escape")
+  await expect(card).toBeFocused()
+  expect(await transform()).toBe(fitted)
+  expect(await placement()).toEqual(moved)
+  await button(graph, "Link scenes").click()
+  await node("log").getByRole("button").click()
+  await expect(dialog.getByLabel("Choice text")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(dialog).toHaveCount(0)
+  expect(await transform()).toBe(fitted)
+  await card.click()
+  await button(graph, "Back · Story map").click()
+  expect(await transform()).toBe(fitted)
+  await group.click()
+  await graph.locator(".graph-canvas").press("Home")
+  await button(graph, "Zoom out").click()
+  await targets()
+  await node("group/call").getByRole("button").click()
+  await expect(button(graph, "Expand here · The Call")).toBeInViewport()
+  expect(await head()).toEqual(saved)
+})
+
 test("long titles keep scene and production numbers legible in both map sizes", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const sample = example()
@@ -333,7 +400,7 @@ test("long titles keep scene and production numbers legible in both map sizes", 
     if (compact) await tab("Script").click()
     const graph = page.locator(compact ? ".dock .story-graph.compact" : ".story-graph:not(.compact)")
     for (const [i, number] of ["01", "#015B"].entries()) {
-      const header = button(graph, saved.scenes[i].title)
+      const header = button(graph, number + " " + saved.scenes[i].title)
       const index = header.locator(".graph-index")
       await expect(index).toHaveText(number)
       await page.evaluate(() => document.fonts.ready)
@@ -363,12 +430,12 @@ for (const compact of [false, true]) {
     await canvas.focus()
     // The map mounts cards just beyond the viewport. Reach one by tabbing
     // through the visible scenes, then return to the preceding control.
-    const distant = button(graph, "The Reef")
+    const distant = button(graph, "05 The Reef")
     const focus = graph.locator(".graph-node :focus")
     for (let i = 0; i < 40; i++) {
       await page.keyboard.press("Tab")
       await expect(focus).toBeInViewport({ ratio: 0.99 })
-      if ((await focus.getAttribute("aria-label")) === "The Reef") break
+      if ((await focus.getAttribute("aria-label")) === "05 The Reef") break
     }
     await expect(distant).toBeFocused()
     await page.keyboard.press("Shift+Tab")

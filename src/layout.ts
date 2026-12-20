@@ -6,6 +6,8 @@ export type View = Point & { zoom: number }
 export type Box = Point & Size
 export type SceneNode = Box & { scene: Scene; index: number; ports: number[]; hidden?: number }
 
+// Below this scale, a 28-unit control would be smaller than 24 screen pixels.
+export const detailZoom = 0.87
 export const nodeWidth = 212
 export const headerHeight = 38
 export const scriptWidth = 354

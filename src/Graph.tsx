@@ -13,6 +13,7 @@ import {
 import { Breadcrumbs, Button, Tooltip } from "@heroui/react"
 import {
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   BookOpen,
   Check,
@@ -48,6 +49,7 @@ import {
   bounds,
   centerView,
   choiceWindow,
+  detailZoom,
   directLayout,
   fitView,
   graphLayoutKey,
@@ -141,9 +143,9 @@ function choiceRows(tile: SceneNode, visible: Box, render: (choice: Choice) => R
   const { choices, before, after } = choiceWindow(tile, visible)
   return (
     <>
-      {before > 0 && <div aria-hidden style={{ height: before }} />}
+      {before > 0 && <span aria-hidden style={{ display: "block", height: before }} />}
       {choices.map(render)}
-      {after > 0 && <div aria-hidden style={{ height: after }} />}
+      {after > 0 && <span aria-hidden style={{ display: "block", height: after }} />}
     </>
   )
 }
@@ -961,6 +963,14 @@ function SceneGraph({
   const [hover, highlight] = useState<string>()
   const [moving, drag] = useState<{ id: string; pos: Point }>()
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 })
+  const [overviewOrigin, setOverviewOrigin] = useState<{
+    view: View
+    id: string
+    size: Size
+    shape?: string
+    direct: boolean
+  }>()
+  const pendingFocus = useRef<string | undefined>(undefined)
   const [size, resize] = useState<Size>({ width: 0, height: 0 })
   const [panel, showPanel] = useState<{ id: string; editing: boolean }>()
   const expanded = !compact && panel?.id === selected ? selected : undefined
@@ -995,10 +1005,10 @@ function SceneGraph({
   const area = useMemo(() => bounds(nodes), [nodes])
   const active = byId.get(selected) ?? nodes[0]
   const connecting = source && byId.get(source)
-  const overview =
-    view.zoom < 0.4 && !moving && (nodes.length > 100 || nodes.some((n) => n.ports.length > 100))
+  const overview = view.zoom < 0.4 && !moving
+  const summary = view.zoom < detailZoom
   const midpoint = { x: size.width / 2, y: size.height / 2 }
-  const centerZoom = compact ? Math.min(0.9, Math.max(0.75, size.height / 208)) : 1
+  const centerZoom = compact ? 0.9 : 1
   const zoom = (factor: number) => setView((v) => zoomAt(v, midpoint, factor))
   const fit = () => setView(fitView(area, size))
   const center = () => setView(centerView(active ?? area, size, centerZoom))
@@ -1038,6 +1048,7 @@ function SceneGraph({
     if (!size.width || !size.height || !active) return
     const prior = previous.current
     previous.current = { size, selected, compact, expanded, direct }
+    if (pendingFocus.current) return
     if (focus && lastFocus.current !== focus && detail) {
       lastFocus.current = focus
       const first = byId.get(focus.tile ?? detail.owner.get(focus.first) ?? "") ?? active
@@ -1062,7 +1073,7 @@ function SceneGraph({
       setView(detailView(area, size, active))
     } else if (!prior || prior.compact !== compact) {
       const all = fitView(area, size)
-      if (!compact && all.zoom >= 0.78) setView(all)
+      if (!compact && all.zoom >= detailZoom) setView(all)
       else {
         const view = centerView(active, size, centerZoom)
         // Give the opening scene room for its outgoing paths.
@@ -1074,7 +1085,7 @@ function SceneGraph({
       (expanded && (prior.size !== size || prior.direct !== direct))
     ) {
       const zoom = Math.min(1, (size.width - 16) / active.width)
-      const next = centerView(active, size, Math.max(0.35, zoom))
+      const next = centerView(active, size, Math.max(detailZoom, zoom))
       if (active.scene.id === slice.entry) next.x = Math.min(next.x, 40 - active.x * next.zoom)
       if (expanded) {
         const bottom = size.height - (size.width < 610 ? 86 : 14)
@@ -1156,6 +1167,39 @@ function SceneGraph({
       connect(connecting.scene.id, id)
     } else select(id)
   }
+  function showDetail(tile: SceneNode) {
+    const id = tile.scene.id
+    if (!connecting) {
+      pendingFocus.current = id
+      setOverviewOrigin({ view, id, size, shape, direct })
+      // Keep the heading reachable even when one scene has hundreds of choices.
+      const height = Math.min(tile.height, Math.max(headerHeight, size.height - 80))
+      setView(centerView({ ...tile, height }, size, centerZoom))
+    }
+    choose(id)
+  }
+  function returnToOverview() {
+    if (!overviewOrigin) return
+    const { id, view, size: from } = overviewOrigin
+    pendingFocus.current = id
+    setView({
+      ...view,
+      x: view.x + (size.width - from.width) / 2,
+      y: view.y + (size.height - from.height) / 2,
+    })
+    setOverviewOrigin(undefined)
+  }
+  useLayoutEffect(() => {
+    if (overviewOrigin && (summary || shape !== overviewOrigin.shape || direct !== overviewOrigin.direct))
+      setOverviewOrigin(undefined)
+    const id = pendingFocus.current
+    if (!id || !canvas.current) return
+    pendingFocus.current = undefined
+    const grip = canvas.current.querySelector<HTMLButtonElement>(
+      '[data-scene="' + CSS.escape(id) + '"] [data-grip]',
+    )
+    ;(grip ?? canvas.current).focus({ preventScroll: true })
+  }, [summary, overviewOrigin, shape, direct])
   function togglePanel(id: string, editing: boolean) {
     cancel()
     if (id === expanded) showPanel(undefined)
@@ -1243,8 +1287,7 @@ function SceneGraph({
           }
         }
         if (hit) {
-          setView(centerView(hit, size, centerZoom))
-          choose(hit.scene.id)
+          showDetail(hit)
           return
         }
       }
@@ -1283,18 +1326,26 @@ function SceneGraph({
           cancel()
         } else if (
           e.key === "Escape" &&
-          expanded &&
+          (expanded || overviewOrigin) &&
+          e.currentTarget.contains(e.target as Node) &&
           !e.nativeEvent.isComposing &&
           !document.querySelector('[role="menu"]')
         ) {
           e.stopPropagation()
-          showPanel(undefined)
-          canvas.current?.focus({ preventScroll: true })
+          if (expanded) {
+            showPanel(undefined)
+            canvas.current?.focus({ preventScroll: true })
+          } else returnToOverview()
         }
       }}
     >
       {nav}
       <div className="graph-tools">
+        {overviewOrigin && (
+          <Icon label={t("back") + " · " + t("map")} run={returnToOverview}>
+            <ArrowLeft />
+          </Icon>
+        )}
         <Icon label={t("zoomOut")} disabled={view.zoom <= 0.1} run={() => zoom(0.8)}>
           <Minus />
         </Icon>
@@ -1302,7 +1353,7 @@ function SceneGraph({
           variant="ghost"
           size="sm"
           className="graph-scale"
-          aria-label={t("zoom") + " 100%"}
+          aria-label={(level || "<1") + "% · " + t("zoom") + " 100%"}
           onPress={() => zoom(1 / view.zoom)}
         >
           {level || "<1"}%
@@ -1527,13 +1578,25 @@ function SceneGraph({
                   }
                   style={{ left: x, top: y, width, height }}
                 >
-                  {!folded && !compact && s.id === slice.start && (
+                  {!summary && !folded && !compact && s.id === slice.start && (
                     <span className="graph-start">
                       <Flag size={12} />
                       {t("start")}
                     </span>
                   )}
-                  {folded ? (
+                  {summary ? (
+                    <SummaryTile
+                      tile={byId.get(s.id)!}
+                      node={folded?.get(s.id)}
+                      index={index + slice.offset}
+                      visible={visible}
+                      zoom={view.zoom}
+                      scriptHeight={expanded === s.id ? scriptHeight : 0}
+                      selected={s.id === selected}
+                      linking={!!connecting}
+                      activate={() => showDetail(byId.get(s.id)!)}
+                    />
+                  ) : folded ? (
                     <GroupTile
                       node={folded.get(s.id)!}
                       toggle={detail!.toggle}
@@ -1571,7 +1634,7 @@ function SceneGraph({
                           size="sm"
                           className="graph-name"
                           data-grip=""
-                          aria-label={s.title}
+                          aria-label={sceneLabel(s, index + slice.offset) + " " + s.title}
                           aria-pressed={s.id === selected}
                           onPress={() => choose(s.id)}
                           onDoubleClick={() => open(s.id)}
@@ -1694,7 +1757,7 @@ function SceneGraph({
                       )}
                     </>
                   )}
-                  {!!hidden && (
+                  {!summary && !!hidden && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -1723,6 +1786,70 @@ function SceneGraph({
     </section>
   )
 }
+
+function SummaryTile({
+  tile,
+  node,
+  index,
+  visible,
+  zoom,
+  scriptHeight,
+  selected,
+  linking,
+  activate,
+}: {
+  tile: SceneNode
+  node?: GroupNode
+  index: number
+  visible: Box
+  zoom: number
+  scriptHeight: number
+  selected: boolean
+  linking: boolean
+  activate: () => void
+}) {
+  const t = useT()
+  const { scene, hidden } = tile
+  const group = node?.item.type === "group"
+  const action = t(linking ? "newLink" : "zoomIn")
+  return (
+    <Button
+      variant="ghost"
+      className="graph-summary"
+      data-grip=""
+      aria-pressed={selected}
+      style={{ fontSize: Math.min(26, 12.5 / zoom) }}
+      onPress={activate}
+    >
+      <span className="graph-heading" style={{ height: headerHeight }}>
+        {group ? <Folder /> : <span className="graph-index">{sceneLabel(scene, node?.start ?? index)}</span>}
+        <span className="ellipsis" title={scene.title + " · " + action}>
+          {scene.title}
+        </span>
+      </span>
+      {scriptHeight > 0 && (
+        <span className="graph-summary-script" style={{ height: scriptHeight }}>
+          {scene.synopsis || scene.heading || t("script")}
+        </span>
+      )}
+      {choiceRows(tile, visible, (choice) => (
+        <span key={choice.id} className="graph-summary-port" style={{ height: rowHeight(choice) }}>
+          <span className="ellipsis">{choice.label || t("continue")}</span>
+        </span>
+      ))}
+      {!!hidden && (
+        <span className="graph-end">
+          {t("gmMore")} · {hidden}
+        </span>
+      )}
+      {!hidden && !scene.choices.length && (
+        <span className="graph-end">{node ? t("mapConnections") + " · 0" : t("ending")}</span>
+      )}
+      <span className="sr-only">{action}</span>
+    </Button>
+  )
+}
+
 function GroupTile({
   node,
   hidden,
@@ -1790,7 +1917,7 @@ function GroupTile({
           size="sm"
           className="graph-name"
           data-grip=""
-          aria-label={scene.title}
+          aria-label={scene.title + " " + subtitle}
           aria-pressed={selected}
           onPress={choose}
           onDoubleClick={open}

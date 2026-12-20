@@ -319,7 +319,7 @@ test("keyboard and graph keep dialogue IDs and links across edits", async ({ pag
   const graph = page.locator(".active-view .story-graph")
   await expect(graph.locator(".graph-node").nth(1)).toBeAttached()
   await button(graph, "Link scenes · The Night Watch").click()
-  await button(graph, "The Logbook").click()
+  await button(graph, "03 The Logbook").click()
   await modal(page).getByLabel("Choice text").fill("Read the roster")
   await button(modal(page), "Save").click()
   await expect(graph.locator('[data-scene="watch"]')).toContainText("Read the roster")

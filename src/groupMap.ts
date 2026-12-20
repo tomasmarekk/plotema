@@ -2,6 +2,7 @@ import type { Choice, OutlineItem, Project, Scene } from "./model.ts"
 import {
   bounds,
   centerView,
+  detailZoom,
   fitView,
   graphSlice,
   parsePositions,
@@ -138,17 +139,17 @@ export function readExpanded(raw: string | null): Set<string> {
 // of a tall tile readable and avoid an empty half-screen at either end.
 export function detailView(area: Box, size: Size, first: Box, second?: Box) {
   const overview = fitView(area, size)
-  if (overview.zoom >= 0.78) return centerView(area, size, Math.min(1, overview.zoom))
+  if (overview.zoom >= detailZoom) return centerView(area, size, Math.min(1, overview.zoom))
   const pair = second && bounds([first, second])
   const fit = pair && fitView(pair, size)
   const span =
-    pair && fit && fit.zoom >= 0.68
+    pair && fit && fit.zoom >= detailZoom
       ? pair
       : { ...first, height: Math.min(first.height, Math.max(64, size.height - 100)) }
   const zoom =
     span === pair && fit
       ? Math.min(1, fit.zoom)
-      : Math.min(1, Math.max(0.35, (size.width - 12) / first.width))
+      : Math.min(1, Math.max(detailZoom, (size.width - 12) / first.width))
   const view = centerView(span, size, zoom)
   function shift(pos: number, offset: number, length: number, viewport: number, visible: number) {
     const margin = Math.max(0, Math.min(36, (viewport - visible * zoom) / 2))

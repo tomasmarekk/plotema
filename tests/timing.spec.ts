@@ -174,3 +174,45 @@ test("readthrough exports multi-scene SubRip without omitted scenes or their tim
   expect(content).not.toContain("Fog swallows")
   await expect(page.locator(".read-bar")).toBeVisible()
 })
+
+test("a missing playback decoder still allows trimming a measured WAV without reloading the file", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await page.evaluate(() => {
+    window.Audio = class extends Audio {
+      override set src(_url: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event("error")))
+      }
+    }
+  })
+  const file = await invoke<Pick<Asset, "hash" | "mime" | "bytes">>(page, "putAsset", {
+    base64: wave(),
+    mime: "audio/wav",
+  })
+  const project = example()
+  project.assets = [{ ...file, id: "take", description: "", name: "Guide.wav" }]
+  project.scenes[0].blocks[2].timing = { audioId: "take", offsetMs: 200, durationMs: 4250 }
+  const reads: unknown[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const data = request.postDataJSON()
+    if (data?.action === "getAsset" && data.payload.hash === file.hash) reads.push(data.payload)
+  })
+  const saved = await enter(page, project)
+  await button(page, "Cue 3 · Eli Ward").click()
+  const inspector = page.locator(".tc-inspector")
+  const fit = button(inspector, "Fit to audio")
+  await expect(inspector.getByRole("alert")).toContainText("Could not play an audio clip")
+  await expect(button(inspector, "Play audio clip")).toBeDisabled()
+  await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+  await expect(fit).toContainText("00:02.800")
+  await numeric(inspector.getByRole("textbox", { name: "Start offset (ms)" }), 750)
+  await expect(fit).toContainText("00:02.250")
+  await fit.click()
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const loaded = await invoke(page, "get", { id: saved.id })
+  expect(loaded.scenes[0].blocks[2].timing).toEqual({ audioId: "take", offsetMs: 750, durationMs: 2250 })
+  expect(reads).toEqual([{ hash: file.hash, waveform: true }])
+})

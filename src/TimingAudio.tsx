@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ComboBox, Input, Label, ListBox, NumberField, Slider, Spinner } from "@heroui/react"
 import { AudioLines, ChevronDown, Pause, Play, RotateCcw, Unlink2 } from "lucide-react"
-import { mediaUrl } from "./media"
+import { mediaUrl, type AssetWave } from "./media"
 import { useT } from "./i18n"
 import type { Asset, Block, Project, Scene, Timing } from "./model"
 import { formatClock, type TimingCue, type TimingPlan } from "./timing"
@@ -42,15 +42,14 @@ type Props = {
   playing?: boolean
 }
 
-// A single, low-rate decode is enough for the waveform. The audio element
-// streams the original encoding, including long files without a waveform.
+// PCM measurements come from the verified file. For other encodings
+// serialize low-rate browser decodes and play the original audio.
 let decoding = Promise.resolve()
-function peaks(buffer: AudioBuffer) {
-  const bars = waveform(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)))
+function peaks(bars: Float32Array) {
   const scale = 22 / Math.max(0.02, ...bars)
   return Array.from(bars, (level, i) => {
     const y = Math.max(0.4, Math.round(level * scale))
-    return "M" + (i + 0.5) + " " + (24 - y) + "v" + 2 * y
+    return "M" + ((i + 0.5) * 144) / bars.length + " " + (24 - y) + "v" + 2 * y
   }).join("")
 }
 
@@ -59,6 +58,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
   const sound = useRef<HTMLAudioElement | null>(null)
   const [loadError, fail] = useState(false)
   const [playError, failPlay] = useState(false)
+  const [unplayable, disablePlayback] = useState(false)
   const [retry, reload] = useState(0)
   const [duration, size] = useState(0)
   const [path, draw] = useState<string>()
@@ -71,22 +71,25 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
     const audio = sound.current
     if (!audio || !duration) return
     const ms = Math.min(value, duration)
-    audio.currentTime = ms / 1000
+    if (audio.readyState && !audio.error) audio.currentTime = ms / 1000
     setPosition(ms)
   }
   useEffect(() => {
     let active = true,
       source = "",
-      file: Blob | undefined
+      file: Blob | undefined,
+      measured: AssetWave | undefined
     const audio = new Audio()
     sound.current = audio
     fail(false)
     failPlay(false)
+    disablePlayback(false)
     size(0)
     draw(undefined)
     listen(false)
     audio.preload = "metadata"
     audio.onloadedmetadata = () => {
+      if (measured) return
       const ms = Math.round(audio.duration * 1000)
       if (!Number.isFinite(ms) || ms < 1) {
         fail(true)
@@ -105,7 +108,10 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
           if (!active) return
           const context = new OfflineAudioContext(1, 1, 8000)
           const buffer = await context.decodeAudioData(bytes)
-          if (active) draw(peaks(buffer))
+          if (active) {
+            const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i))
+            draw(peaks(waveform(channels)))
+          }
         })
         .catch(() => {
           if (active) draw("")
@@ -113,7 +119,8 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
     }
     audio.onerror = () => {
       listen(false)
-      fail(true)
+      if (measured) disablePlayback(true)
+      else fail(true)
     }
     audio.onpause = () => {
       listen(false)
@@ -125,13 +132,21 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
     }
     // Skip transient selections while stepping quickly through a long queue.
     const timer = setTimeout(() => {
-      void mediaUrl(hash, (blob) => {
-        file = blob
-      }).then(
+      void mediaUrl(
+        hash,
+        (blob) => { file = blob },
+        (info) => { measured = info },
+      ).then(
         (url) => {
           if (!active) {
             URL.revokeObjectURL(url)
             return
+          }
+          // A WebView without a playback decoder can still fit the cue,
+          // inspect the waveform and set the in-point to the millisecond.
+          if (measured) {
+            size(measured.durationMs)
+            draw(peaks(waveform([Float32Array.from(measured.peaks, (peak) => peak / 255)])))
           }
           source = url
           audio.src = url
@@ -155,7 +170,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
   useEffect(() => {
     if (!duration || !sound.current) return
     const ms = Math.min(duration, offset)
-    sound.current.currentTime = ms / 1000
+    if (sound.current.readyState && !sound.current.error) sound.current.currentTime = ms / 1000
     setPosition(ms)
   }, [duration, offset])
   useEffect(() => {
@@ -171,14 +186,15 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
   }, [listening])
   async function toggle() {
     const audio = sound.current
-    if (!audio || playing) return
+    if (!audio || playing || unplayable) return
     failPlay(false)
     if (!audio.paused) {
       audio.pause()
       return
     }
-    if (position >= duration || audio.ended) seek(offset < duration ? offset : 0)
     try {
+      const start = position >= duration || audio.ended ? (offset < duration ? offset : 0) : position
+      audio.currentTime = start / 1000
       await audio.play()
       if (sound.current === audio && !audio.paused) listen(true)
     } catch (e) {
@@ -189,7 +205,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
     if (Number.isInteger(offsetMs) && offsetMs >= 0 && offsetMs <= 3600000 && offsetMs !== offset)
       edit({ offsetMs })
   }
-  const problem = playError
+  const problem = playError && !unplayable
     ? t("tmAudioError")
     : duration > 0 && (offset >= duration ? t("tmOffsetError") : !fit ? t("tmFitHint") : "")
   return (
@@ -230,7 +246,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
           <div className="tim-audio-controls">
             <Icon
               label={t(listening ? "tmPause" : "tmPlayClip")}
-              disabled={playing}
+              disabled={playing || unplayable}
               run={() => void toggle()}
             >
               {listening ? <Pause /> : <Play />}
@@ -249,6 +265,14 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
               {formatClock(position)} <span>/ {formatClock(duration)}</span>
             </time>
           </div>
+          {unplayable && (
+            <div className="tim-audio-error">
+              <small role="alert">{t("tmAudioError")}</small>
+              <Button size="sm" variant="tertiary" onPress={() => reload(retry + 1)}>
+                {t("retry")}
+              </Button>
+            </div>
+          )}
           {path === "" && <small>{t("tmWaveError")}</small>}
         </div>
       ) : (

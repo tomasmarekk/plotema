@@ -1301,6 +1301,140 @@ fn script_map_pages_parallel_edges_and_loops_without_sending_the_script() {
 }
 
 #[test]
+fn script_map_scope_folds_groups_preserves_parallel_routes_and_pins_edits() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[0]["project"]["outline"] = json!([
+        {"type":"group","id":"empty","kind":"folder","title":"Harbor","summary":"","children":[]},
+        {"type":"group","id":"chapter","kind":"act","title":"Harbor","summary":"Private notes","children":[
+            {"type":"group","id":"interior","kind":"chapter","title":"Arrival","summary":"",
+             "children":[{"type":"scene","id":"pier"}]}]},
+        {"type":"scene","id":"inn"}
+    ]);
+    for i in 1..18 {
+        rows[1]["choices"].as_array_mut().unwrap().push(json!({
+            "id":format!("edge{i}"),"target":"inn","label":"Stay","condition":"","effect":""
+        }));
+    }
+    rows[1]["choices"].as_array_mut().unwrap().push(json!({
+        "id":"wait","target":"pier","label":"Wait again","condition":"","effect":""
+    }));
+    rows[2]["choices"] = json!([
+        {"id":"return","target":"pier","label":"Return","condition":"","effect":""},
+        {"id":"loop","target":"inn","label":"Start over","condition":"","effect":""}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let call = |store: &mut Store, extra: Value| {
+        let mut req = json!({"id":"harbor","revision":1});
+        req.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        store.call("scriptMapScope", req)
+    };
+    let map = call(&mut store, json!({"anchor":"pier"})).unwrap();
+    assert_eq!(map["total"], 3);
+    assert_eq!(map["focus"], 1);
+    assert_eq!(map["rows"][0]["count"], 0);
+    assert_eq!(map["rows"][1]["count"], 1);
+    assert_eq!(map["rows"][1]["start"], true);
+    assert_eq!(map["rows"][2]["position"], 1);
+    assert_eq!(
+        map["edges"],
+        json!([
+        {"source":1,"target":2,"count":18,"label":""},
+        {"source":2,"target":1,"count":1,"label":"Return"},
+        {"source":2,"target":2,"count":1,"label":"Start over"}])
+    );
+    assert_eq!(map["incoming"], 0);
+    assert_eq!(map["outgoing"], 0);
+    assert!(!map.to_string().contains("Private notes"));
+    let pair = |offset| json!({"inspect":{"kind":"pair","source":1,"target":2,"offset":offset}});
+    let first = call(&mut store, pair(0)).unwrap();
+    assert_eq!(first["total"], 18);
+    assert_eq!(first["routes"].as_array().unwrap().len(), 16);
+    assert_eq!(first["routes"][0]["id"], "c");
+    assert_eq!(first["routes"][0]["target"]["id"], "inn");
+    for secret in ["translations", "blocks", "Wait here", "Entra"] {
+        assert!(!first.to_string().contains(secret));
+    }
+    let last = call(&mut store, pair(16)).unwrap();
+    assert_eq!(last["routes"][1]["id"], "edge17");
+    let child = call(&mut store, json!({"scope":"interior"})).unwrap();
+    assert_eq!(child["parent"], "chapter");
+    assert_eq!(child["rows"][0]["id"], "pier");
+    assert_eq!(child["edges"][0]["label"], "Wait again");
+    assert_eq!(child["incoming"], 1);
+    assert_eq!(child["outgoing"], 18);
+    let links = call(
+        &mut store,
+        json!({"scope":"chapter","inspect":{"kind":"outside","offset":16}}),
+    )
+    .unwrap();
+    assert_eq!(links["total"], 19);
+    assert_eq!(links["routes"][2]["source"]["id"], "inn");
+    assert_eq!(links["routes"][2]["target"]["id"], "pier");
+    assert_eq!(
+        call(&mut store, json!({"scope":"empty"})).unwrap()["rows"],
+        json!([])
+    );
+    for invalid in [
+        pair(1),
+        pair(32),
+        json!({"scope":"interior","anchor":"inn"}),
+        json!({"scope":"missing"}),
+        json!({"offset":usize::MAX}),
+        json!({"inspect":{"kind":"pair","source":0,"target":2,"offset":0}}),
+    ] {
+        assert!(call(&mut store, invalid).is_err());
+    }
+    assert_eq!(export(&store), rows);
+    store
+        .call(
+            "saveScriptChoice",
+            change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"})),
+        )
+        .unwrap();
+    assert!(matches!(call(&mut store, pair(0)), Err(Error::Conflict)));
+    let updated = store
+        .call("scriptMapScope", json!({"id":"harbor","revision":2}))
+        .unwrap();
+    assert_eq!(updated["edges"][0]["count"], 17);
+}
+
+#[test]
+fn script_map_scope_locates_a_late_scene_without_an_outline_or_losing_page_crossings() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[0]["sceneCount"] = json!(65);
+    for i in 2..65 {
+        rows.push(
+            json!({"id":format!("s{i}"),"title":"Road","heading":"","synopsis":"","notes":"",
+            "status":"draft","blocks":[],"choices":[]}),
+        );
+    }
+    rows[1]["choices"][0]["target"] = json!("s64");
+    rows[65]["choices"] =
+        json!([{"id":"back","target":"pier","label":"Back","condition":"","effect":""}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let request = json!({"id":"harbor","revision":1});
+    let first = store.call("scriptMapScope", request.clone()).unwrap();
+    assert_eq!(first["rows"].as_array().unwrap().len(), 32);
+    assert_eq!(first["total"], 65);
+    assert_eq!(first["incoming"], 1);
+    assert_eq!(first["outgoing"], 1);
+    let mut query = request.clone();
+    query["anchor"] = json!("s64");
+    let tail = store.call("scriptMapScope", query.clone()).unwrap();
+    assert_eq!(tail["focus"], 0);
+    assert_eq!(tail["offset"], 64);
+    assert_eq!(tail["rows"][0]["id"], "s64");
+    assert_eq!(tail["incoming"], 1);
+    assert_eq!(tail["outgoing"], 1);
+    query["offset"] = json!(32);
+    assert!(store.call("scriptMapScope", query).is_err());
+    assert_eq!(export(&store), rows);
+}
+
+#[test]
 fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
     let mut store = Store::open(":memory:").unwrap();
     store.import_paged(stream(&story())).unwrap();
@@ -1345,6 +1479,7 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("saveScriptTranslations", translation_edit()),
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
+            ("scriptMapScope", json!({"id":"harbor","revision":1})),
             (
                 "scriptMap",
                 json!({"id":"harbor","revision":1,"sceneId":"pier"}),

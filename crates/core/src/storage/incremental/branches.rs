@@ -154,14 +154,14 @@ impl Index {
         &'a self,
         scene: &'a str,
     ) -> impl Iterator<Item = (&'a str, usize, &'a Choice)> {
-        self.choices.values().filter_map(move |entry| {
-            let source = entry.scene.as_ref();
-            (source == scene || entry.choice.target == scene).then_some((
-                source,
-                entry.order,
-                &entry.choice,
-            ))
-        })
+        self.routes()
+            .filter(move |(source, _, choice)| *source == scene || choice.target == scene)
+    }
+
+    pub(in crate::storage) fn routes(&self) -> impl Iterator<Item = (&str, usize, &Choice)> {
+        self.choices
+            .values()
+            .map(|entry| (entry.scene.as_ref(), entry.order, &entry.choice))
     }
 
     pub(in crate::storage) fn count(&self) -> usize {

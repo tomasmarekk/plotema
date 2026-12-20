@@ -13,7 +13,7 @@ import { useContext, useId, useLayoutEffect, useRef, useState } from "react"
 import { keys } from "./shortcuts"
 import { Language, useT, type Translate } from "./i18n"
 import { type Page } from "./model"
-import { Icon, Menu, type Item } from "./ui"
+import { Icon, Menu, renderTab, type Item } from "./ui"
 import { viewIcons, viewTabs } from "./viewIcons"
 import type { useViewSets } from "./useViewSets"
 import { builtins, tabsFor, visibleTabs, type ViewSets } from "./viewSets"
@@ -199,11 +199,7 @@ function ViewTabs({ tabs, page, select, panelId }: {
               <Tabs.Tab
                 key={id}
                 id={id}
-                render={(props, state) => {
-                  // The live editor stays mounted outside the scrolling tab strip.
-                  const link = { id: panelId + "-" + id, "aria-controls": state.isSelected ? panelId : undefined }
-                  return "href" in props ? <a {...props} {...link} /> : <div {...props} {...link} />
-                }}
+                render={renderTab(panelId, id)}
                 data-view={id}
                 data-extra={extra || undefined}
                 aria-label={t(id)}

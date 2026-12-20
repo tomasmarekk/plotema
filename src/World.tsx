@@ -1,6 +1,6 @@
 import { entryTrackCount, trackTargetUses } from "./worldTrackModel"
 import { useVisibleRecord } from "./useNavigation"
-import { useContext, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useId, useContext, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   Boxes,
@@ -22,7 +22,7 @@ import {
 import { type WorldTemplate, type WorldEntry, type WorldLink, type Status, uid } from "./model"
 import { Language, failure, useT, useGridLabels, type Key } from "./i18n"
 import { call, download } from "./api"
-import { Field, Icon, Menu, Picker, Popup } from "./ui"
+import { tabPanel, Field, Icon, Menu, Picker, Popup } from "./ui"
 import { Bar, Resize } from "./Panels"
 import {
   entryProblem,
@@ -163,6 +163,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
   const [type, category] = useState("")
   const [selected, select] = useState(initial)
   const [panel, tab] = useState("worldOverview")
+  const panelId = useId()
   const [mode, view] = useState("worldTable")
   const [hidden, hide] = useState(false)
   const [visible, reveal] = useState(!!initial)
@@ -375,6 +376,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               </div>
             )}
             <Bar
+              panelId={panelId}
               label={t("world")}
               tabs={[
                 ["worldTable", <Table2 />],
@@ -457,28 +459,30 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
                 </Icon>
               </div>
             )}
-            {mode === "worldNetwork" && entry ? (
-              <WorldNetwork
-                project={project}
-                entry={entry}
-                open={(k, id) => (k === "entry" ? jump(id) : open(k, id))}
-                edit={edit}
-                link={() => show({ mode: "link", source: entry })}
-              />
-            ) : (
-              <WorldTable
-                rows={rows}
-                marked={marked}
-                mark={mark}
-                template={template}
-                sort={sort}
-                order={order}
-                select={pick}
-                page={page}
-                turn={(i) => pick(rows[i * pageSize].entry.id, false)}
-                selected={entry?.id ?? ""}
-              />
-            )}
+            <div className="work-panel" {...tabPanel(panelId, mode)}>
+              {mode === "worldNetwork" && entry ? (
+                <WorldNetwork
+                  project={project}
+                  entry={entry}
+                  open={(k, id) => (k === "entry" ? jump(id) : open(k, id))}
+                  edit={edit}
+                  link={() => show({ mode: "link", source: entry })}
+                />
+              ) : (
+                <WorldTable
+                  rows={rows}
+                  marked={marked}
+                  mark={mark}
+                  template={template}
+                  sort={sort}
+                  order={order}
+                  select={pick}
+                  page={page}
+                  turn={(i) => pick(rows[i * pageSize].entry.id, false)}
+                  selected={entry?.id ?? ""}
+                />
+              )}
+            </div>
           </>
         )}
       </div>

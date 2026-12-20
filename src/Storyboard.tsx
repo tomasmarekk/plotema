@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from "react"
+import { useId, useCallback, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from "react"
 import { Button, Tabs } from "@heroui/react"
 import {
   ArrowDown,
@@ -24,7 +24,7 @@ import {
   TriangleAlert,
 } from "lucide-react"
 import { useT } from "./i18n"
-import { Icon, Menu, Popup, type Item } from "./ui"
+import { renderTab, tabPanel, Icon, Menu, Popup, type Item } from "./ui"
 import { type Scene, type Shot, type Project, number } from "./model"
 import type { cueRows } from "./TimingCues"
 import { formatClock, type TimingPlan } from "./timing"
@@ -87,6 +87,7 @@ export function Storyboard({
   rows,
 }: Props) {
   const t = useT(),
+    viewId = useId(),
     shots = scene.shots ?? [],
     frame = track.at(position)
   const [dialog, open] = useState<Dialog>(),
@@ -210,6 +211,7 @@ export function Storyboard({
                   className={k === "details" ? "sb-compact-tab" : undefined}
                   key={k}
                   id={k}
+                  render={renderTab(viewId, k)}
                   aria-label={t(k)}
                 >
                   {k === "sbPreview" ? <Film /> : k === "sbList" ? <List /> : <SlidersHorizontal />}
@@ -260,7 +262,7 @@ export function Storyboard({
       </div>
       {noShot && <small className="sb-issue">{t("sbCapacity")}</small>}
       {frame && shot && panel ? (
-        <div className="sb-body">
+        <div className="sb-body" {...tabPanel(viewId, view)}>
           {view === "sbList" ? (
             <ShotTable {...{ track, frame, sources, pick, grouped, group }} />
           ) : (
@@ -426,7 +428,7 @@ export function Storyboard({
           </aside>
         </div>
       ) : (
-        <div className="sb-empty">
+        <div className="sb-empty" {...tabPanel(viewId, view)}>
           <Clapperboard size={34} />
           <h3>{t("sbEmpty")}</h3>
           <p>{t("sbStart")}</p>

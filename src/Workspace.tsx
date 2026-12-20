@@ -137,7 +137,7 @@ import {
   type Choice,
   type Character,
 } from "./model"
-import { Icon, Popup, Menu, type Item } from "./ui"
+import { Icon, Popup, Menu, tabPanel, type Item } from "./ui"
 import { Variables, ChoiceWithVariables } from "./Variables"
 import { CharacterDialog, ExportDialog, NameDialog, ScriptSettings, Settings } from "./dialogs"
 import { WritingKeySettings } from "./WritingKeySettings"
@@ -408,6 +408,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     quit,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo)
   const panelId = useId()
+  const dockId = useId()
   const assetLocation = useRef(initialVisit?.assets)
   const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
@@ -2063,9 +2064,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
               <div className="center-pane" ref={centerPane}>
                 <div
                   className="active-view"
-                  id={panelId}
-                  role={focused ? undefined : "tabpanel"}
-                  aria-labelledby={focused ? undefined : panelId + "-" + page}
+                  {...(!focused && tabPanel(panelId, page))}
                   data-scroll-workspace={split && stacked && !compact}
                 >
                   {rec && (
@@ -2459,6 +2458,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                     />
                     <div className="dock">
                       <Bar
+                        panelId={dockId}
                         label={t("dock")}
                         value={dock}
                         set={(v) => configure({ dock: v as Dock })}
@@ -2478,7 +2478,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                           <X />
                         </Icon>
                       </Bar>
-                      <div className="dock-body">
+                      <div className="dock-body" {...tabPanel(dockId, dock)}>
                         <Suspense fallback={<Spinner />}>
                           {dock === "map" ? (
                             graph(true)

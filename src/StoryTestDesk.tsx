@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useId, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -23,7 +23,7 @@ import { call, download } from "./api"
 import { failure, useT, type Key } from "./i18n"
 import type { Choice, Project } from "./model"
 import { Bar } from "./Panels"
-import { Icon, Menu, SelectionMark, Popup } from "./ui"
+import { tabPanel, Icon, Menu, SelectionMark, Popup } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import ComparePaths from "./ComparePaths"
@@ -73,6 +73,7 @@ function TestBadge({ result }: { result?: RunResult }) {
 
 export function StoryTests({ project, selected, select, launch, go, edit, write, playing }: Props) {
   const t = useT(),
+    panelId = useId(),
     [view, switchView] = useState("qaCases"),
     [filter, pick] = useState<Key>("all"),
     [query, search] = useState("")
@@ -200,6 +201,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
   return (
     <div className="qt-desk">
       <Bar
+        panelId={panelId}
         label={t("storyTests")}
         tabs={[
           ["qaCases", <ClipboardList />],
@@ -251,13 +253,11 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
         </div>
       )}
       {!tests ? (
-        !error && (
-          <div className="qt-blank">
-            <Spinner aria-label={t("loading")} />
-          </div>
-        )
+        <div className="qt-blank" {...tabPanel(panelId, view)}>
+          {!error && <Spinner aria-label={t("loading")} />}
+        </div>
       ) : !tests.length ? (
-        <div className="qt-blank">
+        <div className="qt-blank" {...tabPanel(panelId, view)}>
           <FlaskConical />
           <h2>{t("qaEmpty")}</h2>
           <p>{t("qaHow")}</p>
@@ -276,7 +276,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
           <small>{t("qaShared")}</small>
         </div>
       ) : (
-        <>
+        <div className="work-panel" {...tabPanel(panelId, view)}>
           <div className="qt-line qt-summary" aria-live="polite">
             <Button
               size="sm"
@@ -526,7 +526,7 @@ export function StoryTests({ project, selected, select, launch, go, edit, write,
               </Button>
             </div>
           )}
-        </>
+        </div>
       )}
       {action && (
         <TestForm

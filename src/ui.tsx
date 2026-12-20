@@ -9,6 +9,7 @@ import {
   ListBox,
   Modal,
   Select,
+  type Tabs,
   TextArea,
   TextField,
   Tooltip,
@@ -20,6 +21,20 @@ import type { Emphasis, Status } from "./model"
 import { Emphasized } from "./Emphasized"
 import { SharedCursors } from "./SharedCursors"
 import { caretBox } from "./caretBox"
+
+// The editor, inspectors and docks live outside their scrolling tab strips.
+// Link the HeroUI tab to the actual content without remounting that content.
+export function renderTab(panelId: string | undefined, key: string): ComponentProps<typeof Tabs.Tab>["render"] {
+  if (!panelId) return
+  return (props, state) => {
+    const link = { id: panelId + "-" + key, "aria-controls": state.isSelected ? panelId : undefined }
+    return "href" in props ? <a {...props} {...link} /> : <div {...props} {...link} />
+  }
+}
+
+export function tabPanel(id: string, key: string) {
+  return { id, role: "tabpanel", "aria-labelledby": id + "-" + key }
+}
 
 // Opening a combo box can focus its input again after the first keystroke.
 // Select the saved label on entry, never the query that just opened the list.

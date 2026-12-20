@@ -20,7 +20,7 @@ import {
 import { accelerator } from "./shortcuts"
 import { languages, useGridLabels, useT, type Translate } from "./i18n"
 import { sceneLabel, type Project, type Status } from "./model"
-import { Field, Icon, Menu, Popup, revealEntry, StatusIcon } from "./ui"
+import { Field, Icon, Menu, Popup, revealEntry, StatusIcon, tabPanel } from "./ui"
 import { CopyText } from "./BuildReport"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -39,6 +39,7 @@ import {
 import "./runtimeStrings.css"
 
 type Props = {
+  panelId: string
   project: Project
   change: (next: Project, key?: string) => void
   locale: string
@@ -119,7 +120,7 @@ function neighboring(rows: RuntimeRow[], current: RuntimeRow | undefined, index:
 export function RuntimeStrings(props: Props) {
   return <TranslationDesk key={props.project.id} {...props} />
 }
-function TranslationDesk({ project, change, locale, setLocale, go, focus, history }: Props) {
+function TranslationDesk({ panelId, project, change, locale, setLocale, go, focus, history }: Props) {
   const t = useT(),
     l = useGridLabels()
   const viewport = useRef<HTMLDivElement>(null)
@@ -228,7 +229,7 @@ function TranslationDesk({ project, change, locale, setLocale, go, focus, histor
   const any = { id: "*", label: t("all") }
   const lang = locale ? languageName(locale) : t("rtSource")
   return (
-    <div className="rs-workspace">
+    <div className="rs-workspace" {...tabPanel(panelId, "runtimeText")}>
       <div className="rs-row rs-tools">
         <div className="rs-row rs-language">
           <Menu

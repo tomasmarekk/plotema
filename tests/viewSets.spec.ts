@@ -36,10 +36,30 @@ test("workspace tabs expose the selected panel during keyboard navigation and af
     await expect(bar(page).locator('[role=tab][aria-controls]')).toHaveCount(1)
   }
   await connected("Script")
+  const checkPanels = async () => {
+    await expect.poll(() => page.getByRole("tab", { selected: true }).evaluateAll((buttons) =>
+      buttons.filter((button) => {
+        const panel = document.getElementById(button.getAttribute("aria-controls") ?? "")
+        return panel?.getAttribute("role") !== "tabpanel" || panel.getAttribute("aria-labelledby") !== button.id
+      }).map((button) => button.getAttribute("aria-label") ?? button.textContent),
+    )).toEqual([])
+  }
+  await expect(page.locator(".property-scroll")).toBeVisible()
+  await checkPanels()
   await selected.focus()
   await page.keyboard.press("ArrowRight")
   await connected("Structure")
   await expect(selected).toBeFocused()
+  for (const [view, content] of [
+    ["world", ".world-table"],
+    ["storyboard", ".sb-body, .sb-empty"],
+    ["delivery", ".dl-body"],
+    ["storyTests", ".qt-desk"],
+  ]) {
+    await bar(page).locator('[data-view="' + view + '"]').click()
+    await expect(panel.locator(content).first()).toBeVisible()
+    await checkPanels()
+  }
   await select(page, "Writing")
   await tabs(page).first().click()
   await connected("Script")

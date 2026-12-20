@@ -1,10 +1,10 @@
 import { IssueReport, type CheckActions } from "./IssueReport"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button, Tabs } from "@heroui/react"
 import { ChevronDown, Copy, Check, ArrowUpRight } from "lucide-react"
 import { call } from "./api"
 import { failure, useT, type Key } from "./i18n"
-import { Icon, Menu, StatusIcon, WritingArea } from "./ui"
+import { renderTab, tabPanel, Icon, Menu, StatusIcon, WritingArea } from "./ui"
 import { CastInspector } from "./CastInspector"
 import { orderedCast, scenePeople, type CastPath } from "./castContext"
 import { Inspector, type ScriptProps } from "./Script"
@@ -65,12 +65,14 @@ export function Resize({
 }
 
 export function Bar({
+  panelId,
   tabs,
   value,
   set,
   label,
   children,
 }: {
+  panelId?: string
   tabs: [Key, ReactNode][]
   value: string
   set: (v: string) => void
@@ -98,7 +100,7 @@ export function Bar({
         <Tabs.ListContainer>
           <Tabs.List aria-label={label}>
             {tabs.map(([id, icon]) => (
-              <Tabs.Tab id={id} key={id} aria-label={t(id)}>
+              <Tabs.Tab id={id} key={id} render={renderTab(panelId, id)} aria-label={t(id)}>
                 {icon}
                 <span>{t(id)}</span>
                 <Tabs.Indicator />
@@ -144,6 +146,7 @@ export function Properties({
   const speaker = (id?: string) => characters.find((c) => c.id === id)?.label ?? t("none")
   const person =
     block?.kind === "dialogue" ? project.characters.find((c) => c.id === block.speaker) : undefined
+  const panelId = useId()
   const lineMode = details === "line"
   const hasCast = project.characters.length > 0
   const inspecting = hasCast && details === "character"
@@ -161,6 +164,7 @@ export function Properties({
     [people, project.characters],
   )
   const active = ordered.find((p) => p.id === pinnedCast) ?? ordered.find((p) => people?.has(p.id))
+  const view = inspecting ? "character" : lineMode ? "line" : "scene"
   const id = inspecting ? active?.id : lineMode ? block?.id : scene.id
   const status = meta.status ?? scene.status,
     voice = meta.voice ?? "pending"
@@ -169,10 +173,11 @@ export function Properties({
       <Bar
         label={t("details")}
         tabs={tabs}
-        value={inspecting ? "character" : lineMode ? "line" : "scene"}
+        panelId={panelId}
+        value={view}
         set={(v) => setDetails(v === "character" || v === "line" ? v : "scene")}
       />
-      <div className="property-scroll" key={inspecting ? "cast" : "details"}>
+      <div className="property-scroll" {...tabPanel(panelId, view)} key={inspecting ? "cast" : "details"}>
         {people ? (
           <CastInspector
             {...{ project, scene, block, people, ordered, path, pinnedCast, pinCast }}

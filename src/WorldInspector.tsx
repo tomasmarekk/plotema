@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import { Button } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -19,7 +19,7 @@ import { type WorldEntry, type WorldTemplate, type WorldLink, type Status, scene
 import { useT, type Key, failure } from "./i18n"
 import { AssetMedia, AssetPicker } from "./Assets"
 import { Bar } from "./Panels"
-import { Field, Icon, Menu, StatusIcon } from "./ui"
+import { tabPanel, Field, Icon, Menu, StatusIcon } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldValues } from "./WorldTemplates"
 import { useWorld, WorldEdge, WorldSearch } from "./WorldLinks"
@@ -155,6 +155,7 @@ function Relations({ entry, incoming, show }: Pick<Props, "entry" | "incoming" |
 
 export function WorldInspector({ entry, template, incoming, show, hide, panel, tab }: Props) {
   const t = useT()
+  const panelId = useId()
   const { project, change, continuity } = useWorld()
   const [copied, mark] = useState(false)
   const [error, warn] = useState<unknown>()
@@ -241,6 +242,7 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
         </Icon>
       </div>
       <Bar
+        panelId={panelId}
         tabs={[
           ["worldOverview", <FileText />],
           ["worldLinks", <Link2 />],
@@ -251,7 +253,7 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
         value={panel}
         set={tab}
       />
-      <div className="world-panel-body" key={panel}>
+      <div className="world-panel-body" {...tabPanel(panelId, panel)} key={panel}>
         {!!error && <small role="alert">{failure(t, error)}</small>}
         {panel === "worldOverview" ? (
           <>

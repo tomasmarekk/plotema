@@ -1,5 +1,5 @@
 import type { ObjectiveFocus } from "./objectiveModel"
-import { useContext, useEffect, useMemo, useRef, useState } from "react"
+import { useId, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -23,7 +23,7 @@ import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { Bar } from "./Panels"
 import { WorldSearch } from "./WorldLinks"
-import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
+import { tabPanel, Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { RuntimeStrings } from "./RuntimeStrings"
 import { RuntimeTest } from "./RuntimeTest"
@@ -130,6 +130,7 @@ export function Delivery({
   state,
 }: Props) {
   const t = useT(),
+    panelId = useId(),
     [page, view] = useState(initial ? "runtimeText" : "runtimeBuild")
   const language = useContext(Language)
   const [locale, setLocale] = useState(initial?.locale ?? settings?.locales[0] ?? "")
@@ -244,6 +245,7 @@ export function Delivery({
   return (
     <div className="dl-workspace">
       <Bar
+        panelId={panelId}
         label={t("delivery")}
         value={page}
         set={navigate}
@@ -274,9 +276,9 @@ export function Delivery({
         )}
       </Bar>
       {!index ? (
-        <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history }} />
+        <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history, panelId }} />
       ) : (
-        <div className="dl-body">
+        <div className="dl-body" {...tabPanel(panelId, page)}>
           {page === "runtimeBuild" && (
             <aside className="dl-config">
               <section>

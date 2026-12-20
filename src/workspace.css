@@ -162,6 +162,7 @@ button.tool svg {
 button.chosen {
   color: var(--foreground);
 }
+.work-panel,
 .center-pane,
 .properties,
 .dock {
@@ -169,6 +170,9 @@ button.chosen {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+.work-panel {
+  flex: 1;
 }
 .center-pane {
   container-type: inline-size;

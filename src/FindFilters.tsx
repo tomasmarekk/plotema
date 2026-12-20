@@ -37,6 +37,10 @@ import {
   type Filters,
 } from "./findModel"
 import type { Project, Scene } from "./model"
+import { FindPerson, TargetLanguage } from "./ScriptLineFilters"
+import type { SpeakerSource } from "./useSpeakerSearch"
+
+const scriptAreas = ["script", "scenes", "choices", "production", "translations"] as const
 
 const icons = {
   script: FileText,
@@ -149,6 +153,7 @@ function NarrowList({
 
 export function FindFilters({
   project,
+  script,
   scene,
   scopes,
   value,
@@ -157,8 +162,9 @@ export function FindFilters({
   mode,
   reset,
 }: {
-  project: Project
-  scene: Scene
+  project?: Project
+  script?: SpeakerSource
+  scene?: Scene
   scopes: ReturnType<typeof searchScopes>
   value: Filters
   set: (changes: Partial<Filters>) => void
@@ -167,14 +173,18 @@ export function FindFilters({
   reset: () => void
 }) {
   const t = useT()
+  const [picking, pick] = useState(false)
   const speakers = useMemo(
-    () => project.characters.map((c) => ({ id: c.id, name: c.name })),
-    [project.characters],
+    () => project?.characters.map((c) => ({ id: c.id, name: c.name })) ?? [],
+    [project?.characters],
   )
-  const tags = useMemo(() => runtimeLocales(project).map((id) => ({ id, name: id })), [project])
+  const tags = useMemo(
+    () => runtimeLocales(project ?? { scenes: scene ? [scene] : [] }).map((id) => ({ id, name: id })),
+    [project, scene],
+  )
   const range = [
-    { id: "all", label: t("findAll"), icon: <Archive /> },
-    { id: "here", label: t("findHere") + " · " + scene.title, icon: <FileText /> },
+    { id: "all", label: t(script ? "script" : "findAll"), icon: <Archive /> },
+    ...(scene ? [{ id: "here", label: t("findHere") + " · " + scene.title, icon: <FileText /> }] : []),
     ...scopes.map((g) => ({
       id: "group/" + g.id,
       label: g.name + " · " + g.sceneIds.length,
@@ -206,6 +216,7 @@ export function FindFilters({
         <span className="ellipsis">{range.find((g) => g.id === (value.scope || "all"))?.label}</span>
         <ChevronDown />
       </Menu>
+      {script && <small>{t("gpOmitted")}</small>}
       <div className="fs-types">
         <Menu
           style="fs-range"
@@ -243,7 +254,47 @@ export function FindFilters({
             choose={(speakerId) => set({ speakerId })}
           />
         )}
-        {tags.length > 0 && (
+        {script && (
+          <>
+            <div className="fs-combo">
+              <Button
+                size="sm"
+                variant="tertiary"
+                className="fs-range"
+                aria-label={t("findPeople")}
+                onPress={() => pick(true)}
+              >
+                <span className="ellipsis">{value.speakerName || t("findPeople")}</span>
+                <ChevronDown />
+              </Button>
+              {value.speakerId && (
+                <Icon
+                  label={t("clear") + " · " + t("findPeople")}
+                  run={() => set({ speakerId: "", speakerName: "" })}
+                >
+                  <X />
+                </Icon>
+              )}
+            </div>
+            {picking && (
+              <FindPerson
+                source={script}
+                title={t("findPeople")}
+                close={() => pick(false)}
+                select={(person) => {
+                  set({ speakerId: person.id, speakerName: person.name })
+                  pick(false)
+                }}
+              />
+            )}
+            <TargetLanguage
+              value={value.locale}
+              tags={tags.map((x) => x.id)}
+              change={(locale) => set({ locale, area: locale ? "translations" : value.area })}
+            />
+          </>
+        )}
+        {!script && tags.length > 0 && (
           <NarrowList
             key={"language" + value.locale}
             label={t("rsLanguage")}
@@ -255,7 +306,7 @@ export function FindFilters({
       </div>
       <h3>{t("findAreas")}</h3>
       <div className="fs-areas">
-        {(["", ...areas] as const).map((area) => {
+        {(["", ...(script ? scriptAreas : areas)] as const).map((area) => {
           const count =
             counts &&
             (area ? (counts[area] ?? 0) : Object.values(counts).reduce<number>((n, x) => n + (x ?? 0), 0))

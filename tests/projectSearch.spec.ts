@@ -200,3 +200,210 @@ test("refuse a stale selection after another editor saves the same project", asy
   await page.keyboard.press("Escape")
   expect(await load(page, saved.id)).toEqual(remote)
 })
+
+test("paged replacement reviews several scenes, retries one receipt and undoes the entire selection", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const first = project.scenes[0].blocks[2]
+  first.text = Array(30).fill("Beacon").join(" ")
+  first.meta!.translations = { fr: { text: "Balise", status: "final" } }
+  const last = project.scenes.at(-1)!
+  last.blocks[0].text = "One more Beacon."
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  const attempts: string[] = []
+  const reviews: number[] = []
+  const forbidden: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (
+      ["get", "projectSearch", "projectReplace", "save", "compactScript"].includes(action) ||
+      payload?.project
+    )
+      forbidden.push(action)
+    if (action === "scriptFind" && payload.selection) reviews.push(payload.offset)
+    if (action === "applyScriptReplace") {
+      attempts.push(payload.requestId)
+      if (attempts.length === 1) {
+        const saved = await route.fetch()
+        expect(saved.status()).toBe(200)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  const modal = page.locator(".fs-dialog")
+  await button(reader, "Find and replace").click()
+  await modal.getByLabel("Search script").fill("Beacon")
+  await modal.getByRole("textbox", { name: "Replace", exact: true }).fill("Relay")
+  const mark = (n: number) => modal.getByRole("checkbox", { name: "Select match " + n, exact: true })
+  await expect(mark(2)).toBeChecked()
+  await mark(2).uncheck({ force: true })
+  await shot(page, "paged-matches")
+  await button(modal, "Next page of matches").click()
+  await mark(30).uncheck({ force: true })
+  await expect(mark(31)).toBeChecked()
+  await button(modal, "Replace selection").click()
+  await expect(modal.locator(".fs-metrics b")).toHaveText(["29", "2", "1", "2"])
+  await expect(modal.locator(".fs-hit")).toHaveCount(28)
+  await button(modal, "Next page of matches").click()
+  await expect(modal.locator(".fs-after")).toHaveText("One more Relay.")
+  // The initial review page and approval counts share a single pass.
+  expect(reviews).toEqual([28])
+  await button(modal, "Previous page of matches").click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(28)
+  expect(reviews).toEqual([28])
+  await shot(page, "paged-review")
+  const scene = async (position: number, revision: number) =>
+    (
+      await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+        id: project.id,
+        revision,
+        position,
+        sceneId: project.scenes[position].id,
+      })
+    ).scene
+  expect((await scene(0, 1)).blocks[2].text).toBe(first.text)
+  await button(modal, "Confirm").click()
+  const bar = reader.locator(".pg-wording")
+  await expect(bar).toContainText("Replace · 29 · Revision 2")
+  expect(attempts).toEqual([expect.any(String), attempts[0]])
+  const changed = (await scene(0, 2)).blocks[2]
+  expect(changed.text).toBe(
+    first.text
+      .split(" ")
+      .map((word, i) => (i === 1 || i === 29 ? word : "Relay"))
+      .join(" "),
+  )
+  expect(changed.meta?.voice).toBe("pickup")
+  expect(changed.meta?.translations?.fr.status).toBe("review")
+  expect((await scene(project.scenes.length - 1, 2)).blocks[0].text).toBe("One more Relay.")
+  await button(bar, "Undo").click()
+  await expect(bar).toContainText("Revision 3")
+  expect((await scene(0, 3)).blocks[2]).toEqual(first)
+  expect((await scene(project.scenes.length - 1, 3)).blocks[0].text).toBe("One more Beacon.")
+  await button(bar, "Redo").click()
+  await expect(bar).toContainText("Revision 4")
+  expect((await scene(0, 4)).blocks[2]).toEqual(changed)
+  expect(forbidden).toEqual([])
+})
+
+test("paged replacement narrows by speaker and refuses a change after review on a stale revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const scene = project.scenes[0]
+  scene.blocks[0].text = "Listen for the bell."
+  scene.blocks[2].text = "Do you hear the bell?"
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  await expect(button(reader, "Find and replace")).toBeEnabled()
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    const header = reader.locator(".pg-head")
+    await expect(header).toHaveAttribute("data-fit", "narrow")
+    const rows = await header.evaluate((node) => {
+      const centers = Array.from(node.querySelectorAll("button"))
+        .map((b) => b.getBoundingClientRect())
+        .filter((r) => r.width > 0)
+        .map((r) => Math.round(r.y + r.height / 2))
+      return new Set(centers).size
+    })
+    expect(rows, "Reader controls at " + width).toBe(2)
+    await expect(button(reader, "Edit scene")).toBeInViewport()
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(reader, "Find and replace").focus()
+  await page.keyboard.press("Control+h")
+  const modal = page.locator(".fs-dialog")
+  await modal.getByLabel("Search script").fill("bell")
+  await modal.getByRole("textbox", { name: "Replace", exact: true }).fill("tide")
+  await button(modal, "Search in").click()
+  await page.getByRole("menuitem", { name: /Current scene/ }).click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await button(modal, "Any speaker").click()
+  const people = page.getByRole("dialog", { name: "Any speaker", exact: true })
+  await people.getByText("Eli Ward", { exact: true }).click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(1)
+  await expect(modal.locator(".fs-hit")).toContainText("Do you hear")
+  const filters = modal.locator(".fs-filters")
+  expect(await filters.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0)
+  await shot(page, "paged-speaker")
+  await page.setViewportSize({ width: 390, height: 760 })
+  await button(modal, "Replace all").click()
+  await expect(modal.locator(".fs-metrics b").first()).toHaveText("1")
+  await expect(button(modal, "Confirm")).toBeEnabled()
+  await shot(page, "paged-small")
+  await invoke(page, "applyScriptReplace", {
+    id: project.id,
+    revision: 1,
+    requestId: crypto.randomUUID(),
+    query: { text: "bell", areas: ["script"], sceneIds: [scene.id], replacement: "whistle" },
+    selection: { all: false, ordinals: [0] },
+  })
+  await button(modal, "Confirm").click()
+  await expect(modal.getByRole("alert")).toContainText("A newer revision exists")
+  await expect(button(modal, "Confirm")).toBeDisabled()
+  const now = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: project.id,
+    revision: 2,
+    position: 0,
+    sceneId: scene.id,
+  })
+  expect(now.scene.blocks[0].text).toBe("Listen for the whistle.")
+  expect(now.scene.blocks[2].text).toBe("Do you hear the bell?")
+})
+
+test("paged replacement changes only one locale and keeps the recording approved", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const scene = project.scenes[0]
+  const line = scene.blocks[2]
+  line.meta!.translations = {
+    fr: { text: "Balise au large", status: "final" },
+    it: { text: "Balise", status: "final" },
+  }
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  await button(reader, "Find and replace").click()
+  const modal = page.locator(".fs-dialog")
+  await modal.getByLabel("Search script").fill("Balise")
+  await modal.getByRole("textbox", { name: "Replace", exact: true }).fill("Phare")
+  const language = modal.getByRole("combobox", { name: "Target language" })
+  await language.fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(1)
+  await button(modal, "Replace all").click()
+  await expect(modal.locator(".fs-metrics b")).toHaveText(["1", "1", "0", "1"])
+  await expect(modal.locator(".fs-after")).toHaveText("Phare au large")
+  await button(modal, "Confirm").click()
+  await expect(reader.locator(".pg-wording")).toContainText("Revision 2")
+  const saved = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: project.id,
+    revision: 2,
+    position: 0,
+    sceneId: scene.id,
+  })
+  const copy = saved.scene.blocks[2]
+  expect(copy.text).toBe(line.text)
+  expect(copy.meta?.voice).toBe("recorded")
+  expect(copy.meta?.status).toBe(line.meta?.status)
+  expect(copy.meta?.translations).toEqual({
+    fr: { text: "Phare au large", status: "review" },
+    it: { text: "Balise", status: "final" },
+  })
+})

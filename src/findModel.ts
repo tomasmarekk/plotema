@@ -133,6 +133,7 @@ export type Filters = Recent & {
   kinds: Kind[]
   scope: string
   speakerId: string
+  speakerName?: string
   locale: string
 }
 export type Preview = Replacement & { source: Project; selection: Selection; query: Query }
@@ -149,6 +150,7 @@ export function defaults(replace: boolean): Filters {
     kinds: [],
     scope: "",
     speakerId: "",
+    speakerName: "",
     locale: "",
   }
 }

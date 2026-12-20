@@ -20,11 +20,11 @@ import {
   WholeWord,
   X,
 } from "lucide-react"
-import { call } from "./api"
+import { call, commitScriptRevision } from "./api"
 import { useT, failure, type Key } from "./i18n"
 import { Icon, SelectionMark } from "./ui"
 import { trackChanges } from "./workflow"
-import type { Project, Scene } from "./model"
+import { uid, type Project, type Scene } from "./model"
 import { AreaIcon, FindFilters } from "./FindFilters"
 import {
   areaKeys,
@@ -47,24 +47,48 @@ import {
   type Selection,
   type Recent,
   type Preview,
+  type Query,
   type Replacement,
   type Results,
   type SearchError,
 } from "./findModel"
 import "./find.css"
 
+type Script = Pick<Project, "id" | "title" | "revision">
+type ScriptReview = {
+  source: Script
+  requestId: string
+  selection: Selection
+  query: Query
+  changed: number
+  fields: number
+  pickups: number
+  approvals: number
+  scenes: number
+  firstPage: Results
+}
 type Props = {
-  project: Project
-  scene: Scene
-  groupId?: string
-  saved: boolean
-  replace: boolean
   close: () => void
-  change: (project: Project) => void
   recent: Recent[]
   history: (next: Recent[]) => void
-  open: (hit: Hit) => void
-}
+} & (
+  | {
+      paged?: false
+      project: Project
+      scene: Scene
+      groupId?: string
+      saved: boolean
+      replace: boolean
+      change: (project: Project) => void
+      open: (hit: Hit) => void
+    }
+  | {
+      paged: true
+      project: Script
+      scene?: Scene
+      change: (base: number, saved: number, count: number) => void
+    }
+)
 type Request = ReturnType<typeof asRequest> & {
   query: ReturnType<typeof asQuery>
   offset: number
@@ -72,14 +96,14 @@ type Request = ReturnType<typeof asRequest> & {
   selection?: Selection
 }
 type Response = { request: Request; data?: Results; issue?: unknown; error?: Key }
-function useResults(request: Request, enabled: boolean) {
+function useResults(request: Request, enabled: boolean, paged: boolean) {
   const [response, receive] = useState<Response>()
   useEffect(() => {
     if (!enabled) return
     let active = true
     const timer = setTimeout(
       () => {
-        call<Results | SearchError>("projectSearch", request)
+        call<Results | SearchError>(paged ? "scriptFind" : "projectSearch", request)
           .then((data) => {
             if (active)
               receive("error" in data ? { request, error: searchErrors[data.error] } : { request, data })
@@ -88,13 +112,13 @@ function useResults(request: Request, enabled: boolean) {
             if (active) receive({ request, issue })
           })
       },
-      request.offset || request.selection ? 0 : 145,
+      request.offset || request.selection ? 0 : paged ? 420 : 145,
     )
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [request, enabled])
+  }, [request, enabled, paged])
   return response?.request === request ? response : undefined
 }
 
@@ -164,37 +188,37 @@ function Pages({ offset, count, set }: { offset: number; count: number; set: (n:
     </Pagination>
   )
 }
-export function Find({
-  project,
-  scene,
-  groupId,
-  saved,
-  replace,
-  close,
-  change,
-  recent,
-  history,
-  open,
-}: Props) {
+export function Find(props: Props) {
+  const { project, scene, paged, close, recent, history } = props
+  const groupId = paged ? undefined : props.groupId
+  const saved = paged || props.saved
+  const replace = paged || props.replace
   const t = useT()
   const [filters, set] = useState<Filters>(() => defaults(replace))
   const [mode, enable] = useState(replace),
     [replacement, write] = useState("")
   const [panel, show] = useState(false),
     [selected, select] = useState(initialSelection)
-  const [preview, review] = useState<Preview>(),
+  const [preview, review] = useState<Preview | ScriptReview>(),
     [reviewing, wait] = useState(false)
   const [fault, fail] = useState<string>()
+  const [retryable, allowRetry] = useState(false)
   const [offset, page] = useState(0),
     [cursor, point] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  const scopes = useMemo(() => searchScopes(project, scene.id, groupId), [project, scene.id, groupId])
-  const source = useMemo(() => asRequest(project, saved), [project, saved])
+  const scopes = useMemo(
+    () => (paged ? [] : searchScopes(project, scene.id, groupId)),
+    [paged, project, scene?.id, groupId],
+  )
+  const source = useMemo(
+    () => (paged ? { id: project.id, revision: project.revision } : asRequest(project, saved)),
+    [paged, project, saved],
+  )
   // Changing replacement wording does not rescan the document.
   const query = useMemo(
-    () => asQuery(filters, scopes, scene.id, mode ? "" : undefined),
-    [filters, scopes, scene.id, mode],
+    () => asQuery(filters, scopes, scene?.id ?? "", mode ? "" : undefined),
+    [filters, scopes, scene?.id, mode],
   )
   const request = useMemo(
     () => ({
@@ -211,7 +235,9 @@ export function Find({
       ? "findChanged"
       : validationError({ ...query, replacement: mode ? replacement : undefined })
   const enabled = !!filters.text.length && !invalid
-  const result = useResults(request, enabled)
+  const firstPage = preview && "firstPage" in preview && offset === 0 ? preview.firstPage : undefined
+  const loaded = useResults(request, enabled && !firstPage, !!paged)
+  const result: Response | undefined = firstPage ? { request, data: firstPage } : loaded
   const data = result?.data
   const truncated = !!data?.truncated
   const total = data?.total ?? 0
@@ -231,7 +257,7 @@ export function Find({
               : undefined))
   const pending = enabled && !result && !issue
   const impacts = useMemo(
-    () => (preview ? rewriteImpact(preview.source, preview.project) : undefined),
+    () => (preview && "project" in preview ? rewriteImpact(preview.source, preview.project) : preview),
     [preview],
   )
   const active = data?.hits[cursor]
@@ -270,7 +296,7 @@ export function Find({
   function visit(hit: Hit) {
     if (reviewing || preview) return
     saveQuery()
-    open(hit)
+    if (!props.paged) props.open(hit)
   }
   function step(diff: -1 | 1) {
     if (!data?.hits.length) return
@@ -312,11 +338,19 @@ export function Find({
     fail(undefined)
     try {
       const options = { ...query, replacement }
-      const next = await call<Replacement | SearchError>("projectReplace", {
-        ...source,
-        query: options,
-        selection: sel,
-      })
+      type Report = Pick<
+        ScriptReview,
+        "fields" | "changed" | "scenes" | "pickups" | "approvals" | "firstPage"
+      >
+      const next = await call<Replacement | SearchError | Report>(
+        paged ? "previewScriptReplace" : "projectReplace",
+        {
+          limit: paged ? batchSize : undefined,
+          ...source,
+          query: options,
+          selection: sel,
+        },
+      )
       if ("error" in next) {
         fail(t(searchErrors[next.error]))
         return
@@ -327,20 +361,26 @@ export function Find({
       }
       if (
         currentProject.current !== project ||
-        next.project.revision !== project.revision ||
-        next.project.id !== project.id
+        ("project" in next && (next.project.revision !== project.revision || next.project.id !== project.id))
       ) {
         fail(t("findChanged"))
         return
       }
       saveQuery()
-      review({
-        ...next,
-        project: trackChanges(project, next.project),
-        source: project,
-        query: options,
-        selection: sel,
-      })
+      if (paged && !("project" in next)) {
+        review({ ...next, source: project, query: options, selection: sel, requestId: uid() })
+      } else if (!paged && "project" in next) {
+        review({
+          ...next,
+          project: trackChanges(project, next.project),
+          source: project,
+          query: options,
+          selection: sel,
+        })
+      } else {
+        fail(t("findChanged"))
+        return
+      }
       jump(0)
       show(false)
     } catch (error) {
@@ -354,8 +394,41 @@ export function Find({
     back(offset)
     void prepare(selection)
   }
+  async function confirm() {
+    if (!preview || reviewing || project !== preview.source) return
+    if (!props.paged && "project" in preview) {
+      props.change(preview.project)
+      close()
+      return
+    }
+    if (!props.paged || !("requestId" in preview)) return
+    allowRetry(false)
+    wait(true)
+    fail(undefined)
+    try {
+      const { id, revision } = preview.source
+      const { query, selection, requestId } = preview
+      const saved = await commitScriptRevision<{ revision: number }>("applyScriptReplace", {
+        id,
+        revision,
+        requestId,
+        query,
+        selection,
+      })
+      props.change(revision, saved.revision, preview.changed)
+      close()
+    } catch (error) {
+      // Only a missing response can be replayed against this review.
+      allowRetry(error instanceof Error)
+      fail(failure(t, error))
+    } finally {
+      wait(false)
+    }
+  }
   function leaveReview() {
+    if (reviewing) return
     review(undefined)
+    allowRetry(false)
     jump(returnPage)
     fail(undefined)
     focus()
@@ -371,7 +444,7 @@ export function Find({
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [preview, returnPage])
+  }, [preview, returnPage, reviewing])
   const dismiss = () => {
     if (!reviewing) preview ? leaveReview() : close()
   }
@@ -409,7 +482,7 @@ export function Find({
         >
           <div className="row fs-head">
             {preview ? (
-              <Icon label={t("findEdit")} run={leaveReview}>
+              <Icon label={t("findEdit")} run={leaveReview} disabled={reviewing}>
                 <ArrowLeft />
               </Icon>
             ) : (
@@ -418,7 +491,7 @@ export function Find({
             <h2>{t(preview ? "findReview" : mode ? "findHeading" : "projectSearch")}</h2>
             <small className="ellipsis fs-project">{project.title}</small>
             <span className="spacer" />
-            {!preview && (
+            {!preview && !paged && (
               <Button size="sm" variant="tertiary" isDisabled={reviewing} onPress={switchMode}>
                 {mode ? <Search /> : <Replace />}
                 {t(mode ? "projectSearch" : "replace")}
@@ -516,7 +589,9 @@ export function Find({
           <div className="fs-body" inert={reviewing}>
             {!preview && (
               <FindFilters
-                {...{ project, scene, scopes, mode, reset }}
+                {...{ scene, scopes, mode, reset }}
+                project={paged ? undefined : project}
+                script={paged ? source : undefined}
                 value={filters}
                 set={update}
                 results={data}
@@ -688,22 +763,26 @@ export function Find({
           <div className="fs-footer row">
             {preview ? (
               <>
-                <small>{t("findNote")}</small>
+                <small>
+                  {"scenes" in preview && (
+                    <>
+                      {t("scenes")} · {preview.scenes} ·{" "}
+                    </>
+                  )}
+                  {t("findNote")}
+                </small>
                 <span className="spacer" />
-                <Button autoFocus size="sm" variant="tertiary" onPress={leaveReview}>
+                <Button autoFocus size="sm" variant="tertiary" onPress={leaveReview} isDisabled={reviewing}>
                   {t("back")}
                 </Button>
                 <Button
                   size="sm"
-                  isDisabled={!!issue || !total || pending || project !== preview.source}
-                  onPress={() => {
-                    if (project === preview.source) {
-                      change(preview.project)
-                      close()
-                    }
-                  }}
+                  isDisabled={
+                    reviewing || !total || pending || project !== preview.source || (!!issue && !retryable)
+                  }
+                  onPress={() => void confirm()}
                 >
-                  <Check />
+                  {reviewing ? <Spinner size="sm" /> : <Check />}
                   {t("confirm")}
                 </Button>
               </>

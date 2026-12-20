@@ -650,6 +650,12 @@
   flex-wrap: wrap;
   justify-content: space-between;
 }
+@media (max-width: 380px) {
+  /* Leave a full row for all ten writing actions at 320px. */
+  .script-browser .pg-head[data-fit="narrow"] {
+    column-gap: 1px;
+  }
+}
 .pg-head[data-fit="narrow"] > button {
   width: var(--pg-action);
   min-width: var(--pg-action);

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
+import { matchesShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   AudioLines,
@@ -17,6 +18,7 @@ import {
   Download,
   Languages,
   TextQuote,
+  Replace,
   Layers3,
   ListOrdered,
   MessagesSquare,
@@ -120,6 +122,7 @@ function rowId(row: Row) {
 const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
+const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const ScriptAssets = lazy(() => import("./ScriptAssets"))
@@ -190,9 +193,11 @@ export default function ScriptBrowser({
   const [textScope, setTextScope] = useState(!!place.text)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
+  const [replace, showReplace] = useState<{ id: string; title: string; revision: number }>()
+  const [recent, rememberSearch] = useState<import("./findModel").Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -539,9 +544,14 @@ export default function ScriptBrowser({
   const positionInScript = writingPlace ?? (here && asPlace(here)?.writingPlace)
   useEffect(() => {
     function key(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
-        !(event.ctrlKey || event.metaKey) || (event.key !== "[" && event.key !== "]") ||
-        !(event.target instanceof HTMLElement) || !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
+      if (event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof HTMLElement) ||
+        !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
+      if (matchesShortcut(event, "replace") && canBranch && page && !issue && !locked && !discussion) {
+        event.preventDefault()
+        replaceText()
+        return
+      }
+      if (event.shiftKey || !(event.ctrlKey || event.metaKey) || (event.key !== "[" && event.key !== "]")) return
       event.preventDefault()
       move(event.key === "]")
     }
@@ -585,12 +595,12 @@ export default function ScriptBrowser({
     visit({ ...place, index: startIndex })
   }
 
-  function publishWording(base: number, saved: number, count: number, redo: boolean) {
+  function publishWording(base: number, saved: number, count: number, redo: boolean, label: "altTitle" | "replace" = "altTitle") {
     if (!mounted.current) return
     if (saved !== base + 1) throw { code: "conflict" }
     revision.current = saved
     committed.current = undefined
-    markWording({ revision: saved, count, redo, requestId: uid() })
+    markWording({ revision: saved, count, redo, requestId: uid(), label })
     rememberUndo(undefined)
     remember(emptySteps)
     visit({ ...start, locate: sceneId, fallbackToStart: true })
@@ -606,7 +616,7 @@ export default function ScriptBrowser({
       const saved = await commitScriptRevision<{ revision: number }>("restoreScriptRevision", {
         id, revision: wording.revision, fromRevision: wording.revision - 1, requestId: wording.requestId,
       })
-      publishWording(wording.revision, saved.revision, wording.count, !wording.redo)
+      publishWording(wording.revision, saved.revision, wording.count, !wording.redo, wording.label)
     } catch (error) {
       if (mounted.current) fail(error)
     } finally {
@@ -656,9 +666,14 @@ export default function ScriptBrowser({
     }
   }
 
-  const locked = busy || filtering || taking || history || alternates || checking || assets || compacting ||
+  const locked = busy || filtering || taking || history || alternates || !!replace || checking || assets || compacting ||
     studio || translating || !!editing || writing || !!placing || !!branch || playing || !!characters ||
     planning || assigning || exporting || leaving
+  function replaceText() {
+    if (page && canBranch && !issue && !locked && !discussion) {
+      showReplace({ id, revision: page.revision, title: page.title })
+    }
+  }
   useEffect(() => {
     if (discussion || !notes) return
     const warn = (event: Event) => {
@@ -741,6 +756,11 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Icon label={t("findHeading")} disabled={busy || !page} run={replaceText}>
+                <Replace />
+              </Icon>
+            )}
             {!issue && canBranch && (
               <Icon label={t("altTitle")} disabled={busy || !page} run={() => showAlternates(true)}>
                 <TextQuote />
@@ -902,7 +922,7 @@ export default function ScriptBrowser({
           {!issue && canBranch && wording && wording.revision === page?.revision && (
             <div className="pg-wording row">
               <span role="status" className="ellipsis">
-                {t("altTitle")} · {wording.count} · {t("revision")} {wording.revision}
+                {t(wording.label)} · {wording.count} · {t("revision")} {wording.revision}
               </span>
               <Button size="sm" variant="tertiary" onPress={() => void revertWording()} isDisabled={busy}>
                 {wording.redo ? <Redo2 /> : <Undo2 />}
@@ -1280,6 +1300,19 @@ export default function ScriptBrowser({
               apply={applyLines}
               close={() => setFiltering(false)}
             />
+          )}
+          {replace && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <Find
+                paged
+                project={replace}
+                scene={current?.scene}
+                recent={recent}
+                history={rememberSearch}
+                close={() => showReplace(undefined)}
+                change={(base, saved, count) => publishWording(base, saved, count, false, "replace")}
+              />
+            </Suspense>
           )}
           {alternates && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { checkFiles } from "../src/mediaCheckModel.ts"
+import { checkFiles, createFileScan } from "../src/mediaCheckModel.ts"
 
 function item(id, name, data) {
   return { id, name, bytes: data.length, hash: createHash("sha256").update(data).digest("hex") }
@@ -194,4 +194,60 @@ test("a failed read in a batch leaves verified copies intact and only uncertain 
   assert.deepEqual(matches.get("1"), { state: "mcMatch", name: undefined, copies: 2 })
   assert.equal(matches.get("2").state, "mcUnknown")
   assert.equal(matches.get("3").state, "mcMissing")
+})
+
+test("pausing a comparison finishes at most the current group, then resumes without rereading", async () => {
+  const job = createFileScan()
+  const started = Promise.withResolvers()
+  const ready = Promise.withResolvers()
+  const paused = Promise.withResolvers()
+  const reads = []
+  const files = Array.from({ length: 41 }, (_, i) => ({
+    name: "take-" + i,
+    size: 3,
+    async arrayBuffer() {
+      reads.push(i)
+      if (i === 0) {
+        started.resolve()
+        await ready.promise
+      }
+      return Buffer.from("abc")
+    },
+  }))
+  const work = checkFiles(
+    [item("1", "take", "abc")],
+    files,
+    job.signal,
+    (done) => paused.resolve(done),
+    job.waiting,
+  )
+  await started.promise
+  job.setPaused(true)
+  job.setPaused(true)
+  ready.resolve()
+  const done = await paused.promise
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(done, 16)
+  assert.equal(reads.length, done)
+  job.setPaused(false)
+  const { matches } = await work
+  assert.deepEqual(reads, files.map((_, i) => i))
+  assert.deepEqual(matches.get("1"), { state: "mcRenamed", name: "take-0", copies: 41 })
+})
+
+test("cancel releases a paused final group without publishing a result", async () => {
+  const job = createFileScan()
+  const paused = Promise.withResolvers()
+  const work = checkFiles(
+    [item("1", "take", "clip")],
+    [new File(["clip"], "take")],
+    job.signal,
+    paused.resolve,
+    job.waiting,
+  )
+  job.setPaused(true)
+  assert.equal(await paused.promise, 1)
+  job.abort()
+  assert.equal(job.waiting(), undefined)
+  await assert.rejects(work, { name: "AbortError" })
 })

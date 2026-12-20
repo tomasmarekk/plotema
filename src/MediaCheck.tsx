@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, Spinner } from "@heroui/react"
-import { AudioLines, FileCheck2, FolderOpen, Image as Picture, X } from "lucide-react"
+import { Button, Input, ProgressBar, Spinner } from "@heroui/react"
+import { AudioLines, FileCheck2, FolderOpen, Image as Picture, Pause, Play, X } from "lucide-react"
 import { call } from "./api"
 import { AssetMedia, KindFilter } from "./AssetBrowser"
 import { mediaSize, type AssetIndex } from "./assetIndex"
 import { failure, useT, type Key } from "./i18n"
-import { checkFiles, type CatalogItem, type CheckState } from "./mediaCheckModel"
+import { checkFiles, createFileScan, type CatalogItem, type CheckState } from "./mediaCheckModel"
 import { Popup, Icon } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -57,11 +57,11 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
   const [query, search] = useState("")
   const [filter, choose] = useState<Filter>("all")
   const [report, publish] = useState<Awaited<ReturnType<typeof checkFiles>>>()
-  const [progress, count] = useState("")
+  const [progress, count] = useState<{ done: number; total: number; paused: boolean }>()
   const [active, preview] = useState("")
   const file = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
-  const job = useRef<AbortController | null>(null)
+  const job = useRef<ReturnType<typeof createFileScan> | null>(null)
   useEffect(() => {
     let live = true
     folder.current?.setAttribute("webkitdirectory", "")
@@ -94,7 +94,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
   function reset() {
     job.current?.abort()
     publish(undefined)
-    count("")
+    count(undefined)
     choose("all")
     search("")
     preview("")
@@ -106,15 +106,15 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
     const total = files.length
     reset()
     fail(undefined)
-    const run = new AbortController()
+    const run = createFileScan()
     job.current = run
     // Release the selection immediately on Cancel, including during a slow
     // disk read. A new scan may start before that read finally resolves.
     run.signal.addEventListener("abort", () => { input.value = "" }, { once: true })
-    const update = (done: number) => count(done + " / " + total)
+    const update = (done: number) => count({ done, total, paused: !!run.waiting() })
     update(0)
     try {
-      const result = await checkFiles(items, files, run.signal, update)
+      const result = await checkFiles(items, files, run.signal, update, run.waiting)
       if (!run.signal.aborted) publish(result)
     } catch (e) {
       if (!run.signal.aborted) fail(e)
@@ -122,7 +122,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
       if (job.current === run) {
         input.value = ""
         job.current = null
-        if (!run.signal.aborted) count("")
+        if (!run.signal.aborted) count(undefined)
       }
     }
   }
@@ -170,9 +170,23 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
             </small>
           </div>
           {progress ? (
-            <Button size="sm" variant="secondary" onPress={reset}>
-              {t("cancel")}
-            </Button>
+            <div className="mc-actions row">
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => {
+                  const paused = !progress.paused
+                  job.current?.setPaused(paused)
+                  count({ ...progress, paused })
+                }}
+              >
+                {progress.paused ? <Play size={15} /> : <Pause size={15} />}
+                {t(progress.paused ? "continue" : "tmPause")}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={reset}>
+                {t("cancel")}
+              </Button>
+            </div>
           ) : (
             <div className="mc-actions row">
               <Button
@@ -209,11 +223,27 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
         </div>
         <small>{t("mcHelp")}</small>
         {!!error && <p role="alert">{failure(t, error)}</p>}
-        {!error && (!items || !!progress) && (
+        {!error && !items && (
           <div className="row" role="status">
             <Spinner size="sm" />
-            {progress || loading || t("loading")}
+            {loading || t("loading")}
           </div>
+        )}
+        {progress && (
+          <ProgressBar
+            aria-label={progress.paused ? t("mcCheck") + " · " + t("glPaused") : t("mcCheck")}
+            valueLabel={progress.done + " / " + progress.total}
+            value={progress.done}
+            maxValue={progress.total}
+            className="mc-progress"
+            size="sm"
+          >
+            <span>{t(progress.paused ? "glPaused" : "mcSelectedFiles")}</span>
+            <span>{progress.done} / {progress.total}</span>
+            <ProgressBar.Track>
+              <ProgressBar.Fill />
+            </ProgressBar.Track>
+          </ProgressBar>
         )}
         {report && (
           <div role="status" className="mc-total row">

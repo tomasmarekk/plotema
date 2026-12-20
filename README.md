@@ -209,6 +209,8 @@ A paged session loads the chosen lines, their preceding paragraphs and any saved
 
 Open **Check external files** from the paged toolbar or the **Assets** tab in the full editor. Select files or a folder. The comparison checks SHA-256 hashes on your device. The filenames, file contents and folder paths in your selection stay local. Opening an asset preview loads the stored project version.
 
+For a large recording folder, choose **Pause** to finish the current group of reads and hold the comparison. **Continue** resumes with the same files and keeps the checks already completed. **Cancel** or closing the dialog releases the selection and discards the unfinished report. Choose the files again to start over.
+
 - **Identical content** counts every asset with an exact match, including renamed files. The number beside a result shows how many selected files match its content.
 - **Different name** shows the local filename for matching content. **Different content** means a file with the same name was present but no exact copy was found.
 - **Not in selection** covers unmatched assets. **Unverified** indicates an unreadable candidate of the expected size. Check the folder and file access, then select again.

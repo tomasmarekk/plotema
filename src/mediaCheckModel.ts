@@ -29,6 +29,33 @@ async function fileHash(file: File, signal: AbortSignal) {
   }
 }
 
+// A pause keeps the browser selection and completed hashes in this scan.
+// Cancelling also wakes a suspended scan so it can release both immediately.
+export function createFileScan() {
+  const controller = new AbortController()
+  let hold: Promise<void> | undefined
+  let release: (() => void) | undefined
+  function setPaused(paused: boolean) {
+    if (paused && !controller.signal.aborted) {
+      hold ??= new Promise<void>((resolve) => {
+        release = resolve
+      })
+    } else {
+      release?.()
+      hold = release = undefined
+    }
+  }
+  return {
+    signal: controller.signal,
+    setPaused,
+    waiting: () => hold,
+    abort() {
+      controller.abort()
+      setPaused(false)
+    },
+  }
+}
+
 // Only the user-selected files are inspected. Local paths and bytes never
 // enter a project, a server request or the persistent draft journal.
 export async function checkFiles(
@@ -36,6 +63,7 @@ export async function checkFiles(
   files: ArrayLike<File>,
   signal: AbortSignal,
   progress: (done: number) => void,
+  waiting?: () => Promise<void> | undefined,
 ) {
   const sizes = new Set(items.map((a) => a.bytes))
   // Bound the match index by the project, even when a selected directory
@@ -55,7 +83,15 @@ export async function checkFiles(
   const total = files.length
   const batch: File[] = []
   let bytes = 0
-  async function collect() {
+  // Finish only the reads already in flight. Never start the next batch
+  // or publish a partial comparison while paused, even on the last file.
+  async function checkpoint(done: number) {
+    if (!waiting?.()) return
+    progress(done)
+    while (waiting()) await waiting()
+    signal.throwIfAborted()
+  }
+  async function collect(done: number) {
     const hashes = await Promise.all(batch.map((file) => fileHash(file, signal)))
     signal.throwIfAborted()
     // Keep the first matching name in selection order even on a slow disk.
@@ -75,6 +111,7 @@ export async function checkFiles(
     }
     batch.length = 0
     bytes = 0
+    if (waiting?.()) await checkpoint(done)
   }
 
   for (let n = 0; n < total; n++) {
@@ -85,18 +122,19 @@ export async function checkFiles(
     // An exact copy always has the same length. Skip unrelated large files.
     if (sizes.has(file.size)) {
       skipped = 0
-      if (batch.length && bytes + file.size > batchBytes) await collect()
+      if (batch.length && bytes + file.size > batchBytes) await collect(n)
       batch.push(file)
       bytes += file.size
     } else skipped++
     const report = (n + 1) % 32 === 0 || n + 1 === total
-    if (batch.length && (report || batch.length === maxReads)) await collect()
+    if (batch.length && (report || batch.length === maxReads)) await collect(n + 1)
     if (report) progress(n + 1)
     // Skipped files have no asynchronous read. Give Cancel and progress
     // a turn even when the entire selection is unrelated.
     if (skipped === 2048 && n + 1 < total) {
       skipped = 0
       await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      if (waiting?.()) await checkpoint(n + 1)
     }
   }
   signal.throwIfAborted()

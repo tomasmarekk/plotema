@@ -32,6 +32,16 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.mc-progress {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mc-progress .progress-bar__track {
+  grid-column: 1 / -1;
+}
 .mc-total .mc-shared {
   flex-basis: 100%;
 }

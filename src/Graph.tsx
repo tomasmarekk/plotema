@@ -112,6 +112,31 @@ function within(area: Box, viewport: Box) {
   )
 }
 
+// The canvas clips the overscan used for panning. A keyboard user can still
+// reach those cards, and native focus scrolling cannot move a transformed world.
+function focusPan(canvas: HTMLElement, target: HTMLElement) {
+  const card = target.closest(".graph-node")
+  if (!card || !canvas.contains(card) || !target.matches(":focus-visible")) return
+  const frame = canvas.getBoundingClientRect()
+  const tile = card.getBoundingClientRect()
+  const control = target.getBoundingClientRect()
+  const gap = 6
+  const row = tile.width + 2 * gap <= frame.width ? tile : control
+  const x = Math.max(frame.left + gap - row.left, Math.min(0, frame.right - gap - row.right))
+  let bottom = frame.bottom
+  for (const overlay of canvas.parentElement!.querySelectorAll(".graph-mini, .graph-hint, .graph-warning")) {
+    const box = overlay.getBoundingClientRect()
+    if (
+      control.right + x > box.left &&
+      control.left + x < box.right &&
+      box.top > frame.top + control.height + 2 * gap
+    )
+      bottom = Math.min(bottom, box.top)
+  }
+  const y = Math.max(frame.top + gap - control.top, Math.min(0, bottom - gap - control.bottom))
+  if (x || y) return { x, y }
+}
+
 function choiceRows(tile: SceneNode, visible: Box, render: (choice: Choice) => ReactNode) {
   const { choices, before, after } = choiceWindow(tile, visible)
   return (
@@ -1392,6 +1417,11 @@ function SceneGraph({
         onPointerMove={move}
         onPointerUpCapture={finish}
         onPointerCancel={cancel}
+        onFocusCapture={(event) => {
+          if (gesture.current || event.target.closest(".graph-script-lines")) return
+          const delta = focusPan(event.currentTarget, event.target)
+          if (delta) setView((v) => ({ ...v, x: v.x + delta.x, y: v.y + delta.y }))
+        }}
         onPointerLeave={() => {
           if (!gesture.current?.moved) gesture.current = null
         }}

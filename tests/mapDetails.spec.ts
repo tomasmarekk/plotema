@@ -343,3 +343,75 @@ test("long titles keep scene and production numbers legible in both map sizes", 
     }
   }
 })
+
+for (const compact of [false, true]) {
+  test(`keyboard focus stays in view on the ${compact ? "docked" : "full"} map without changing the scene`, async ({
+    page,
+    signIn,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 940 })
+    await signIn(page, "editor")
+    const { saved, head, group, tab } = await setup(page)
+    await group.click()
+    if (compact) await tab("Script").click()
+    const graph = page.locator(compact ? ".dock .story-graph.compact" : ".story-graph:not(.compact)")
+    const canvas = graph.locator(".graph-canvas")
+    const selected = graph.locator(".graph-node.current")
+    const zoom = graph.locator(".graph-scale")
+    await expect(selected).toHaveAttribute("data-scene", saved.scenes[0].id)
+    const original = await zoom.innerText()
+    await canvas.focus()
+    // The map mounts cards just beyond the viewport. Reach one by tabbing
+    // through the visible scenes, then return to the preceding control.
+    const distant = button(graph, "The Reef")
+    const focus = graph.locator(".graph-node :focus")
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press("Tab")
+      await expect(focus).toBeInViewport({ ratio: 0.99 })
+      if ((await focus.getAttribute("aria-label")) === "The Reef") break
+    }
+    await expect(distant).toBeFocused()
+    await page.keyboard.press("Shift+Tab")
+    await expect(focus).toBeInViewport({ ratio: 0.99 })
+    await page.keyboard.press("Tab")
+    await expect(distant).toBeFocused()
+    await expect(zoom).toHaveText(original)
+    await expect(selected).toHaveAttribute("data-scene", saved.scenes[0].id)
+    expect((await head()).revision).toBe(saved.revision)
+  })
+}
+
+test("tabbing to a scene under the minimap brings its heading above the overlay", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { graph, group } = await setup(page)
+  await group.click()
+  const canvas = graph.locator(".graph-canvas")
+  const heading = graph.locator(".graph-node.current .graph-name")
+  await canvas.press("Home")
+  await expect(heading).toBeInViewport({ ratio: 0.99 })
+  const steps = await heading.evaluate((el) => {
+    const a = el.getBoundingClientRect()
+    const b = el.closest(".story-graph")!.querySelector(".graph-mini")!.getBoundingClientRect()
+    const step = 60
+    return [
+      Math.round((b.x + b.width / 2 - (a.x + a.width / 2)) / step),
+      Math.round((b.y + b.height / 2 - (a.y + a.height / 2)) / step),
+    ]
+  })
+  for (let i = 0; i < steps[0]; i++) await canvas.press("ArrowLeft")
+  for (let i = 0; i < steps[1]; i++) await canvas.press("ArrowUp")
+  const underMap = () =>
+    heading.evaluate((el) => {
+      const a = el.getBoundingClientRect()
+      const b = el.closest(".story-graph")!.querySelector(".graph-mini")!.getBoundingClientRect()
+      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
+    })
+  await expect.poll(underMap).toBe(true)
+  await page.keyboard.press("Tab")
+  await expect(heading).toBeFocused()
+  await expect.poll(underMap).toBe(false)
+  await expect(heading).toBeInViewport({ ratio: 0.99 })
+})

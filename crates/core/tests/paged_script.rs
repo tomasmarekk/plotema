@@ -1227,6 +1227,80 @@ fn paged_comments_are_pinned_to_one_scene_and_survive_edits_and_retries() {
 }
 
 #[test]
+fn script_map_pages_parallel_edges_and_loops_without_sending_the_script() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[0]["project"]["startSceneId"] = json!("inn");
+    rows[1]["choices"][0]["label"] = json!("航".repeat(300));
+    rows[2]["choices"] =
+        json!([{"id":"loop","target":"inn","label":"Stay","condition":"","effect":""}]);
+    for n in 1..36 {
+        rows[1]["choices"].as_array_mut().unwrap().push(json!({
+            "id":format!("edge{n}"),"target":"inn","label":format!("Route {n}"),"condition":"","effect":""
+        }));
+    }
+    store.import_paged(stream(&rows)).unwrap();
+    let page = |offset| json!({"id":"harbor","revision":1,"sceneId":"inn","offset":offset});
+    let mut labels = Vec::new();
+    for offset in [0, 16, 32] {
+        let map = store.call("scriptMap", page(offset)).unwrap();
+        assert_eq!(map["total"], 37);
+        assert_eq!(map["rows"][0]["id"], "pier");
+        assert_eq!(map["rows"][0]["choices"], 36);
+        assert_eq!(map["rows"][1]["start"], true);
+        assert!(map["rows"][0].get("blocks").is_none());
+        assert!(!map.to_string().contains("Aspetta"));
+        assert!(!map.to_string().contains("Wait here"));
+        let edges = map["edges"].as_array().unwrap();
+        assert!(edges.len() <= 16);
+        if offset == 0 {
+            assert_eq!(edges[0]["source"], "inn");
+            assert_eq!(
+                edges[1]["choice"]["label"]
+                    .as_str()
+                    .unwrap()
+                    .chars()
+                    .count(),
+                120
+            );
+            assert!(edges[1]["choice"].get("translations").is_none());
+        }
+        labels.extend(
+            edges
+                .iter()
+                .map(|edge| edge["choice"]["id"].as_str().unwrap().to_owned()),
+        );
+    }
+    let mut expected = vec!["loop".to_owned(), "c".to_owned()];
+    expected.extend((1..36).map(|n| format!("edge{n}")));
+    assert_eq!(labels, expected);
+    for offset in [1, 48, usize::MAX] {
+        assert!(store.call("scriptMap", page(offset)).is_err());
+    }
+    assert_eq!(export(&store), rows);
+    store
+        .call(
+            "saveScriptChoice",
+            change_choice(1, 0, "pier", json!({"kind":"remove","id":"c"})),
+        )
+        .unwrap();
+    assert!(matches!(
+        store.call("scriptMap", page(0)),
+        Err(Error::Conflict)
+    ));
+    let mut updated = page(0);
+    updated["revision"] = json!(2);
+    let next = store.call("scriptMap", updated.clone()).unwrap();
+    assert_eq!(next["total"], 36);
+    assert_eq!(next["edges"][1]["choice"]["id"], "edge1");
+    updated["sceneId"] = json!("missing");
+    assert!(matches!(
+        store.call("scriptMap", updated),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
 fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
     let mut store = Store::open(":memory:").unwrap();
     store.import_paged(stream(&story())).unwrap();
@@ -1271,6 +1345,10 @@ fn reviewers_can_read_current_paged_scenes_and_comment_only_while_authorized() {
             ("saveScriptTranslations", translation_edit()),
             ("saveScriptChoice", declare_switch(1, 0, "lamp", "Lantern")),
             ("scriptChoiceContext", location.clone()),
+            (
+                "scriptMap",
+                json!({"id":"harbor","revision":1,"sceneId":"pier"}),
+            ),
             (
                 "scriptCutImpact",
                 json!({"id":"harbor","revision":1,"blockIds":["one"]}),

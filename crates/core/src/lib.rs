@@ -414,6 +414,7 @@ impl Store {
             "saveScriptCharacter" => self.save_script_character(payload, caller),
             "scriptCutImpact" => self.script_cut_impact(payload),
             "scriptChoiceContext" => self.script_choice_context(payload),
+            "scriptMap" => self.script_map(payload),
             "scriptPlay" => self.script_play(payload),
             "saveScriptChoice" => self.save_script_choice(payload, caller),
             "prepareScriptEdit" => self.prepare_script_edit(payload),

@@ -150,6 +150,20 @@ impl Index {
             .map(|entry| (entry.scene.as_ref(), &entry.choice))
     }
 
+    pub(in crate::storage) fn incident<'a>(
+        &'a self,
+        scene: &'a str,
+    ) -> impl Iterator<Item = (&'a str, usize, &'a Choice)> {
+        self.choices.values().filter_map(move |entry| {
+            let source = entry.scene.as_ref();
+            (source == scene || entry.choice.target == scene).then_some((
+                source,
+                entry.order,
+                &entry.choice,
+            ))
+        })
+    }
+
     pub(in crate::storage) fn count(&self) -> usize {
         self.choices.len()
     }

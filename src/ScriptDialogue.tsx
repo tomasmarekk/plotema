@@ -7,6 +7,9 @@ import { sceneLabel, type Scene, type Status, type Voice } from "./model"
 import { Icon, PageJump, SelectionMark } from "./ui"
 import { ScriptLineFilters, lineRequest, useLineLabel, type LineFilter } from "./ScriptLineFilters"
 import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
+import { ScriptDialogueEdit } from "./ScriptDialogueEdit"
+import type { SavedParagraph } from "./ScriptRewrite"
+import type { UnsentEdits } from "./sceneDraft"
 import "./script-dialogue.css"
 
 type Row = {
@@ -54,6 +57,9 @@ type Props = {
   title: string
   scene?: Scene
   session: RefObject<DialogueSession | undefined>
+  unsentEdits?: UnsentEdits
+  saved: (receipt: SavedParagraph) => void
+  refresh: () => void
   close: () => void
   denied: () => void
   open: (sceneId: string, lineId: string, locale?: string) => void
@@ -82,7 +88,9 @@ function returnToLine(row: HTMLTableRowElement | null) {
   }
 }
 
-export default function ScriptDialogue({ id, revision, title, scene, session, close, denied, open }: Props) {
+export default function ScriptDialogue({
+  id, revision, title, scene, session, close, denied, open, unsentEdits, saved: publish, refresh,
+}: Props) {
   const t = useT(),
     l = useGridLabels()
   const [saved] = useState(() => (session.current?.id === id ? session.current : undefined))
@@ -96,6 +104,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
       : undefined,
   )
   const restoring = !!validation
+  const [editing, edit] = useState<{ id: string; locale?: string }>()
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
   const [progress, report] = useState<number>()
@@ -198,7 +207,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
   // Match the full dialogue grid and toggle exactly once on keydown.
   function shortcuts(event: React.KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement
-    if (busy || target.closest("button")) return
+    if (busy || editing || target.closest("button")) return
     const id = target.closest<HTMLElement>("[data-line-id]")?.dataset.lineId
     const row = rows.find((r) => r.id === id)
     if (!row) return
@@ -206,11 +215,53 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
       if (!event.repeat) toggle([row], !selected.has(row.id))
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !row.omitted) {
       visit(row)
-    } else if (event.key === "F2" && !row.omitted) {
-      visit(row, language)
+    } else if (event.key === "F2" && !row.omitted && !stale) {
+      edit({ id: row.id, locale: language })
     } else return
     event.preventDefault()
     event.stopPropagation()
+  }
+  function cell(row: Row, locale?: string) {
+    const value = locale ? row.translation : row.text
+    if (row.omitted) return <bdi dir="auto">{value}</bdi>
+    if (editing?.id === row.id && editing.locale === locale) {
+      const anchor = { id: row.id, translation: !!locale }
+      return (
+        <ScriptDialogueEdit
+          id={id}
+          revision={revision}
+          row={row}
+          locale={locale}
+          unsentEdits={unsentEdits}
+          cancel={(error) => {
+            if (error?.code === "forbidden") return denied()
+            if (error?.code === "conflict") {
+              session.current = { id, revision, scope, selected, unavailable, resumePage, anchor }
+              return refresh()
+            }
+            edit(undefined)
+            setAnchor(anchor)
+          }}
+          saved={(receipt) => {
+            // Keep the old revision so reopening rechecks every checked line.
+            session.current = { id, revision, scope, selected, unavailable, resumePage, anchor }
+            publish(receipt)
+          }}
+        />
+      )
+    }
+    const label = [value || "—", l("editHint"), locale || l("source"), row.id].join(" · ")
+    return (
+      <Button
+        className="pd-value"
+        variant="ghost"
+        aria-label={label}
+        isDisabled={!!editing || stale}
+        onPress={() => edit({ id: row.id, locale })}
+      >
+        <bdi dir="auto">{value || "—"}</bdi>
+      </Button>
+    )
   }
   function visit(row: Row, locale?: string) {
     session.current = {
@@ -292,9 +343,9 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering}
+      isKeyboardDismissDisabled={busy || filtering || !!editing}
       onOpenChange={(v) => {
-        if (!v) close()
+        if (!v && !editing) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -307,11 +358,11 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             <small>
               {t("revision")} {revision}
             </small>
-            <Icon label={t("close")} disabled={busy} run={close}>
+            <Icon label={t("close")} disabled={busy || !!editing} run={close}>
               <X />
             </Icon>
           </header>
-          <div className="pd-tools row wrap">
+          <div className="pd-tools row wrap" inert={!!editing}>
             <SearchField
               aria-label={language ? t("pgSearchPair") : t("search")}
               value={query}
@@ -378,7 +429,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               </Button>
             )}
           </div>
-          {!!unavailable.length && !restoring && (
+          {!!unavailable.length && !restoring && !editing && (
             <DialogueSelectionWarning
               count={selected.size}
               missing={unavailable.length}
@@ -417,12 +468,14 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                 <Table.Content key={offset} keyboardNavigationBehavior="arrow" aria-label={t("dialogue")}>
                   <Table.Header>
                     <Table.Column id="select" aria-label={l("selectPage")}>
-                      <SelectionMark
-                        label={l("selectPage")}
-                        checked={marked === rows.length}
-                        partial={!!marked && marked < rows.length}
-                        set={(v) => toggle(rows, v)}
-                      />
+                      <span inert={!!editing}>
+                        <SelectionMark
+                          label={l("selectPage")}
+                          checked={marked === rows.length}
+                          partial={!!marked && marked < rows.length}
+                          set={(v) => toggle(rows, v)}
+                        />
+                      </span>
                     </Table.Column>
                     <Table.Column id="scene">{t("scene")}</Table.Column>
                     <Table.Column id="speaker">{t("speakerLabel")}</Table.Column>
@@ -445,7 +498,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                           key={row.id}
                           id={row.id}
                           textValue={row.text || row.id}
-                          ref={returning ? returnToLine : undefined}
+                          ref={returning && !editing ? returnToLine : undefined}
                           data-line-id={row.id}
                           data-checked={selected.has(row.id)}
                           data-returned={returning}
@@ -454,7 +507,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                           <Table.Cell>
                             {/* Keep direct focus on the requested marker. Otherwise the grid can
                                 restore the first row before a keyboard user selects this one. */}
-                            <span onFocus={(event) => event.stopPropagation()}>
+                            <span inert={!!editing} onFocus={(event) => event.stopPropagation()}>
                               <SelectionMark
                                 label={l("selected") + " · " + key}
                                 checked={selected.has(row.id)}
@@ -482,11 +535,11 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                           <Table.Cell>
                             <div className="pd-line" data-return-cell={returning && !anchor?.translation}>
                               <div>
-                                <bdi dir="auto">{row.text}</bdi>
+                                {cell(row)}
                                 <small>{row.id}</small>
                               </div>
                               {!row.omitted && (
-                                <Icon label={l("open") + " · " + key} run={() => visit(row)}>
+                                <Icon label={l("open") + " · " + key} disabled={!!editing} run={() => visit(row)}>
                                   <ArrowUpRight />
                                 </Icon>
                               )}
@@ -496,7 +549,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                             <Table.Cell>
                               <div className="pd-line" data-return-cell={returning && anchor?.translation}>
                                 <div>
-                                  <bdi dir="auto">{row.translation}</bdi>
+                                  {cell(row, language)}
                                   <small>
                                     {row.translationStatus === "missing"
                                       ? l("missing")
@@ -506,6 +559,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                                 {!row.omitted && (
                                   <Icon
                                     label={t("pgTranslate") + " · " + key}
+                                    disabled={!!editing}
                                     run={() => visit(row, language)}
                                   >
                                     <Languages />
@@ -539,7 +593,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               </Table.ScrollContainer>
             </Table>
           )}
-          <footer className="row wrap">
+          <footer className="row wrap" inert={!!editing}>
             <span role="status">
               {l("selected")} · {selected.size}
             </span>

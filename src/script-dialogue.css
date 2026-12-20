@@ -177,6 +177,70 @@
   flex: none;
   color: var(--pd-muted);
 }
+.pd-line > div:first-child {
+  flex: 1;
+}
+.pd-line .pd-value {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 26px;
+  margin: -3px -4px;
+  padding: 3px 4px;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+  user-select: text;
+}
+.pd-line .pd-value[disabled] {
+  opacity: 1;
+  color: var(--pd-muted);
+}
+.pd-sheet :is(.pd-tools, footer)[inert] {
+  opacity: 0.6;
+}
+.pd-line .pd-value:is(:hover, :focus-visible) {
+  background: var(--surface-secondary);
+  box-shadow: inset 0 0 0 1px var(--separator);
+}
+.pd-line:has(.pd-editor) .tool {
+  display: none;
+}
+.pd-line .pd-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  scroll-margin: 10px;
+}
+.pd-editor textarea {
+  width: 100%;
+  min-width: 0;
+  max-height: min(240px, 30vh);
+  padding: 7px 8px;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.pd-editor .row {
+  justify-content: flex-end;
+  gap: 5px;
+}
+.pd-editor .row button {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  white-space: normal;
+}
+.pd-editor [role="alert"] {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
 @media (max-width: 760px) {
   .pd-sheet > header,
   .pd-sheet > footer,

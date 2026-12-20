@@ -259,6 +259,7 @@ export default function ScriptBrowser({
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
   const [dialogueOpen, showDialogue] = useState(false)
+  const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
@@ -403,6 +404,14 @@ export default function ScriptBrowser({
     list(false)
     setThreadMode(false)
     visit(next.place)
+  }
+  function refreshDialogueReader() {
+    // The reader can have a different search, position and scene. Requery it
+    // before showing it again, without fetching a hidden scene on every edit.
+    committed.current = undefined
+    revision.current = undefined
+    setDialogueRevision(undefined)
+    visit({ ...place, index })
   }
   function reload() {
     revision.current = undefined
@@ -1490,21 +1499,33 @@ export default function ScriptBrowser({
           )}
           {dialogueOpen && canBranch && page && (
             <ScriptDialogue
-              key={page.revision}
+              key={dialogueRevision ?? page.revision}
               id={id}
-              revision={page.revision}
+              revision={dialogueRevision ?? page.revision}
               title={page.title}
               scene={current?.scene}
               session={dialogueSession}
-              close={() => showDialogue(false)}
+              unsentEdits={unsentEdits}
+              saved={(receipt) => {
+                updated?.(dialogueRevision ?? page.revision, receipt)
+                setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
+                setDialogueRevision(receipt.revision)
+              }}
+              refresh={refreshDialogueReader}
+              close={() => {
+                showDialogue(false)
+                if (dialogueRevision !== undefined) refreshDialogueReader()
+              }}
               denied={() => {
+                setDialogueRevision(undefined)
                 showDialogue(false)
                 onAccess?.(null)
               }}
               open={(sceneId, lineId, locale) => {
+                setDialogueRevision(undefined)
                 showDialogue(false)
                 openMatch({ kind: "block", id: lineId, sceneId, field: locale ? "translation" : "text",
-                  start: 0, end: 0, locale }, page.revision)
+                  start: 0, end: 0, locale }, dialogueRevision ?? page.revision)
               }}
             />
           )}

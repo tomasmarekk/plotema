@@ -700,6 +700,7 @@
 !src/ScriptCapture.tsx
 !src/ScriptCast.tsx
 !src/ScriptDialogue.tsx
+!src/ScriptDialogueEdit.tsx
 !src/script-dialogue.css
 !tests/scriptDialogue.spec.ts
 !src/ScriptFormat.tsx

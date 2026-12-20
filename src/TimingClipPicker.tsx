@@ -29,7 +29,9 @@ export function TimingClipPicker({ project, current, choose, close, denied, page
   const [preview, listen] = useState<string>()
   const input = useRef<HTMLInputElement>(null)
   const player = useRef<HTMLElement>(null)
-  const key = JSON.stringify([id, revision, query, offset, locateId, retry])
+  // Only remote pages depend on the saved revision. Remounting local rows
+  // on autosave breaks a press in progress and loses the list position.
+  const key = JSON.stringify([id, paged ? revision : null, query, offset, locateId, retry])
   const [result, receive] = useState<{ key: string; page?: Page; error?: Failure }>()
   const { page: remote, error } = result?.key === key ? result : {}
   const local = useMemo(() => paged ? undefined : {
@@ -63,12 +65,14 @@ export function TimingClipPicker({ project, current, choose, close, denied, page
       window.clearTimeout(timer)
     }
   }, [key, id, revision, query, offset, locateId, local])
+  const located = page && locateId
+  const previewId = clip?.id
   useLayoutEffect(() => {
-    if (locateId && page) attached.current?.scrollIntoView({ block: "nearest" })
-  }, [page, locateId])
+    if (located) attached.current?.scrollIntoView({ block: "nearest" })
+  }, [located])
   useLayoutEffect(() => {
-    if (clip) player.current?.focus()
-  }, [clip])
+    if (previewId) player.current?.focus()
+  }, [previewId])
   useLayoutEffect(() => {
     // A headphone tooltip may consume Escape during document capture. Only
     // intercept it in this picker, leaving the timing dialog underneath open.

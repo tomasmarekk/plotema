@@ -844,3 +844,44 @@ for (const paged of [false, true]) {
     }
   })
 }
+
+test("full timing keeps a scrolled audio choice under the pointer through autosave", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  const sound = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = Array.from({ length: 38 }, (_, i) => ({
+    ...sound, id: "take-" + i, name: "Bridge " + i + ".wav", description: "At the bridge",
+  }))
+  project.scenes[0].blocks[0].timing = { durationMs: 1200, audioId: "take-1" }
+  await enter(page, project)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const saving = (req: Request) => req.url().endsWith("/api/call") && req.postDataJSON().action === "saveScenes"
+  await page.route("**/api/call", async (route) => {
+    if (saving(route.request())) await held
+    await route.continue()
+  })
+  const inspector = page.locator(".tc-inspector")
+  const picker = page.getByRole("dialog", { name: "Audio clip", exact: true })
+  try {
+    const pending = page.waitForRequest(saving)
+    await numeric(inspector.getByRole("textbox", { name: "Duration (ms)", exact: true }), 1550)
+    await pending
+    await button(inspector, "Browse and preview audio").click()
+    const attached = button(picker, "Bridge 1.wav")
+    const choice = button(picker, "Bridge 37.wav")
+    await expect(attached).toHaveAttribute("aria-current", "true")
+    await choice.hover()
+    await expect(attached).not.toBeInViewport()
+    await page.mouse.down()
+    release()
+    await expect(page.locator(".save-state")).toHaveText("Saved")
+    await page.mouse.up()
+
+    await expect(picker).toHaveCount(0)
+    await expect(inspector.getByRole("combobox")).toHaveValue("Bridge 37.wav")
+    await expect(inspector.getByRole("textbox", { name: "Duration (ms)", exact: true })).toHaveValue("1550")
+  } finally {
+    release()
+  }
+})

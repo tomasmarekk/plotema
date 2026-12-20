@@ -10,6 +10,7 @@ import {
   sameTiming,
   subtitleLocales,
   subtitleStats,
+  timingSource,
   unlinkAudio,
 } from "../src/timing.ts"
 import { revisionImpact } from "../src/impact.ts"
@@ -130,4 +131,45 @@ test("adjusting timing appears in checkpoints without marking a new take or chan
   next.scenes[0].blocks[1].timing = { durationMs: 999 }
   const split = splitScene(next, "s", "b", "Later")
   assert.equal(split.scenes[1].blocks[0].timing.durationMs, 999)
+})
+
+test("repeat visits share one clock input without leaking unused notes, languages or files", () => {
+  const cue = {
+    id: "cue", kind: "dialogue", speaker: "speaker", text: "Board now.",
+    timing: { durationMs: 1250, audioId: "linked", offsetMs: 450 },
+    meta: {
+      direction: "Private direction",
+      translations: { ja: { text: "どうぞ。", status: "draft" }, fr: { text: "Entrez.", status: "final" } },
+    },
+  }
+  const start = { id: "opening", title: "Opening", status: "draft", blocks: [cue], notes: "Private" }
+  const end = { id: "ending", title: "Ending", status: "draft", blocks: [], choices: [] }
+  const actor = { id: "speaker", name: "Rin", color: "#123456", description: "Private", profile: { role: "Guide" } }
+  const file = { id: "linked", name: "Line.wav", description: "Private", hash: "1".repeat(64), bytes: 48, mime: "audio/wav" }
+  const project = {
+    id: "example", title: "Harbour", revision: 6, updatedAt: 123,
+    characters: [actor, { ...actor, id: "other" }],
+    assets: [file, { ...file, id: "unrelated" }],
+    scenes: [start, { ...end, id: "cut", omitted: true }, end],
+    titlePage: { author: "Private" },
+  }
+  const before = structuredClone(project)
+  const order = [end, start, end, start]
+  const source = timingSource(project, order, "fr")
+  assert.deepEqual(source.scenes.map((s) => s.id), ["ending", "opening"])
+  assert.deepEqual(order.map((s) => s.id), ["ending", "opening", "ending", "opening"])
+  assert.equal(source.id, project.id)
+  assert.equal(source.revision, 6)
+  assert.deepEqual(source.characters, [{ id: actor.id, name: actor.name, color: actor.color, description: "" }])
+  assert.deepEqual(source.assets, [{ ...file, description: "" }])
+  assert.deepEqual(source.scenes[1].blocks, [{
+    ...cue, meta: { translations: { fr: cue.meta.translations.fr } },
+  }])
+  assert.doesNotMatch(JSON.stringify(source), /Private|Guide/)
+  assert.equal(timingSource(project, [start], "").scenes[0].blocks[0].meta, undefined)
+  assert.equal(timingSource(project, [start], "es").scenes[0].blocks[0].meta, undefined)
+  const silent = timingSource(project, [end], "")
+  assert.deepEqual(silent.characters, [])
+  assert.deepEqual(silent.assets, [])
+  assert.deepEqual(project, before)
 })

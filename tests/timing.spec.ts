@@ -507,3 +507,69 @@ for (const paged of [false, true]) {
     expect(saves).toEqual([paged ? "saveScriptTiming" : "saveScenes"])
   })
 }
+
+test("timing and subtitles submit only the requested cues, recording references and language", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = Array.from({ length: 4096 }, (_, index) => ({
+    ...file, id: "audio-" + index, name: "Signal " + index + ".wav", description: "Unused take " + index,
+  }))
+  const scene = project.scenes[0]
+  scene.blocks[2].timing = { audioId: "audio-4095", offsetMs: 125, durationMs: 4000, gapMs: -400 }
+  scene.notes = "Keep this note local"
+  project.characters[0].description = "Private cast details"
+  for (const [i, block] of scene.blocks.entries()) {
+    if (block.kind === "dialogue") block.meta = {
+      direction: "Do not send",
+      translations: {
+        fr: { text: "Version française " + i, status: "final" },
+        de: { text: "Andere Fassung " + i, status: "draft" },
+      },
+    }
+  }
+  const requests: { action: string; project: Project; locale: string; bytes: number }[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const { action, payload } = request.postDataJSON()
+    if (action === "sceneTiming" || action === "subtitles") {
+      requests.push({ action, project: payload.project, locale: payload.locale, bytes: request.postDataBuffer()!.length })
+    }
+  })
+  const saved = await enter(page, project)
+  const expectedClock = await invoke(page, "sceneTiming", { project: saved, sceneId: scene.id, locale: "fr" })
+  const expectedFile = await invoke<string>(page, "subtitles", {
+    project: saved, sceneIds: [scene.id], locale: "fr", speakers: true, format: "vtt",
+  })
+  const translated = page.waitForResponse((response) =>
+    response.url().endsWith("/api/call") &&
+    response.request().postDataJSON().action === "sceneTiming" &&
+    response.request().postDataJSON().payload.locale === "fr",
+  )
+  await button(page, "Subtitle language · Original text").click()
+  await page.getByRole("menuitem", { name: "fr", exact: true }).click()
+  expect(await (await translated).json()).toEqual(expectedClock)
+  await button(page, "Export subtitles").click()
+  const form = page.getByRole("dialog", { name: "Export subtitles" })
+  await form.getByText("Include speaker names").click()
+  const fileEvent = page.waitForEvent("download")
+  await button(form, "Export").click()
+  const output = await readFile(await (await fileEvent).path(), "utf8")
+  expect(output).toEqual(expectedFile)
+  expect(output).toContain("Version française 2")
+  expect(requests.map((r) => r.action)).toEqual(["sceneTiming", "sceneTiming", "subtitles"])
+  for (const request of requests) {
+    const data = request.project
+    expect(request.bytes).toBeLessThan(16000)
+    expect(data.id).toBe(saved.id)
+    expect(data.scenes.map((s) => s.id)).toEqual([scene.id])
+    expect(data.assets?.map((a) => a.id)).toEqual(["audio-4095"])
+    expect(data.scenes[0].blocks[2].timing).toEqual(scene.blocks[2].timing)
+    expect(JSON.stringify(data)).not.toMatch(/Keep this note local|Unused take|Private cast details|Do not send|Andere Fassung/)
+    if (!request.locale) expect(JSON.stringify(data)).not.toContain("Version française")
+  }
+  const after = await invoke(page, "get", { id: saved.id })
+  expect(after).toEqual(saved)
+})

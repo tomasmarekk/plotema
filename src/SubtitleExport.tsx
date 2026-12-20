@@ -4,7 +4,7 @@ import { call, download } from "./api"
 import { useT } from "./i18n"
 import type { Project, Scene } from "./model"
 import { Picker, Popup } from "./ui"
-import { subtitleLocales, subtitleStats } from "./timing"
+import { subtitleLocales, subtitleStats, timingSource } from "./timing"
 
 type Props = {
   project: Project
@@ -25,7 +25,7 @@ export function SubtitleExport({ project, scenes, locale = "", close }: Props) {
   )
   async function save() {
     const data = await call<string>("subtitles", {
-      project,
+      project: timingSource(project, scenes, language),
       sceneIds: scenes.map((s) => s.id),
       locale: language,
       format,

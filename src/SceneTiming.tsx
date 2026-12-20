@@ -25,7 +25,7 @@ import { useT, failure, type Key } from "./i18n"
 import { type Block, type Project, type Scene, type Timing, sceneLabel } from "./model"
 import { Icon, Menu, Popup } from "./ui"
 import { AssetMedia } from "./Assets"
-import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, type TimingPlan } from "./timing"
+import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, timingSource, type TimingPlan } from "./timing"
 import { CueList, Inspector, Monitor, cueRows } from "./TimingCues"
 import { TimingTracks } from "./TimingTracks"
 import { useTimingAudio } from "./TimingAudio"
@@ -180,7 +180,11 @@ function Clock(props: ClockProps) {
   useEffect(() => {
     let active = true
     fail(null)
-    call<TimingPlan>("sceneTiming", { project, sceneId: scene.id, locale })
+    call<TimingPlan>("sceneTiming", {
+      project: timingSource(project, [scene], locale),
+      sceneId: scene.id,
+      locale,
+    })
       .then((plan) => {
         if (active) set({ scene, locale, plan })
       })

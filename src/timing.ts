@@ -1,5 +1,40 @@
-import type { Block, Scene, Timing } from "./model"
+import type { Block, Project, Scene, Timing } from "./model"
 import { translation } from "./grid.ts"
+
+// The Rust clock validates the same project shape for playback and export.
+// Only the requested scene bodies, audio links, speakers and selected wording
+// are needed. Repeated visits stay in the separate subtitle sequence.
+export function timingSource(project: Project, scenes: Scene[], locale: string): Project {
+  const cast = new Set<string>()
+  const linked = new Set<string>()
+  const seen = new Set<string>()
+  const selected: Scene[] = []
+  for (const scene of scenes) {
+    if (seen.has(scene.id)) continue
+    seen.add(scene.id)
+    const blocks = scene.blocks.map(({ id, kind, speaker, text, timing, meta }) => {
+      if (speaker) cast.add(speaker)
+      if (timing?.audioId) linked.add(timing.audioId)
+      const row: Block = { id, kind, speaker, text }
+      if (timing) row.timing = timing
+      const value = locale && meta?.translations?.[locale]
+      if (value) row.meta = { translations: { [locale]: value } }
+      return row
+    })
+    selected.push({
+      id: scene.id, title: scene.title, status: scene.status, heading: "", synopsis: "", notes: "",
+      blocks, choices: [],
+    })
+  }
+  return {
+    id: project.id, title: project.title, revision: project.revision, updatedAt: project.updatedAt,
+    scenes: selected,
+    characters: project.characters.filter((c) => cast.has(c.id))
+      .map(({ id, name, color }) => ({ id, name, color, description: "" })),
+    assets: linked.size ? project.assets?.filter((a) => linked.has(a.id))
+      .map(({ id, name, mime, hash, bytes }) => ({ id, name, mime, hash, bytes, description: "" })) : [],
+  }
+}
 
 export type TimingCue = {
   lineId: string

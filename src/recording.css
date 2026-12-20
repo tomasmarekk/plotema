@@ -718,7 +718,7 @@
   gap: 8px;
 }
 .rec-append-find > * {
-  flex: 1 1 155px;
+  flex: 1 1 136px;
   min-width: 0;
 }
 .rec-append-scene {
@@ -727,6 +727,7 @@
   gap: 4px;
 }
 .rec-append-scene button {
+  border-radius: var(--field-radius);
   justify-content: space-between;
   min-width: 0;
 }
@@ -734,7 +735,7 @@
   flex: none;
 }
 .rec-append-find > .search-field {
-  flex-grow: 2;
+  flex-basis: 100%;
 }
 .rec-append :is(small, .rec-append-bar) {
   color: var(--secondary-text);

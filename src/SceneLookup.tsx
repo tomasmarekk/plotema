@@ -56,6 +56,7 @@ export function SceneLookup({
   id,
   scenes,
   skipOmitted,
+  showCount,
   revision,
   start,
   selected,
@@ -66,6 +67,7 @@ export function SceneLookup({
   label,
 }: Directory & {
   skipOmitted?: boolean
+  showCount?: boolean
   revision: number
   start?: string
   selected?: string
@@ -171,7 +173,11 @@ export function SceneLookup({
         </div>
       )}
       <div className="row">
-        <small>{label ?? t("pgChoosePlace")}</small>
+        {showCount ? (
+          <small role="status">{page && t("scenes") + " · " + page.matches}</small>
+        ) : (
+          <small>{label ?? t("pgChoosePlace")}</small>
+        )}
         <span className="spacer" />
         {page && page.matches > page.pageSize && (
           <>

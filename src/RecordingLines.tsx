@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { Button, Checkbox, Label, SearchField, Spinner, Tabs } from "@heroui/react"
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { failure, useT } from "./i18n"
@@ -37,6 +37,7 @@ export function RecordingLines({
   const [offset, move] = useState(0)
   const [query, search] = useState("")
   const [voice, status] = useState("all")
+  const triggerId = useId()
   const [scene, scope] = useState<SceneRow>()
   const [choosing, choose] = useState(false)
   const [lookupError, fail] = useState<unknown>()
@@ -144,8 +145,10 @@ export function RecordingLines({
               </SearchField.Group>
             </SearchField>
             <div className="rec-append-scene">
-              <small>{t("bdFilter")}</small>
+              <Label htmlFor={triggerId}>{t("bdFilter")}</Label>
               <Button
+                id={triggerId}
+                fullWidth
                 variant="secondary"
                 aria-label={t("bdFilter") + " · " + sceneName}
                 aria-haspopup="dialog"
@@ -267,6 +270,7 @@ export function RecordingLines({
                 start={scene?.id}
                 selected={scene?.id}
                 skipOmitted
+                showCount
                 label={t("bdFilter")}
                 fail={fail}
                 pick={filterScene}

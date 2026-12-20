@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react"
 import { useToolbarKeys } from "./useToolbarKeys"
-import { Alert, Button, Kbd, Modal, Spinner, Toolbar } from "@heroui/react"
+import { Alert, Button, Kbd, Modal, Spinner, Toolbar, Tooltip } from "@heroui/react"
 import {
   AlignLeft,
   AlignRight,
@@ -1154,17 +1154,22 @@ function SceneEditor({
               <Icon label={t("redo")} disabled={!focusedHistory?.next.length || uncertain?.cut} run={() => undo(true)}>
                 <Redo2 />
               </Icon>
-              <Button
-                size="sm"
-                isDisabled={saving || !!uncertain || !dirty || !scene.title.trim()}
-                onPress={() => void submit(false, true)}
-              >
-                {saving ? <Spinner size="sm" /> : <Save size={15} />}
-                {t("save")}
-                <Kbd variant="light" aria-hidden="true">
-                  {keys.save}
-                </Kbd>
-              </Button>
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  className="sw-save"
+                  aria-label={t("save")}
+                  isDisabled={saving || !!uncertain || !dirty || !scene.title.trim()}
+                  onPress={() => void submit(false, true)}
+                >
+                  {saving ? <Spinner size="sm" /> : <Save size={15} />}
+                  <span className="sw-save-label">{t("save")}</span>
+                  <Kbd variant="light" aria-hidden="true">
+                    {keys.save}
+                  </Kbd>
+                </Button>
+                <Tooltip.Content>{t("save")}</Tooltip.Content>
+              </Tooltip>
               {references && (
                 <Button variant="ghost" size="sm" isIconOnly
                   aria-label={t("refToggle")} aria-pressed={split} isDisabled={reserving}

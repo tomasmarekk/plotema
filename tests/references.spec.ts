@@ -502,11 +502,16 @@ test("translated scene actions fit beside a reference and after stacking", async
   await expect(writer.locator(".ref-heading h2")).toHaveText("Eli Ward")
 
   const tools = writer.getByRole("toolbar", { name: labels.stBar.de })
-  for (const width of [1024, 390, 1440]) {
+  for (const width of [1024, 390, 320, 1440]) {
     await page.setViewportSize({ width, height: 744 })
     await expect(writer.locator(".sw-reference")).toHaveAttribute("data-stack", String(width < 820))
     await expect(button(tools, labels.wtTitle.de)).toBeVisible()
     await expect(button(tools, labels.delete.de)).toBeVisible()
+    await expect(button(tools, labels.projectSearch.de)).toBeInViewport({ ratio: 1 })
+    const header = writer.locator(".sw-head")
+    await expect(button(header, labels.save.de)).toBeInViewport({ ratio: 1 })
+    await expect(header.getByRole("button").last()).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await expect
       .poll(() =>
         writer

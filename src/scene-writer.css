@@ -334,6 +334,25 @@
     flex-wrap: wrap;
   }
 }
+@media (max-width: 420px) {
+  .sw-head {
+    gap: 2px;
+    padding-inline: 5px;
+  }
+  .sw-head .sw-save {
+    width: 36px;
+    min-width: 36px;
+    padding-inline: 0;
+  }
+  .sw-head .sw-save-label,
+  .sw-head > .spacer {
+    display: none;
+  }
+  .sw-head strong {
+    flex: 1;
+    min-width: 0;
+  }
+}
 @container writer (max-width: 860px) {
   .sw-tools {
     padding-inline: 8px;
@@ -350,6 +369,18 @@
   }
   .sw-tools > button:first-child svg {
     flex: none;
+  }
+}
+
+@container writer (max-width: 380px) {
+  .sw-tools {
+    gap: 2px;
+    padding-inline: 5px;
+  }
+  .sw-tools > button:first-child,
+  .sw-tools > button:has(.sw-add-label) {
+    padding-inline: 6px;
+    gap: 4px;
   }
 }
 

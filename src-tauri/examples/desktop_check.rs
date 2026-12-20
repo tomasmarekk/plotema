@@ -971,7 +971,7 @@ fn write_choice(window: &WebviewWindow) {
     click(window, ".pp-action button");
     wait(
         window,
-        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
+        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Playback · Night watch 95'",
     );
     click(window, ".script-playback button[aria-label='Undo']");
     wait(
@@ -981,7 +981,7 @@ fn write_choice(window: &WebviewWindow) {
     click(window, ".pp-action button");
     wait(
         window,
-        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Night watch 95'",
+        "document.querySelector('.script-playback .pg-scroll')?.getAttribute('aria-label') === 'Playback · Night watch 95'",
     );
     click(window, ".script-playback button[aria-label='Story tests']");
     click(window, ".script-tests .st-tools button");

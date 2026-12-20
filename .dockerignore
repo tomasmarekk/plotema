@@ -1052,6 +1052,7 @@
 !src/screenplaySetup.ts
 !src/script-assets.css
 !src/script-browser.css
+!src/script-controls.css
 !src/script-recording.css
 !src/script-translations.css
 !src/script-flow.css

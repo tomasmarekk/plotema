@@ -81,6 +81,9 @@ test("prepare only the selected speaker's final translations and keep internal d
   await whole.click()
   const more = page.getByRole("dialog", { name: "Script lines", exact: true })
   await expect(more.locator(".rec-append-line")).toHaveCount(3)
+  // Opening the full editor first must not depend on loading the paged reader's styles.
+  await expect(more.locator(".rec-append-rows")).toHaveCSS("overflow-y", "auto")
+  await expect(more.locator(".rec-append")).toHaveCSS("display", "grid")
   await expect(more.getByRole("checkbox", { name: /Primera línea/ })).toBeDisabled()
   await expect(more).not.toContainText(/En revisión|Otra voz|Otro personaje|Private/)
   await more.getByRole("searchbox", { name: "Search original or translation" }).fill("Source a4")

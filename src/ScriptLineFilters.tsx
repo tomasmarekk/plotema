@@ -6,6 +6,7 @@ import { useSpeakerSearch, type SpeakerSource } from "./useSpeakerSearch"
 import { Icon, LookupInput, Picker, Popup } from "./ui"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import type { Kind, Scene, Status, Voice } from "./model"
+import "./script-controls.css"
 
 type Person = { id: string; name: string }
 type Role = "speaker" | "listener"

@@ -738,7 +738,6 @@
   margin-inline-end: auto;
 }
 .pg-title .pg-cue-detail,
-.pg-take,
 .pg-take-bar {
   display: flex;
   align-items: center;
@@ -749,18 +748,6 @@
   justify-content: space-between;
   color: var(--foreground);
   font-weight: 500;
-}
-.pg-take {
-  flex: none;
-  color: var(--secondary-text);
-  font-size: 12px;
-}
-.pg-take[data-voice="pickup"] {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.pg-take[data-voice="pickup"] svg {
-  color: var(--warning);
 }
 .pg-take-bar {
   flex: none;

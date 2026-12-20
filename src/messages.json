@@ -15917,6 +15917,17 @@
       "ja": "CSV の列名は重複できません。",
       "ko": "CSV의 열 이름은 중복될 수 없습니다."
     },
+    "dvChooseColumn": {
+      "en": "Select at least one column to preview the CSV.",
+      "cs": "Pro náhled CSV vyberte alespoň jeden sloupec.",
+      "de": "Wählen Sie für die CSV-Vorschau mindestens eine Spalte aus.",
+      "es": "Selecciona al menos una columna para ver la vista previa del CSV.",
+      "fr": "Sélectionnez au moins une colonne pour afficher un aperçu du CSV.",
+      "pt-BR": "Selecione pelo menos uma coluna para visualizar o CSV.",
+      "zh-CN": "请至少选择一列以预览 CSV。",
+      "ja": "CSV をプレビューするには、列を 1 つ以上選択してください。",
+      "ko": "CSV를 미리 보려면 열을 하나 이상 선택하세요."
+    },
     "dvPreview": {
       "en": "Preview",
       "cs": "Náhled",

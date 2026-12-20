@@ -343,3 +343,41 @@ test("reveal dialogue commands with a mouse or keyboard when the sidebar narrows
   await expect(later).toHaveCount(0)
   await expect(report).toBeInViewport({ ratio: 0.99 })
 })
+
+test("keep the next CSV column under the pointer when the preview arrives", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await call(page, "save", { project: example() })
+  const grid = await enter(page)
+  await button(grid, "Custom CSV").click()
+  const form = modal(page)
+  const preview = form.locator("pre")
+  const speaker = form.getByRole("checkbox", { name: "Speaker", exact: true })
+  const mark = (name: string) =>
+    form.locator(".dv-check").filter({ hasText: name }).locator("[data-slot=checkbox-control]")
+  await expect(preview).toBeVisible()
+  await button(form, "Clear").click()
+  await expect(button(form, "Export")).toBeDisabled()
+  await expect(form).toContainText("Select at least one column to preview the CSV.")
+  await expect(speaker).not.toBeChecked()
+  const pending = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action === "lineReport") await pending.promise
+    await route.continue()
+  })
+  try {
+    await mark("Text").click()
+    await expect(form.getByRole("checkbox", { name: "Text", exact: true })).toBeChecked()
+    const point = await mark("Speaker").evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    await page.mouse.move(point.x, point.y)
+    pending.resolve()
+    await expect(preview).toContainText('"text"')
+    await page.mouse.click(point.x, point.y)
+    await expect(speaker).toBeChecked()
+    await expect(preview).toContainText('"speaker","text"')
+  } finally {
+    pending.resolve()
+  }
+})

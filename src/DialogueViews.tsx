@@ -139,26 +139,24 @@ export function LineReport({ project, rows, settings, defs, close }: ReportProps
             )
           })}
         </div>
-        {duplicate ? (
-          <p role="alert">{t("dvHeader")}</p>
-        ) : (
-          !!columns.length && (
-            <>
-              <strong>
-                {t("dvPreview")} · {Math.min(4, rows.length)} / {rows.length}
-              </strong>
-              {current?.data ? (
-                <pre tabIndex={0} dir="auto">
-                  {current.data}
-                </pre>
-              ) : current?.error ? (
-                <p role="alert">{failure(t, current.error)}</p>
-              ) : (
-                <Spinner aria-label={t("loading")} />
-              )}
-            </>
-          )
-        )}
+        <strong>
+          {t("dvPreview")} · {Math.min(4, rows.length)} / {rows.length}
+        </strong>
+        <div className="dv-preview">
+          {duplicate ? (
+            <p role="alert">{t("dvHeader")}</p>
+          ) : !columns.length ? (
+            <p>{t("dvChooseColumn")}</p>
+          ) : current?.data ? (
+            <pre tabIndex={0} dir="auto">
+              {current.data}
+            </pre>
+          ) : current?.error ? (
+            <p role="alert">{failure(t, current.error)}</p>
+          ) : (
+            <Spinner aria-label={t("loading")} />
+          )}
+        </div>
       </div>
     </Popup>
   )

@@ -1086,7 +1086,7 @@ Click a highlighted line by your character to select the repeated words in **Exc
 
 Both dialogue tables show 40 rows per page. For longer results, enter a page number and press **Enter** or choose **Go to page**. Use **Escape** to discard an unfinished page number. Changing pages, searching and filtering keep the checked lines. You can leave **Dialogue** and return to your selection during the same project session.
 
-If a filter or edit hides checked lines, both tables pause export. The full editor also pauses batch changes and recording preparation. Broaden the search to recover the lines, choose **Remove from selection** to keep only the matching lines, or choose **Clear selection** to start again.
+If a filter or edit hides checked lines, both tables pause export and batch changes. The full editor also pauses recording preparation. Broaden the search to recover the lines, choose **Remove from selection** to keep only the matching lines, or choose **Clear selection** to start again.
 
 ### From a paged script
 
@@ -1096,9 +1096,17 @@ In either dialogue table, select a line ID to copy the full identifier, includin
 
 1. Choose **Filter** to select a speaker, listener, conversation in either direction, recording status or target language. With a target language, search checks the source and translation. Choose **Missing** in the translation status filter to find missing work.
 2. Open a source line with the arrow or use **Ctrl+Enter** (**Command+Enter** on macOS). With a target language, use the translation icon to open that line in **Translate scene**. To edit in place, click the wording in either column. **F2** edits the target language when one is selected and the original otherwise. Press **Enter** to save, **Shift+Enter** for a line break or **Escape** to cancel. **Tab** and **Shift+Tab** move to the next or previous editable line in the same column, saving any changes first. The up and down arrows beside **Cancel** do the same. Navigation follows the filter across pages and skips omitted scenes. Moving without changing the text creates no revision. A changed translation returns to draft. Each save creates a revision and rechecks the selection. If someone changed the same scene, copy your draft before reopening the latest version.
-3. Press **Space** on a row or use its checkbox. **Select page** affects only the current page. Within the same project session, return to **Dialogue** after saving a scene or translation. The table follows the edited line to its new page. If it leaves the results, the table reopens the previous page or the last available one.
+3. Press **Space** on a row or use its checkbox. **Select page** affects only the current page. When results span multiple pages, check a line and choose **Select all results** to include every match. You can uncheck individual exceptions. Cancelling while the list loads keeps your previous selection. Within the same project session, return to **Dialogue** after saving a scene or translation. The table follows the edited line to its new page. If it leaves the results, the table reopens the previous page or the last available one.
 4. Check the selection after a save. If any checked lines are missing from the current results, export stays disabled. Choose **Remove from selection** to keep just the matching lines. If none remain, select other lines or use **Clear selection** to start again.
 5. Choose **CSV** to export the marked lines or all matching dialogue if nothing is marked. Check the count beside the button. The file uses stable line IDs and includes only the requested translation track. Choose **Cancel** while loading to discard the export. Choosing **CSV** again starts at the beginning. A revision change or loss of access between requests interrupts the export before any partial file is downloaded.
+
+#### Updating dialogue production
+
+Choose a status in the **Status** column to update the original line or mark its recording as **Pending**, **Recorded** or **Pickup**. With a target language selected, use the status below the translated text to review that language independently. **Final** requires a translation with matching placeholders. Choose **Assign** in the **Production** column to add a name. Select an existing name to change it or choose **Remove assignment**.
+
+For multiple lines, check the rows and choose **Edit selection**. Pick a field and a new value. The preview counts the lines that will change and the scenes they belong to. For example, if 12 of 20 selected lines are already recorded, marking the selection as recorded changes eight lines. **Apply changes** saves the entire batch in one revision.
+
+If the preview reports omitted lines or missing translations, adjust the selection or resolve the issues first. If another editor reserves a scene or saves a new revision before you apply the change, review the latest state before trying again. A rejected batch leaves every line unchanged.
 
 ### From the full editor
 

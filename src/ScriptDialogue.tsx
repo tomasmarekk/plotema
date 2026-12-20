@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
-import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide-react"
+import { ArrowUpRight, CheckCheck, Download, Languages, ListFilter, Table2, X } from "lucide-react"
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
@@ -43,9 +43,11 @@ type Page = {
   csvMaxRows?: number
   resumePage?: boolean
   productionEdit?: boolean
+  idBatch?: number
   previousEditable?: string | null
   nextEditable?: string | null
 }
+type IdBatch = { offset: number; total: number; lineIds: string[] }
 type Part = { text: string; count: number; total: number; bytes: number }
 type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
 type Resume = { offset: number; total: number; unavailable: string[]; page?: Page }
@@ -131,7 +133,7 @@ export default function ScriptDialogue({
   const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
-  const [progress, report] = useState<number>()
+  const [progress, report] = useState<{ done: number; total: number }>()
   const [exportError, fail] = useState<unknown>()
   const task = useRef<AbortController | undefined>(undefined)
   const { query, omitted, offset, filter } = scope
@@ -358,26 +360,71 @@ export default function ScriptDialogue({
     setScope({ ...scope, offset: 0, ...values })
     fail(undefined)
   }
-  async function exportCsv() {
-    if (!page || !size || unavailable.length || restoring || task.current) return
+  async function runTask(total: number, work: (signal: AbortSignal, update: (done: number) => void) => Promise<void>) {
+    if (!page || !total || unavailable.length || restoring || task.current || stale || editing || saving) return
     const job = new AbortController()
     task.current = job
-    const lineIds = selected.size ? [...selected] : undefined
-    const parts = csvParts()
-    // Leave the field out when the server only supports the original 512-row protocol.
-    const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
-    let count = 0,
-      bytes = 0
-    report(0)
+    const update = (done: number) => report({ done, total })
+    update(0)
     fail(undefined)
     try {
+      await work(job.signal, update)
+    } catch (reason) {
+      if (job.signal.aborted) return
+      if ((reason as Failure)?.code === "forbidden") denied()
+      else fail(reason)
+    } finally {
+      if (job === task.current) {
+        task.current = undefined
+        report(undefined)
+      }
+    }
+  }
+
+  function selectAll() {
+    const batch = page?.idBatch
+    if (!page || !batch || !Number.isSafeInteger(batch) || batch < 1) return
+    const { total } = page
+    return runTask(total, async (signal, update) => {
+      const next = new Set<string>()
+      while (next.size < total) {
+        const offset = next.size
+        const part = await call<IdBatch>("scriptDialogue", { ...request, idsOnly: true, offset }, signal)
+        if (signal.aborted) return
+        if (
+          part.offset !== offset ||
+          part.total !== total ||
+          !Array.isArray(part.lineIds) ||
+          part.lineIds.length !== Math.min(batch, total - offset)
+        ) throw { code: "invalid" }
+        for (const id of part.lineIds) {
+          if (typeof id !== "string" || !id || next.has(id)) throw { code: "invalid" }
+          next.add(id)
+        }
+        update(next.size)
+      }
+      // Never publish a partial selection on cancellation, conflict or malformed data.
+      for (const id of selected) if (!next.has(id)) throw { code: "invalid" }
+      select(next)
+    })
+  }
+  function exportCsv() {
+    if (!page) return
+    return runTask(size, async (signal, update) => {
+      // The exact revision and filters already identify a fully checked view.
+      const lineIds = selected.size && selected.size !== page.total ? [...selected] : undefined
+      const parts = csvParts()
+      // Leave the field out when the server only supports the original 512-row protocol.
+      const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
+      let count = 0,
+        bytes = 0
       while (count < size) {
         const part = await call<Part>(
           "scriptDialogue",
           { ...request, offset: count, csv: { bytes, lineIds, maxRows } },
-          job.signal,
+          signal,
         )
-        if (job.signal.aborted) return
+        if (signal.aborted) return
         if (
           part.total !== size ||
           !Number.isSafeInteger(part.count) ||
@@ -392,19 +439,10 @@ export default function ScriptDialogue({
         if (part.bytes !== bytes + parts.append(part.text)) throw { code: "invalid" }
         bytes = part.bytes
         count += part.count
-        report(count)
+        update(count)
       }
       await parts.save([title, language].filter(Boolean).join(" - "))
-    } catch (reason) {
-      if (job.signal.aborted) return
-      if ((reason as Failure)?.code === "forbidden") denied()
-      else fail(reason)
-    } finally {
-      if (job === task.current) {
-        task.current = undefined
-        report(undefined)
-      }
-    }
+    })
   }
 
   return (
@@ -461,6 +499,13 @@ export default function ScriptDialogue({
               />
             )}
             <span className="spacer" />
+            {!!selected.size && !unavailable.length && page?.idBatch && !busy && !stale &&
+              page.total > rows.length && selected.size < page.total && (
+                <Button size="sm" variant="ghost" onPress={() => void selectAll()}>
+                  <CheckCheck />
+                  {l("selectAll")} ({page.total})
+                </Button>
+              )}
             {!!selected.size && !unavailable.length && editable && (
               <SelectionMenu selected={selected} locale={language} open={manage} />
             )}
@@ -473,7 +518,7 @@ export default function ScriptDialogue({
             {saving ? <Spinner aria-label={t("loading")} /> : busy ? (
               <>
                 <span role="status">
-                  {progress} / {size}
+                  {progress?.done} / {progress?.total}
                 </span>
                 <Button
                   size="sm"
@@ -559,7 +604,7 @@ export default function ScriptDialogue({
                       <Table.Column id="translation">{languages[language] ?? language}</Table.Column>
                     ) : null}
                     <Table.Column id="status">{t("status")}</Table.Column>
-                    <Table.Column id="more">{t("direction")}</Table.Column>
+                    <Table.Column id="more">{page?.productionEdit ? t("production") : t("direction")}</Table.Column>
                   </Table.Header>
                   <Table.Body>
                     {rows.map((row) => {

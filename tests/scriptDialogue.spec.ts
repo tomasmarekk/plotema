@@ -418,6 +418,7 @@ test("paged dialogue can recheck filters on a server that returns validation and
     } else {
       delete json.resumePage
       delete json.productionEdit
+      delete json.idBatch
       reads.push("rows")
     }
     await route.fulfill({ response, json })
@@ -426,6 +427,7 @@ test("paged dialogue can recheck filters on a server that returns validation and
   await expect(table.locator(".pd-control")).toHaveCount(0)
   await table.locator('[data-line-id="line-2"]').getByRole("checkbox").press("Space")
   await expect(button(table, "Edit selection · 1")).toHaveCount(0)
+  await expect(button(table, "Select all results (47)")).toHaveCount(0)
   await table.getByRole("searchbox").fill("Car 41")
   await expect(table.locator('[data-line-id="line-41"]')).toBeVisible()
   await expect(table.getByRole("alert")).toContainText("None of the selected lines")
@@ -761,7 +763,7 @@ test("production menus update the chosen language, source, recording and assigne
   await expect(button(row, "Translation · pt-BR · Status · line-4 · Final")).toBeVisible()
   await change("Source · Status · line-4 · In review", "Draft")
   await change("Recording · line-4 · Pickup", "Recorded")
-  await button(row, "Assigned to · line-4 · None").click()
+  await button(row, "Assign · line-4").click()
   const form = page.getByRole("dialog", { name: "Assigned to · line-4" })
   const apply = button(form, "Apply changes")
   await expect(apply).toBeDisabled()
@@ -780,7 +782,7 @@ test("production menus update the chosen language, source, recording and assigne
   await button(row, "Assigned to · line-4 · Morgan").click()
   await form.getByRole("checkbox", { name: "Remove assignment" }).press("Space")
   await apply.click()
-  await expect(button(row, "Assigned to · line-4 · None")).toBeVisible()
+  await expect(button(row, "Assign · line-4")).toBeVisible()
 })
 
 test("production selection previews all pages, retries one lost reply and keeps checks on return", async ({
@@ -855,4 +857,89 @@ test("production changes block an omitted selection and cannot overwrite a later
   await expect(button(row(0), "Assigned to · line-0 · Jules")).toBeVisible()
   await expect(button(row(0), "Source · Status · line-0 · In review")).toBeVisible()
   await expect(row(0).getByRole("checkbox")).toBeChecked()
+})
+
+test("select all results edits only matching dialogue across pages and supports exceptions", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table, project, id } = await start(page, 145)
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  await table.getByRole("searchbox").fill("Car 1")
+  await expect(button(table, "Export results · CSV · 56")).toBeEnabled()
+  await row(1).getByRole("checkbox").press("Space")
+  const parts: number[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const { action, payload } = request.postDataJSON()
+    if (action === "scriptDialogue" && payload.idsOnly) parts.push(payload.offset)
+  })
+  await button(table, "Select all results (56)").click()
+  await expect(button(table, "Edit selection · 56")).toBeEnabled()
+  expect(parts).toEqual([0])
+  const file = page.waitForEvent("download")
+  await button(table, "Export selection · CSV · 56").click()
+  const csv = await readFile(await (await file).path(), "utf8")
+  expect(csv).toContain('"line-144"')
+  expect(csv).not.toContain('"line-2"')
+  await button(table, "Next page").click()
+  await expect(row(144).getByRole("checkbox")).toBeChecked()
+  await row(144).getByRole("checkbox").press("Space")
+  await button(table, "Edit selection · 55").click()
+  await page.getByRole("menuitem", { name: "Assigned to" }).click()
+  const form = page.getByRole("dialog", { name: "Assigned to · 55" })
+  await form.getByRole("textbox").fill("Rowan")
+  await expect(form.getByRole("status")).toContainText("Lines · 55 / 55")
+  await button(form, "Apply changes").click()
+  await expect(button(row(143), "Assigned to · line-143 · Rowan")).toBeVisible()
+  await expect(button(row(144), "Assign · line-144")).toBeVisible()
+  await expect(row(144).getByRole("checkbox")).not.toBeChecked()
+  const { scene } = await call(page, "scriptScene", { id, revision: 2, position: 0, sceneId: project.scenes[0].id })
+  expect(scene.blocks[1].meta.assignee).toBe("Rowan")
+  expect(scene.blocks[2].meta.assignee).toBeUndefined()
+})
+
+test("select all results retains the original checks after cancellation or a broken second batch", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  let part = 0
+  let release!: () => void
+  const pause = new Promise<void>((done) => { release = done })
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "scriptDialogue") return route.continue()
+    if (!payload.idsOnly) {
+      const response = await route.fetch()
+      return route.fulfill({ response, json: { ...await response.json(), idBatch: 24 } })
+    }
+    const offset = payload.offset
+    const lineIds = Array.from({ length: Math.min(24, 47 - offset) }, (_, n) => "line-" + (offset + n))
+    if (offset > 0) {
+      part++
+      if (part === 1) await pause
+      if (part === 2) lineIds[0] = "line-0"
+    }
+    await route.fulfill({ json: { lineIds, offset, total: 47 } })
+  })
+  const { table } = await start(page)
+  const check = (n: number) => table.locator("[data-line-id=line-" + n + "]").getByRole("checkbox")
+  await check(5).press("Space")
+  const all = button(table, "Select all results (47)")
+  await all.click()
+  await expect.poll(() => part).toBe(1)
+  await expect(table.locator(".pd-tools")).toContainText("24 / 47")
+  await button(table, "Cancel").click()
+  release()
+  await expect(check(5)).toBeChecked()
+  await expect(check(0)).not.toBeChecked()
+  await all.click()
+  await expect(table.getByRole("alert")).toBeVisible()
+  await expect(button(table, "Edit selection · 1")).toBeEnabled()
+  await expect(check(5)).toBeChecked()
+  await expect(check(0)).not.toBeChecked()
+  await all.click()
+  await expect(button(table, "Edit selection · 47")).toBeEnabled()
+  await expect(check(0)).toBeChecked()
+  await expect(table.getByRole("alert")).toHaveCount(0)
 })

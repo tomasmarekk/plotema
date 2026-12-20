@@ -25,6 +25,8 @@ struct Request {
     #[serde(default)]
     line_filter: Filter,
     omitted: bool,
+    #[serde(default)]
+    ids_only: bool,
     csv: Option<Output>,
     resume: Option<Resume>,
 }
@@ -38,6 +40,9 @@ struct Resume {
     include_page: bool,
 }
 
+// Keep even a batch of maximum-length line IDs near 4 MiB.
+// Clients can cancel or restart from their original selection between parts.
+const ID_BATCH: usize = 32_000;
 // Older clients expect 512 rows. Let new clients fill more of the byte
 // budget with short cues while keeping work per reader request bounded.
 const MAX_CSV_ROWS: usize = 8192;
@@ -69,6 +74,7 @@ impl Store {
             query,
             line_filter,
             omitted,
+            ids_only,
             csv,
             resume,
         } = parse(payload)?;
@@ -77,6 +83,7 @@ impl Store {
         if query.chars().count() > 160
             || offset >= PAGED_LINES
             || (csv.is_some() && resume.is_some())
+            || ids_only && (csv.is_some() || resume.is_some() || !offset.is_multiple_of(ID_BATCH))
             || line_filter.choices_only
             || line_filter.kind.is_some_and(|k| k != Kind::Dialogue)
             || (csv.is_none() && !offset.is_multiple_of(PAGE))
@@ -147,6 +154,7 @@ impl Store {
         let mut page = Window::default();
         let mut fallback = Window::default();
         let mut last_editable = None;
+        let mut ids: Vec<&str> = Vec::new();
         let mut text = if csv.is_some() && offset == 0 {
             interchange::csv_header(locale)?
         } else {
@@ -167,6 +175,15 @@ impl Store {
                     || (!line.folded.contains(&needle)
                         && !target.is_some_and(|t| t.folded.contains(&needle)))
                 {
+                    continue;
+                }
+                // Select exactly the same stream as the sheet. No scene text,
+                // cast notes or translation payloads need to leave this scan.
+                if ids_only {
+                    if total >= offset && ids.len() < ID_BATCH {
+                        ids.push(line.id.as_ref());
+                    }
+                    total += 1;
                     continue;
                 }
                 // Resume counts the entire filtered view. Only CSV narrows
@@ -244,6 +261,9 @@ impl Store {
         {
             return Err(Invalid("Dialogue selection is outside this view"));
         }
+        if ids_only {
+            return Ok(json!({"lineIds":ids,"total":total,"offset":offset}));
+        }
         if csv.is_some() {
             return Ok(json!({"text":text,"bytes":bytes+text.len(),"count":count,"total":total}));
         }
@@ -287,7 +307,7 @@ impl Store {
         }
         let data = json!({
             "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
-            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,"idBatch":ID_BATCH,
             "previousEditable":page.previous,"nextEditable":page.next
         });
         if resume.is_some() {

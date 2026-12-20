@@ -1176,6 +1176,66 @@ fn dialogue_production_checks_access_and_reservations_again_after_preview() {
 }
 
 #[test]
+fn dialogue_select_all_reads_only_matching_ids_and_rechecks_the_revision_between_batches() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = production();
+    p["scenes"][0]["blocks"] = json!((0..32_001).map(|i|{
+        json!({"id":format!("cue-{i}"),"kind":"dialogue","speaker":"c","text":format!("Train {i}")})
+    }).collect::<Vec<_>>());
+    p["scenes"][1]["productionNumber"] = json!("2B");
+    p["scenes"][1]["omitted"] = json!(true);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":false});
+    let page = db.call("scriptDialogue", req.clone()).unwrap();
+    let batch = page["idBatch"].as_u64().unwrap() as usize;
+    assert_eq!(batch, 32_000);
+    req["idsOnly"] = json!(true);
+    let first = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(first.as_object().unwrap().len(), 3);
+    assert_eq!(first["total"], 32_001);
+    assert_eq!(first["offset"], 0);
+    let ids = first["lineIds"].as_array().unwrap();
+    assert_eq!(ids.len(), batch);
+    for (n, id) in ids.iter().enumerate() {
+        assert_eq!(id, &format!("cue-{n}"));
+    }
+    for extra in [
+        json!({"offset":40}),
+        json!({"csv":{"bytes":0}}),
+        json!({"resume":{"lineIds":[]}}),
+    ] {
+        let mut bad = req.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(
+            db.call("scriptDialogue", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let translated = json!({"id":"a","revision":1,"omitted":true,"idsOnly":true,"query":"TEMPO",
+        "lineFilter":{"locale":"pt-BR","translation":"review","voice":"pickup"}});
+    assert_eq!(
+        db.call("scriptDialogue", translated).unwrap(),
+        json!({"total":1,"offset":0,"lineIds":["b3"]})
+    );
+    req["offset"] = json!(batch);
+    assert_eq!(
+        db.call("scriptDialogue", req.clone()).unwrap(),
+        json!({"total":32_001,"offset":batch,"lineIds":["cue-32000"]})
+    );
+    db.call(
+        "applyScriptDialogue",
+        json!({"id":"a","revision":1,"lineIds":["cue-1"],"change":{"voice":"recorded"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptDialogue", req).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
 fn dialogue_resume_includes_only_the_resolved_page_and_checks_the_whole_selection() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = production();

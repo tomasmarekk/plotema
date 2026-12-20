@@ -1,5 +1,5 @@
 import { Button, Label, Radio, RadioGroup, Spinner } from "@heroui/react"
-import { ChevronDown, ListChecks, UserRound } from "lucide-react"
+import { ChevronDown, ListChecks, UserRound, UserRoundPlus } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { useDialogueItems } from "./DialogueCells"
@@ -116,11 +116,11 @@ export function LineAssignee({ line, name, open }: {
       className="pd-control pd-assignee"
       size="sm"
       variant="ghost"
-      aria-label={[t("assignee"), line, name || t("none")].join(" · ")}
+      aria-label={name ? [t("assignee"), line, name].join(" · ") : t("noteAssign") + " · " + line}
       onPress={() => open({ action: "assignee", lineIds: [line], name })}
     >
-      <UserRound aria-hidden />
-      <bdi>{name || t("assignee")}</bdi>
+      {name ? <UserRound aria-hidden /> : <UserRoundPlus aria-hidden />}
+      <bdi>{name || t("noteAssign")}</bdi>
     </Button>
   )
 }

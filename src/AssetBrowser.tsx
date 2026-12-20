@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Input, Slider, Spinner } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
@@ -16,6 +16,8 @@ import {
   mediaSize,
   linkKinds,
   type AssetFilter,
+  type AssetLocation,
+  type AssetPlace,
   type AssetIndex,
   type MediaUse,
   usesText,
@@ -182,7 +184,11 @@ export function AssetList({
   selected,
   index,
   autoSelect,
+  position,
+  resume,
 }: {
+  position?: AssetLocation
+  resume?: AssetPlace
   autoSelect?: boolean
   assets: Asset[]
   select: (a: Asset, query: string) => void
@@ -190,8 +196,11 @@ export function AssetList({
   index?: AssetIndex
 }) {
   const t = useT()
-  const [query, search] = useState("")
-  const [filter, set] = useState<AssetFilter>("all")
+  const [query, search] = useState(resume?.query ?? "")
+  const [filter, set] = useState<AssetFilter>(resume?.filter ?? "all")
+  useLayoutEffect(() => {
+    if (position) position.current = { focus: selected ?? "", filter, query, detail: !!selected }
+  }, [position, selected, filter, query])
   const matches = filterAssets(assets, index, filter, query)
   function update(text: string, kind: AssetFilter) {
     search(text)

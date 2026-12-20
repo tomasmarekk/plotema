@@ -6,7 +6,7 @@ import { prepareScriptAssets } from "./media"
 import { uid } from "./model"
 import { failure, useT } from "./i18n"
 import { AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
-import { mediaSize, refKey, type AssetFilter, type MediaUse } from "./assetIndex"
+import { mediaSize, refKey, type AssetFilter, type AssetLocation, type MediaUse } from "./assetIndex"
 import { AssetLinks } from "./AssetLinks"
 import type { LinkMode, SavedLinks } from "./PagedLinks"
 import MediaCheck from "./MediaCheck"
@@ -19,6 +19,7 @@ import "./script-assets.css"
 
 type Pin = { id: string; revision: number }
 type Props = Pin & {
+  position: AssetLocation
   title: string
   saved: (revision: number) => void
   unsentEdits?: import("./sceneDraft").UnsentEdits
@@ -26,28 +27,28 @@ type Props = Pin & {
   navigate: (usage: MediaUse) => void
 }
 type Selection = { query: string; offset: number }
-type Request = Pin & Selection & { assetId?: string; filter?: AssetFilter }
-type Page<T> = { rows: T[]; matches: number; total: number; pageSize: number; description?: string }
+type Request = Pin & Selection & { assetId?: string; filter?: AssetFilter; locateId?: string }
+type Page<T> = { offset?: number; rows: T[]; matches: number; total: number; pageSize: number; description?: string }
 const start = { query: "", offset: 0 }
 const searchTerm = (s: string) => Array.from(s).slice(0, 192).join("")
 
 // Keep search controls mounted. An old reply must never supply navigation
 // targets for another asset, query, page or revision.
-function usePage<T>({ id, revision, query, offset, filter, assetId }: Request): { page?: Page<T>; error?: unknown } {
-  const key = JSON.stringify([id, revision, query, offset, filter, assetId])
+function usePage<T>({ id, revision, query, offset, filter, assetId, locateId }: Request): { page?: Page<T>; error?: unknown } {
+  const key = JSON.stringify([id, revision, query, offset, filter, assetId, locateId])
   const [result, receive] = useState<{ key: string; page?: Page<T>; error?: unknown }>()
   useEffect(() => {
     let live = true
     const timer = window.setTimeout(() => {
-      call<Page<T>>("scriptAssets", { id, revision, query, offset, filter, assetId })
+      call<Page<T>>("scriptAssets", { id, revision, query, offset, filter, assetId, locateId })
         .then((page) => { if (live) receive({ key, page }) })
         .catch((error) => { if (live) receive({ key, error }) })
-    }, query && !offset ? 160 : 0)
+    }, query && !offset && !locateId ? 160 : 0)
     return () => {
       live = false
       window.clearTimeout(timer)
     }
-  }, [key, id, revision, query, offset, filter, assetId])
+  }, [key, id, revision, query, offset, filter, assetId, locateId])
   return result?.key === key ? result : {}
 }
 
@@ -225,11 +226,17 @@ function EditAsset({ id, revision, asset, reverse, cancel, saved, unsentEdits }:
   )
 }
 
-export default function ScriptAssets({ id, title, revision, close, navigate, saved, unsentEdits }: Props) {
+export default function ScriptAssets({ position, id, title, revision, close, navigate, saved, unsentEdits }: Props) {
   const t = useT()
-  const [selection, select] = useState<CatalogSelection>({ ...start, filter: "all" })
-  const [active, pick] = useState("")
-  const [detail, showDetail] = useState(false)
+  const [resume] = useState(() => position.current)
+  const [request, select] = useState<CatalogSelection & { locateId?: string }>(() => ({
+    filter: resume?.filter ?? "all",
+    query: searchTerm(resume?.query ?? ""),
+    offset: 0,
+    locateId: resume?.focus || undefined,
+  }))
+  const [active, pick] = useState(resume?.focus ?? "")
+  const [detail, showDetail] = useState(!!resume?.detail)
   const workbench = useRef<HTMLElement>(null)
   const moveFocus = useRef(false)
   function switchPane(open: boolean) {
@@ -255,7 +262,10 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const [fileChange, trackFiles] = useState<FileChange>()
   const undoId = useRef("")
   const nested = !!files || checking || !!editing || !!linkMode || undoing
-  const { page, error } = usePage<ListedAsset>({ id, revision, ...selection })
+  const { page, error } = usePage<ListedAsset>({ id, revision, ...request })
+  // Page controls and undo snapshots use the resolved offset, never the
+  // original lookup. Paging or changing a filter ends the lookup.
+  const selection = { query: request.query, filter: request.filter, offset: page?.offset ?? request.offset }
   useLayoutEffect(() => {
     if (page && active) {
       workbench.current?.querySelector('.ar-file[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" })
@@ -266,6 +276,11 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
   const retained = last?.asset.id === active ? last.asset :
     linkChange?.source.id === active ? linkChange.source : undefined
   const asset = page?.rows.find((a) => a.id === active) ?? retained ?? page?.rows[0]
+  useLayoutEffect(() => {
+    if (!page) return
+    position.current = { focus: asset?.id ?? "", detail: detail && !!asset, query: request.query, filter: request.filter }
+    if (!asset && detail) showDetail(false)
+  }, [page, asset, detail, position, request])
   const undo = linkChange?.source.id === asset?.id ? linkChange : undefined
   function commitLinks(change: SavedLinks, source: ListedAsset, redo = false) {
     // All changes are scoped to this source. Keep its inspector available
@@ -350,7 +365,7 @@ export default function ScriptAssets({ id, title, revision, close, navigate, sav
             </Button>
             <Icon label={t("close")} run={close}><X /></Icon>
           </header>
-          <section ref={workbench} className="media-workbench" data-detail={detail}>
+          <section ref={workbench} className="media-workbench" data-detail={detail && !!asset}>
             <aside className="media-index">
               <div className="asset-list">
                 <WorldSearch label={t("arSearch")} value={selection.query} update={(s) => update({ query: searchTerm(s) })} />

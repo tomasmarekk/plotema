@@ -24,7 +24,7 @@ import { uploadMedia } from "./media"
 import { AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
-import { assetIndex, usesText, refKey, isImage as image, mediaSize, type MediaUse } from "./assetIndex"
+import { assetIndex, filterAssets, usesText, refKey, isImage as image, mediaSize, type AssetLocation, type MediaUse } from "./assetIndex"
 export { AssetMedia } from "./AssetBrowser"
 import "./assets.css"
 
@@ -179,6 +179,7 @@ export function withoutAsset(p: Project, id: string): Project {
 
 export function AssetLibrary({
   initial,
+  position,
   project,
   change,
   timing,
@@ -188,6 +189,7 @@ export function AssetLibrary({
   location,
 }: {
   initial?: string
+  position: AssetLocation
   timing: (sceneId: string, blockId: string) => void
   storyboard: (sceneId: string, shotId: string, panelId: string) => void
   go: (id: string) => void
@@ -199,7 +201,16 @@ export function AssetLibrary({
   const { open: visit, continuity } = useWorld()
   const [checking, check] = useState(false)
   const [usageQuery, filterUses] = useState("")
-  const [active, activate] = useState(initial ?? ""),
+  const index = useMemo(() => assetIndex(project), [project])
+  // A direct jump takes priority. A file can be removed or stop matching
+  // a filter while the library is closed, including after an undo.
+  const [resume] = useState(() => {
+    const saved = position.current
+    if (initial || !saved) return
+    const matches = filterAssets(project.assets ?? [], index, saved.filter, saved.query)
+    return matches.some((item) => item.id === saved.focus) ? saved : { ...saved, focus: matches[0]?.id ?? "" }
+  })
+  const [active, activate] = useState(initial ?? resume?.focus ?? ""),
     [visible, expand] = useState(40),
     [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace" | "detach">()
   const assets = project.assets ?? [],
@@ -208,7 +219,6 @@ export function AssetLibrary({
   const [name, edit] = useState("")
   const patch = (patch: Partial<Asset>, key?: string) =>
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)
-  const index = useMemo(() => assetIndex(project), [project])
   const links = a ? (index.uses.get(a.id) ?? []) : []
   const text = usageQuery.trim().normalize("NFC").toLowerCase()
   const matching = text ? links.filter((row) => usesText(row).includes(text)) : links
@@ -259,6 +269,8 @@ export function AssetLibrary({
           index={index}
           assets={assets}
           autoSelect
+          resume={resume}
+          position={position}
           select={(a, query) => pick(a.id, query)}
           selected={a?.id}
         />

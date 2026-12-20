@@ -901,3 +901,70 @@ test("paged media links detach matching scenes across pages and keep an exceptio
     "Harbor 41", "Estuary 96",
   ])
 })
+
+test("media selection follows the same filtered file across editor switches and reopening the library", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await image(page, "sheet", 47)
+  project.assets = Array.from({ length: 45 }, (_, i) => ({
+    ...file, id: "sketch" + i, name: "Study " + i + ".png",
+  }))
+  project.scenes[0].assetIds = ["sketch0"]
+  const { list, read } = await showLibrary(page, project)
+  const search = list.getByRole("textbox")
+  const selected = list.locator('.ar-file[aria-pressed="true"]')
+  await search.fill("Study")
+  await list.locator(".ar-kind").click()
+  await page.getByRole("menuitem", { name: "Unused", exact: true }).click()
+  for (const range of ["13–24", "25–36", "37–44"]) await button(list, "Assets · " + range).click()
+  await list.getByRole("button", { name: /Study 43\.png/ }).click()
+  await expect(selected).toContainText("Study 43.png")
+  const requests: string[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    if (action === "scriptAssets" && !payload.assetId) requests.push(payload.locateId ?? "")
+  })
+  const expand = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  const libraryDialog = page.locator(".pg-media-dialog")
+  await expect(libraryDialog).toBeVisible()
+  await expect(search).toHaveValue("Study")
+  await expect(list.locator(".ar-kind")).toContainText("Unused")
+  await expect(selected).toContainText("Study 43.png")
+  await expect(list.locator(".ar-file")).toHaveCount(4)
+  expect(requests).toEqual(["sketch43"])
+  await list.getByRole("button", { name: /Study 44\.png/ }).click()
+  await button(libraryDialog, "Close").click()
+  const reader = page.locator(".pg-head")
+  await page.setViewportSize({ width: 390, height: 800 })
+  await button(reader, "Assets").click()
+  await expect(libraryDialog.locator(".media-stage")).toContainText("Study 44.png")
+  await button(libraryDialog, "Back").click()
+  await expect(selected).toContainText("Study 44.png")
+  await expect(list.locator(".ar-file")).toHaveCount(4)
+  expect(requests).toEqual(["sketch43", "sketch44"])
+  await expect(list.locator(".sk-page")).toContainText("41–44 / 44")
+  await button(list, "Previous page of matches").click()
+  await expect(list.locator(".sk-page")).toContainText("1–40 / 44")
+  await button(list, "Next page of matches").click()
+  await list.getByRole("button", { name: /Study 44\.png/ }).click()
+  await expect(libraryDialog.locator(".media-stage")).toBeVisible()
+  await button(libraryDialog, "Close").click()
+  await page.setViewportSize({ width: 1480, height: 940 })
+  const compact = "Switch to full editor"
+  await button(reader, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await expect(page.locator(".scene-title")).toHaveText(project.scenes[0].title)
+  await library(page)
+  await expect(search).toHaveValue("Study")
+  await expect(list.locator(".ar-kind")).toContainText("Unused")
+  await expect(selected).toContainText("Study 44.png")
+  const result = await read()
+  expect(result.revision).toBe(3)
+  expect(result.assets).toEqual(project.assets)
+})

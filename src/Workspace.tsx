@@ -406,6 +406,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     state,
     quit,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo)
+  const assetLocation = useRef(initialVisit?.assets)
   const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
   const { scenes, id, title } = project
@@ -2388,6 +2389,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                       />
                     ) : page === "assets" ? (
                       <AssetLibrary
+                        position={assetLocation}
                         key={jumpTo?.serial}
                         initial={found?.kind === "asset" ? found.id : undefined}
                         project={project}
@@ -2851,6 +2853,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 write,
                 position: page === "script" && position?.sceneId === scene.id ? position : undefined,
                 undo: writingHistory(saved.revision),
+                assets: assetLocation.current,
+                openAssets: page === "assets",
                 references: { state: references, scrolls: referenceScroll.current },
                 replyDrafts: reviews.pendingReplies(),
                 reviews: {

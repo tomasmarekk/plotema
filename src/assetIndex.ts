@@ -124,6 +124,11 @@ export function unlinked(index: AssetIndex, id: string) {
 }
 
 export type AssetFilter = "all" | "image" | "audio" | "unused" | LinkKind
+// Session-only location. File IDs remain distinct even when the bytes match.
+// Resolve the page again after switching editors or changing revisions.
+export type AssetPlace = { focus: string; query: string; filter: AssetFilter; detail: boolean }
+export type AssetLocation = { current: AssetPlace | undefined }
+
 export function filterAssets(
   assets: Asset[],
   index: AssetIndex | undefined,

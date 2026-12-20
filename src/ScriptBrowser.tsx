@@ -176,7 +176,7 @@ export default function ScriptBrowser({
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
   const openLocale = useRef<string | undefined>(undefined)
-  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write ? initialVisit.reviews.selected : undefined)
+  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // A slow navigation must not pull focus away from a newer command.
   useEffect(() => {
@@ -214,7 +214,8 @@ export default function ScriptBrowser({
     return () => window.removeEventListener("plotema:before-close", closing)
   }, [alternates])
   const [checking, check] = useState(false)
-  const [assets, browseAssets] = useState(false)
+  const assetLocation = useRef(initialVisit?.assets)
+  const [assets, browseAssets] = useState(!!initialVisit?.openAssets && !!entry.paged && !readOnly)
   const [compacting, compact] = useState(false)
   const [studio, setStudio] = useState(false)
   const [taking, record] = useState(false)
@@ -1417,7 +1418,7 @@ export default function ScriptBrowser({
           )}
           {assets && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-              <ScriptAssets id={id} title={page.title} revision={page.revision} unsentEdits={unsentEdits}
+              <ScriptAssets position={assetLocation} id={id} title={page.title} revision={page.revision} unsentEdits={unsentEdits}
                 saved={(next) => {
                   // Media edits preserve scene order and line IDs. Keep the
                   // current position and load the new references on this revision.
@@ -1466,6 +1467,7 @@ export default function ScriptBrowser({
                 const project = await commitScriptRevision<Project>("compactScript", { id, revision: page.revision, requestId })
                 if (mounted.current) open(project, current.scene.id, entry.access ?? "owner", {
                   position: positionInScript,
+                  assets: assetLocation.current,
                   navigation,
                   reviews: reviewPlace,
                   replyDrafts,

@@ -10,6 +10,8 @@ export type WritingHistory = { id: string; revision: number; history: History; s
 export type WritingVisit = {
   position?: ScriptPlace
   write?: boolean
+  assets?: import("./assetIndex").AssetPlace
+  openAssets?: boolean
   undo?: WritingTimeline
   navigation?: import("./navigation").Trail
   reviews?: import("./reviewPlace").ReviewPlace

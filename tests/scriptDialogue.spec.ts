@@ -15,7 +15,7 @@ async function call(page: Page, action: string, payload: object) {
   return res.json()
 }
 
-async function start(page: Page, count = 47, longLines = false) {
+async function start(page: Page, count = 47, longLines = false, firstId = "line-0") {
   const project = makeProject("Night train", "Station")
   project.characters = [
     { id: "c", name: "Robin", description: "Unpublished biography", color: "#aaccee" },
@@ -29,7 +29,7 @@ async function start(page: Page, count = 47, longLines = false) {
       const n = i * 12 + j
       const line = makeBlock("dialogue", "Car " + n + " · " + "🚉".repeat((n % 8) + 1), n % 2 ? "s" : "c")
       if (longLines && n >= 40) line.text += " " + "\u96e8".repeat(360 + (n % 80))
-      line.id = "line-" + n
+      line.id = n === 0 ? firstId : "line-" + n
       line.meta = {
         listener: n % 2 ? "c" : "s",
         direction: "Through the window",
@@ -594,4 +594,46 @@ test("a pending dialogue save blocks closing, repeated saves and changes to the 
   expect(scene.blocks[5].text).toBe("Keep the doors open")
   await row.getByRole("button", { name: /^Open in script/ }).click()
   await expect(page.locator(".scene-writer textarea:focus")).toHaveValue("Keep the doors open")
+})
+
+test("dialogue shows the row shortcuts and copies the full line ID even when abbreviated", async ({ page, signIn }) => {
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await signIn(page, "editor")
+  const id = "cue" + "0".repeat(120) + "71235"
+  const { table } = await start(page, 47, false, id)
+  const row = table.locator("[data-line-id]").first()
+  const copy = row.getByRole("button", { name: "cue…71235 · Copy ID · " + id, exact: true })
+  await expect(copy).toHaveText("cue…71235")
+  await expect(row.locator("[data-voice=pickup] svg")).toBeVisible()
+  await expect(row.locator(".marker.review")).toBeVisible()
+  await expect(table.locator("footer")).toContainText("F2")
+  await expect(table.locator("footer")).toContainText("Open in script")
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value: string) => { document.body.dataset.copied = value } },
+    })
+  })
+  await copy.press("Enter")
+  await expect(page.locator("body")).toHaveAttribute("data-copied", id)
+  await expect(row.getByRole("status")).toHaveText("Copied")
+  await expect(row.getByRole("checkbox")).not.toBeChecked()
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }))
+  for (const width of [880, 360]) {
+    await page.setViewportSize({ width, height: 640 })
+    await expect(table.locator("footer kbd").first()).toBeHidden()
+    expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  await copy.click()
+  const manual = page.getByRole("dialog", { name: "Copy ID", exact: true })
+  await expect(manual.getByRole("textbox")).toHaveValue(id)
+  await expect(manual.getByRole("textbox")).toHaveAttribute("readonly", "")
+  await page.keyboard.press("Escape")
+  await expect(manual).toHaveCount(0)
+  await expect(table).toBeVisible()
+  await expect(row.getByRole("checkbox")).not.toBeChecked()
+  await copy.press("F2")
+  await expect(row.getByRole("textbox")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(row.getByRole("textbox")).toHaveCount(0)
 })

@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react"
-import { Kbd, Button, Input, Pagination, Table, TextArea, Spinner, ScrollShadow } from "@heroui/react"
+import { Button, Input, Pagination, Table, TextArea, Spinner, ScrollShadow } from "@heroui/react"
 import {
   Upload,
   History,
@@ -37,13 +37,12 @@ import {
   Languages,
   ListOrdered,
   Mic,
-  MicOff,
   RotateCcw,
   Search,
   UserRound,
   X,
 } from "lucide-react"
-import { accelerator } from "./shortcuts"
+import { DialogueHints, DialogueId, VoiceIcon } from "./DialogueCells"
 import { call, download } from "./api"
 import {
   dialogueRows,
@@ -162,7 +161,6 @@ interface ProductionProps {
 const pageSize = 40
 const statuses = ["draft", "review", "final"] as const
 const voices = ["pending", "recorded", "pickup"] as const
-const VoiceIcon = { pending: MicOff, recorded: Mic, pickup: RotateCcw }
 type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report"
 type CellSelection = { ids: Set<string>; initial?: string }
 
@@ -564,7 +562,7 @@ function DialogueTable({
     const cellName = (value: string, field: string) => [value, field, id].filter(Boolean).join(" · ")
     switch (key) {
       case "id":
-        return <code title={id}>{id.length > 10 ? id.slice(0, 3) + "…" + id.slice(-5) : id}</code>
+        return <DialogueId id={id} />
       case "scene":
         return (
           <span className="pg-clip" title={row.scene.title}>
@@ -1195,11 +1193,7 @@ function DialogueTable({
               data={{ total: rows.length, offset: start, pageSize }}
               jump={(offset) => setPage(offset / pageSize)}
             />
-            {!compact && (
-              <span className="pg-hint">
-                <Kbd variant="light">F2</Kbd> {l("editHint")} <Kbd variant="light">{accelerator("↵")}</Kbd> {l("open")}
-              </span>
-            )}
+            {!compact && <DialogueHints />}
           </Table.Footer>
         )}
       </Table>

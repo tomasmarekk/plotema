@@ -4,7 +4,8 @@ import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
-import { Icon, PageJump, SelectionMark } from "./ui"
+import { Icon, PageJump, SelectionMark, StatusIcon } from "./ui"
+import { DialogueHints, DialogueId, VoiceIcon } from "./DialogueCells"
 import { ScriptLineFilters, lineRequest, useLineLabel, type LineFilter } from "./ScriptLineFilters"
 import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
 import { ScriptDialogueEdit } from "./ScriptDialogueEdit"
@@ -207,11 +208,11 @@ export default function ScriptDialogue({
   // Match the full dialogue grid and toggle exactly once on keydown.
   function shortcuts(event: React.KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement
-    if (busy || editing || target.closest("button")) return
+    if (busy || editing || target.closest("input:not([type=checkbox])")) return
     const id = target.closest<HTMLElement>("[data-line-id]")?.dataset.lineId
     const row = rows.find((r) => r.id === id)
     if (!row) return
-    if (event.key === " ") {
+    if (event.key === " " && !target.closest("button")) {
       if (!event.repeat) toggle([row], !selected.has(row.id))
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !row.omitted) {
       visit(row)
@@ -491,6 +492,7 @@ export default function ScriptDialogue({
                   <Table.Body>
                     {rows.map((row) => {
                       const number = sceneLabel(row, row.position)
+                      const VoiceMark = VoiceIcon[row.voice]
                       const returning = row.id === anchor?.id
                       const key = number + " · " + (row.speaker || t("psNone")) + " · " + row.id
                       return (
@@ -536,7 +538,7 @@ export default function ScriptDialogue({
                             <div className="pd-line" data-return-cell={returning && !anchor?.translation}>
                               <div>
                                 {cell(row)}
-                                <small>{row.id}</small>
+                                <DialogueId id={row.id} disabled={!!editing} />
                               </div>
                               {!row.omitted && (
                                 <Icon label={l("open") + " · " + key} disabled={!!editing} run={() => visit(row)}>
@@ -569,8 +571,14 @@ export default function ScriptDialogue({
                             </Table.Cell>
                           ) : null}
                           <Table.Cell>
-                            {t(row.status)}
-                            <small data-voice={row.voice}>{t(row.voice)}</small>
+                            <span className="pd-state">
+                              <span aria-hidden><StatusIcon status={row.status} /></span>
+                              {t(row.status)}
+                            </span>
+                            <small className="pd-state" data-voice={row.voice}>
+                              <VoiceMark size={14} aria-hidden />
+                              {t(row.voice)}
+                            </small>
                           </Table.Cell>
                           <Table.Cell>
                             <bdi>{row.direction}</bdi>
@@ -597,6 +605,7 @@ export default function ScriptDialogue({
             <span role="status">
               {l("selected")} · {selected.size}
             </span>
+            {!!rows.length && !busy && !editing && <DialogueHints />}
             <span className="spacer" />
             {navigation && !busy && (
               <PageJump

@@ -618,3 +618,28 @@ test("editing a checked line out of the results does not widen the CSV to the re
   expect(csv).not.toContain("Night watch")
   expect(csv.split("\r\n").filter(Boolean)).toHaveLength(2)
 })
+
+test("dialogue IDs stay selectable when automatic clipboard access is denied", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  await call(page, "save", { project })
+  const grid = await enter(page)
+  const row = grid.locator("[data-line-id]").first()
+  const id = await row.getAttribute("data-line-id")
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => { throw new DOMException("Denied", "NotAllowedError") } },
+    })
+  })
+  const copy = row.getByRole("button", { name: /Copy ID/ })
+  await copy.press("Space")
+  const field = page.getByRole("dialog", { name: "Copy ID" }).getByRole("textbox")
+  await expect(field).toHaveValue(id!)
+  await expect.poll(() =>
+    field.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart!, el.selectionEnd!)),
+  ).toBe(id)
+  await page.keyboard.press("Escape")
+  await expect(field).toHaveCount(0)
+  await expect(row.getByRole("checkbox")).not.toBeChecked()
+  await expect(grid.locator(".dialogue-hints")).toBeVisible()
+})

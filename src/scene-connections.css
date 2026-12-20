@@ -36,8 +36,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   max-height: 55dvh;
-  padding-inline: 8px;
-  padding-bottom: 12px;
+  padding: 6px 8px 12px;
+  scroll-padding-block: 6px;
 }
 .sw-main .sw-route-list {
   max-height: none;

@@ -91,11 +91,14 @@ export default function SceneConnections({
     return () => controller.abort()
   }, [id, sceneId, revision, offset, choiceId, attempt, initial])
   useLayoutEffect(() => {
-    const current = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
-    if (list.current) list.current.scrollTop = current?.offsetTop ?? 0
-    if (list.current && pending.current && !pending.current.signal.aborted) {
+    const panel = list.current
+    if (!panel) return
+    const current = panel.querySelector<HTMLElement>('[aria-current="true"]')
+    // Keep the focus ring inside the scrollable area on a restored route too.
+    panel.scrollTop = current ? current.offsetTop - parseFloat(getComputedStyle(panel).paddingTop) : 0
+    if (pending.current && !pending.current.signal.aborted) {
       pending.current.abort()
-      list.current.querySelector<HTMLButtonElement>(".sw-route-open")?.focus({ preventScroll: true })
+      panel.querySelector<HTMLButtonElement>(".sw-route-open")?.focus({ preventScroll: true })
     }
   }, [page])
   const labels = useMemo(() => {

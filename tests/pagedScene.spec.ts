@@ -5409,8 +5409,15 @@ test.describe("paged group map", () => {
     await prompt.fill("Stay here tonight.")
     await expect(rail.locator(".sw-route-list button").first()).toContainText("Stay here tonight.")
     expect(requests).not.toContain("scriptMap")
-    await button(rail, "Next page").click()
+    await button(rail, "Next page").press("Enter")
     await expect(rail).toContainText("17–21 / 21")
+    const first = rail.locator(".sw-route-open").first()
+    await expect(first).toBeFocused()
+    const clearance = await first.evaluate((button) => {
+      const clip = button.closest(".sw-route-list")!.getBoundingClientRect()
+      return button.getBoundingClientRect().top - clip.top
+    })
+    expect(clearance).toBeGreaterThanOrEqual(4)
     await expect(rail).toContainText("Go back")
     await button(rail, "Edit choice · Route 19").press("Enter")
     await expect(editor.locator("#scene-choice-route18")).toBeFocused()

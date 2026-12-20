@@ -2023,3 +2023,32 @@ test("paged references reopen the exact fact, location or entry and return to th
   await expect(heading(page)).toHaveText("Bus fare")
   await expect(first).toHaveValue(draft)
 })
+
+test("paged event references open the selected timeline record and restore the writing selection", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const input = example()
+  input.events = ["First tide", "Second tide"].map((title, i) => ({
+    id: "tide" + i, title, description: "", color: "#447799", status: "draft",
+    start: 60 * i, duration: 30, branch: "", characterIds: [], storylineIds: [], after: [],
+  }))
+  const project = await enter(page, input)
+  await writeInPages(page)
+  const first = pagedWriter(page).locator("#scene-write-" + project.scenes[0].blocks[0].id)
+  await first.press("Control+Backslash")
+  await pickReference(page, "World", "Second tide", "Second tide")
+  await first.focus()
+  await first.press("Home")
+  await first.press("Shift+ArrowRight")
+  const selection = () => first.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])
+  const before = await selection()
+  expect(before[1] - before[0]).toBe(1)
+  await button(side(page), "Open in main view").click()
+  const modal = page.locator(".script-world")
+  await expect(modal.locator(".ce-inspector")).toContainText("Second tide")
+  await button(modal, "Back · References").click()
+  await expect(heading(page)).toHaveText("Second tide")
+  await expect(first).toBeFocused()
+  await expect.poll(selection).toEqual(before)
+})

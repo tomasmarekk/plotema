@@ -27,17 +27,13 @@ pub(super) fn render(
     project: &Project,
     schedule: &Schedule<'_>,
     selected: &[usize],
+    scenes: &HashMap<&str, &str>,
 ) -> Result<String> {
     let mut out = String::from(concat!(
         "\u{feff}id,title,status,branch,color,start_minute,start_day,start_time,start_date,",
         "end_minute,end_day,end_time,end_date,duration_minutes,scene,location,",
         "characters,storylines,after,description\r\n"
     ));
-    let scenes = project
-        .scenes
-        .iter()
-        .map(|s| (s.id.as_str(), s.title.as_str()))
-        .collect::<HashMap<_, _>>();
     let cast = project
         .characters
         .iter()

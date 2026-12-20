@@ -26,6 +26,8 @@ struct Read {
     atlas: bool,
     #[serde(default)]
     continuity: bool,
+    #[serde(default)]
+    chronology: bool,
     anchor: Option<String>,
 }
 
@@ -49,6 +51,7 @@ struct Edit {
     assets: Vec<Asset>,
     atlas: Option<super::atlas::Changes>,
     continuity: Option<super::continuity::Changes>,
+    chronology: Option<super::events::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -162,18 +165,21 @@ impl Store {
             offset,
             atlas,
             continuity,
+            chronology,
             anchor,
         } = parse(payload)?;
-        if (atlas && continuity) || (anchor.is_some() && !continuity) {
+        let projections = u8::from(atlas) + u8::from(continuity) + u8::from(chronology);
+        if projections > 1 || (anchor.is_some() && !continuity) {
             return Err(Invalid("Invalid world view"));
         }
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let total = directory.count();
         const BATCH: usize = PAGE * 64;
-        if (!atlas && !continuity && !offset.is_multiple_of(BATCH))
-            || (offset != 0 && offset >= total)
-        {
+        if (projections == 0 && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
             return Err(Invalid("Invalid world catalog offset"));
+        }
+        if chronology {
+            return self.event_page(&project, &directory, offset);
         }
         let rows = if continuity {
             self.continuity_rows(&id, &directory, offset, &project, anchor.as_deref())?
@@ -233,6 +239,8 @@ impl Store {
                     .iter()
                     .map(|c| json!({"id":c.id,"name":c.name,"color":c.color}))
                     .collect();
+                result["catalog"]["locationEvents"] =
+                    crate::chronology::paged::location_links(&project);
                 result["catalog"]["atlas"] = json!({
                     "characters": characters,
                     "locations": project.locations.as_deref().unwrap_or_default(),
@@ -264,16 +272,20 @@ impl Store {
         let mut edit: Edit = parse(payload)?;
         let id = edit.id.clone();
         let revision = edit.revision;
-        if let Some(changes) = edit.continuity.take() {
-            if edit.atlas.is_some()
+        if (edit.chronology.is_some() || edit.continuity.is_some())
+            && ((edit.chronology.is_some() && edit.continuity.is_some())
+                || edit.atlas.is_some()
                 || !edit.entries.is_empty()
                 || !edit.templates.is_empty()
                 || !edit.remove_entries.is_empty()
                 || !edit.remove_templates.is_empty()
-                || !edit.assets.is_empty()
-            {
-                return Err(Invalid("Save continuity separately from world records"));
-            }
+                || !edit.assets.is_empty())
+        {
+            return Err(Invalid(
+                "Save chronology, continuity and world records separately",
+            ));
+        }
+        if let Some(changes) = edit.continuity.take() {
             return self.revise_scene_headers(id, revision, caller, |mut p, _| {
                 changes.apply(&mut p)?;
                 Ok(p)
@@ -288,8 +300,13 @@ impl Store {
         }
         let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
-        edit.apply(&mut next)?;
-        {
+        if let Some(events) = edit.chronology.take() {
+            events.apply(&mut next)?;
+            let verified = self.verified_paged(&id, revision, &head)?;
+            let scenes = verified.positions.keys().map(String::as_str).collect();
+            crate::chronology::paged::schedule(&next, &scenes)?;
+        } else {
+            edit.apply(&mut next)?;
             let verified = self.verified_paged(&id, revision, &head)?;
             if let Some(world) = &next.world {
                 world.validate_links(&next, Some(&verified.positions))?;

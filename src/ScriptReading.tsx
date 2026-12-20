@@ -34,10 +34,10 @@ export default function ScriptReading({
     if (draft) return
     const task = new AbortController()
     const { signal } = task
-    void readWorld(id, title, revision, false, (offset) => {
+    void readWorld(id, title, revision, "continuity", (offset) => {
       signal.throwIfAborted()
       return call<WorldPage>("scriptWorld", { id, revision, offset, continuity: true }, signal)
-    }, () => {}, true).then(
+    }, () => {}).then(
       ({ project }) => { if (!signal.aborted) receive(savedContinuity(project)) },
       (reason) => {
         if (signal.aborted) return

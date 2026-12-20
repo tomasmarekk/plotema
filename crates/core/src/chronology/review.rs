@@ -15,8 +15,8 @@ pub(crate) struct Request {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Change {
-    id: String,
+pub(crate) struct Change {
+    pub(super) id: String,
     fields: Vec<Field>,
     #[serde(default)]
     add_cast: Vec<String>,
@@ -111,6 +111,7 @@ fn apply(
     source: &Source<'_>,
     change: Change,
     copied: &mut usize,
+    limit: usize,
 ) -> Result<()> {
     if change.fields.is_empty()
         && change.add_cast.is_empty()
@@ -127,8 +128,8 @@ fn apply(
                 // A long synopsis may be linked from thousands of events. Bound
                 // amplification before allocating copies, then validate the exact size.
                 *copied += scene.synopsis.len();
-                if *copied > MAX_BYTES {
-                    return Err(Invalid("Project exceeds 8 MiB"));
+                if *copied > limit {
+                    return Err(Invalid("Event descriptions exceed the project size limit"));
                 }
                 event.description.clone_from(&scene.synopsis);
             }
@@ -160,10 +161,24 @@ pub(crate) fn preview(request: Request) -> Result<Value> {
         mut project,
         changes,
     } = request;
+    preview_with(
+        &mut project,
+        changes,
+        MAX_BYTES,
+        Project::validate_with_schedule,
+    )
+}
+
+pub(super) fn preview_with(
+    project: &mut Project,
+    changes: Vec<Change>,
+    limit: usize,
+    validate: impl Fn(&Project) -> Result<super::Schedule<'_>>,
+) -> Result<Value> {
     if !(1..=MAX_EVENTS).contains(&changes.len()) {
         return Err(Invalid("Select between 1 and 10,000 events"));
     }
-    let original = project.validate_with_schedule()?;
+    let original = validate(project)?;
     let ids = changes.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
     let selected = original.selection(&ids)?;
     let before = conflicts::analyze(&original);
@@ -175,7 +190,7 @@ pub(crate) fn preview(request: Request) -> Result<Value> {
         .filter(|s| !s.omitted)
         .map(|s| (s.id.as_str(), s))
         .collect::<HashMap<_, _>>();
-    let index = sources(&project);
+    let index = sources(project);
     let mut copied = 0;
     for (i, change) in selected.iter().zip(changes) {
         let event = &mut events[*i];
@@ -184,10 +199,17 @@ pub(crate) fn preview(request: Request) -> Result<Value> {
             .as_deref()
             .and_then(|id| scenes.get(id))
             .ok_or(Invalid("Select an event linked to a non-omitted scene"))?;
-        apply(event, scene, &index[scene.id.as_str()], change, &mut copied)?;
+        apply(
+            event,
+            scene,
+            &index[scene.id.as_str()],
+            change,
+            &mut copied,
+            limit,
+        )?;
     }
     project.events = Some(events);
-    let schedule = project.validate_with_schedule()?;
+    let schedule = validate(project)?;
     let after = conflicts::analyze(&schedule);
     let events = selected
         .into_iter()

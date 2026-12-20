@@ -26,7 +26,7 @@ const page = {
 }
 
 test("time and proof requests carry only the changed declarations, including explicit deletion", async () => {
-  const { project } = await readWorld(id, "Book", revision, false, () => page, () => {}, true)
+  const { project } = await readWorld(id, "Book", revision, "continuity", () => page, () => {})
   const base = savedContinuity(project)
   const check = (project) => continuityCall("knowledgeAt", { project, mode: "outline", blockId: "last" })
   const before = check(base)
@@ -48,7 +48,7 @@ test("time and proof requests carry only the changed declarations, including exp
 })
 
 test("sparse anchor indexes retain manuscript numbers and event order across both desks", async () => {
-  const { project } = await readWorld(id, "Book", revision, false, () => page, () => {}, true)
+  const { project } = await readWorld(id, "Book", revision, "continuity", () => page, () => {})
   const selected = { scene: "door", block: { id: "first", lineIndex: 13, text: "Before" } }
   const next = withParagraph(project, selected)
   assert.equal(withParagraph(next, selected), next)
@@ -63,7 +63,7 @@ test("sparse anchor indexes retain manuscript numbers and event order across bot
 test("continuity pages reject another mode, snapshot or mixed row shape", async () => {
   for (const bad of [{ revision: 11 }, { catalog: { ...page.catalog, atlas: {} } },
     { catalog: { ...page.catalog, continuity: undefined } }, { rows: [{ kind: "scene", target: "door" }] }]) {
-    await assert.rejects(readWorld(id, "Book", revision, false, () => ({ ...page, ...bad }), () => {}, true))
+    await assert.rejects(readWorld(id, "Book", revision, "continuity", () => ({ ...page, ...bad }), () => {}))
   }
 })
 

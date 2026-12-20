@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { example } from "../src/example"
-import type { Project, StoryEvent } from "../src/model"
+import { makeScene, type Project, type StoryEvent } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -317,4 +317,227 @@ test("preview a conflict fix, follow a character and remove a dependency safely"
   expect(loaded.events!.find((e) => e.id === "call")?.after).toEqual([])
   expect(loaded.events!.find((e) => e.id === "key")?.start).toBe(1195)
   expect(loaded.scenes).toEqual(saved.scenes)
+})
+
+async function pagedCalendar(page: Page, project: Project, grow = false) {
+  page.on("pageerror", (e) => {
+    throw e
+  })
+  const { id } = await invoke(page, grow ? "save" : "createPagedScript", { project })
+  if (grow) {
+    let seed = 41
+    for (let i = 1; i <= 520; i++) {
+      const scene = makeScene("Landing " + i)
+      scene.notes = Array.from({ length: 1500 }, () => {
+        seed = (48271 * seed) % 2147483647
+        return seed.toString(16).padStart(8, "0") + " 潮"
+      }).join("")
+      scene.blocks[0].text = "The ship returns on tide " + i
+      if (i === 520) {
+        scene.productionNumber = "98B"
+        scene.castIds = ["ida"]
+        scene.locationId = "pier"
+        scene.storylineIds = ["signal"]
+      }
+      project.scenes.push(scene)
+      project.outline!.push({ type: "scene", id: scene.id })
+    }
+    expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+    await invoke(page, "expandScript", { id, revision: 1, project: { ...project, revision: 1 } })
+  }
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".pg-head")
+  await button(reader, "Chronology").click()
+  const shell = page.locator(".script-world")
+  const bar = shell.locator(".script-world-body > header")
+  const tools = shell.locator(".ce-toolbar")
+  const side = shell.locator(".ce-inspector")
+  const modal = page.getByRole("dialog").last()
+  const night = shell.locator(".cx-event").filter({ hasText: "The night watch" }).first()
+  await expect(shell.locator(".ce-tools").first()).toContainText("Continuity · 2")
+  return { id, reader, shell, bar, tools, side, modal, night }
+}
+
+test("paged chronology previews a chain, selectively imports late scenes and retries one save after growth", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(80000)
+  page.setDefaultTimeout(10500)
+  await signIn(page, "editor")
+  const project = sample()
+  const writes: object[] = []
+  const checks: string[] = []
+  const offsets: number[] = []
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "scriptWorld" && payload.chronology) offsets.push(payload.offset)
+    if (action === "scriptEventCheck") {
+      checks.push(payload.query.kind)
+      expect(Object.keys(payload).sort()).toEqual(["draft", "id", "query", "revision"])
+      expect(JSON.stringify(payload)).not.toContain("The ship returns")
+    }
+    if (action === "saveScriptWorld") {
+      writes.push(payload)
+      if (writes.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  const { id, shell, bar, tools, side, modal, night } = await pagedCalendar(page, project, true)
+  expect(offsets).toEqual([0, 256, 512])
+  await night.click()
+  await expect(side).toContainText("Simultaneous appearances")
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.mouse.move(1, 1)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/timeline-" + browserName + ".png",
+      animations: "disabled",
+    })
+  }
+  await button(side, "Move events").click()
+  await expect(modal.locator(".ce-preview")).toContainText("Proposed times · 5")
+  await button(modal, "Confirm").click()
+  await expect(side).toContainText("1948-10-19 20:00")
+  await button(bar, "Undo").click()
+  await expect(side).toContainText("1948-10-19 19:00")
+  await button(bar, "Redo").click()
+  await button(tools, "1948-10-19").click()
+  await field(modal, "Day 1 date").fill("2024-02-29")
+  await button(modal, "Save").click()
+  await expect(side).toContainText("2024-02-29 20:00")
+  await button(shell, "Event list").click()
+  await button(shell, "Script order").click()
+  await expect(shell.locator(".ce-grid tbody tr").first()).toContainText("The night watch")
+  const find = field(tools, "Find events")
+  await find.fill("Rescue")
+  await expect(shell.locator(".ce-grid tbody tr")).toHaveCount(2)
+  const download = page.waitForEvent("download")
+  await button(tools, "Export visible events as CSV").click()
+  const csv = await readFile(await (await download).path(), "utf8")
+  expect(csv).toContain("2024-02-29")
+  expect(csv).toContain("Follow the flare")
+  expect(csv).not.toContain("Read the names")
+  await find.fill("")
+  await button(tools, "From scene").click()
+  await page.getByRole("menuitem", { name: /Add scenes as events/ }).click()
+  await expect(button(modal, "Add")).toBeDisabled()
+  const query = field(modal, "Find a scene, heading or number")
+  await query.fill("98B")
+  await modal.getByText("#98B · Landing 520", { exact: true }).click()
+  await query.fill("Landing 134")
+  await modal.getByText("Select matching scenes · 1", { exact: true }).click()
+  await expect(modal).toContainText("Selected scenes · 2")
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/selection-" + browserName + ".png",
+      animations: "disabled",
+    })
+  }
+  await button(modal, "Add").click()
+  const rows = shell.locator(".ce-grid tbody tr")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("Landing 134")
+  await expect(rows.last()).toContainText("Landing 520")
+  expect(writes).toEqual([])
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 3")
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toEqual(writes[0])
+  expect(writes[0]).toMatchObject({
+    id,
+    revision: 2,
+    chronology: { calendarOrigin: "2024-02-29", removeEvents: [] },
+  })
+  expect(JSON.stringify(writes[0])).not.toContain("The ship returns")
+  const events = (writes[0] as { chronology: { events: StoryEvent[] } }).chronology.events
+  expect(events).toHaveLength(7)
+  expect(events.at(-1)).toMatchObject({
+    title: "Landing 520",
+    sceneId: project.scenes.at(-1)!.id,
+    characterIds: ["ida"],
+    storylineIds: ["signal"],
+    locationId: "pier",
+  })
+  expect(events.find((e) => e.id === "call")?.start).toBe(1265)
+  expect(checks).toEqual(expect.arrayContaining(["chronology", "eventCsv", "eventShift"]))
+  expect(
+    actions.filter((s) => ["get", "save", "copyScript", "compactScript", "openProject"].includes(s)),
+  ).toEqual([])
+  await rows.last().getByText("Landing 520", { exact: true }).first().click()
+  await side.getByRole("button", { name: /98B.*Landing 520/ }).click()
+  await expect(page.locator(".pg-scroll")).toContainText("The ship returns on tide 520")
+})
+
+test("paged chronology compares with the script and follows character and map backlinks", async ({
+  page,
+  signIn,
+}) => {
+  page.setDefaultTimeout(9500)
+  await signIn(page, "editor")
+  const project = sample()
+  const { id, shell, tools, bar, side, night, modal } = await pagedCalendar(page, project)
+  await night.click()
+  await button(side, "Mara Vale").click()
+  const count = project.events!.filter((e) => e.characterIds.includes("mara")).length
+  await button(modal, "Chronology · " + count).click()
+  await expect(shell.locator(".ce-tools").first()).toContainText(count + " / 10")
+  await button(side, "North Point").click()
+  await expect(shell.locator(".at-heading")).toContainText("North Point")
+  await button(shell, "Chronology · 4").click()
+  await expect(shell.locator(".ce-tools").first()).toContainText("4 / 10")
+  await button(tools, "Compare with script").click()
+  await button(modal, "The night watch").click()
+  await modal.getByText("Title", { exact: true }).first().click()
+  await button(modal, "Apply changes").click()
+  await expect(side).toContainText("The Night Watch")
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("Revision 2")
+  const full = await invoke(page, "compactScript", { id, revision: 2 })
+  expect(full.events).toEqual(
+    project.events!.map((e) => (e.id === "arrival" ? { ...e, title: "The Night Watch" } : e)),
+  )
+  expect(full.scenes).toEqual(project.scenes)
+})
+
+test("paged chronology preserves a stale draft when another editor changes the calendar", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  await signIn(page, "editor")
+  const { id, shell, bar, tools, modal } = await pagedCalendar(page, sample())
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const root of [bar, tools, shell.locator(".ce-tools").first()]) {
+    await expect.poll(() => root.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+  if (process.env.PLOTEMA_PAGE_SHOTS) {
+    await page.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/compact-" + browserName + ".png", animations: "disabled"})
+  }
+  await button(tools, "1948-10-19").click()
+  await field(modal, "Day 1 date").fill("2024-03-01")
+  await invoke(page, "saveScriptWorld", {
+    id,
+    revision: 1,
+    assets: [],
+    templates: [],
+    entries: [],
+    removeEntries: [],
+    removeTemplates: [],
+    chronology: { events: [], removeEvents: [], calendarOrigin: "2025-01-01" },
+  })
+  await button(modal, "Save").click()
+  await button(shell, "Copy changes").click()
+  const draft = JSON.parse(await modal.locator("textarea").inputValue())
+  expect(draft.chronology).toEqual({ calendarOrigin: "2024-03-01", events: [], removeEvents: [] })
+  await button(modal, "Close").click()
+  await expect(button(bar, "Save")).toBeDisabled()
+  await expect(button(shell, "Load latest")).toBeVisible()
+  expect((await invoke(page, "compactScript", { id, revision: 2 })).calendarOrigin).toBe("2025-01-01")
 })

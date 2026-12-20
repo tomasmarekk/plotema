@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button, Input, Label, TextField } from "@heroui/react"
 import { Check, ChevronRight, Clock3 } from "lucide-react"
-import { call } from "./api"
+import { eventCall } from "./chronologyApi"
 import { failure, useT, type Key } from "./i18n"
 import { sceneLabel, type Project } from "./model"
 import { Field, Picker, Popup, SelectionMark } from "./ui"
@@ -77,10 +77,10 @@ export function ShiftDialog({
     let active = true
     const timer = setTimeout(
       () =>
-        call<{ moves: Move[] }>("eventShift", { project, ids: request.ids, delta, cascade })
+        eventCall<{ moves: Move[] }>("eventShift", { project, ids: request.ids, delta, cascade })
           .then(async ({ moves }) => {
             if (!active) return
-            const continuity = await call<Continuity>("chronology", { project: applyMoves(project, moves) })
+            const continuity = await eventCall<Continuity>("chronology", { project: applyMoves(project, moves) })
             if (active) set({ key, project, moves, continuity })
           })
           .catch((error) => {

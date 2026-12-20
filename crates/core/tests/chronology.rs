@@ -670,3 +670,262 @@ fn merge_cannot_introduce_a_cycle_from_two_valid_drafts() {
     invalid(&mut db, "mergeApply", req);
     assert_eq!(call(&mut db, "get", json!({"id":"p"})), head);
 }
+
+fn paged(p: &Value) -> Store {
+    let mut db = Store::open(":memory:").unwrap();
+    save(&mut db, p);
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    db
+}
+
+fn read_events(revision: i64, offset: usize) -> Value {
+    json!({"id":"p","revision":revision,"offset":offset,"chronology":true})
+}
+
+fn write_events(changes: &Value) -> Value {
+    json!({"id":"p","revision":2,"templates":[],"entries":[],"assets":[],"removeEntries":[],"removeTemplates":[],"chronology":changes})
+}
+
+fn check_events(changes: &Value, query: Value) -> Value {
+    json!({"id":"p","revision":2,"draft":changes,"query":query})
+}
+
+#[test]
+fn paged_drafts_match_full_conflicts_cascades_reviews_and_csv() {
+    let mut p = sample();
+    p["scenes"][0]["synopsis"] = json!("The train departs.");
+    p["scenes"][0]["blocks"] = json!([{"id":"line","kind":"dialogue","text":"Are we leaving?","speaker":"a","meta":{"listener":"b","translations":{"fr":{"status":"final","text":"On part ?"}}}}]);
+    let mut db = paged(&p);
+    p["events"][0]["start"] = json!(7);
+    p["calendarOrigin"] = json!("2024-02-29");
+    let draft = json!({"events":[p["events"][0]],"removeEvents":[],"calendarOrigin":"2024-02-29"});
+    let before = call(&mut db, "scriptWorld", read_events(2, 0));
+    assert_eq!(before["rows"][0]["castIds"], json!(["a", "b"]));
+    assert_eq!(before["rows"][0]["blocks"], json!([]));
+    assert!(!before.to_string().contains("leaving"));
+    for (action, params) in [
+        ("chronology", json!({})),
+        (
+            "eventShift",
+            json!({"ids":["first"],"delta":5,"cascade":true}),
+        ),
+        (
+            "eventReview",
+            json!({"changes":[{"id":"second","fields":["title","description"],"addCast":["b"]}]}),
+        ),
+        ("eventCsv", json!({"ids":["second","first"]})),
+    ] {
+        let mut req = params.clone();
+        req["project"] = p.clone();
+        let mut query = params;
+        query["kind"] = json!(action);
+        let full = call(&mut db, action, req);
+        let result = call(&mut db, "scriptEventCheck", check_events(&draft, query));
+        assert_eq!(full, result, "{action}");
+    }
+    assert_eq!(before, call(&mut db, "scriptWorld", read_events(2, 0)));
+    let mut edit = write_events(&draft);
+    edit["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let saved = call(&mut db, "saveScriptWorld", edit.clone());
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(call(&mut db, "saveScriptWorld", edit), saved);
+    assert_eq!(
+        db.call(
+            "scriptEventCheck",
+            check_events(&draft, json!({"kind":"chronology"}))
+        )
+        .unwrap_err()
+        .code(),
+        "conflict"
+    );
+    let compact = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+    for key in ["events", "scenes", "calendarOrigin"] {
+        assert_eq!(compact[key], p[key], "{key}");
+    }
+}
+
+#[test]
+fn paged_calendar_rejects_broken_graphs_and_mixed_edits_without_publishing() {
+    let mut db = paged(&sample());
+    let before = call(&mut db, "scriptWorld", read_events(2, 0));
+    let mut cycle = event("first", 0, 1, "x");
+    cycle["after"] = json!([{"eventId":"second","delay":0}]);
+    let mut missing = event("unknown", 0, 1, "x");
+    missing["sceneId"] = json!("ghost");
+    for draft in [
+        json!({"events":[],"removeEvents":[],"calendarOrigin":"2025-02-29"}),
+        json!({"events":[cycle],"removeEvents":[]}),
+        json!({"events":[missing],"removeEvents":[]}),
+        json!({"events":[],"removeEvents":["first"]}),
+        json!({"events":[sample()["events"][0]],"removeEvents":["first"]}),
+    ] {
+        invalid(
+            &mut db,
+            "scriptEventCheck",
+            check_events(&draft, json!({"kind":"chronology"})),
+        );
+        invalid(&mut db, "saveScriptWorld", write_events(&draft));
+    }
+    let draft = json!({"events":[],"removeEvents":["second"],"calendarOrigin":""});
+    let mut edit = write_events(&draft);
+    edit["continuity"] = json!({"facts":[],"worldTracks":[],"removeFacts":[],"removeTracks":[]});
+    invalid(&mut db, "saveScriptWorld", edit);
+    let mut read = read_events(2, 0);
+    read["atlas"] = json!(true);
+    invalid(&mut db, "scriptWorld", read);
+    assert_eq!(before, call(&mut db, "scriptWorld", read_events(2, 0)));
+    call(&mut db, "saveScriptWorld", write_events(&draft));
+    let result = call(&mut db, "scriptWorld", read_events(3, 0));
+    let calendar = &result["catalog"]["chronology"];
+    assert_eq!(calendar["events"], json!([sample()["events"][0]]));
+    assert!(calendar.get("calendarOrigin").is_none());
+    call(
+        &mut db,
+        "restoreScriptRevision",
+        json!({"id":"p","revision":3,"fromRevision":2}),
+    );
+    let restored = call(&mut db, "scriptWorld", read_events(4, 0));
+    assert_eq!(
+        before["catalog"]["chronology"],
+        restored["catalog"]["chronology"]
+    );
+}
+
+#[test]
+fn paged_calendar_honors_project_access_without_rewriting_reserved_scenes() {
+    let mut db = paged(&sample());
+    db.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Writer", Role::Editor),
+        ("Reader", Role::Reviewer),
+        ("Outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run = |who: usize, action: &str, payload: Value| {
+        db.managed_call(&accounts[who], &accounts, action, payload)
+    };
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"p","owner":null,"version":0,"members":[
+        {"username":"Writer","access":"editor"},{"username":"Reader","access":"reviewer"}]}),
+    )
+    .unwrap();
+    let acl = run(0, "projectAccess", json!({"id":"p"})).unwrap();
+    let draft = json!({"events":[],"removeEvents":["second"]});
+    let check = check_events(&draft, json!({"kind":"chronology"}));
+    for who in 2..4 {
+        for (action, req) in [
+            ("scriptWorld", read_events(2, 0)),
+            ("scriptEventCheck", check.clone()),
+            ("saveScriptWorld", write_events(&draft)),
+        ] {
+            assert_eq!(run(who, action, req).unwrap_err().code(), "forbidden");
+        }
+    }
+    run(
+        0,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"s","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    run(1, "scriptEventCheck", check).unwrap();
+    run(1, "saveScriptWorld", write_events(&draft)).unwrap();
+    assert_eq!(run(0, "projectAccess", json!({"id":"p"})).unwrap(), acl);
+    let scene = run(
+        1,
+        "scriptScene",
+        json!({"id":"p","revision":3,"position":0,"sceneId":"s"}),
+    )
+    .unwrap();
+    assert_eq!(scene["scene"], sample()["scenes"][0]);
+}
+
+#[test]
+fn large_calendar_reads_late_scene_sources_and_preserves_original_script() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, &sample());
+    let mut seed = 763;
+    for i in 1..=520 {
+        let notes = (0..1800)
+            .map(|_| {
+                seed = (seed * 48271_i64) % 2147483647;
+                format!("{seed:08x}夜")
+            })
+            .collect::<String>();
+        p["scenes"].as_array_mut().unwrap().push(json!({"id":format!("s{i}"),"title":format!("Stop {i}"),"heading":"",
+            "synopsis":format!("At platform {i}"),"notes":notes,"status":"final","choices":[],"blocks":[]}));
+    }
+    p["storylines"][0]["beats"] =
+        json!([{"id":"beat","title":"Exit","description":"","status":"draft","sceneId":"s520"}]);
+    p["scenes"][520]["castIds"] = json!(["b"]);
+    p["scenes"][520]["blocks"] = json!([{"id":"last","kind":"dialogue","text":"Back home","speaker":"a","meta":{"listener":"b"}}]);
+    assert!(serde_json::to_vec(&p).unwrap().len() > 8 * 1024 * 1024);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":p}),
+    );
+    let page = call(&mut db, "scriptWorld", read_events(2, 512));
+    assert_eq!(page["rows"].as_array().unwrap().len(), 9);
+    assert!(page.get("catalog").is_none());
+    let last = &page["rows"][8];
+    assert_eq!(last["castIds"], json!(["b", "a"]));
+    assert_eq!(last["notes"], "");
+    let mut late = event("late", 140, 10, "x");
+    late["sceneId"] = json!("s520");
+    late["storylineIds"] = json!([]);
+    let draft = json!({"events":[late],"removeEvents":[]});
+    let result = call(
+        &mut db,
+        "scriptEventCheck",
+        check_events(
+            &draft,
+            json!({"kind":"eventReview","changes":[
+        {"id":"late","fields":["description","title"],"addCast":["b"],"addStorylines":["arc"]}]}),
+        ),
+    );
+    let item = &result["events"][0];
+    assert_eq!(item["title"], "Stop 520");
+    assert_eq!(item["description"], "At platform 520");
+    assert_eq!(item["characterIds"], json!(["a", "b"]));
+    assert_eq!(item["storylineIds"], json!(["arc"]));
+    let changes = json!({"events":[item],"removeEvents":[]});
+    call(&mut db, "saveScriptWorld", write_events(&changes));
+    let scene = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"p","revision":3,"position":520,"sceneId":"s520"}),
+    );
+    assert_eq!(scene["scene"], p["scenes"][520]);
+    let csv = call(
+        &mut db,
+        "scriptEventCheck",
+        json!({"id":"p","revision":3,"draft":{"events":[],"removeEvents":[]},"query":{"kind":"eventCsv","ids":["late"]}}),
+    );
+    assert!(csv.as_str().unwrap().contains("Stop 520"));
+}
+
+#[test]
+fn atlas_links_count_events_and_prefer_dated_entries_without_sending_the_schedule() {
+    let mut p = sample();
+    p["events"][0].as_object_mut().unwrap().remove("start");
+    p["events"][1]["locationId"] = json!("x");
+    let mut db = paged(&p);
+    let response = call(
+        &mut db,
+        "scriptWorld",
+        json!({"id":"p","revision":2,"offset":0,"atlas":true}),
+    );
+    let catalog = &response["catalog"];
+    assert_eq!(
+        catalog["locationEvents"],
+        json!({"x":{"field":"location","id":"x","first":"second","count":2}})
+    );
+    assert!(catalog["atlas"].get("events").is_none());
+}

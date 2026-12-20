@@ -35,6 +35,26 @@ export type EventLink = {
   first: string
   count: number
 }
+export function eventLink(
+  records: Project["events"],
+  kind: Exclude<WorldKind, "entry">,
+  id: string,
+): EventLink | undefined {
+  if (kind === "variable" || !records?.length) return
+  const events = records.filter((e) =>
+    kind === "character"
+      ? e.characterIds.includes(id)
+      : kind === "storyline"
+        ? e.storylineIds.includes(id)
+        : kind === "location"
+          ? e.locationId === id
+          : e.sceneId === id,
+  )
+  const first = events.find((e) => e.start !== undefined) ?? events[0]
+  if (first)
+    return { field: kind === "storyline" ? "arc" : kind, id, first: first.id, count: events.length }
+}
+
 type Connections = {
   paged?: undefined
   library: () => void
@@ -50,12 +70,13 @@ type PagedConnections = Pick<Connections, "project" | "change" | "open" | "libra
   paged: {
     protected: ReadonlySet<string>
     references: ReadonlyMap<string, WorldReferences>
+    locationEvents: ReadonlyMap<string, EventLink>
     dirty: boolean
     scanFailed: (error: unknown) => void
   }
   continuity?: Connections["continuity"]
   objectives?: never
-  chronology?: never
+  chronology?: Connections["chronology"]
 }
 export const WorldContext = createContext<Connections | PagedConnections | null>(null)
 export const useWorldRecords = () => useContext(WorldContext)!
@@ -274,7 +295,7 @@ export function WorldReferences({
   id: string
   compact?: boolean
 }) {
-  const { project, open, chronology, objectives } = useWorldRecords()
+  const { project, open, chronology, objectives, paged } = useWorldRecords()
   const t = useT()
   const [active, show] = useState(false)
   const [dialog, set] = useState<"new" | Incoming>()
@@ -295,20 +316,9 @@ export function WorldReferences({
     if (matches.length) return { link, count: matches.length, id: matches[0].id }
   }, [project, kind, id])
   const link = useMemo<EventLink | undefined>(() => {
-    if (kind === "variable" || !project.events?.length) return
-    const events = project.events.filter((e) =>
-      kind === "character"
-        ? e.characterIds.includes(id)
-        : kind === "storyline"
-          ? e.storylineIds.includes(id)
-          : kind === "location"
-            ? e.locationId === id
-            : e.sceneId === id,
-    )
-    const first = events.find((e) => e.start !== undefined) ?? events[0]
-    if (first)
-      return { field: kind === "storyline" ? "arc" : kind, id, first: first.id, count: events.length }
-  }, [project.events, kind, id])
+    if (kind === "location" && paged) return paged.locationEvents.get(id)
+    return eventLink(project.events, kind, id)
+  }, [project.events, paged, kind, id])
   const content = (
     <section className="world-refs">
       <div className="row spread">

@@ -5,7 +5,7 @@ import { useT } from "./i18n"
 import { sceneLabel, type StoryEvent } from "./model"
 import { Icon, SelectionMark, StatusIcon } from "./ui"
 import { span, type ChronologyIndex } from "./chronologyModel"
-import { useWorld } from "./WorldLinks"
+import { useWorldRecords } from "./WorldLinks"
 
 type Props = {
   index: ChronologyIndex
@@ -33,7 +33,7 @@ export function ChronologyList({
   time,
 }: Props) {
   const t = useT(),
-    { open } = useWorld()
+    { open } = useWorldRecords()
   const [page, setPage] = useState(() =>
     Math.max(0, Math.floor(events.findIndex((e) => e.id === selected) / size)),
   )

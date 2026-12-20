@@ -6,6 +6,7 @@ import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   Brain,
+  CalendarRange,
   AudioLines,
   Captions,
   ArrowUpRight,
@@ -1086,6 +1087,11 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
                 <Columns3 />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("chronology")} disabled={busy || !row || !page} run={() => showWorld({ initial: "chronology" })}>
+                <CalendarRange />
               </Icon>
             )}
             {!issue && canBranch && (

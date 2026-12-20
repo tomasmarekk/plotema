@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react"
-import { call } from "./api"
+import { eventCall } from "./chronologyApi"
 import { failure, useT } from "./i18n"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -272,7 +272,7 @@ export function EventReview({ project, events, sources, index, selected, apply, 
     let active = true
     const timer = setTimeout(
       () =>
-        call<Preview>("eventReview", { project, changes: plan.changes }).then(
+        eventCall<Preview>("eventReview", { project, changes: plan.changes }).then(
           (value) => {
             if (active) receive({ project, plan, value })
           },

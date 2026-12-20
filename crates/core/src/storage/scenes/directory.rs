@@ -12,6 +12,7 @@ mod continuity;
 mod cues;
 mod dialogue_edit;
 mod edit;
+mod events;
 mod follow;
 mod library;
 mod map;

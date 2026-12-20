@@ -1,6 +1,7 @@
 //! Story time is independent of script order, playback and production clocks.
 //! Each command consumes one validated snapshot and returns a projection.
 mod conflicts;
+pub(crate) mod paged;
 mod review;
 mod sheet;
 pub(super) use review::preview as review;
@@ -219,25 +220,35 @@ pub(super) fn analyze(request: Analyze) -> Result<Value> {
 pub(super) fn csv(request: Export) -> Result<String> {
     let schedule = request.project.validate_with_schedule()?;
     let selected = schedule.selection(&request.ids)?;
-    sheet::render(&request.project, &schedule, &selected)
+    let titles = request
+        .project
+        .scenes
+        .iter()
+        .map(|s| (s.id.as_str(), s.title.as_str()))
+        .collect();
+    sheet::render(&request.project, &schedule, &selected, &titles)
 }
 
 pub(super) fn shift(request: Shift) -> Result<Value> {
     let schedule = request.project.validate_with_schedule()?;
-    if !(-2 * LIMIT..=2 * LIMIT).contains(&request.delta) {
+    moves(&schedule, &request.ids, request.delta, request.cascade)
+}
+
+fn moves(schedule: &Schedule<'_>, ids: &[String], delta: i64, cascade: bool) -> Result<Value> {
+    if !(-2 * LIMIT..=2 * LIMIT).contains(&delta) {
         return Err(Invalid("Shift exceeds the story calendar"));
     }
     let mut starts = schedule.events.iter().map(|e| e.start).collect::<Vec<_>>();
     let mut affected = vec![false; starts.len()];
-    for i in schedule.selection(&request.ids)? {
+    for i in schedule.selection(ids)? {
         let start = starts[i].ok_or(Invalid("Assign a start time before shifting an event"))?;
-        starts[i] = Some(start + request.delta);
+        starts[i] = Some(start + delta);
         affected[i] = true;
     }
     for &i in &schedule.order {
         let event = &schedule.events[i];
         let Some(mut start) = starts[i] else { continue };
-        if request.cascade
+        if cascade
             && event
                 .after
                 .iter()

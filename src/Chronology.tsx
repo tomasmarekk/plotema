@@ -30,11 +30,12 @@ import {
   Link2,
 } from "lucide-react"
 import { useT, failure, type Key } from "./i18n"
-import { useWorld, WorldSearch, type EventLink } from "./WorldLinks"
+import { useWorldRecords, WorldSearch, type EventLink } from "./WorldLinks"
 import { uid, sceneLabel, type Scene, type StoryEvent } from "./model"
-import { call, download } from "./api"
+import { download } from "./api"
+import { eventCall } from "./chronologyApi"
 import { Windowed } from "./Windowed"
-import { Icon, Menu, Popup, StatusIcon } from "./ui"
+import { Icon, Menu, Popup, SelectionMark, StatusIcon } from "./ui"
 import { ChronologyChart } from "./ChronologyChart"
 import { ChronologyForm } from "./ChronologyForm"
 import { ChronologyList } from "./ChronologyList"
@@ -80,7 +81,7 @@ export function Chronology({
   select: (id: string) => void
   fromScene: boolean
 }) {
-  const { project, change, open } = useWorld(),
+  const { project, change, open, paged } = useWorldRecords(),
     t = useT()
   const index = useMemo(() => chronologyIndex(project), [project])
   const sources = useMemo(() => eventSources(project), [project])
@@ -111,12 +112,15 @@ export function Chronology({
     if (!events?.length) return
     result(undefined)
     let active = true
-    call<Continuity>("chronology", { project })
+    eventCall<Continuity>("chronology", { project })
       .then((value) => {
         if (active) result({ events, check: value })
       })
       .catch((e) => {
-        if (active) checkFailure(e)
+        if (active) {
+          paged?.scanFailed(e)
+          checkFailure(e)
+        }
       })
     return () => {
       active = false
@@ -197,9 +201,10 @@ export function Chronology({
   async function exportCsv() {
     busy(true)
     try {
-      const csv = await call<string>("eventCsv", { project, ids: events.map((e) => e.id) })
+      const csv = await eventCall<string>("eventCsv", { project, ids: events.map((e) => e.id) })
       await download(project.title + " - " + t("chronology"), "csv", csv)
     } catch (e) {
+      paged?.scanFailed(e)
       setError(e)
     } finally {
       busy(false)
@@ -641,12 +646,12 @@ export function Chronology({
         />
       )}
       {dialog === "import" && (
-        <Popup
-          title={t("eventImport") + " · " + missing.length}
-          button={t("add")}
+        <ImportEvents
+          sources={sources}
+          index={index}
           close={close}
-          submit={() => {
-            const added = missing.map(sources.fromScene)
+          add={(scenes) => {
+            const added = scenes.map(sources.fromScene)
             const events = [...(project.events ?? []), ...added]
             if (!withinEventLimits(events)) return fail("eventTooMany")
             change({ ...project, events })
@@ -655,12 +660,7 @@ export function Chronology({
             setList(true)
             close()
           }}
-        >
-          <p>{t("eventImportHint")}</p>
-          <Windowed items={missing} size={15} label={t("scenes")}>
-            {(s) => <small key={s.id}>{s.title}</small>}
-          </Windowed>
-        </Popup>
+        />
       )}
       {typeof dialog === "object" &&
         ("remove" in dialog ? (
@@ -697,5 +697,103 @@ export function Chronology({
         </Popup>
       )}
     </div>
+  )
+}
+
+function ImportEvents({
+  sources,
+  index,
+  close,
+  add,
+}: {
+  sources: ReturnType<typeof eventSources>
+  index: ReturnType<typeof chronologyIndex>
+  close: () => void
+  add: (scenes: Scene[]) => void
+}) {
+  const t = useT()
+  const [query, search] = useState("")
+  const { missing } = sources
+  const size = 15
+  // Only preselect a batch when the writer can see the entire list.
+  const [picked, choose] = useState(() => new Set(missing.length <= size ? missing.map((s) => s.id) : []))
+  const selected = useMemo(() => missing.filter((s) => picked.has(s.id)), [missing, picked])
+  const fits = useMemo(() => {
+    if (selected.length + index.events.size > 10_000) return false
+    const links = selected.map((s) => ({ ...sources.details(s), after: [] }))
+    return withinEventLimits([...index.events.values(), ...links])
+  }, [selected, index, sources])
+  const labels = useMemo(
+    () =>
+      missing.map((s) => ({
+        id: s.id,
+        label: sceneLabel(s, index.scenes.get(s.id)!.index) + " · " + s.title,
+        heading: s.heading,
+      })),
+    [missing, index],
+  )
+  const needle = query.trim().toLowerCase()
+  const matches = needle
+    ? labels.filter((s) => (s.label + " " + s.heading).toLowerCase().includes(needle))
+    : labels
+  const count = matches.filter((s) => picked.has(s.id)).length
+  function mark(items: typeof labels, value: boolean) {
+    const next = new Set(picked)
+    for (const { id } of items) {
+      if (value) next.add(id)
+      else next.delete(id)
+    }
+    choose(next)
+  }
+  return (
+    <Popup
+      title={t("eventImport") + " · " + missing.length}
+      button={t("add")}
+      close={close}
+      disabled={!selected.length || !fits}
+      submit={() => add(selected)}
+      leading={
+        <span role="status">
+          {t("cbSelection")} · {picked.size}
+        </span>
+      }
+    >
+      <p>{t("eventImportHint")}</p>
+      <WorldSearch label={t("spSearch")} value={query} update={search} />
+      <div className="row spread">
+        {matches.length ? (
+          <SelectionMark
+            caption
+            label={t("cbSelect") + " · " + matches.length}
+            checked={count === matches.length}
+            partial={count > 0 && count < matches.length}
+            set={(value) => mark(matches, value)}
+          />
+        ) : (
+          <small>{t("noResults")}</small>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          isDisabled={!picked.size}
+          onPress={() => choose(new Set())}
+        >
+          {t("cbClear")}
+        </Button>
+      </div>
+      {!fits && <p role="alert">{t("eventTooMany")}</p>}
+      <Windowed key={needle} items={matches} size={size} label={t("scenes")}>
+        {(row) => (
+          <SelectionMark
+            key={row.id}
+            caption
+            label={row.label}
+            checked={picked.has(row.id)}
+            set={(value) => mark([row], value)}
+          />
+        )}
+      </Windowed>
+    </Popup>
   )
 }

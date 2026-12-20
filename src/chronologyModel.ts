@@ -93,7 +93,7 @@ export function applyMoves(project: Project, moves: Move[]) {
     events: project.events?.map((e) => (times.has(e.id) ? { ...e, start: times.get(e.id) } : e)),
   }
 }
-export function withinEventLimits(events: StoryEvent[]) {
+export function withinEventLimits(events: Pick<StoryEvent, "characterIds" | "storylineIds" | "after">[]) {
   return (
     events.length <= 10_000 &&
     events.reduce((n, e) => n + e.after.length + e.storylineIds.length + e.characterIds.length, 0) <= 100_000

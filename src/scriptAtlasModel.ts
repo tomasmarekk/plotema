@@ -1,6 +1,6 @@
 import type { Asset, Project, Scene, World } from "./model"
 import type { Target } from "./worldModel"
-import type { WorldReferences } from "./WorldLinks"
+import type { EventLink, WorldReferences } from "./WorldLinks"
 
 type Atlas = Pick<Project, "locations" | "floors" | "mapMarks" | "characters">
 export type WorldPage = {
@@ -17,6 +17,8 @@ export type WorldPage = {
     references: Record<string, WorldReferences>
     updatedAt: number
     atlas?: Atlas
+    locationEvents?: Record<string, EventLink>
+    chronology?: Pick<Project, "characters" | "storylines" | "locations" | "events" | "calendarOrigin">
     continuity?: Pick<Project, "facts" | "worldTracks" | "characters" | "locations" | "startSceneId">
   }
 }
@@ -27,10 +29,9 @@ export async function readWorld(
   id: string,
   title: string,
   revision: number,
-  atlas: boolean,
+  view: "world" | "locations" | "continuity" | "chronology",
   read: (offset: number) => Promise<WorldPage>,
   progress: (text: string) => void,
-  continuity = false,
 ) {
   const scenes: Scene[] = []
   const names: Target[] = []
@@ -43,9 +44,10 @@ export async function readWorld(
     if (!seen.size) first = part.catalog
     if (
       !first ||
-      Boolean(first.atlas) !== atlas ||
-      Boolean(first.continuity) !== continuity ||
-      (atlas && continuity) ||
+      Boolean(first.atlas) !== (view === "locations") ||
+      Boolean(first.continuity) !== (view === "continuity") ||
+      Boolean(first.chronology) !== (view === "chronology") ||
+      (part.offset > 0 && !!part.catalog) ||
       part.id !== id ||
       part.revision !== revision ||
       part.offset !== seen.size ||
@@ -59,8 +61,8 @@ export async function readWorld(
     for (const row of part.rows) {
       const key = "id" in row ? row.id : row.target
       if (!key || seen.has(key)) throw { code: "invalid" }
-      if ("id" in row && (atlas || continuity)) scenes.push(row)
-      else if ("target" in row && row.kind === "scene" && !atlas && !continuity) names.push(row)
+      if ("id" in row && view !== "world") scenes.push(row)
+      else if ("target" in row && row.kind === "scene" && view === "world") names.push(row)
       else throw { code: "invalid" }
       seen.add(key)
     }
@@ -78,11 +80,16 @@ export async function readWorld(
     characters: [],
     ...first.atlas,
     ...first.continuity,
+    ...first.chronology,
     worldCatalog: [...first.targets, ...names],
   }
   return {
     project,
-    dependencies: { protected: new Set(first.protected), references: new Map(Object.entries(first.references)) },
+    dependencies: {
+      protected: new Set(first.protected),
+      references: new Map(Object.entries(first.references)),
+      locationEvents: new Map(Object.entries(first.locationEvents ?? {})),
+    },
   }
 }
 

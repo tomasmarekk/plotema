@@ -19163,15 +19163,15 @@
       "ko": "장면을 사건으로 추가"
     },
     "eventImportHint": {
-      "en": "Each scene without an event becomes an unscheduled event. Cast, location and storylines are copied once.",
-      "cs": "Z každé scény bez události vznikne událost bez určeného času. Postavy, místo a dějové linky se zkopírují jednorázově.",
-      "de": "Für jede Szene ohne Ereignis entsteht ein Ereignis ohne Zeitangabe. Figuren, Ort und Handlungsstränge werden einmalig übernommen.",
-      "es": "Cada escena sin evento se convertirá en un evento sin fecha ni hora. Los personajes, la ubicación y las tramas se copiarán una sola vez.",
-      "fr": "Chaque scène sans événement devient un événement sans date ni heure. Les personnages, le lieu et les intrigues sont copiés une seule fois.",
-      "pt-BR": "Cada cena sem evento se torna um evento sem horário definido. Os personagens, o local e as tramas são copiados uma única vez.",
-      "zh-CN": "每个尚未关联事件的场景都会生成一个未排期事件。角色、地点和故事线仅在创建时复制一次。",
-      "ja": "イベントのない各シーンから、日時未定のイベントを作成します。登場人物、場所、ストーリーラインは作成時に一度だけコピーされます。",
-      "ko": "사건이 없는 각 장면을 시간 미정인 사건으로 만듭니다. 등장인물과 장소, 이야기 줄기는 한 번만 복사됩니다."
+      "en": "Each selected scene becomes an unscheduled event. Cast, location and storylines are copied once.",
+      "cs": "Z každé vybrané scény vznikne událost bez určeného času. Postavy, místo a dějové linky se zkopírují jednorázově.",
+      "de": "Für jede ausgewählte Szene entsteht ein Ereignis ohne Zeitangabe. Figuren, Ort und Handlungsstränge werden einmalig übernommen.",
+      "es": "Cada escena seleccionada se convertirá en un evento sin fecha ni hora. Los personajes, la ubicación y las tramas se copiarán una sola vez.",
+      "fr": "Chaque scène sélectionnée devient un événement sans date ni heure. Les personnages, le lieu et les intrigues sont copiés une seule fois.",
+      "pt-BR": "Cada cena selecionada se torna um evento sem horário definido. Os personagens, o local e as tramas são copiados uma única vez.",
+      "zh-CN": "每个选中的场景都会生成一个未排期事件。角色、地点和故事线仅在创建时复制一次。",
+      "ja": "選択した各シーンから、日時未定のイベントを作成します。登場人物、場所、ストーリーラインは作成時に一度だけコピーされます。",
+      "ko": "선택한 각 장면을 시간 미정인 사건으로 만듭니다. 등장인물과 장소, 이야기 줄기는 한 번만 복사됩니다."
     },
     "eventIntro": {
       "en": "Place scenes and backstory in story time without changing script order.",

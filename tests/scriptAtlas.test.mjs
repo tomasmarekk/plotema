@@ -33,7 +33,7 @@ function page(offset = 0, atlas = true) {
     ] : [{ kind: "scene", name: "Scene " + offset, target: "s" + offset }],
   }
 }
-const read = (next = page, progress = () => {}) => readWorld(id, "Story", 2, true, next, progress)
+const read = (next = page, progress = () => {}) => readWorld(id, "Story", 2, "locations", next, progress)
 
 test("only map requests collect scene summaries, including conditional exits and live destination names", async () => {
   const progress = []
@@ -46,7 +46,7 @@ test("only map requests collect scene summaries, including conditional exits and
   assert.equal(names.get("location:dock").name, "Dock")
   assert.equal(names.get("character:hero").name, "Hero")
   assert.equal(names.get("variable:tide").name, "Tide")
-  const small = await readWorld(id, "Story", 2, false, (offset) => page(offset, false), () => {})
+  const small = await readWorld(id, "Story", 2, "world", (offset) => page(offset, false), () => {})
   assert.deepEqual(small.project.scenes, [])
   assert.equal(worldTargets(small.project).get("scene:s1").name, "Scene 1")
 })

@@ -596,6 +596,7 @@
   gap: 10px;
 }
 /* The full-screen editor already names the active desk in its title bar. */
+.script-world-content .ce-toolbar > strong,
 .script-world-content .kn-bar > :is(svg, h2),
 .script-world-content .wct-top > h2 {
   display: none;

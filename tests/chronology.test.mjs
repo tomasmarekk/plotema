@@ -1,4 +1,6 @@
 import test from "node:test"
+import { chronologyPatch, eventRequest, savedChronology } from "../src/scriptChronologyModel.ts"
+import { readWorld } from "../src/scriptAtlasModel.ts"
 import {
   applyEvents,
   count,
@@ -220,4 +222,75 @@ test("deep dependency walks are iterative and event and link budgets are separat
   assert.ok(!withinEventLimits([...chain, item("extra", 0)]))
   chain[0].characterIds = new Array(90002)
   assert.ok(!withinEventLimits(chain))
+})
+
+test("paged calendar pages cannot mix sources, duplicate scene IDs, revisions or catalogs", async () => {
+  const full = story()
+  const { events, characters, storylines, locations, scenes } = full
+  const page = (offset) => ({
+    id: full.id,
+    revision: 5,
+    total: 2,
+    offset,
+    rows: [scenes[offset]],
+    catalog: offset
+      ? undefined
+      : {
+          chronology: { events, characters, storylines, locations },
+          world: { entries: [], templates: [] },
+          targets: [],
+          references: {},
+          updatedAt: 1,
+          protected: [],
+          assets: [],
+        },
+  })
+  const load = (read) => readWorld(full.id, full.title, 5, "chronology", read, () => {})
+  const { project } = await load(page)
+  assert.deepEqual(eventSources(project).details(project.scenes[0]), eventSources(full).details(scenes[0]))
+  assert.deepEqual(project.events, full.events)
+  for (const bad of [
+    { rows: [] },
+    { revision: 6 },
+    { catalog: page(0).catalog },
+    { rows: [scenes[0]] },
+    { rows: [{ kind: "scene", target: "x" }] },
+  ]) {
+    await assert.rejects(load((offset) => (offset ? { ...page(offset), ...bad } : page(0))))
+  }
+  await assert.rejects(load(() => ({ ...page(0), catalog: { ...page(0).catalog, atlas: {} } })))
+  assert.throws(() => eventRequest("chronology", { project }))
+})
+
+test("preview, export and recovery use one calendar delta and exclude the script and baseline", () => {
+  const full = story()
+  const request = { project: full, ids: ["cross"] }
+  assert.equal(eventRequest("eventCsv", request).request, request)
+  const base = savedChronology({ ...full, paged: true, revision: 6, calendarOrigin: "2020-03-01" })
+  const moved = applyMoves(base, [{ id: "cross", start: 5 }])
+  const next = { ...deleteEvent(moved, "future"), calendarOrigin: undefined }
+  const patch = chronologyPatch(base, next)
+  assert.deepEqual(patch, { events: [next.events[0]], removeEvents: ["future"], calendarOrigin: "" })
+  for (const [kind, params] of [
+    ["chronology", {}],
+    ["eventCsv", { ids: ["cross"] }],
+    ["eventReview", { changes: [{ id: "cross", fields: ["title"] }] }],
+    ["eventShift", { ids: ["cross"], delta: 3, cascade: true }],
+  ]) {
+    const message = eventRequest(kind, { project: next, ...params })
+    assert.deepEqual(message, {
+      action: "scriptEventCheck",
+      request: {
+        id: base.id,
+        revision: 6,
+        draft: patch,
+        query: { kind, ...params },
+      },
+    })
+    assert.equal(JSON.stringify(message).includes("Ready"), false)
+  }
+  const saved = savedChronology({ ...next, revision: 7 })
+  const unchanged = eventRequest("chronology", { project: saved }).request
+  assert.equal(unchanged.revision, 7)
+  assert.deepEqual(JSON.parse(JSON.stringify(unchanged.draft)), { events: [], removeEvents: [] })
 })

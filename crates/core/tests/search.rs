@@ -786,3 +786,53 @@ fn paged_review_refuses_an_oversized_translation_before_confirmation() {
         12
     );
 }
+
+#[test]
+fn paged_find_returns_read_only_fields_and_exact_positions_without_replacement() {
+    let (mut full, _) = setup("🎞️ Oak Oak");
+    let mut paged = Store::open(":memory:").unwrap();
+    paged
+        .call(
+            "createPagedScript",
+            json!({"project":project("🎞️ Oak Oak")}),
+        )
+        .unwrap();
+    for q in [
+        json!({"text":"Oak","areas":["script","scenes","choices","production","translations"]}),
+        json!({"text":"Destination","areas":["scenes"]}),
+        json!({"text":"Oak","areas":["production"],"speakerId":"pilot"}),
+        json!({"text":"Oak","locale":"pt-BR"}),
+    ] {
+        let expected = search(&mut full, q.clone());
+        assert_ne!(expected["total"], 0);
+        let found = paged.call("scriptFind", request(q)).unwrap();
+        assert_eq!(found["hits"], expected["hits"]);
+        assert_eq!(found["total"], expected["total"]);
+    }
+    let mut read = request(json!({"text":"Oak","areas":["script"]}));
+    read["offset"] = json!(1);
+    read["limit"] = json!(1);
+    let result = paged.call("scriptFind", read).unwrap();
+    let hit = &result["hits"][0];
+    assert_eq!(hit["sceneId"], "dock");
+    assert_eq!(hit["id"], "reply");
+    assert_eq!(hit["start"], 8);
+    assert_eq!(hit["end"], 11);
+
+    let query = json!({"text":"Destination","areas":["scenes"]});
+    let result = paged.call("scriptFind", request(query.clone())).unwrap();
+    assert_eq!(result["hits"][0]["editable"], false);
+    let invalid = replacement(query, true, &[]);
+    for action in ["scriptFind", "previewScriptReplace", "applyScriptReplace"] {
+        assert!(paged.call(action, invalid.clone()).is_err());
+    }
+    assert_eq!(
+        paged
+            .call(
+                "scriptFind",
+                request(json!({"text":"Destination","replacement":""}))
+            )
+            .unwrap()["total"],
+        0
+    );
+}

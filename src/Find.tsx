@@ -71,6 +71,8 @@ type Props = {
   close: () => void
   recent: Recent[]
   history: (next: Recent[]) => void
+  replace: boolean
+  open: (hit: Hit) => void
 } & (
   | {
       paged?: false
@@ -78,9 +80,7 @@ type Props = {
       scene: Scene
       groupId?: string
       saved: boolean
-      replace: boolean
       change: (project: Project) => void
-      open: (hit: Hit) => void
     }
   | {
       paged: true
@@ -192,7 +192,7 @@ export function Find(props: Props) {
   const { project, scene, paged, close, recent, history } = props
   const groupId = paged ? undefined : props.groupId
   const saved = paged || props.saved
-  const replace = paged || props.replace
+  const replace = props.replace
   const t = useT()
   const [filters, set] = useState<Filters>(() => defaults(replace))
   const [mode, enable] = useState(replace),
@@ -296,7 +296,7 @@ export function Find(props: Props) {
   function visit(hit: Hit) {
     if (reviewing || preview) return
     saveQuery()
-    if (!props.paged) props.open(hit)
+    props.open(hit)
   }
   function step(diff: -1 | 1) {
     if (!data?.hits.length) return
@@ -491,7 +491,7 @@ export function Find(props: Props) {
             <h2>{t(preview ? "findReview" : mode ? "findHeading" : "projectSearch")}</h2>
             <small className="ellipsis fs-project">{project.title}</small>
             <span className="spacer" />
-            {!preview && !paged && (
+            {!preview && (
               <Button size="sm" variant="tertiary" isDisabled={reviewing} onPress={switchMode}>
                 {mode ? <Search /> : <Replace />}
                 {t(mode ? "projectSearch" : "replace")}

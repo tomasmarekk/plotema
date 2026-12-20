@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
+import type { Hit, Recent } from "./findModel"
 import { matchesShortcut } from "./shortcuts"
 import {
   ArrowLeft,
@@ -19,6 +20,7 @@ import {
   Languages,
   TextQuote,
   Replace,
+  Search,
   Layers3,
   ListOrdered,
   MessagesSquare,
@@ -173,14 +175,16 @@ export default function ScriptBrowser({
   })
   const autoWrite = useRef(initialVisit?.write ?? (!!place.writingPlace &&
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
+  const openLocale = useRef<string | undefined>(undefined)
   const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
-  // Slow first pages must not pull the writer away from search or a dialog.
+  // A slow navigation must not pull focus away from a newer command.
   useEffect(() => {
-    if (!autoWrite.current && !autoThread.current) return
+    if (!autoWrite.current && !autoThread.current && !openLocale.current) return
     const cancel = () => {
       autoWrite.current = false
       autoThread.current = undefined
+      openLocale.current = undefined
     }
     window.addEventListener("pointerdown", cancel, true)
     window.addEventListener("keydown", cancel, true)
@@ -188,13 +192,13 @@ export default function ScriptBrowser({
       window.removeEventListener("pointerdown", cancel, true)
       window.removeEventListener("keydown", cancel, true)
     }
-  }, [])
+  }, [place])
   const [assigning, assign] = useState(false)
   const [textScope, setTextScope] = useState(!!place.text)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
-  const [replace, showReplace] = useState<{ id: string; title: string; revision: number }>()
-  const [recent, rememberSearch] = useState<import("./findModel").Recent[]>([])
+  const [find, showFind] = useState<{ id: string; title: string; revision: number; replace: boolean }>()
+  const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
     revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace"
@@ -308,6 +312,7 @@ export default function ScriptBrowser({
 
   function visit(next: Place) {
     autoWrite.current = false
+    openLocale.current = undefined
     rememberWriting(undefined)
     placed.current = undefined
     setPage(undefined)
@@ -519,6 +524,12 @@ export default function ScriptBrowser({
       else review({ content: current, position: row.position, threadId })
       return
     }
+    if (current && openLocale.current && entry.paged && !readOnly && !row?.omitted) {
+      rememberLocale(openLocale.current)
+      openLocale.current = undefined
+      translate(true)
+      return
+    }
     if (!current || !autoWrite.current) return
     autoWrite.current = false
     if (entry.paged && !readOnly && !row?.omitted && (writingPlace || (initialVisit?.write && !requested))) write(true)
@@ -546,9 +557,11 @@ export default function ScriptBrowser({
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof HTMLElement) ||
         !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
-      if (matchesShortcut(event, "replace") && canBranch && page && !issue && !locked && !discussion) {
+      const replace = matchesShortcut(event, "replace")
+      const search = (event.ctrlKey || event.metaKey) && !event.shiftKey && ["k", "f"].includes(event.key.toLowerCase())
+      if ((replace || search) && canBranch && page && !issue && !locked && !discussion) {
         event.preventDefault()
-        replaceText()
+        findText(replace)
         return
       }
       if (event.shiftKey || !(event.ctrlKey || event.metaKey) || (event.key !== "[" && event.key !== "]")) return
@@ -666,13 +679,33 @@ export default function ScriptBrowser({
     }
   }
 
-  const locked = busy || filtering || taking || history || alternates || !!replace || checking || assets || compacting ||
+  const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     studio || translating || !!editing || writing || !!placing || !!branch || playing || !!characters ||
     planning || assigning || exporting || leaving
-  function replaceText() {
+  function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
-      showReplace({ id, revision: page.revision, title: page.title })
+      showFind({ id, revision: page.revision, title: page.title, replace })
     }
+  }
+  function openMatch(match: Hit) {
+    if (!match.sceneId || !canBranch || !find || page?.revision !== find.revision) return
+    const locate = match.sceneId
+    const text = match.kind === "block" && match.field === "text"
+    depart()
+    showFind(undefined)
+    list(false)
+    setThreadMode(false)
+    visit({
+      ...start,
+      locate,
+      focus: match.kind === "block" ? match.id : undefined,
+      choice: match.kind === "choice" ? match.id : undefined,
+      writingPlace: text
+        ? { sceneId: locate, blockId: match.id, start: match.start, end: match.end, direction: "forward" }
+        : undefined,
+    })
+    autoWrite.current = text
+    openLocale.current = match.locale
   }
   useEffect(() => {
     if (discussion || !notes) return
@@ -757,7 +790,7 @@ export default function ScriptBrowser({
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
             {!issue && canBranch && (
-              <Icon label={t("findHeading")} disabled={busy || !page} run={replaceText}>
+              <Icon label={t("findHeading")} disabled={busy || !page} run={() => findText(true)}>
                 <Replace />
               </Icon>
             )}
@@ -1015,6 +1048,11 @@ export default function ScriptBrowser({
                         {t(status)}
                         <ChevronDown size={14} />
                       </Menu>
+                      {canBranch && (
+                        <Icon label={t("projectSearch")} disabled={busy || !page} run={() => findText(false)}>
+                          <Search />
+                        </Icon>
+                      )}
                       {textScope && (
                         <Icon
                           label={t("pgLineFilters")}
@@ -1301,15 +1339,17 @@ export default function ScriptBrowser({
               close={() => setFiltering(false)}
             />
           )}
-          {replace && canBranch && (
+          {find && canBranch && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <Find
                 paged
-                project={replace}
+                project={find}
+                replace={find.replace}
+                open={openMatch}
                 scene={current?.scene}
                 recent={recent}
                 history={rememberSearch}
-                close={() => showReplace(undefined)}
+                close={() => showFind(undefined)}
                 change={(base, saved, count) => publishWording(base, saved, count, false, "replace")}
               />
             </Suspense>

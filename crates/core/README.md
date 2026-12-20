@@ -169,7 +169,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardPlanDelete` | `id`, `planId`, `version` | `null` |
 | `projectSearch` | Active project `id`, `revision`, `query`, optional `project` draft, `offset`, `limit` and `selection` | Page of occurrences with total and area counts |
 | `projectReplace` | Same `id`, `revision`, optional `project`, `query` including `replacement`, and required `selection` | Validated unsaved `project`, count of occurrences `changed` and count of changed `fields` |
-| `scriptFind` | Saved paged script `id`, `revision`, [wording query](#replacing-text-across-a-paged-script), optional `offset`, `limit` and `selection` | Page of editable occurrences with original ordinals |
+| `scriptFind` | Saved paged script `id`, `revision`, [wording query](#replacing-text-across-a-paged-script), optional `offset`, `limit` and `selection` | Page of matches with source IDs, UTF-16 ranges and original ordinals |
 | `previewScriptReplace` | Same script, query with replacement, required `selection`, optional `limit` | Counts of `changed`, `fields`, `scenes`, `pickups`, `approvals` and optional `firstPage` |
 | `applyScriptReplace` | Script, query and `selection` from review, optional `requestId` for retries | Saved `id`, `revision` and `updatedAt` |
 | `castNameScan` | Active project `id`, `revision`, character and [spelling options](#renaming-a-character) | Original fields with matches, alias and collision information |
@@ -424,7 +424,9 @@ Search-specific failures return an `error` value of `empty`, `pattern`, `limit`,
 
 ### Replacing text across a paged script
 
-An editor can review a selection across multiple scenes at the current saved revision. Use the same query syntax and zero-based selection as above. The available areas are `script`, `scenes`, `choices`, `production` and `translations`. The scan visits editable fields of non-omitted scenes in manuscript order. All three commands require `query.replacement`. Use an empty string while browsing. An empty replacement on confirmation deletes the selected matches.
+An editor can review a selection across multiple scenes at the current saved revision. Use the same query syntax and zero-based selection as above. The available areas are `script`, `scenes`, `choices`, `production` and `translations`. The scan visits non-omitted scenes in manuscript order. To navigate text and read-only references such as scene titles and speaker names, omit both `query.replacement` and `selection` from `scriptFind`. Each result identifies its scene, record, field and UTF-16 range. A translated result also identifies its locale.
+
+For replacement, set `query.replacement` on all three commands. This restricts results to editable fields and changes their ordinals. Start a new selection when switching modes. Use an empty string while browsing editable fields. An empty replacement on confirmation deletes the selected matches.
 
 1. Call `scriptFind` without `selection` to browse the original matches. Use `offset` and `limit` to page through them. Keep the same filters and revision when building a selection.
 2. Send `previewScriptReplace` with the selected ordinals and replacement text. The response counts changed occurrences, fields, scenes, new pickups and approvals to revisit. Pass `limit` to receive the first page of selected excerpts as `firstPage` from the same scan. Use `scriptFind` with the identical selection and replacement for subsequent pages.

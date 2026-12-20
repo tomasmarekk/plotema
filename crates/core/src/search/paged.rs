@@ -59,7 +59,7 @@ impl Store {
         let apply = action == "applyScriptReplace";
         let transform = apply || action == "previewScriptReplace";
         if project.is_some()
-            || query.replacement.is_none()
+            || query.replacement.is_none() && (transform || selection.is_some())
             || query.areas.iter().any(|a| !AREAS.contains(&a.as_str()))
             || transform && offset.is_some()
             || apply && limit.is_some()

@@ -407,3 +407,89 @@ test("paged replacement changes only one locale and keeps the recording approved
     it: { text: "Balise", status: "final" },
   })
 })
+
+test("paged search opens the exact second match in the writer and keeps the previous scene in history", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const block = project.scenes[1].blocks[1]
+  block.text = "🌫️ We were lost in sea mist. More sea mist."
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  const command = button(reader, "Search project")
+  await expect(command).toBeEnabled()
+  await command.focus()
+  const modal = await search(page, "sea mist")
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  const input = page.locator("#scene-write-" + block.id)
+  await expect(input).toBeFocused()
+  const index = block.text.lastIndexOf("sea mist")
+  await expect
+    .poll(() =>
+      input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection]),
+    )
+    .toEqual([index, index + 8, "forward"])
+  await shot(page, "paged-range")
+  await page.keyboard.press("Escape")
+  await expect(reader.locator('[data-current-line="true"]')).toContainText(block.text)
+  await command.focus()
+  await page.keyboard.press("Control+[")
+  await expect(reader.locator(".pg-scroll")).toHaveAttribute("aria-label", project.scenes[0].title)
+  await command.focus()
+  await page.keyboard.press("Control+f")
+  await button(modal, "sea mist").click()
+  await expect(modal.locator(".fs-hit")).toHaveCount(2)
+  await button(modal, "Replace").click()
+  await expect(modal.getByRole("checkbox", { name: "Select match 2" })).toBeChecked()
+  await button(modal, "Search project").click()
+  await expect(modal.getByRole("checkbox", { name: "Select match 2" })).toHaveCount(0)
+})
+
+test("paged search follows a read-only title, a choice and its translated wording", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const scene = project.scenes[1]
+  scene.title = "Signalhouse"
+  const first = project.scenes[0].choices[0]
+  first.label = "Summon the lightkeeper"
+  first.translations = { fr: { text: "Réveiller le gardien", status: "final" } }
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const reader = page.locator(".script-browser")
+  const modal = page.locator(".fs-dialog")
+  const find = async (term: string) => {
+    await button(reader, "Search project").click()
+    await modal.getByLabel("Search script").fill(term)
+    await expect(modal.locator(".fs-hit")).toHaveCount(1)
+    await button(modal, "Open result").click()
+    await expect(modal).toHaveCount(0)
+  }
+  await find("Signalhouse")
+  await expect(reader.locator(".pg-scroll")).toHaveAttribute("aria-label", scene.title)
+  await find("lightkeeper")
+  await expect(reader.locator('[data-selected-choice="true"]')).toContainText(first.label)
+  await find("gardien")
+  const localized = page.locator('.pg-loc-unit[data-highlight="true"] textarea')
+  await expect(localized).toHaveAttribute("lang", "fr")
+  await expect(localized).toHaveValue("Réveiller le gardien")
+  await shot(page, "paged-translation")
+  await page.keyboard.press("Escape")
+  await expect(localized).toHaveCount(0)
+  const result = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id: project.id,
+    sceneId: project.scenes[0].id,
+    position: 0,
+    revision: 1,
+  })
+  expect(result.scene.choices[0]).toEqual(first)
+})

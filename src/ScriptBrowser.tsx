@@ -1610,13 +1610,18 @@ export default function ScriptBrowser({
                 current={current}
                 focus={focus}
                 unsentEdits={unsentEdits}
-                close={(target) => {
+                denied={() => onAccess?.(null)}
+                close={(sceneId, version, focus) => {
                   timeScene(false)
-                  if (target) follow(row.id, target)
+                  if (version !== current.revision || sceneId !== row.id) {
+                    if (sceneId !== row.id || row.line || place.query || place.status) depart()
+                    revision.current = undefined
+                    visit({ ...start, locate: sceneId, focus, fallbackToStart: true })
+                  } else if (focus) follow(row.id, focus)
                 }}
-                saved={(receipt, target) => {
-                  timeScene(false)
-                  saved(current.revision, receipt, current.speakers, target)
+                saved={(previous, receipt) => {
+                  updated?.(previous, receipt)
+                  setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
                 }}
               />
             </Suspense>

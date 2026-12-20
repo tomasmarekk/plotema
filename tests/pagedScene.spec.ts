@@ -6013,3 +6013,240 @@ test("paged timing confirms a lost reply once without repeating the write", asyn
   expect((await read(page, 2)).scene.blocks[1].timing).toEqual({ durationMs: 5500 })
   expect(attempts).toBe(1)
 })
+
+test.describe("paged timing navigation", () => {
+  const [header, first, deck] = script.split("\n").map((row) => JSON.parse(row))
+  const pages = Array.from({ length: 82 }, (_, i) => ({
+    ...deck, id: "gap" + i, title: "Berth " + i,
+    ...(i % 2 ? {
+      omitted: true, productionNumber: String(i + 2),
+      blocks: [{ ...first.blocks[0], id: "omit" + i, text: "Unused take" }],
+    } : {}),
+  }))
+  const destination = {
+    ...deck, heading: "EXT. SUNRISE", blocks: [
+      { ...first.blocks[0], id: "arrive", text: "The ferry reaches the far shore." },
+      { ...first.blocks[1], id: "sail", text: "All ashore." },
+    ],
+  }
+  const last = { ...deck, id: "pier", title: "Pier", blocks: [{ ...first.blocks[0], id: "shore", text: "Daybreak." }] }
+  const scenes = [first, ...pages, destination, last]
+  test.use({ pagedScript: [{ ...header, sceneCount: scenes.length }, ...scenes].map((r) => JSON.stringify(r)).join("\n") })
+  const selectScene = (page: Page) => sceneTiming(page).getByRole("button", { name: /^Choose a scene · / })
+  const timeDeck = (page: Page, revision: number) => api(page, "scriptScene", {
+    id: "salt", sceneId: "deck", position: 83, revision,
+  })
+
+  test("save and continue across empty pages, then return to the same timed cue", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const reads: string[] = []
+    const saves: string[] = []
+    page.on("request", (req) => {
+      if (!req.url().endsWith("/api/call")) return
+      const { action, payload } = req.postDataJSON()
+      if (action === "scriptTiming") reads.push(payload.sceneId)
+      if (action === "saveScriptTiming") saves.push(payload.sceneId)
+    })
+    const { modal, duration } = await timeRadio(page)
+    await expect(button(modal, "Previous scene")).toBeDisabled()
+    await button(modal, "Next scene").click()
+    const decision = page.getByRole("dialog", { name: "Unsaved changes", exact: true })
+    await expect(decision.locator("dt")).toHaveText(["Current scene", "Destination scene"])
+    await expect(decision.locator("dd")).toHaveText(["1 · A borrowed signal", "84 · On deck"])
+    await button(page, "Keep editing").click()
+    await expect(duration).toHaveValue("4150")
+    await button(modal, "Next scene").click()
+    await button(page, "Save and continue").click()
+    await expect(selectScene(page)).toContainText("On deck")
+    await expect(modal.locator(".tc-monitor")).toContainText("The ferry reaches the far shore.")
+    await expect(button(modal, "Undo")).toBeDisabled()
+    await expect(button(modal, "Save")).toBeDisabled()
+    await expect(selectScene(page)).toBeFocused()
+    await button(modal, "Previous scene").click()
+    await expect(button(modal, "Cue 2 · Daniel")).toHaveAttribute("aria-current", "true")
+    await expect(duration).toHaveValue("4150")
+    await selectScene(page).click()
+    const lookup = page.getByRole("dialog", { name: "Choose a scene", exact: true })
+    await expect(lookup.getByRole("option", { name: /Berth 0 / })).toBeDisabled()
+    await expect(lookup.getByRole("option", { name: /Berth 1 / })).toBeDisabled()
+    await lookup.getByRole("searchbox").fill("SUNRISE")
+    await lookup.getByRole("option", { name: /On deck/ }).click()
+    await expect(selectScene(page)).toContainText("On deck")
+    await button(modal, "Cue 2 · Daniel").click()
+    await duration.fill("6200")
+    await expect(duration).toHaveValue("6200")
+    await duration.press("Control+s")
+    await expect(modal).toHaveCount(0)
+    await expect(page.locator(".pg-tools")).toContainText("On deck")
+    expect(saves).toEqual(["quay", "deck"])
+    expect(reads).toEqual(["quay", "deck", "quay", "deck"])
+    expect((await read(page, 3)).scene.blocks[1].timing).toEqual({ durationMs: 4150 })
+    expect((await timeDeck(page, 3)).scene.blocks[1].timing).toEqual({ durationMs: 6200 })
+    await button(page, "Scene timing").click()
+    await expect(button(modal, "Cue 2 · Daniel")).toHaveAttribute("aria-current", "true")
+    await expect(duration).toHaveValue("6200")
+    await button(modal, "Next scene").click()
+    await expect(selectScene(page)).toContainText("Pier")
+    await expect(button(modal, "Next scene")).toBeDisabled()
+    await button(modal, "Close").click()
+    await expect(page.locator(".pg-tools")).toContainText("Pier")
+  })
+
+  test("cancel a slow switch, keep the draft, then discard it only after the next scene loads", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { modal, duration } = await timeRadio(page)
+    let release!: () => void
+    const blocked = new Promise<void>((done) => { release = done })
+    let requests = 0
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action !== "scriptTiming" || payload.sceneId !== "deck") return route.continue()
+      if (++requests === 1) {
+        const response = await route.fetch()
+        await blocked
+        return route.fulfill({ response })
+      }
+      if (requests === 2) return route.abort()
+      return route.continue()
+    })
+    const discard = async () => {
+      await button(modal, "Next scene").click()
+      await button(page, "Discard").click()
+    }
+    try {
+      await discard()
+      await expect.poll(() => requests).toBe(1)
+      await button(modal, "Cancel").click()
+      await expect(duration).toHaveValue("4150")
+      await discard()
+      await expect(modal.getByRole("alert")).toBeVisible()
+      await expect(duration).toHaveValue("4150")
+      await expect(button(modal, "Save")).toBeEnabled()
+      await button(modal, "Try again").click()
+      await expect(selectScene(page)).toContainText("On deck")
+      await expect(button(modal, "Save")).toBeDisabled()
+      await button(modal, "Next scene").click()
+      await expect(selectScene(page)).toContainText("Pier")
+    } finally {
+      release()
+    }
+    await button(modal, "Previous scene").click()
+    await expect(selectScene(page)).toContainText("On deck")
+    await expect(modal.locator(".tc-monitor")).toContainText("The ferry reaches the far shore.")
+    expect((await read(page, 1)).scene.blocks[1].timing).toBeUndefined()
+  })
+
+  test("save and continue resolves a moved scene by ID after a different author reorders the script", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { modal } = await timeRadio(page)
+    await button(modal, "Next scene").click()
+    await api(page, "placeScriptScene", {
+      id: "salt", revision: 1, anchorId: "quay", before: true, change: { move: "deck" },
+    })
+    await button(page, "Save and continue").click()
+    await expect(selectScene(page)).toHaveAccessibleName("Choose a scene · 1 · On deck")
+    await expect(button(modal, "Previous scene")).toBeDisabled()
+    await expect(modal.locator(".tc-monitor")).toContainText("The ferry reaches the far shore.")
+    await button(modal, "Next scene").click()
+    await expect(selectScene(page)).toHaveAccessibleName("Choose a scene · 2 · A borrowed signal")
+    await expect(modal.getByRole("textbox", { name: "Duration (ms)", exact: true })).toHaveValue("4150")
+    await button(modal, "Close").click()
+    await expect(page.locator(".pg-head")).toContainText("Revision 3")
+    const result = await api(page, "scriptScene", { ...location, position: 1, revision: 3 })
+    expect(result.scene.blocks[1].timing).toEqual({ durationMs: 4150 })
+  })
+
+  test("a failed destination after a lost save response never resubmits an acknowledged change", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "admin")
+    const { modal, duration } = await timeRadio(page)
+    let writes = 0
+    let reads = 0
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action === "saveScriptTiming") {
+        writes++
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort()
+      }
+      if (action === "scriptTiming" && payload.sceneId === "deck" && ++reads === 1) return route.abort()
+      return route.continue()
+    })
+    await button(modal, "Next scene").click()
+    await button(page, "Save and continue").click()
+    await expect(modal.getByRole("alert")).toBeVisible()
+    await expect(duration).toHaveValue("4150")
+    await expect(button(modal, "Save")).toBeDisabled()
+    await expect(button(modal, "Undo")).toBeDisabled()
+    await button(modal, "Try again").click()
+    await expect(selectScene(page)).toContainText("On deck")
+    await button(modal, "Cue 2 · Daniel").click()
+    await duration.fill("2300")
+    await duration.press("Tab")
+    await button(modal, "Save").click()
+    await expect(modal).toHaveCount(0)
+    await expect(page.locator(".pg-tools")).toContainText("On deck")
+    expect((await read(page, 3)).scene.blocks[1].timing).toEqual({ durationMs: 4150 })
+    expect((await timeDeck(page, 3)).scene.blocks[1].timing).toEqual({ durationMs: 2300 })
+    expect(writes).toBe(2)
+    expect(reads).toBe(2)
+  })
+
+  test("losing edit access at Save and continue protects only the active scene's local timing", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await grant(page, "editor")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "editor")
+      await button(peer, "Salt Line").click()
+      await button(peer, "Scene timing").click()
+      const modal = sceneTiming(peer)
+      await button(modal, "Next scene").click()
+      await expect(selectScene(peer)).toContainText("On deck")
+      await button(modal, "Cue 2 · Daniel").click()
+      const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
+      await duration.fill("2750")
+      await duration.press("Tab")
+      await button(modal, "Next scene").click()
+      const save = button(peer, "Save and continue")
+      await expect(save).toBeVisible()
+      await grant(page, "editor", false)
+      const denial = peer.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptTiming",
+      )
+      await save.click()
+      expect((await denial).status()).toBe(403)
+      await expect(modal).toHaveCount(0)
+      const file = peer.waitForEvent("download")
+      await button(peer, "Download draft").click()
+      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({
+        id: "salt", sceneId: "deck", position: 83, revision: 1, reconcile: true,
+        changes: [{ lineId: "sail", timing: { durationMs: 2750 } }],
+      })
+      expect((await timeDeck(page, 1)).scene).toEqual(destination)
+    } finally {
+      await peer.close()
+    }
+  })
+
+  test("a conflicting save cannot switch scenes or silently discard timing", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    const { modal, duration } = await timeRadio(page)
+    await button(modal, "Next scene").click()
+    await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "New take." })
+    await button(page, "Save and continue").click()
+    await expect(modal.getByRole("alert")).toContainText("The script changed")
+    await expect(selectScene(page)).toContainText("A borrowed signal")
+    await expect(duration).toHaveValue("4150")
+    await expect(button(modal, "Copy changes")).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[1].text).toBe("New take.")
+    expect((await timeDeck(page, 2)).scene).toEqual(destination)
+  })
+})

@@ -14,6 +14,7 @@ export type SceneRow = {
   position: number
   number: string | null
   omitted?: boolean
+  blocks?: number
 }
 export type ScenePage = {
   revision: number
@@ -47,7 +48,7 @@ function localPage(scenes: readonly Scene[], revision: number, start: string | u
     )
       continue
     if (matches++ < offset || rows.length === pageSize) continue
-    rows.push({ id, title, position, number: productionNumber ?? null, omitted })
+    rows.push({ id, title, position, number: productionNumber ?? null, omitted, blocks: scene.blocks.length })
   }
   return { revision, rows, offset, pageSize, matches }
 }
@@ -56,6 +57,7 @@ export function SceneLookup({
   id,
   scenes,
   skipOmitted,
+  skipEmpty,
   showCount,
   revision,
   start,
@@ -67,6 +69,7 @@ export function SceneLookup({
   label,
 }: Directory & {
   skipOmitted?: boolean
+  skipEmpty?: boolean
   showCount?: boolean
   revision: number
   start?: string
@@ -88,7 +91,8 @@ export function SceneLookup({
   )
   const page = local ?? remote
   const disabled = (item: SceneRow) =>
-    item.id === exclude || !!occupied?.has(item.id) || !!(skipOmitted && item.omitted)
+    item.id === exclude || !!occupied?.has(item.id) || !!(skipOmitted && item.omitted) ||
+    !!(skipEmpty && item.blocks === 0)
 
   useEffect(() => {
     if (id === undefined) return
@@ -139,7 +143,7 @@ export function SceneLookup({
         <SearchField.Group>
           <SearchField.SearchIcon />
           <SearchField.Input ref={input} maxLength={160} placeholder={t("spSearch")} />
-          <SearchField.ClearButton aria-label={t("clear")} />
+          {!!request.query && <SearchField.ClearButton aria-label={t("clear")} />}
         </SearchField.Group>
       </SearchField>
       {problem ? (
@@ -173,7 +177,8 @@ export function SceneLookup({
               <small>{item.position + 1}</small>
               <span className="ellipsis">
                 {item.title}
-                {skipOmitted && item.omitted && " · " + t("spOmitted")}
+                {skipOmitted && item.omitted ? " · " + t("spOmitted") :
+                  skipEmpty && item.blocks === 0 && " · " + t("emptyScene")}
                 {occupied?.has(item.id) && " · " + occupied.get(item.id)}
               </span>
               {item.number && <small>{item.number}</small>}

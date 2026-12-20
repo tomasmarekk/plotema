@@ -14,6 +14,59 @@
   gap: 6px;
   border-bottom: var(--edge);
 }
+.pg-timing-scenes {
+  min-width: 0;
+  gap: 2px;
+}
+.pg-timing .pg-timing-title {
+  min-width: 0;
+  max-width: min(41vw, 520px);
+  gap: 6px;
+  padding-inline: 8px;
+  font-weight: 600;
+}
+.pg-timing-title > span {
+  font-variant-numeric: tabular-nums;
+}
+.pg-timing-title > svg,
+.pg-cue-warning button {
+  flex: none;
+}
+.pg-order.pg-timing-lookup {
+  padding-top: 0;
+  border-top: 0;
+}
+.pg-timing-lookup .search-field__clear-button {
+  width: 26px;
+  height: 26px;
+}
+.pg-timing-lookup.pg-order .pg-destinations {
+  max-height: min(45vh, 420px);
+}
+.pg-timing-lookup [aria-current="true"] {
+  background: color-mix(in srgb, var(--accent-line) 11%, transparent);
+}
+.pg-timing-route {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+.pg-timing-route dt {
+  color: var(--secondary-text);
+  font-size: 12px;
+}
+.pg-timing-route dd {
+  margin: 0;
+  color: var(--foreground);
+  font-weight: 550;
+}
+.pg-timing-route dd + dt {
+  margin-top: 8px;
+}
+.pg-timing-choice {
+  display: grid;
+  gap: 8px;
+}
 .pg-timing > header small {
   color: var(--secondary-text);
   white-space: nowrap;
@@ -52,11 +105,33 @@
   min-width: 0;
 }
 @media (max-width: 560px) {
+  .pg-timing .pg-timing-title {
+    max-width: none;
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  .pg-timing-scenes {
+    flex: 1;
+    gap: 0;
+  }
+  .pg-timing > header > .spacer {
+    display: none;
+  }
   .pg-timing > header small {
     display: none;
   }
   .pg-timing > header {
     gap: 3px;
     padding-inline: 5px;
+  }
+}
+@media (max-width: 440px) {
+  .pg-timing > header .pg-timing-save {
+    min-width: 32px;
+    width: 32px;
+    padding: 0;
+  }
+  .pg-timing-save-label {
+    display: none;
   }
 }

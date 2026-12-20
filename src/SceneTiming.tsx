@@ -102,6 +102,8 @@ export function SceneTiming(props: Props) {
   const [exporting, show] = useState(false),
     [language, set] = useState("")
   const [limit, setLimit] = useState(17)
+  // The scene clock restarts on navigation. The author's choice of pane stays.
+  const [pane, setPane] = useState<Key>("tmMonitor")
   const options = useMemo(() => subtitleLocales(project.scenes), [project.scenes])
   const locale = options.includes(language) ? language : ""
   return (
@@ -151,6 +153,8 @@ export function SceneTiming(props: Props) {
         locale={locale}
         limit={limit}
         setLimit={setLimit}
+        pane={pane}
+        setPane={setPane}
         suspended={props.suspended || exporting}
       />
       {exporting && (
@@ -160,7 +164,13 @@ export function SceneTiming(props: Props) {
   )
 }
 
-type ClockProps = Props & { locale: string; limit: number; setLimit: (n: number) => void }
+type ClockProps = Props & {
+  locale: string
+  limit: number
+  setLimit: (n: number) => void
+  pane: Key
+  setPane: (key: Key) => void
+}
 function Clock(props: ClockProps) {
   const { project, scene, locale, go } = props
   const t = useT()
@@ -232,6 +242,8 @@ function Playback({
   pending,
   limit,
   setLimit,
+  pane,
+  setPane,
 }: PlaybackProps) {
   const t = useT()
   const rows = useMemo(() => cueRows(project, scene, plan), [plan, scene, project.characters])
@@ -254,7 +266,6 @@ function Playback({
     [muted, mute] = useState(false),
     [speed, rate] = useState(1)
   const [loop, cycle] = useState<"tmLoopOff" | "tmLoop" | "tmLoopCue">("tmLoopOff")
-  const [pane, show] = useState<Key>("tmMonitor")
   const [height, setHeight] = useState(0)
   const body = useRef<HTMLDivElement>(null)
   const [relative, split] = useState(0.39)
@@ -560,7 +571,7 @@ function Playback({
           disallowEmptySelection
           aria-label={t("view")}
           selectedKeys={[pane]}
-          onSelectionChange={(keys) => show(keys.values().next().value as Key)}
+          onSelectionChange={(keys) => setPane(keys.values().next().value as Key)}
         >
           {(["tmCues", "tmMonitor", "details"] as const).map((key) => (
             <ToggleButton id={key} key={key}>{t(key)}</ToggleButton>

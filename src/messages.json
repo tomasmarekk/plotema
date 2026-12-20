@@ -18535,6 +18535,17 @@
       "ja": "字幕の言語",
       "ko": "자막 언어"
     },
+    "tmSaveContinue": {
+      "en": "Save and continue",
+      "cs": "Uložit a pokračovat",
+      "de": "Speichern und weiter",
+      "es": "Guardar y continuar",
+      "fr": "Enregistrer et continuer",
+      "pt-BR": "Salvar e continuar",
+      "zh-CN": "保存并继续",
+      "ja": "保存して続ける",
+      "ko": "저장 후 계속"
+    },
     "tmGo": {
       "en": "Go to time",
       "cs": "Přejít na čas",

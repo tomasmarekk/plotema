@@ -685,3 +685,62 @@ fn scene_timing_reads_only_used_media_and_saves_only_timing() {
         "conflict"
     );
 }
+
+#[test]
+fn timing_navigation_skips_omissions_and_empty_pages_in_both_directions() {
+    for action in ["save", "createPagedScript"] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut doc = project();
+        let mut scenes = vec![doc["scenes"][0].clone()];
+        for i in 1..82 {
+            let mut item = doc["scenes"][2].clone();
+            item["id"] = json!(format!("gap{i}"));
+            if i % 2 == 1 {
+                item["omitted"] = json!(true);
+                item["productionNumber"] = json!(i.to_string());
+                item["blocks"] = json!([{"id":format!("hidden{i}"),"kind":"action","speaker":"","text":"Do not show this."}]);
+            }
+            scenes.push(item);
+        }
+        scenes.push(doc["scenes"][1].clone());
+        scenes.push(json!({"id":"last","title":"Landing","heading":"","synopsis":"","notes":"",
+            "status":"draft","blocks":[{"id":"end","kind":"action","speaker":"","text":"Fade out."}],"choices":[]}));
+        doc["scenes"] = json!(scenes);
+        let receipt = call(&mut db, action, json!({"project":doc}));
+        let source = |position: usize, scene: &str| json!({"id":receipt["id"], "revision":1, "position":position, "sceneId":scene, "navigation":true});
+        let first = call(&mut db, "scriptTiming", source(0, "s"));
+        assert!(first["previous"].is_null());
+        assert_eq!(
+            first["next"],
+            json!({"id":"t","title":"Arrival","position":82})
+        );
+        assert_eq!(first["project"]["scenes"].as_array().unwrap().len(), 1);
+        for absent in [
+            "Again!",
+            "Do not show this.",
+            "Fade out.",
+            "Secret direction",
+        ] {
+            assert!(!first.to_string().contains(absent));
+        }
+        let middle = call(&mut db, "scriptTiming", source(82, "t"));
+        assert_eq!(middle["previous"]["id"], "s");
+        assert_eq!(middle["next"]["position"], 83);
+        let last = call(&mut db, "scriptTiming", source(83, "last"));
+        assert_eq!(last["previous"], first["next"]);
+        assert!(last["next"].is_null());
+        invalid(&mut db, "scriptTiming", source(1, "gap1"));
+        assert_eq!(
+            db.call("scriptTiming", source(82, "last"))
+                .unwrap_err()
+                .code(),
+            "not_found"
+        );
+        let mut outdated = source(0, "s");
+        outdated["revision"] = json!(2);
+        assert_eq!(
+            db.call("scriptTiming", outdated).unwrap_err().code(),
+            "conflict"
+        );
+    }
+}

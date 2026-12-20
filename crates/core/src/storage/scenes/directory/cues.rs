@@ -1,6 +1,6 @@
 //! A timing desk needs a single source clock, its voices and the referenced
 //! media. Never accept this reduced playback document as a replacement scene.
-use super::SceneRequest;
+use super::{Directory, PAGE, SceneRequest};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
@@ -34,8 +34,16 @@ struct Change {
 }
 
 impl Store {
-    pub(crate) fn script_timing(&self, payload: Value) -> Result<Value> {
-        self.at_scene(parse(payload)?, |scene, project| {
+    pub(crate) fn script_timing(&self, mut payload: Value) -> Result<Value> {
+        let navigation = payload
+            .as_object_mut()
+            .and_then(|fields| fields.remove("navigation"))
+            .map(parse::<bool>)
+            .transpose()?
+            .unwrap_or(false);
+        let mut request: SceneRequest = parse(payload)?;
+        let position = request.position;
+        self.inspect_scene(&mut request, false, |scene, project, directory| {
             if scene.omitted {
                 return Err(Invalid("Cannot time an omitted scene"));
             }
@@ -91,11 +99,61 @@ impl Store {
             view["characters"] = Value::Array(characters);
             view["assets"] = Value::Array(assets);
             view["scenes"] = Value::Array(vec![content]);
+            if navigation {
+                let (previous, next) = self.timing_neighbors(directory, &project.id, position)?;
+                let mut result = json!({"previous": previous, "next": next});
+                result["project"] = view;
+                view = result;
+            }
             if serde_json::to_vec(&view).map_err(|_| Corrupt)?.len() > MAX_BYTES {
                 return Err(Invalid("Timing source exceeds 8 MiB"));
             }
             Ok(view)
         })?
+    }
+
+    // Look past empty and omitted scenes inside the same authenticated
+    // directory. Do not fetch any neighboring scene bodies or cast records.
+    fn timing_neighbors(
+        &self,
+        directory: &Directory,
+        id: &str,
+        position: usize,
+    ) -> Result<(Value, Value)> {
+        let current = position / PAGE;
+        let entries = directory.page(&self.0, id, current)?;
+        let find = |back: bool| -> Result<Value> {
+            let mut page = current;
+            loop {
+                let other;
+                let rows = if page == current {
+                    &entries
+                } else {
+                    other = directory.page(&self.0, id, page)?;
+                    &other
+                };
+                let mut candidates = rows.iter().enumerate().filter(|(index, row)| {
+                    let at = page * PAGE + index;
+                    !row.omitted
+                        && row.blocks > 0
+                        && if back { at < position } else { at > position }
+                });
+                if let Some((index, row)) = if back {
+                    candidates.next_back()
+                } else {
+                    candidates.next()
+                } {
+                    return Ok(
+                        json!({"id":row.id,"title":row.title,"position":page * PAGE + index}),
+                    );
+                }
+                match page.checked_add_signed(if back { -1 } else { 1 }) {
+                    Some(n) if n * PAGE < directory.count() => page = n,
+                    _ => return Ok(Value::Null),
+                }
+            }
+        };
+        Ok((find(true)?, find(false)?))
     }
 
     pub(crate) fn save_script_timing(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {

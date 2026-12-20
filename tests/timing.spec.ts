@@ -354,3 +354,35 @@ test("paged timing searches a large audio catalog, trims a late cue and reopens 
   expect(reads.filter((a) => ["scriptMediaPage", "get", "save", "putAsset", "compactScript"].includes(a))).toEqual([])
   expect(Math.max(...clocks)).toBe(1)
 })
+
+for (const paged of [false, true]) {
+  test((paged ? "paged" : "full") + " timing keeps the active inspector across scenes in a narrow window", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = example()
+    if (paged) {
+      await invoke(page, "createPagedScript", { project })
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      await button(page, "Scene timing").click()
+    } else await enter(page, project)
+    const panel = page.locator(".tc")
+    await expect(panel.locator(".tc-main")).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 740 })
+    const inspector = panel.getByRole("radio", { name: "Inspector", exact: true })
+    await inspector.click()
+    const duration = panel.getByRole("textbox", { name: "Duration (ms)", exact: true })
+    await expect(duration).toBeVisible()
+    const nav = paged ? page.locator(".pg-timing-scenes") : panel.locator(".tc-nav")
+    await expect(button(nav, "Previous scene")).toBeDisabled()
+    await button(nav, "Next scene").press("Enter")
+    await expect(button(nav, "Previous scene")).toBeEnabled()
+    await expect(inspector).toBeChecked()
+    await expect(duration).toBeVisible()
+    await button(nav, "Previous scene").press("Enter")
+    await expect(button(nav, "Previous scene")).toBeDisabled()
+    await expect(inspector).toBeChecked()
+    await expect(duration).toBeVisible()
+  })
+}

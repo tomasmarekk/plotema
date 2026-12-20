@@ -1002,6 +1002,15 @@ impl Store {
         reconcile: bool,
         read: impl FnOnce(&Scene, &Project) -> T,
     ) -> Result<T> {
+        self.inspect_scene(req, reconcile, |scene, project, _| read(scene, project))
+    }
+
+    fn inspect_scene<T>(
+        &self,
+        req: &mut SceneRequest,
+        reconcile: bool,
+        read: impl FnOnce(&Scene, &Project, &Directory) -> T,
+    ) -> Result<T> {
         valid_id(&req.id)?;
         valid_id(&req.scene_id)?;
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
@@ -1034,7 +1043,7 @@ impl Store {
                 if scene.id != req.scene_id {
                     return Err(NotFound);
                 }
-                Ok(read(scene, project))
+                Ok(read(scene, project, &directory))
             }
             Directory::Shared { manifest, .. } => {
                 let entries = directory.page(db, &req.id, req.position / PAGE)?;
@@ -1047,7 +1056,7 @@ impl Store {
                 }
                 let project = self.read_header(&req.id, revision, &directory)?;
                 let scene = self.read_member(req, manifest, item.group, item.member)?;
-                Ok(read(&scene, &project))
+                Ok(read(&scene, &project, &directory))
             }
         }
     }

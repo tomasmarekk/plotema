@@ -5472,10 +5472,15 @@ test.describe("paged group map", () => {
     await expect(trace).toContainText("Arrive early")
     await button(trace, "Destination scene · 02 · On deck").click()
     await expect(scope).toContainText("17–20 / 20")
+    const calls: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) calls.push(req.postDataJSON().action)
+    })
     await button(trace, "Clear connection highlight").press("Enter")
     await expect(trace).toHaveCount(0)
     await expect(scope).toContainText("17–20 / 20")
     await expect(button(map, "02 On deck")).toBeFocused()
+    expect(calls).not.toContain("scriptMap")
     await button(map, "Back").click()
     await expect(scope).toContainText("17–21 / 21")
     await button(trace, "Edit choice · Arrive early").click()

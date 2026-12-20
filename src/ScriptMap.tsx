@@ -279,6 +279,7 @@ export default function ScriptMap({
     }
   }, [id, revision, sceneId, requested, choiceId, attempt, edit, level])
 
+  // Clearing a trace keeps the current page and removes the focused toolbar.
   useEffect(() => {
     if (!data || !focusOnArrival.current) return
     const frame = requestAnimationFrame(() => {
@@ -289,7 +290,7 @@ export default function ScriptMap({
         ?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [data])
+  }, [data, choiceId])
 
   // Deleting a route can collapse several visits onto the same page.
   const backIndex = trail.findLastIndex((item) => !samePlace(item, place))

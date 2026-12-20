@@ -151,6 +151,20 @@ test("jump to the last dialogue page and change the export selection with the mo
 }) => {
   await signIn(page, "editor")
   const { table } = await start(page, 91)
+  // The application status bar has a fixed height. Dialogue needs to wrap
+  // its numeric pager without cutting off the page field or the buttons.
+  for (const width of [1440, 880, 360]) {
+    await page.setViewportSize({ width, height: 720 })
+    const controls = table.locator("footer")
+    for (const item of [
+      controls.getByLabel("Page", { exact: true }),
+      button(controls, "Go to page"),
+      button(controls, "Next page"),
+    ])
+      await expect(item).toBeInViewport({ ratio: 1 })
+    expect(await table.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+  }
+  await page.setViewportSize({ width: 1200, height: 800 })
   const target = table.getByLabel("Page", { exact: true })
   await target.fill("4")
   await expect(button(table, "Go to page")).toBeDisabled()

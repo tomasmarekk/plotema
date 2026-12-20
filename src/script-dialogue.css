@@ -27,6 +27,7 @@
   border-bottom: var(--hair);
 }
 .pd-sheet > footer {
+  height: auto;
   border-top: var(--hair);
 }
 .pd-sheet > footer > [role="status"] {
@@ -44,6 +45,9 @@
   height: 28px;
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+.pd-sheet > footer .pagination__summary {
+  color: var(--pd-muted);
 }
 .pd-sheet > footer .pagination {
   width: auto;
@@ -155,7 +159,7 @@
 }
 .pd-table small[data-voice="pickup"],
 .pd-table [data-cut="true"] td:nth-child(2) small {
-  color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 40%, var(--foreground));
 }
 .pd-line {
   display: flex;

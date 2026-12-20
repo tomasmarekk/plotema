@@ -959,6 +959,52 @@ fn dialogue_resume_follows_a_line_and_reports_unavailable_checks_in_order() {
 }
 
 #[test]
+fn dialogue_page_neighbors_follow_the_filter_across_entire_omitted_pages() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = production();
+    let mut cut = p["scenes"][1].clone();
+    cut["id"] = json!("cut");
+    cut["omitted"] = json!(true);
+    cut["productionNumber"] = json!("2C");
+    p["scenes"].as_array_mut().unwrap().insert(1, cut);
+    for (scene, range) in [(0, 0..39), (1, 39..121), (2, 121..164)] {
+        p["scenes"][scene]["blocks"] =
+            json!(range.map(|i| {
+            let text = if i == 38 || i == 121 { "other" } else { "train" };
+            json!({"id":format!("take-{i}"),"kind":"dialogue","speaker":"c","text":text})
+        }).collect::<Vec<_>>());
+    }
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":true,"query":"train"});
+    for (offset, before, after) in [
+        (0, None, Some("take-122")),
+        (40, Some("take-37"), Some("take-122")),
+        (80, Some("take-37"), Some("take-122")),
+        (120, Some("take-37"), Some("take-162")),
+        (160, Some("take-161"), None),
+    ] {
+        req["offset"] = json!(offset);
+        let page = db.call("scriptDialogue", req.clone()).unwrap();
+        assert_eq!(page["previousEditable"], json!(before));
+        assert_eq!(page["nextEditable"], json!(after));
+        let mut resume = req.clone();
+        resume["resume"] = json!({"anchor":"gone","lineIds":[],"includePage":true});
+        assert_eq!(
+            db.call("scriptDialogue", resume.clone()).unwrap()["page"],
+            page
+        );
+        resume["resume"]["anchor"] = page["rows"][0]["id"].clone();
+        resume["offset"] = json!(if offset == 0 { 120 } else { 0 });
+        assert_eq!(db.call("scriptDialogue", resume).unwrap()["page"], page);
+    }
+    req["offset"] = json!(0);
+    req["omitted"] = json!(false);
+    let active = db.call("scriptDialogue", req).unwrap();
+    assert_eq!(active["total"], 80);
+    assert_eq!(active["nextEditable"], "take-124");
+}
+
+#[test]
 fn dialogue_resume_includes_only_the_resolved_page_and_checks_the_whole_selection() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = production();

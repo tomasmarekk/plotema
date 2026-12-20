@@ -51,6 +51,15 @@ struct Output {
     line_ids: Option<Vec<String>>,
 }
 
+// Keep only the nearest editable line on either side. An omitted scene
+// can fill several pages of its own. None of its rows is an edit target.
+#[derive(Default)]
+struct Window<'a> {
+    rows: Vec<(usize, usize, &'a str, &'a str)>,
+    previous: Option<&'a str>,
+    next: Option<&'a str>,
+}
+
 impl Store {
     pub(crate) fn script_dialogue(&self, payload: Value) -> Result<Value> {
         let Request {
@@ -135,8 +144,9 @@ impl Store {
         // A resume can move to a different page. Remember only the requested
         // fallback and the page that might contain the anchor. Decode neither
         // until the final selection is known.
-        let mut page = Vec::new();
-        let mut fallback = Vec::new();
+        let mut page = Window::default();
+        let mut fallback = Window::default();
+        let mut last_editable = None;
         let mut text = if csv.is_some() && offset == 0 {
             interchange::csv_header(locale)?
         } else {
@@ -171,16 +181,31 @@ impl Store {
                             if total == offset + PAGE {
                                 std::mem::swap(&mut page, &mut fallback);
                             }
-                            page.clear();
+                            page.rows.clear();
+                            page.previous = last_editable;
+                            page.next = None;
                         }
                         if view.anchor.as_deref() == Some(line.id.as_ref()) {
                             anchor = Some(total);
                         }
-                        if view.include_page && page.len() < PAGE {
-                            page.push(hit);
+                    } else if total == offset {
+                        page.previous = last_editable;
+                    }
+                    if !scene.omitted {
+                        last_editable = Some(hit.3);
+                        if page.rows.len() == PAGE && page.next.is_none() {
+                            page.next = last_editable;
                         }
-                    } else if total >= offset && page.len() < PAGE {
-                        page.push(hit);
+                        if !fallback.rows.is_empty() && fallback.next.is_none() {
+                            fallback.next = last_editable;
+                        }
+                    }
+                    if page.rows.len() < PAGE
+                        && resume
+                            .as_ref()
+                            .map_or(total >= offset, |view| view.include_page)
+                    {
+                        page.rows.push(hit);
                     }
                     total += 1;
                     continue;
@@ -234,7 +259,7 @@ impl Store {
             if !view.include_page {
                 return Ok(info);
             }
-            if anchor.is_none() && !fallback.is_empty() {
+            if anchor.is_none() && !fallback.rows.is_empty() {
                 page = fallback;
             }
             info
@@ -242,8 +267,8 @@ impl Store {
             Value::Null
         };
 
-        let mut rows = Vec::with_capacity(page.len());
-        for chunk in page.chunk_by(|a, b| a.0 == b.0) {
+        let mut rows = Vec::with_capacity(page.rows.len());
+        for chunk in page.rows.chunk_by(|a, b| a.0 == b.0) {
             let (position, _, scene_id, _) = chunk[0];
             let source = self.read_member_at(&id, manifest, position, 0)?;
             if source.id != scene_id {
@@ -262,7 +287,8 @@ impl Store {
         }
         let data = json!({
             "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
-            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,
+            "previousEditable":page.previous,"nextEditable":page.next
         });
         if resume.is_some() {
             response["page"] = data;

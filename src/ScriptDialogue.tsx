@@ -38,11 +38,20 @@ type Page = {
   pageSize: number
   csvMaxRows?: number
   resumePage?: boolean
+  previousEditable?: string | null
+  nextEditable?: string | null
 }
 type Part = { text: string; count: number; total: number; bytes: number }
 type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
 type Resume = { offset: number; total: number; unavailable: string[]; page?: Page }
-type Validation = { selected: Set<string>; anchor?: string; includePage?: boolean; revisit: boolean }
+type Cell = { id: string; locale?: string }
+type Validation = {
+  selected: Set<string>
+  anchor?: string
+  includePage?: boolean
+  revisit: boolean
+  advance?: Cell
+}
 export type DialogueSession = {
   id: string
   revision: number
@@ -51,6 +60,7 @@ export type DialogueSession = {
   unavailable: string[]
   resumePage?: boolean
   anchor?: { id: string; translation: boolean }
+  advance?: Cell & { revision: number }
 }
 type Props = {
   id: string
@@ -101,11 +111,17 @@ export default function ScriptDialogue({
   const [anchor, setAnchor] = useState(saved?.anchor)
   const [validation, validate] = useState<Validation | undefined>(() =>
     saved && saved.revision !== revision && (anchor || saved.scope.offset || selected.size)
-      ? { selected, anchor: anchor?.id, includePage: saved.resumePage, revisit: true }
+      ? {
+          selected,
+          anchor: anchor?.id,
+          includePage: saved.resumePage,
+          revisit: true,
+          advance: saved.advance?.revision === revision ? saved.advance : undefined,
+        }
       : undefined,
   )
   const restoring = !!validation
-  const [editing, edit] = useState<{ id: string; locale?: string }>()
+  const [editing, edit] = useState<Cell>()
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
   const [progress, report] = useState<number>()
@@ -137,6 +153,9 @@ export default function ScriptDialogue({
   const navigation = page ?? (!current && result?.request === request ? result.data : undefined)
   const deny = useEffectEvent(denied)
   useEffect(() => {
+    // A continuation belongs to this save only. Closing during loading
+    // should restore the position later without opening another editor.
+    if (session.current?.advance) session.current = { ...session.current, advance: undefined }
     // Closing during validation must leave the previous revision intact.
     if (!restoring) session.current = { id, revision, scope, selected, unavailable, anchor, resumePage }
   }, [session, id, revision, scope, selected, unavailable, anchor, restoring, resumePage])
@@ -171,6 +190,8 @@ export default function ScriptDialogue({
         data ??= await call<Page>("scriptDialogue", { ...request, offset: next }, signal)
         if (signal.aborted) return
         if (validation) {
+          const target = validation.advance
+          if (target && data.rows.some((row) => row.id === target.id && !row.omitted)) edit(target)
           setUnavailable(missing)
           if (next !== offset) setScope((scope) => ({ ...scope, offset: next }))
           validate(undefined)
@@ -227,8 +248,20 @@ export default function ScriptDialogue({
     if (row.omitted) return <bdi dir="auto">{value}</bdi>
     if (editing?.id === row.id && editing.locale === locale) {
       const anchor = { id: row.id, translation: !!locale }
+      const index = rows.indexOf(row)
+      const previous = rows.slice(0, index).findLast((r) => !r.omitted)?.id ?? page?.previousEditable
+      const next = rows.slice(index + 1).find((r) => !r.omitted)?.id ?? page?.nextEditable
       return (
         <ScriptDialogueEdit
+          previous={previous}
+          next={next}
+          move={(target) => {
+            const advance = { id: target, locale }
+            setAnchor({ ...anchor, id: target })
+            if (rows.some((r) => r.id === target)) return edit(advance)
+            edit(undefined)
+            validate({ selected, anchor: target, includePage: resumePage, revisit: true, advance })
+          }}
           id={id}
           revision={revision}
           row={row}
@@ -243,9 +276,13 @@ export default function ScriptDialogue({
             edit(undefined)
             setAnchor(anchor)
           }}
-          saved={(receipt) => {
+          saved={(receipt, target) => {
             // Keep the old revision so reopening rechecks every checked line.
-            session.current = { id, revision, scope, selected, unavailable, resumePage, anchor }
+            session.current = {
+              id, revision, scope, selected, unavailable, resumePage,
+              anchor: target ? { ...anchor, id: target } : anchor,
+              advance: target ? { id: target, locale, revision: receipt.revision } : undefined,
+            }
             publish(receipt)
           }}
         />
@@ -430,8 +467,9 @@ export default function ScriptDialogue({
               </Button>
             )}
           </div>
-          {!!unavailable.length && !restoring && !editing && (
+          {!!unavailable.length && !restoring && (
             <DialogueSelectionWarning
+              readOnly={!!editing}
               count={selected.size}
               missing={unavailable.length}
               remove={() => {

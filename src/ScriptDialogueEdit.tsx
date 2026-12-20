@@ -1,7 +1,9 @@
 import { Button, Spinner, TextArea } from "@heroui/react"
+import { ArrowDown, ArrowUp } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { call, type Failure } from "./api"
 import { failure, useGridLabels, useT } from "./i18n"
+import { Icon } from "./ui"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SavedParagraph } from "./ScriptRewrite"
 
@@ -12,10 +14,15 @@ type Props = {
   locale?: string
   unsentEdits?: UnsentEdits
   cancel: (error?: Failure) => void
-  saved: (receipt: SavedParagraph) => void
+  previous?: string | null
+  next?: string | null
+  move: (target: string) => void
+  saved: (receipt: SavedParagraph, target?: string) => void
 }
 
-export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, cancel, saved }: Props) {
+export function ScriptDialogueEdit({
+  id, revision, row, locale, unsentEdits, cancel, saved, previous, next, move,
+}: Props) {
   const t = useT()
   const labels = useGridLabels()
   const original = locale ? row.translation : row.text
@@ -28,7 +35,8 @@ export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, can
   const dirty = text !== original
   const invalid = locale && dirty && !/[^\p{White_Space}\p{Cc}]/u.test(text)
   const conflict = error?.code === "conflict"
-  const disabled = busy || confirm || !dirty || !!invalid || conflict || error?.code === "forbidden"
+  const blocked = busy || confirm || !!invalid || conflict || error?.code === "forbidden"
+  const disabled = blocked || !dirty
 
   function payload() {
     const scene = { id, revision, sceneId: row.sceneId, position: row.position, reconcile: true }
@@ -39,15 +47,26 @@ export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, can
   useLayoutEffect(() => {
     const input = field.current
     if (!input || confirm) return
-    // React Aria restores a previously focused row after the editor mounts.
-    // Wait for that handoff, without taking focus back from a new control.
+    // React Aria can restore the old row or table when its editor unmounts.
+    // Let that handoff finish, but never take focus from another control.
     const active = document.activeElement
-    const frame = requestAnimationFrame(() => {
+    const reveal = () => {
       const current = document.activeElement
-      if (current !== active && current !== document.body && current !== input.closest("tr")) return
-      input.focus({ preventScroll: true })
-      if (!dirty) input.setSelectionRange(input.value.length, input.value.length)
+      const grid = current?.matches("tr, table") && current.closest("table") === input.closest("table")
+      if (current !== active && current !== document.body && current !== input.closest("[role=dialog]") && !grid)
+        return
+      if (current !== input) {
+        input.focus({ preventScroll: true })
+        if (!dirty) input.setSelectionRange(input.value.length, input.value.length)
+      }
       input.closest(".pd-editor")?.scrollIntoView({ block: "nearest", inline: "center" })
+    }
+    let frame = requestAnimationFrame(() => {
+      reveal()
+      // The grid may schedule its own focus restoration in the same frame.
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement !== input) reveal()
+      })
     })
     return () => cancelAnimationFrame(frame)
   }, [confirm])
@@ -77,14 +96,18 @@ export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, can
     if (dirty) ask(true)
     else cancel(error)
   }
-  async function submit() {
-    if (disabled || sending.current) return
+  async function submit(target?: string) {
+    if (blocked || sending.current) return
+    if (!dirty) {
+      if (target) move(target)
+      return
+    }
     sending.current = true
     wait(true)
     fail(undefined)
     try {
       const result = await call<SavedParagraph>(locale ? "saveScriptTranslations" : "saveParagraph", payload())
-      saved(result)
+      saved(result, target)
     } catch (reason) {
       sending.current = false
       wait(false)
@@ -110,6 +133,12 @@ export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, can
           if (event.key === "Escape") {
             event.preventDefault()
             if (!event.repeat) confirm ? ask(false) : leave()
+          } else if (event.key === "Tab" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            const target = event.shiftKey ? previous : next
+            if (target && !blocked && !error) {
+              event.preventDefault()
+              if (!event.repeat) void submit(target)
+            }
           } else if (
             (event.key === "Enter" && !event.shiftKey) ||
             ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s")
@@ -136,6 +165,24 @@ export function ScriptDialogueEdit({ id, revision, row, locale, unsentEdits, can
           </>
         ) : (
           <>
+            {previous && (
+              <Icon
+                label={[dirty && t("accessSave"), t("vpPrevious"), "Shift+Tab"].filter(Boolean).join(" · ")}
+                disabled={blocked}
+                run={() => void submit(previous)}
+              >
+                <ArrowUp />
+              </Icon>
+            )}
+            {next && (
+              <Icon
+                label={[dirty && t("accessSave"), t("vpNext"), "Tab"].filter(Boolean).join(" · ")}
+                disabled={blocked}
+                run={() => void submit(next)}
+              >
+                <ArrowDown />
+              </Icon>
+            )}
             <Button size="sm" variant="ghost" isDisabled={busy} onPress={leave}>{t("cancel")}</Button>
             <Button
               size="sm"

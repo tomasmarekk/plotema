@@ -15,7 +15,9 @@ async function call(page: Page, action: string, payload: object) {
   return res.json()
 }
 
-async function start(page: Page, count = 47, longLines = false, firstId = "line-0") {
+async function start(
+  page: Page, count = 47, longLines = false, firstId = "line-0", omittedScenes: number[] = [],
+) {
   const project = makeProject("Night train", "Station")
   project.characters = [
     { id: "c", name: "Robin", description: "Unpublished biography", color: "#aaccee" },
@@ -24,6 +26,7 @@ async function start(page: Page, count = 47, longLines = false, firstId = "line-
   project.scenes = Array.from({ length: Math.ceil(count / 12) }, (_, i) => {
     const s = makeScene("Stop " + (i + 1))
     s.productionNumber = i + 1 + "B"
+    if (omittedScenes.includes(i)) s.omitted = true
     s.notes = "Internal production notes"
     s.blocks = Array.from({ length: Math.min(count - i * 12, 12) }, (_, j) => {
       const n = i * 12 + j
@@ -636,4 +639,100 @@ test("dialogue shows the row shortcuts and copies the full line ID even when abb
   await expect(row.getByRole("textbox")).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(row.getByRole("textbox")).toHaveCount(0)
+})
+
+test("Tab and Shift+Tab skip omitted pages and preserve a checked line that left the search", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table, project, id } = await start(page, 96, false, "line-0", [3, 4, 5, 6])
+  await table.getByRole("searchbox").fill("Car")
+  await expect(table.locator("footer")).toContainText("96")
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  const input = (n: number) => row(n).getByRole("textbox")
+  await row(35).getByRole("checkbox").press("Space")
+  await row(35).press("F2")
+  await expect(input(35)).toBeFocused()
+  const actions: string[] = []
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/call")) actions.push(request.postDataJSON().action)
+  })
+  await input(35).fill("Leave from the station.")
+  await input(35).press("Tab")
+  await expect(input(84)).toBeFocused()
+  await expect(input(84)).toHaveValue(/^Car 84/)
+  await expect(table.getByLabel("Page", { exact: true })).toHaveValue("3")
+  await expect(table.getByRole("alert")).toContainText("None of the selected lines")
+  expect(actions.filter((action) => action === "saveParagraph")).toHaveLength(1)
+  expect(actions.filter((action) => action === "scriptDialogue")).toHaveLength(1)
+  expect(actions).not.toContain("scriptScene")
+  await input(84).press("Shift+Tab")
+  await expect(input(34)).toBeFocused()
+  await expect(table.getByLabel("Page", { exact: true })).toHaveValue("1")
+  await input(34).press("Escape")
+  await expect(button(table, "Export selection · CSV · 1")).toBeDisabled()
+  await table.getByRole("searchbox").fill("")
+  await expect(row(35).getByRole("checkbox")).toBeChecked()
+  await expect(row(35)).toContainText("Leave from the station.")
+  expect(actions.filter((action) => action === "saveParagraph")).toHaveLength(1)
+  const { scene } = await call(page, "scriptScene", { id, revision: 2, position: 2, sceneId: project.scenes[2].id })
+  expect(scene.blocks[11].text).toBe("Leave from the station.")
+})
+
+test("continue translating in both directions without touching source or writing unchanged rows", async ({
+  page, signIn,
+}) => {
+  await page.setViewportSize({ width: 880, height: 650 })
+  await signIn(page, "editor")
+  const { table, id, project } = await start(page)
+  await button(table, "Filter").click()
+  const filter = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filter.getByRole("combobox", { name: "Target language", exact: true }).fill("pt-BR")
+  await page.getByRole("option", { name: "pt-BR", exact: true }).click()
+  await button(filter, "Show results").click()
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  const input = (n: number) => row(n).getByRole("textbox")
+  await expect(row(39)).toContainText("Estação 39")
+  await row(39).press("F2")
+  await expect(input(39)).toBeFocused()
+  await input(39).fill("Perto do cais")
+  await input(39).press("Tab")
+  await expect(input(40)).toBeFocused()
+  await expect(input(40)).toHaveValue("Estação 40")
+  await row(40).getByRole("button", { name: /Next line/ }).click()
+  await expect(input(41)).toBeFocused()
+  await input(41).press("Shift+Tab")
+  await expect(input(40)).toBeFocused()
+  await input(40).fill("Ao seu lado")
+  await row(40).getByRole("button", { name: /Previous line/ }).click()
+  await expect(input(39)).toBeFocused()
+  await expect(input(39)).toHaveValue("Perto do cais")
+  await input(39).press("Escape")
+  const { scene } = await call(page, "scriptScene", { id, revision: 3, position: 3, sceneId: project.scenes[3].id })
+  for (const [i, text] of [[3, "Perto do cais"], [4, "Ao seu lado"]] as const) {
+    expect(scene.blocks[i].text).toBe(project.scenes[3].blocks[i].text)
+    expect(scene.blocks[i].meta.translations["pt-BR"]).toEqual({ text, status: "draft" })
+  }
+})
+
+test("a concurrent change that filters out the next cue never opens a replacement row", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { table, id, project } = await start(page)
+  await table.getByRole("searchbox").fill("Car")
+  const source = table.locator("[data-line-id=line-11]")
+  await source.press("F2")
+  const draft = source.getByRole("textbox")
+  await expect(draft).toBeFocused()
+  await draft.fill("Car leaving.")
+  await call(page, "saveParagraph", {
+    id, revision: 1, position: 1, sceneId: project.scenes[1].id, lineId: "line-12", text: "Other writer",
+  })
+  await draft.press("Tab")
+  await expect(table.locator("header")).toContainText("Revision 3")
+  await expect(source).toContainText("Car leaving.")
+  await expect(table.locator("[data-line-id=line-12]")).toHaveCount(0)
+  await expect(table.locator("[data-line-id=line-13]")).toBeVisible()
+  await expect(table.locator("textarea")).toHaveCount(0)
+  await table.getByRole("searchbox").fill("")
+  await expect(table.locator("[data-line-id=line-12]")).toContainText("Other writer")
 })

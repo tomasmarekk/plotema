@@ -224,7 +224,7 @@
   background: var(--surface-secondary);
   box-shadow: inset 0 0 0 1px var(--separator);
 }
-.pd-line:has(.pd-editor) .tool {
+.pd-line:has(.pd-editor) > .tool {
   display: none;
 }
 .pd-line .pd-editor {

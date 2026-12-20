@@ -4,11 +4,13 @@ import { useT } from "./i18n"
 export function DialogueSelectionWarning({
   count,
   missing,
+  readOnly,
   remove,
   clear,
 }: {
   count: number
   missing: number
+  readOnly?: boolean
   remove: () => void
   clear?: () => void
 }) {
@@ -21,7 +23,7 @@ export function DialogueSelectionWarning({
           {t(count === missing ? "pdNoneAvailable" : "pdUnavailable")}
         </Alert.Description>
       </Alert.Content>
-      {(missing < count || clear) && (
+      {!readOnly && (missing < count || clear) && (
         <div className="dialogue-warning-actions">
           {missing < count && (
             <Button size="sm" variant="secondary" onPress={remove}>

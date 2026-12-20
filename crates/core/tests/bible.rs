@@ -967,3 +967,100 @@ fn adding_paged_media_checks_the_entire_batch_and_reuses_the_committed_receipt()
     assert_eq!(actual["assets"], json!([file]));
     assert_eq!(actual["scenes"], p["scenes"]);
 }
+
+#[test]
+fn selective_detach_matches_the_full_draft_and_preserves_media_timing_and_other_uses() {
+    let mut store = Store::open(":memory:").unwrap();
+    let p = media_fixture(&mut store);
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let selected = json!([
+        {"kind":"character","id":"a"},
+        {"kind":"entry","id":"key"},
+        {"kind":"state","owner":"stage","id":"lost"},
+        {"kind":"panel","owner":"s","id":"a"}
+    ]);
+    let change = json!({"project":p,"source":"photo","detach":true,"links":selected});
+    let image = store.call("assetLinks", change.clone()).unwrap();
+    assert_eq!(image["assets"], p["assets"]);
+    assert!(image["characters"][0]["profile"]["portrait"].is_null());
+    assert!(image["world"]["entries"][0]["cover"].is_null());
+    assert_eq!(image["world"]["entries"][0]["assetIds"], json!(["final"]));
+    assert!(image["worldTracks"][0]["states"][0]["assetId"].is_null());
+    assert_eq!(image["worldTracks"][0]["states"][1]["assetId"], "photo");
+    assert_eq!(image["floors"], p["floors"]);
+    assert_eq!(image["scenes"][0]["assetIds"], p["scenes"][0]["assetIds"]);
+    assert!(image["scenes"][0]["shots"][0]["panels"][0]["imageId"].is_null());
+    let picks: Vec<_> = selected
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| json!({"row":row,"checked":true,"at":0}))
+        .collect();
+    let save = json!({"id":"p","revision":1,"assetId":"photo","detach":true,
+        "selection":{"picks":picks},"expected":4,"requestId":"b93ce87b-2d28-4a2d-b90b-71d716ab05d9"});
+    for (field, value) in [
+        ("expected", json!(3)),
+        ("target", json!("final")),
+        ("selection", json!({})),
+        ("upload", p["assets"][0].clone()),
+    ] {
+        let mut bad = save.clone();
+        bad[field] = value;
+        assert!(store.call("saveScriptLinks", bad).is_err());
+    }
+    let receipt = store.call("saveScriptLinks", save.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(
+        store.call("saveScriptLinks", save.clone()).unwrap(),
+        receipt
+    );
+    let mut replay = save;
+    replay["detach"] = json!(false);
+    assert!(store.call("saveScriptLinks", replay).is_err());
+    let sound = json!({"id":"p","revision":2,"assetId":"sound","detach":true,
+        "selection":{"groups":[{"checked":true,"filter":{"kind":"cue"}}],
+            "picks":[{"row":{"kind":"cue","owner":"s","id":"call"},"checked":false,"at":1}]},
+        "expected":1});
+    assert_eq!(store.call("saveScriptLinks", sound).unwrap()["revision"], 3);
+    let mut draft = store
+        .call(
+            "assetLinks",
+            json!({"project":image,"source":"sound","detach":true,
+        "links":[{"kind":"cue","owner":"s","id":"reply"}]}),
+        )
+        .unwrap();
+    let lines = &draft["scenes"][0]["blocks"];
+    assert_eq!(lines[0], p["scenes"][0]["blocks"][0]);
+    assert_eq!(lines[1]["timing"], json!({"gapMs":50,"durationMs":1050}));
+    assert_eq!(draft["assets"], p["assets"]);
+    let applied = store
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    draft["revision"] = json!(4);
+    draft["updatedAt"] = applied["updatedAt"].clone();
+    assert_eq!(applied, draft);
+}
+
+#[test]
+fn detaching_requires_an_explicit_operation_and_distinct_existing_uses() {
+    let mut store = Store::open(":memory:").unwrap();
+    let change = json!({"project":library(),"source":"photo","detach":true,
+        "links":[{"kind":"character","id":"a"}]});
+    for (field, value) in [
+        ("source", Value::Null),
+        ("target", json!("final")),
+        ("detach", json!(false)),
+        ("links", json!([])),
+        ("links", json!([{"kind":"cue","id":"call","owner":"s"}])),
+        (
+            "links",
+            json!([{"kind":"scene","id":"s"},{"kind":"scene","id":"s"}]),
+        ),
+    ] {
+        let mut bad = change.clone();
+        bad[field] = value;
+        assert!(store.call("assetLinks", bad).is_err());
+    }
+}

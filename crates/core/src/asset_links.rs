@@ -51,7 +51,9 @@ pub(crate) struct Link {
 pub(super) struct Request {
     project: Project,
     source: Option<String>,
-    target: String,
+    target: Option<String>,
+    #[serde(default)]
+    detach: bool,
     links: Vec<Link>,
 }
 
@@ -148,10 +150,16 @@ pub(super) fn apply(request: Request) -> Result<Value> {
         mut project,
         source,
         target,
+        detach,
         links,
     } = request;
+    if detach != target.is_none() || links.is_empty() {
+        return Err(Invalid(
+            "Provide a destination or explicitly detach selected media uses",
+        ));
+    }
     project.validate()?;
-    let mut batch = Batch::new(&project, source.as_deref(), Some(&target), &links)?;
+    let mut batch = Batch::new(&project, source.as_deref(), target.as_deref(), &links)?;
     batch.header(&mut project)?;
     for scene in &mut project.scenes {
         batch.scene(scene)?;

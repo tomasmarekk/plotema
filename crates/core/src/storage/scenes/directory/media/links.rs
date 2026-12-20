@@ -88,6 +88,8 @@ struct Save {
     revision: i64,
     asset_id: String,
     target: Option<String>,
+    #[serde(default)]
+    detach: bool,
     upload: Option<Asset>,
     selection: Selection,
     expected: usize,
@@ -284,6 +286,7 @@ impl Store {
                 asset_id,
                 expected,
                 target: None,
+                detach: false,
                 upload: None,
                 selection: Selection {
                     groups: vec![Group {
@@ -304,10 +307,16 @@ impl Store {
             revision,
             asset_id,
             target,
+            detach,
             upload,
             mut selection,
             expected,
         } = change;
+        if detach && (target.is_some() || upload.is_some()) {
+            return Err(Invalid("Detaching media cannot include a replacement"));
+        }
+        // Both operations clear references. Only removal deletes the library record.
+        let unlink = remove || detach;
         let (_, dir, project) = self.read_script_metadata(&id, revision)?;
         asset(&project, &asset_id)?;
         let mut links = Vec::new();
@@ -315,7 +324,7 @@ impl Store {
         self.with_project_media(&dir, &project, |index| {
             index.visit_links(
                 &asset_id,
-                remove || target.is_some(),
+                unlink || target.is_some(),
                 target.as_deref(),
                 &mut selection,
                 |row, selected, _| {
@@ -356,8 +365,8 @@ impl Store {
             }
             next.assets.get_or_insert_default().push(file);
         }
-        let source = (remove || target.is_some()).then_some(asset_id.as_str());
-        let target = if remove {
+        let source = (unlink || target.is_some()).then_some(asset_id.as_str());
+        let target = if unlink {
             None
         } else {
             Some(target.as_deref().unwrap_or(&asset_id))

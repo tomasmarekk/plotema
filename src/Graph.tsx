@@ -897,8 +897,22 @@ function ScopedGraph(props: Props) {
   )
 }
 
-function SceneGraph({
+type MapSource =
+  | (Pick<Props, "project" | "change" | "add"> & { page?: never })
+  | {
+      project?: never
+      change?: never
+      add?: never
+      page: {
+        rows: ReadonlyMap<string, { position: number; choices: number }>
+        write: (id: string) => void
+        more: (id: string) => void
+      }
+    }
+
+export function SceneGraph({
   project,
+  page,
   rules,
   selected,
   select,
@@ -915,25 +929,26 @@ function SceneGraph({
   nav,
   reveal,
   inspect,
-}: Props & {
-  layoutKey: string
-  rules: (choice: Choice) => ReturnType<typeof choiceLabels>
-  folded?: Map<string, GroupNode>
-  detail?: {
-    shape?: string
-    focus?: MapFocus
-    owner: Map<string, string>
-    trace?: string
-    warning: boolean
-    toggle: (id: string) => void
-    tools: ReactNode
-    trail: ReactNode
-  }
-  slice: Slice
-  nav: ReactNode
-  reveal: (id: string) => void
-  inspect: (id: string) => void
-}) {
+}: Omit<Props, "project" | "change" | "add"> &
+  MapSource & {
+    layoutKey: string
+    rules: (choice: Choice) => ReturnType<typeof choiceLabels>
+    folded?: Map<string, GroupNode>
+    detail?: {
+      shape?: string
+      focus?: MapFocus
+      owner: Map<string, string>
+      trace?: string
+      warning: boolean
+      toggle: (id: string) => void
+      tools: ReactNode
+      trail: ReactNode
+    }
+    slice: Slice
+    nav: ReactNode
+    reveal: (id: string) => void
+    inspect: (id: string) => void
+  }) {
   const t = useT(),
     labels = useGraphLabels()
   const shape = detail?.shape
@@ -941,7 +956,7 @@ function SceneGraph({
   const placementKey = shape ? "plotema.graph.detail/" + key : key
   const [manual, place] = useState<{ shape?: string; points: Map<string, Point> }>()
   const [isolated, isolate] = useState(false)
-  const direct = isolated && !compact && slice.contains(selected)
+  const direct = !!page || (isolated && !compact && slice.contains(selected))
   const centerId = direct ? selected : undefined
   const [offsets, adjust] = useState<{ center: string; points: Map<string, Point> }>()
   const restored = useRef<{ selected: string; shape?: string; view: View; size: Size } | undefined>(undefined)
@@ -990,9 +1005,9 @@ function SceneGraph({
   const auto = useMemo(() => {
     const editor = expanded ? { id: expanded, height: scriptHeight } : undefined
     return centerId
-      ? directLayout(slice.scenes, centerId, editor)
+      ? directLayout(slice.scenes, centerId, editor, page?.rows, size.width)
       : layoutScenes(slice.scenes, editor, slice.entry)
-  }, [slice.scenes, slice.entry, expanded, scriptHeight, centerId])
+  }, [slice.scenes, slice.entry, expanded, scriptHeight, centerId, page?.rows, size.width])
   const nodes = useMemo(
     () =>
       auto.map((n) => {
@@ -1202,6 +1217,7 @@ function SceneGraph({
   }, [summary, overviewOrigin, shape, direct])
   function togglePanel(id: string, editing: boolean) {
     cancel()
+    if (page) return page.write(id)
     if (id === expanded) showPanel(undefined)
     else {
       select(id)
@@ -1378,7 +1394,7 @@ function SceneGraph({
           <Network />
         </Icon>
         {detail?.tools}
-        {!compact && !connecting && !!selected && (
+        {!compact && !page && !connecting && !!selected && (
           <Tooltip delay={400}>
             <Button
               className="graph-direct"
@@ -1431,7 +1447,7 @@ function SceneGraph({
                 className="graph-read"
                 aria-pressed={!!expanded}
                 aria-label={t("script") + " · " + active.scene.title}
-                onPress={() => togglePanel(active.scene.id, false)}
+                onPress={() => (page ? open(active.scene.id) : togglePanel(active.scene.id, false))}
               >
                 <BookOpen />
                 <span>{t("script")}</span>
@@ -1440,16 +1456,18 @@ function SceneGraph({
             <Icon label={t("newLink")} run={() => startLink(active.scene.id)}>
               <Link2 />
             </Icon>
-            <Button
-              size="sm"
-              variant="tertiary"
-              className="graph-add"
-              aria-label={t("newScene")}
-              onPress={add}
-            >
-              <Plus />
-              <span>{t("newScene")}</span>
-            </Button>
+            {add && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                className="graph-add"
+                aria-label={t("newScene")}
+                onPress={add}
+              >
+                <Plus />
+                <span>{t("newScene")}</span>
+              </Button>
+            )}
           </>
         )}
       </div>
@@ -1678,7 +1696,7 @@ function SceneGraph({
                           <Plus />
                         </Button>
                       </div>
-                      {panel && expanded === s.id && (
+                      {project && panel && expanded === s.id && (
                         <NodeScript
                           project={project}
                           scene={slice.scenes[index]}
@@ -1763,7 +1781,7 @@ function SceneGraph({
                       size="sm"
                       className="graph-more"
                       aria-label={t("gmMore") + " · " + s.title + " · " + hidden}
-                      onPress={() => choose(s.id)}
+                      onPress={() => (page && !connecting ? page.more(s.id) : choose(s.id))}
                     >
                       <Focus />
                       <span className="ellipsis">{t("gmMore")}</span>

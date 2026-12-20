@@ -339,6 +339,25 @@ test("expanding near a boundary leaves room for the neighboring scenes and keeps
   assert.ok(view.y + tall.y * view.zoom >= 30 && view.y + tall.y * view.zoom < 100)
 })
 
+test("sparse maps keep absolute numbers, remaining choices and room for long scene titles", () => {
+  const scenes = [scene("before", "main"), scene("main", "next"), scene("next")]
+  const rows = new Map([
+    ["before", { position: 11, choices: 3 }],
+    ["main", { position: 12000, choices: 500 }],
+    ["next", { position: 14123, choices: 7 }],
+  ])
+  const [left, center, right] = directLayout(scenes, "main", undefined, rows, 1440)
+  assert.deepEqual([left.index, center.index, right.index], [11, 12000, 14123])
+  assert.deepEqual([left.hidden, center.hidden, right.hidden], [2, 499, 7])
+  assert.equal(center.ports.length, 1)
+  assert.equal(right.ports.length, 0)
+  assert.ok(left.x + left.width < center.x && center.x + center.width < right.x)
+  assert.ok(center.width > directLayout(scenes, "main", undefined, rows, 320)[1].width)
+  const expanded = directLayout(scenes, "main", { id: "before", height: 190 }, rows, 1440)
+  assert.ok(expanded[0].x + expanded[0].width < expanded[1].x)
+  assert.equal(expanded[0].ports[0], left.ports[0] + 190)
+})
+
 test("isolate direct connections with parallel ports, one-way and two-way neighbors, loops and a true ending", () => {
   const scenes = [
     scene("unrelated", "last"),

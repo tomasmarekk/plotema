@@ -165,25 +165,37 @@ export function layoutScenes(scenes: Scene[], expanded?: Expanded, entry?: strin
 // Only the selected tile and the choices entering or leaving it are visible.
 // Keep manuscript indices for numbering. A two-way neighbor belongs to the
 // right column once, with its return choice still pointing to the center.
-export function directLayout(scenes: Scene[], selected: string, expanded?: Expanded): SceneNode[] {
+export function directLayout(
+  scenes: Scene[],
+  selected: string,
+  expanded?: Expanded,
+  directory?: ReadonlyMap<string, { position: number; choices: number }>,
+  canvasWidth = 0,
+): SceneNode[] {
   const active = scenes.find((s) => s.id === selected)
   if (!active) return []
   const targets = new Map<string, number>()
   for (const { target } of active.choices) if (!targets.has(target)) targets.set(target, targets.size)
   const rows: SceneNode[][] = [[], [], []]
-  const next = expanded?.id === selected ? scriptWidth : nodeWidth
+  // Give long titles and five-digit scene numbers the spare horizontal space.
+  const width = Math.min(320, Math.max(nodeWidth, Math.floor((canvasWidth - 180) / 3)))
+  const next = expanded?.id === selected ? scriptWidth : width
   for (const [index, original] of scenes.entries()) {
     const main = original === active
     const dest = targets.has(original.id)
     const choices = main ? original.choices : original.choices.filter((c) => c.target === selected)
     if (!main && !dest && !choices.length) continue
-    const hidden = original.choices.length - choices.length
+    // A paged map carries only visible routes. Preserve absolute numbering
+    // and distinguish an unshown menu from a real ending.
+    const row = directory?.get(original.id)
+    const hidden = (row?.choices ?? original.choices.length) - choices.length
     const scene = hidden ? { ...original, choices } : original
     const tile = measure(scene, expanded)
+    tile.width = Math.max(width, tile.width)
     if (hidden && choices.length) tile.height += 28
     const column = main ? 1 : dest ? 2 : 0
-    const x = [-nodeWidth - 72, 0, next + 72][column]
-    rows[column].push({ ...tile, scene, index, hidden, x, y: 0 })
+    const x = [-tile.width - 72, 0, next + 72][column]
+    rows[column].push({ ...tile, scene, index: row?.position ?? index, hidden, x, y: 0 })
   }
   // Match destination order to the outgoing ports, including return jumps.
   rows[2].sort((a, b) => targets.get(a.scene.id)! - targets.get(b.scene.id)!)

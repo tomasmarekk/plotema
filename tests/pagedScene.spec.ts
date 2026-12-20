@@ -1297,6 +1297,176 @@ test("a draft follows its scene through a move and compares a second move with c
   expect((await read(page, 7)).scene.blocks[1].text).toBe("A third signal?")
 })
 
+test("follow incoming links and edit the original choice from the paged story map", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  const original = await read(page, 1)
+  await button(page, "Story map").click()
+  const map = page.getByRole("dialog", { name: "Story map", exact: true })
+  const scope = map.locator(".script-map-scope")
+  await expect(scope).toContainText("01 A borrowed signal")
+  await button(map, "02 On deck").press("Enter")
+  await expect(scope).toContainText("02 On deck")
+  await expect(map.locator(".graph-node.current")).toHaveAttribute("data-scene", "deck")
+  await button(map, "Back").click()
+  await expect(scope).toContainText("01 A borrowed signal")
+  await button(map, "02 On deck").click()
+  await expect(scope).toContainText("02 On deck")
+  await map.locator(".graph-choice").filter({ hasText: "Take the ferry" }).click()
+  const edit = page.getByRole("dialog", { name: "Edit choice", exact: true })
+  await expect(button(edit, "Destination scene")).toContainText("2 · On deck")
+  await edit.getByLabel("Choice text").fill("Board at dawn")
+  await button(edit, "Save").click()
+  await expect(map).toHaveCount(0)
+  await expect(button(page, "Edit choice · Board at dawn")).toBeVisible()
+  original.scene.choices[0].label = "Board at dawn"
+  expect((await read(page, 2)).scene).toEqual(original.scene)
+})
+
+test("connect map scenes in a paged script and reopen the destination for writing", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  await button(map, "Link scenes · On deck").click()
+  await button(map, "01 A borrowed signal").click()
+  const editor = page.locator(".pc-dialog")
+  await expect(button(editor, "Destination scene")).toContainText("1 · A borrowed signal")
+  await editor.getByLabel("Choice text").fill("Return to port")
+  await button(editor, "Save").click()
+  await expect(button(page, "Edit choice · Return to port")).toBeVisible()
+  const updated = await api(page, "scriptScene", { id: "salt", sceneId: "deck", position: 1, revision: 2 })
+  expect(updated.scene.choices).toEqual([
+    expect.objectContaining({ label: "Return to port", target: "quay" }),
+  ])
+  await button(page, "Story map").click()
+  await expect(map.locator(".graph-choice")).toHaveCount(2)
+  await button(map, "Edit · A borrowed signal").click()
+  await expect(writer(page).getByLabel("Action 1", { exact: true })).toHaveValue(/Across the empty harbour/)
+})
+
+test("a stale map cannot open a choice from a different revision", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  const link = map.locator(".graph-choice").filter({ hasText: "Take the ferry" })
+  await expect(link).toBeVisible()
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Still there?" })
+  await link.click()
+  await expect(map.getByRole("alert")).toContainText("The script changed")
+  await expect(page.locator(".pc-dialog")).toHaveCount(0)
+  await button(map, "Load latest").click()
+  await expect(page.locator(".read-chapter")).toContainText("Still there?")
+  await button(page, "Story map").click()
+  await expect(link).toBeVisible()
+  await button(map, "Close").click()
+  await expect(map).toHaveCount(0)
+  expect((await read(page, 2)).scene.choices[0].label).toBe("Take the ferry")
+})
+
+test.describe("paged map with many choices", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  const long = "Wait for the harbour lights. ".repeat(9)
+  const scenes = Array.from({ length: 96 }, (_, i) => ({
+    ...deck,
+    id: "deck" + i,
+    title: "Berth " + (i + 1),
+    productionNumber: i === 95 ? "96B" : undefined,
+  }))
+  header.sceneCount = scenes.length + 1
+  quay.choices = Array.from({ length: 21 }, (_, i) => ({
+    id: "sail" + i,
+    target: scenes[i].id,
+    label: i === 20 ? long : "Route " + (i + 1),
+    condition: "",
+    effect: "",
+  }))
+  scenes[95].choices = [{ id: "return", target: "deck20", label: "Back to port", condition: "", effect: "" }]
+  test.use({ pagedScript: [header, quay, ...scenes].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("jump between connection pages on a narrow map and follow the exact route by keyboard", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await page.setViewportSize({ width: 320, height: 760 })
+    const scope = map.locator(".script-map-scope")
+    const connections = page.getByRole("dialog", { name: "Connections", exact: true })
+    await button(scope, "Connections · 1–16 / 21").press("Enter")
+    const field = connections.getByRole("textbox", { name: "Page" })
+    await field.fill("3")
+    await expect(button(connections, "Go to page")).toBeDisabled()
+    await field.fill("2")
+    await field.press("Enter")
+    await expect(connections).toHaveCount(0)
+    await expect(scope).toContainText("17–21 / 21")
+    await expect(button(map, "01 A borrowed signal")).toBeFocused()
+    expect(await scope.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await button(scope, "Connections · 17–21 / 21").press("Enter")
+    await connections.locator(".graph-option").filter({ hasText: "22 Berth 21" }).press("Enter")
+    await expect(scope).toContainText("22 Berth 21")
+    await expect(button(map, "22 Berth 21")).toBeFocused()
+    await button(map, "Back").press("Enter")
+    await expect(scope).toContainText("17–21 / 21")
+    await button(map, "Close").click()
+    expect((await read(page, 1)).scene.choices).toEqual(quay.choices)
+  })
+
+  test("page direct routes, search distant scenes and edit an unabridged prompt", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await expect(button(page, "Story map")).toBeEnabled()
+    const actions: string[] = []
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+    })
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    const scope = map.locator(".script-map-scope")
+    await expect(scope).toContainText("1–16 / 21")
+    const center = map.locator(".graph-node.current")
+    await expect(center.locator(".graph-more")).toContainText("5")
+    await button(map, "Next page").click()
+    await expect(scope).toContainText("17–21 / 21")
+    await expect(center.locator(".graph-choice")).toHaveCount(5)
+    await expect(center.locator(".graph-more")).toContainText("16")
+    await expect(center.locator(".graph-end")).toHaveCount(0)
+    await button(map, "Find scene on map").click()
+    const find = page.getByRole("dialog", { name: "Find scene on map" })
+    await find.getByRole("searchbox", { name: "Find a scene, heading or number" }).fill("96B")
+    await find.getByRole("option").filter({ hasText: "Berth 96" }).click()
+    await expect(scope).toContainText("#96B Berth 96")
+    await expect(button(map, "22 Berth 21")).toBeVisible()
+    await button(map, "Back").click()
+    await expect(scope).toContainText("17–21 / 21")
+    expect(actions).toContain("scriptMap")
+    expect(actions).not.toContain("scriptScene")
+    expect(actions).not.toContain("get")
+    await center.locator(".graph-choice").last().click()
+    const edit = page.locator(".pc-dialog")
+    await expect(edit.getByLabel("Choice text")).toHaveValue(long)
+    await edit.getByLabel("Choice text").fill(long + "Go.")
+    await button(edit, "Save").click()
+    await expect(map).toHaveCount(0)
+    const result = await read(page, 2)
+    expect(result.scene.choices[20]).toEqual({ ...quay.choices[20], label: long + "Go." })
+    expect(result.scene.choices.slice(0, 20)).toEqual(quay.choices.slice(0, 20))
+  })
+})
+
 test.describe("paged choice variables", () => {
   const dialog = (page: Page, name = "Edit choice") => page.getByRole("dialog", { name, exact: true })
   const form = (page: Page) => dialog(page, "New variable")

@@ -902,3 +902,53 @@
     width: 24px;
   }
 }
+.script-map.modal__dialog {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+  background: var(--paper);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.script-map > header {
+  flex: none;
+  padding: 8px 14px;
+  min-height: 48px;
+  gap: 8px;
+  background: var(--rail);
+  border-bottom: var(--hair);
+}
+.script-map > header strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.script-map-scope {
+  flex: none;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.script-map-scope .graph-pages {
+  max-width: 100%;
+  white-space: nowrap;
+}
+.script-map-jump,
+.script-map-jump label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.script-map-jump input {
+  width: 82px;
+  text-align: center;
+}
+.script-map-scope .graph-pages button:not(.tool) {
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: normal;
+  height: auto;
+  min-height: 28px;
+}

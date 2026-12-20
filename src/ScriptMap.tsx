@@ -1,0 +1,430 @@
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { Button, Input, Modal, Spinner } from "@heroui/react"
+import { ArrowLeft, ChevronLeft, ChevronRight, List, PencilLine, Plus, Search, X } from "lucide-react"
+import { call, type Failure } from "./api"
+import type { SceneContent } from "./draftJournal"
+import { SceneGraph } from "./Graph"
+import { failure, useT } from "./i18n"
+import { graphSlice } from "./layout"
+import { number, sceneLabel, type Choice, type Scene, type Variable } from "./model"
+import { SceneLookup, type SceneRow } from "./SceneLookup"
+import ScriptChoice from "./ScriptChoice"
+import { choiceLabels } from "./stateModel"
+import { Icon, Popup } from "./ui"
+
+type Row = SceneRow & { status: Scene["status"]; choices: number; start: boolean }
+type Page = {
+  revision: number
+  sceneId: string
+  offset: number
+  pageSize: number
+  total: number
+  rows: Row[]
+  edges: { source: string; choice: Choice }[]
+  variables: Pick<Variable, "id" | "name" | "kind" | "options">[]
+  prior: Record<string, { position: number; label: string }>
+}
+type Place = { sceneId: string; offset: number }
+type Edit = { source: Row; choiceId?: string; destination?: Row }
+type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> & {
+  id: string
+  revision: number
+  start: string
+  close: () => void
+  open: (id: string, write: boolean, latest?: boolean) => void
+  denied: () => void
+}
+
+// Only the drawing layer sees these sparse scenes. The choice editor always
+// receives a complete source scene freshly read at the requested revision.
+function drawing(data: Page, fallback: string) {
+  const rows = new Map(data.rows.map((row) => [row.id, row]))
+  const choices = new Map<string, Choice[]>()
+  for (const { source, choice } of data.edges) {
+    const menu = choices.get(source) ?? []
+    menu.push(choice)
+    choices.set(source, menu)
+  }
+  const scenes: Scene[] = data.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    productionNumber: row.number ?? undefined,
+    status: row.status,
+    heading: "",
+    notes: "",
+    synopsis: "",
+    blocks: [],
+    choices: choices.get(row.id) ?? [],
+  }))
+  const slice = graphSlice({ scenes })
+  slice.start = data.rows.find((row) => row.start)?.id ?? ""
+  slice.entry = data.sceneId
+  const vars = new Map(data.variables.map((v) => [v.id, { ...v, description: "", initial: 0 }]))
+  const names = new Map(
+    Object.entries(data.prior).map(([id, c]) => [id, number(c.position) + " · " + (c.label || fallback)]),
+  )
+  return { rows, slice, vars, names }
+}
+
+function Connections({
+  data,
+  rows,
+  close,
+  jump,
+  focus,
+  edit,
+}: {
+  data: Page
+  rows: Map<string, Row>
+  close: () => void
+  jump: (offset: number) => void
+  focus: (id: string) => void
+  edit: (id: string, choice: Choice) => void
+}) {
+  const t = useT()
+  const count = Math.ceil(data.total / data.pageSize)
+  const [value, set] = useState(String(1 + data.offset / data.pageSize))
+  const n = Number(value)
+  const valid = /^\d+$/.test(value) && n >= 1 && n <= count
+  const label = (id: string) => {
+    const row = rows.get(id)!
+    return sceneLabel({ productionNumber: row.number ?? undefined }, row.position) + " " + row.title
+  }
+  return (
+    <Popup title={t("mapConnections")} close={close} wide>
+      {count > 1 && (
+        <form
+          className="graph-pages script-map-jump"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (valid) jump((n - 1) * data.pageSize)
+          }}
+        >
+          <label>
+            {t("spPage")}
+            <Input
+              aria-label={t("spPage")}
+              inputMode="numeric"
+              value={value}
+              onChange={(e) => set(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              aria-invalid={!valid}
+            />
+            / {count}
+          </label>
+          <Button size="sm" type="submit" variant="secondary" isDisabled={!valid}>
+            {t("spOpenPage")}
+          </Button>
+        </form>
+      )}
+      <div className="graph-list">
+        {data.edges.map(({ source, choice }) => {
+          const other = source === data.sceneId ? choice.target : source
+          const prompt = choice.label || t("continue")
+          const change = () => edit(source, choice)
+          return (
+            <div className="graph-link-option" key={choice.id}>
+              <Button className="graph-option" variant="ghost" onPress={() => focus(other)}>
+                <span className="graph-option-text">
+                  <span>
+                    {label(source)} → {label(choice.target)}
+                  </span>
+                  <small>{prompt}</small>
+                </span>
+              </Button>
+              <Icon label={t("editChoice") + " · " + prompt} run={change}>
+                <PencilLine />
+              </Icon>
+            </div>
+          )
+        })}
+      </div>
+    </Popup>
+  )
+}
+
+export default function ScriptMap({ id, revision, start, close, open, denied, saved, unsentEdits }: Props) {
+  const t = useT()
+  const [place, setPlace] = useState<Place>({ sceneId: start, offset: 0 })
+  const [trail, setTrail] = useState<Place[]>([])
+  const [data, receive] = useState<Page>()
+  const [issue, fail] = useState<unknown>()
+  const [attempt, retry] = useState(0)
+  const [finding, find] = useState(false)
+  const [listing, list] = useState(false)
+  const scope = useRef<HTMLDivElement>(null)
+  const focusOnArrival = useRef(false)
+  const [edit, setEdit] = useState<Edit>()
+  const [source, setSource] = useState<SceneContent>()
+  const onDenied = useRef(denied)
+  useEffect(() => {
+    onDenied.current = denied
+  }, [denied])
+  const { sceneId, offset } = place
+  const fallback = t("continue")
+  const map = useMemo(() => data && drawing(data, fallback), [data, fallback])
+  const active = map?.rows.get(sceneId)
+  const stale = (issue as Failure)?.code === "conflict"
+
+  useEffect(() => {
+    let live = true
+    let timer: number | undefined
+    async function read() {
+      try {
+        if (edit) {
+          const content = await call<SceneContent>("scriptScene", {
+            id,
+            revision,
+            sceneId: edit.source.id,
+            position: edit.source.position,
+          })
+          if (!live) return
+          if (edit.choiceId && !content.scene.choices.some((choice) => choice.id === edit.choiceId))
+            throw { code: "conflict" }
+          setSource(content)
+          return
+        }
+        const result = await call<Page | { pending: true }>("scriptMap", {
+          id,
+          revision,
+          sceneId,
+          offset,
+          background: true,
+        })
+        if (!live) return
+        if ("pending" in result) timer = window.setTimeout(read, 140)
+        else receive(result)
+      } catch (error) {
+        if (!live) return
+        if ((error as Failure)?.code === "forbidden") onDenied.current()
+        else fail(error)
+      }
+    }
+    void read()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [id, revision, sceneId, offset, attempt, edit])
+
+  useEffect(() => {
+    if (!data || !focusOnArrival.current) return
+    const frame = requestAnimationFrame(() => {
+      focusOnArrival.current = false
+      scope.current
+        ?.closest(".story-graph")
+        ?.querySelector<HTMLButtonElement>(".graph-node.current .graph-name")
+        ?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [data])
+
+  function navigate(next: Place, back = false) {
+    if (sceneId === next.sceneId && next.offset === offset) return
+    focusOnArrival.current = true
+    setTrail((old) => (back ? old.slice(0, -1) : [...old.slice(-99), place]))
+    fail(undefined)
+    receive(undefined)
+    setPlace(next)
+  }
+  function select(key: string) {
+    if (key !== sceneId) navigate({ sceneId: key, offset: 0 })
+  }
+  function change(sourceId: string, choice?: Choice, destination?: string) {
+    const row = map?.rows.get(sourceId)
+    if (!row) return
+    setEdit({
+      source: row,
+      choiceId: choice?.id,
+      destination: destination ? map?.rows.get(destination) : undefined,
+    })
+  }
+  const last = data ? Math.min(offset + data.pageSize, data.total) : 0
+  const previous = trail.at(-1)
+  const nested = !!edit || finding || listing
+  return (
+    <Modal.Backdrop
+      isOpen
+      isDismissable={false}
+      isKeyboardDismissDisabled={nested}
+      onOpenChange={(visible) => {
+        if (!visible && !nested) close()
+      }}
+    >
+      <Modal.Container size="full" placement="center">
+        <Modal.Dialog className="script-map" aria-label={t("map")}>
+          <header className="row">
+            <Icon
+              label={t("back")}
+              disabled={!previous || !!edit}
+              run={() => previous && navigate(previous, true)}
+            >
+              <ArrowLeft />
+            </Icon>
+            <strong className="ellipsis">{t("map")}</strong>
+            <span className="spacer" />
+            <Icon label={t("gmFind")} disabled={!!edit} run={() => find(true)}>
+              <Search />
+            </Icon>
+            <Icon label={t("close")} run={close}>
+              <X />
+            </Icon>
+          </header>
+          {issue ? (
+            <div className="graph-empty">
+              <p role="alert">{stale ? t("pgChanged") : failure(t, issue)}</p>
+              <Button
+                variant="secondary"
+                onPress={() => {
+                  if (stale) open(edit?.source.id ?? sceneId, false, true)
+                  else {
+                    fail(undefined)
+                    retry(attempt + 1)
+                  }
+                }}
+              >
+                {t(stale ? "latest" : "retry")}
+              </Button>
+              {edit && (
+                <Button
+                  variant="ghost"
+                  onPress={() => {
+                    fail(undefined)
+                    setEdit(undefined)
+                  }}
+                >
+                  {t("cancel")}
+                </Button>
+              )}
+            </div>
+          ) : !data || !map || !active ? (
+            <div className="graph-empty">
+              <Spinner aria-label={t("loading")} />
+            </div>
+          ) : (
+            <SceneGraph
+              key={sceneId + "/" + offset}
+              layoutKey=""
+              slice={map.slice}
+              selected={sceneId}
+              page={{
+                rows: map.rows,
+                write: (key) => open(key, true),
+                more: (key) =>
+                  key === sceneId ? navigate({ sceneId, offset: last < data.total ? last : 0 }) : select(key),
+              }}
+              rules={(c) => choiceLabels(c, map.vars, t, map.names)}
+              select={select}
+              open={(key) => open(key, false)}
+              edit={change}
+              connect={(from, to) => change(from, undefined, to)}
+              reveal={select}
+              inspect={select}
+              nav={
+                <div ref={scope} className="graph-scope script-map-scope">
+                  <span className="ellipsis" role="status">
+                    {t("gmDirect")} ·{" "}
+                    {sceneLabel({ productionNumber: active.number ?? undefined }, active.position)}{" "}
+                    {active.title}
+                  </span>
+                  <span className="spacer" />
+                  <span className="graph-pages">
+                    {data.total > data.pageSize && (
+                      <Icon
+                        label={t("pgLocPrev")}
+                        disabled={!offset}
+                        run={() => navigate({ sceneId, offset: offset - data.pageSize })}
+                      >
+                        <ChevronLeft />
+                      </Icon>
+                    )}
+                    {data.total ? (
+                      <Button variant="secondary" size="sm" onPress={() => list(true)}>
+                        <List />
+                        {t("mapConnections")} · {offset + 1}–{last} / {data.total}
+                      </Button>
+                    ) : (
+                      <span>{t("mapConnections")} · 0</span>
+                    )}
+                    {data.total > data.pageSize && (
+                      <Icon
+                        label={t("pgLocNext")}
+                        disabled={last >= data.total}
+                        run={() => navigate({ sceneId, offset: last })}
+                      >
+                        <ChevronRight />
+                      </Icon>
+                    )}
+                  </span>
+                  <Icon label={t("newChoice")} run={() => change(sceneId)}>
+                    <Plus />
+                  </Icon>
+                </div>
+              }
+            />
+          )}
+          {listing && data && map && (
+            <Connections
+              data={data}
+              rows={map.rows}
+              close={() => list(false)}
+              jump={(offset) => {
+                list(false)
+                navigate({ sceneId, offset })
+              }}
+              focus={(key) => {
+                list(false)
+                select(key)
+              }}
+              edit={(key, choice) => {
+                list(false)
+                change(key, choice)
+              }}
+            />
+          )}
+          {finding && (
+            <Popup title={t("gmFind")} close={() => find(false)}>
+              <div className="pg-order">
+                <SceneLookup
+                  id={id}
+                  revision={revision}
+                  start={sceneId}
+                  selected={sceneId}
+                  skipOmitted
+                  showCount
+                  pick={(row) => {
+                    find(false)
+                    select(row.id)
+                  }}
+                />
+              </div>
+            </Popup>
+          )}
+          {edit && !source && !issue && (
+            <Popup title={t("loading")} close={() => setEdit(undefined)}>
+              <Spinner aria-label={t("loading")} />
+            </Popup>
+          )}
+          {edit && source && (
+            <ScriptChoice
+              id={id}
+              current={source}
+              position={edit.source.position}
+              choice={source.scene.choices.find((c) => c.id === edit.choiceId)}
+              destination={edit.destination}
+              saved={saved}
+              unsentEdits={unsentEdits}
+              close={(reload) => {
+                if (reload) open(edit.source.id, false, true)
+                else {
+                  setSource(undefined)
+                  setEdit(undefined)
+                }
+              }}
+            />
+          )}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}

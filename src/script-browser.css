@@ -535,14 +535,14 @@
   padding-inline: 6px;
 }
 .script-browser .pg-head[data-fit="narrow"] {
-  --pg-action: clamp(30px, 9vw, 36px);
+  --pg-action: clamp(27px, (100vw - 44px) / 11, 36px);
   gap: 6px 3px;
   padding-inline: 5px;
   flex-wrap: wrap;
   justify-content: space-between;
 }
 @media (max-width: 380px) {
-  /* Leave a full row for all ten writing actions at 320px. */
+  /* Leave room for eleven writing actions and ten gaps at 320px. */
   .script-browser .pg-head[data-fit="narrow"] {
     column-gap: 1px;
   }

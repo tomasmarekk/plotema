@@ -39,6 +39,7 @@ type Props = {
   position: number
   current: SceneContent
   choice?: Choice
+  destination?: SceneRow
   close: (reload: boolean) => void
   saved: (saved: Receipt) => void
   unsentEdits?: UnsentEdits
@@ -162,7 +163,9 @@ function collisions(saved: Variable[], added: Variable[]) {
   return added.filter((v) => names.has(normalized(v)))
 }
 
-export default function ScriptChoice({ id, position, current, choice, close, saved, unsentEdits }: Props) {
+export default function ScriptChoice({
+  id, position, current, choice, destination, close, saved, unsentEdits,
+}: Props) {
   const t = useT()
   const { scene, revision } = current
   const sceneId = scene.id
@@ -170,7 +173,9 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
   const at = choice ? scene.choices.indexOf(choice) : scene.choices.length
   const count = scene.choices.length + Number(!choice)
   const [index, move] = useState(at)
-  const [draft, set] = useState(() => fields(choice))
+  const [draft, set] = useState(() =>
+    destination && !choice ? { ...fields(), target: destination.id } : fields(choice),
+  )
   const [context, receive] = useState<Context>()
   const [target, select] = useState<SceneRow>()
   const [links, describe] = useState<Link[]>([])
@@ -261,7 +266,7 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
           return
         }
         receive(value)
-        select(value.target)
+        select(value.target ?? destination)
         describe(value.prior ?? [])
       } catch (e) {
         if (active) fail(e)
@@ -272,7 +277,7 @@ export default function ScriptChoice({ id, position, current, choice, close, sav
       active = false
       window.clearTimeout(timer)
     }
-  }, [id, revision, sceneId, position, choiceId, attempt])
+  }, [id, revision, sceneId, position, choiceId, attempt, destination])
 
   function closeEditor() {
     remember(undefined)

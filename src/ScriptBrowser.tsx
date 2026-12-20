@@ -25,6 +25,7 @@ import {
   ListOrdered,
   MessagesSquare,
   MoveVertical,
+  Network,
   Plus,
   PanelLeft,
   Play,
@@ -135,6 +136,7 @@ const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
+const ScriptMap = lazy(() => import("./ScriptMap"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
@@ -236,6 +238,7 @@ export default function ScriptBrowser({
     // Let the reader establish its focus scope before mounting its editor.
     if (rejoined) write(true)
   }, [rejoined])
+  const [mapping, showMap] = useState(false)
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
@@ -688,7 +691,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
-    studio || translating || !!editing || writing || !!placing || !!branch || playing || !!characters ||
+    studio || translating || !!editing || writing || !!placing || !!branch || mapping || playing || !!characters ||
     planning || assigning || exporting || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -834,6 +837,11 @@ export default function ScriptBrowser({
             {!issue && desktop && !managed && (
               <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
                 <Download />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("map")} disabled={busy || !current || !!row?.omitted} run={() => showMap(true)}>
+                <Network />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -1663,6 +1671,50 @@ export default function ScriptBrowser({
                   list(false)
                   revision.current = undefined
                   visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first })
+                }}
+              />
+            </Suspense>
+          )}
+          {mapping && current && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptMap
+                id={id}
+                revision={current.revision}
+                start={current.scene.id}
+                unsentEdits={unsentEdits}
+                close={() => showMap(false)}
+                denied={() => {
+                  showMap(false)
+                  onAccess?.(null)
+                  fail({ code: "forbidden" })
+                }}
+                open={(target, edit, latest) => {
+                  showMap(false)
+                  list(false)
+                  if (latest) {
+                    revision.current = undefined
+                    remember(emptySteps)
+                    visit({ ...start, locate: target, fallbackToStart: true })
+                  } else if (target === current.scene.id) {
+                    if (edit) write(true)
+                  } else {
+                    depart()
+                    visit({
+                      ...start,
+                      locate: target,
+                      writingPlace: edit
+                        ? { sceneId: target, blockId: "", start: 0, end: 0, direction: "none" }
+                        : undefined,
+                    })
+                    autoWrite.current = edit
+                  }
+                }}
+                saved={(receipt) => {
+                  showMap(false)
+                  list(false)
+                  if (current.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
+                    depart()
+                  saved(current.revision, receipt, receipt.speakers, undefined, receipt.choiceId)
                 }}
               />
             </Suspense>

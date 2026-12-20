@@ -221,6 +221,62 @@ test("isolate one scene without inventing endings or saving cropped choices", as
   await expect(node("watch").locator(".graph-choice")).toHaveCount(2)
 })
 
+test("direct connections keep scene IDs, rules and hidden routes across both storage transitions", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { graph, group, saved, head } = await setup(page)
+  const transitions: string[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const { action } = request.postDataJSON()
+    if (["expandScript", "copyScript", "compactScript"].includes(action)) transitions.push(action)
+  })
+  await group.click()
+  await button(graph, "Direct connections").click()
+  const labels = (root: typeof graph) =>
+    root.locator(".graph-node").evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        id: node.getAttribute("data-scene"),
+        title: node.querySelector(".graph-name")?.getAttribute("aria-label"),
+        choices: Array.from(node.querySelectorAll(".graph-choice"), (c) => c.getAttribute("aria-label")),
+        more: node.querySelector(".graph-more")?.getAttribute("aria-label"),
+      })),
+    )
+  await expect(graph.locator(".graph-node")).toHaveCount(3)
+  const before = await labels(graph)
+  await button(page, "File").click()
+  const expand = "Switch to paged script"
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  const reader = page.locator(".script-browser")
+  await expect(reader.locator(".pg-head")).toContainText("Revision 2")
+  await button(reader, "Story map").click()
+  const map = page.locator(".script-map")
+  await expect(map.locator(".graph-node")).toHaveCount(3)
+  expect(await labels(map)).toEqual(before)
+  await button(map, "More connections · The Logbook · 1").click()
+  await expect(map.locator(".graph-node.current")).toHaveAttribute("data-scene", "log")
+  await map.locator('[data-scene="watch"] .graph-choice').click()
+  const edit = page.locator(".pc-dialog")
+  await expect(edit.getByLabel("Choice text")).toHaveValue("Check the logbook")
+  await edit.getByLabel("Choice text").fill("Consult the register")
+  await button(edit, "Save").click()
+  await expect(reader.locator(".pg-head")).toContainText("Revision 3")
+  const compact = "Switch to full editor"
+  await button(reader, compact).click()
+  await button(page.getByRole("dialog", { name: compact }), compact).click()
+  await expect(reader).toHaveCount(0)
+  const after = await head()
+  expect(after.id).toBe(saved.id)
+  expect(after.revision).toBe(4)
+  saved.scenes[0].choices[1].label = "Consult the register"
+  expect(after.scenes).toEqual(saved.scenes)
+  expect(after.variables).toEqual(saved.variables)
+  expect(transitions).toEqual(["expandScript", "compactScript"])
+})
+
 test("direct connections use a temporary layout and preserve the map viewport on exit", async ({
   page,
   signIn,

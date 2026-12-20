@@ -692,6 +692,7 @@
 !src/ScriptCast.tsx
 !src/ScriptFormat.tsx
 !src/ScriptLineFilters.tsx
+!src/ScriptMap.tsx
 !src/ScriptRecording.tsx
 !src/ScriptPlayback.tsx
 !src/ScriptRelationships.tsx

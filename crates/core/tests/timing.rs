@@ -437,6 +437,10 @@ fn only_project_editors_can_prepare_timing_subtitles_and_table_reads() {
     let mut db = Store::open(":memory:").unwrap();
     let script = project();
     let requests = [
+        (
+            "scriptTiming",
+            json!({"id":"p","revision":1,"position":0,"sceneId":"s"}),
+        ),
         ("sceneTiming", json!({"project":script,"sceneId":"s"})),
         ("subtitles", export(&script, json!(["t"]), "srt")),
         ("tableRead", rehearsal(&script, json!(["t"]))),
@@ -620,4 +624,64 @@ fn removing_or_replacing_audio_conflicts_with_new_clip_use_without_losing_other_
             }
         }
     }
+}
+
+#[test]
+fn scene_timing_reads_only_used_media_and_saves_only_timing() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["assets"] = json!([audio(&mut db, "signal", 1), audio(&mut db, "unused", 2)]);
+    doc["scenes"][0]["blocks"][1]["timing"]["audioId"] = json!("signal");
+    let original = save(&mut db, &doc);
+    let at = json!({"id":"p","revision":1,"position":0,"sceneId":"s"});
+    let scoped = call(&mut db, "scriptTiming", at.clone());
+    assert_eq!(scoped["id"], "p");
+    assert_eq!(scoped["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(scoped["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(scoped["assets"][0]["id"], "signal");
+    for absent in ["Secret direction", "Private", "Arrival", "unused"] {
+        assert!(!scoped.to_string().contains(absent));
+    }
+    for locale in ["", "pt-BR"] {
+        let clock = |project: &Value| json!({"project":project,"sceneId":"s","locale":locale});
+        let full = call(&mut db, "sceneTiming", clock(&original));
+        assert_eq!(full, call(&mut db, "sceneTiming", clock(&scoped)));
+    }
+    let mut change = at.clone();
+    change["changes"] = json!([{"lineId":"a1","timing":null},
+        {"lineId":"action","timing":{"durationMs":1750,"audioId":"signal","offsetMs":225}}]);
+    for extra in [
+        json!({"lineId":"a1","timing":null}),
+        json!({"lineId":"b1","timing":{"durationMs":99}}),
+        json!({"lineId":"b1","timing":{"audioId":"unknown"}}),
+        json!({"lineId":"b1","text":"altered","timing":null}),
+        json!({"lineId":"b1"}),
+        json!({"lineId":"b1","timing":{}}),
+    ] {
+        let mut bad = change.clone();
+        bad["changes"].as_array_mut().unwrap().push(extra);
+        invalid(&mut db, "saveScriptTiming", bad);
+    }
+    let mut wrong = change.clone();
+    wrong["changes"][0]["lineId"] = json!("c1");
+    assert_eq!(
+        db.call("saveScriptTiming", wrong).unwrap_err().code(),
+        "not_found"
+    );
+    assert_eq!(call(&mut db, "get", json!({"id":"p"})), original);
+    let result = call(&mut db, "saveScriptTiming", change.clone());
+    assert_eq!(result["revision"], 2);
+    let mut expected = original["scenes"].clone();
+    expected[0]["blocks"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("timing");
+    expected[0]["blocks"][0]["timing"] = change["changes"][1]["timing"].clone();
+    assert_eq!(result["scene"], expected[0]);
+    assert_eq!(call(&mut db, "get", json!({"id":"p"}))["scenes"], expected);
+    assert_eq!(db.call("scriptTiming", at).unwrap_err().code(), "conflict");
+    assert_eq!(
+        db.call("saveScriptTiming", change).unwrap_err().code(),
+        "conflict"
+    );
 }

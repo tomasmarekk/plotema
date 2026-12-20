@@ -65,6 +65,7 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
         { action, payload, username: actor },
         action === "saveParagraph" ||
           action === "saveScriptTranslations" ||
+          action === "saveScriptTiming" ||
           action === "saveScriptScene" ||
           action === "placeScriptScene" ||
           action === "saveScriptChoice" ||

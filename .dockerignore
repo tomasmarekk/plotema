@@ -221,6 +221,7 @@
 !crates/core/src/storage/scenes/directory/arcs.rs
 !crates/core/src/storage/scenes/directory/characters.rs
 !crates/core/src/storage/scenes/directory/choices.rs
+!crates/core/src/storage/scenes/directory/cues.rs
 !crates/core/src/storage/scenes/directory/edit.rs
 !crates/core/src/storage/scenes/directory/follow.rs
 !crates/core/src/storage/scenes/directory/library.rs
@@ -724,6 +725,7 @@
 !src/script-choice.css
 !src/ScriptPlacement.tsx
 !src/ScriptThreads.tsx
+!src/ScriptTiming.tsx
 !src/ScriptTranslations.tsx
 !src/ScriptRevision.tsx
 !src/ScriptRewrite.tsx
@@ -1061,6 +1063,7 @@
 !src/script-browser.css
 !src/script-controls.css
 !src/script-recording.css
+!src/script-timing.css
 !src/script-translations.css
 !src/script-flow.css
 !src/script-path.css

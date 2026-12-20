@@ -40,6 +40,7 @@ type Props = {
   cue: TimingCue
   edit: (patch: Partial<Timing>) => void
   playing?: boolean
+  pickAudio?: (block: Block) => void
 }
 
 // PCM measurements come from the verified file. For other encodings
@@ -322,7 +323,7 @@ function Audition({ hash, block, cue, playing, edit }: Omit<Props, "project"> & 
   )
 }
 
-export function TimingAudio({ project, block, cue, edit, playing }: Props) {
+export function TimingAudio({ project, block, cue, edit, playing, pickAudio }: Props) {
   const t = useT()
   const options = useMemo(
     () => project.assets?.filter((a) => a.mime.startsWith("audio/")) ?? [],
@@ -333,7 +334,17 @@ export function TimingAudio({ project, block, cue, edit, playing }: Props) {
   return (
     <section className="tim-audio" aria-label={t("audio")}>
       <div className="tim-audio-select">
-        {options.length ? (
+        {pickAudio ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={selected ? t("tmClip") + " · " + selected.name : t("tmClip")}
+            onPress={() => pickAudio(block)}
+          >
+            <AudioLines size={14} />
+            <span className="ellipsis" dir="auto">{selected?.name ?? t("tmClip")}</span>
+          </Button>
+        ) : options.length ? (
           <ComboBox
             key={block.id}
             fullWidth

@@ -5907,3 +5907,109 @@ test.describe("paged group map", () => {
     expect(result.scene.choices.slice(0, 19)).toEqual(quay.choices.slice(0, 19))
   })
 })
+
+const sceneTiming = (page: Page) => page.getByRole("dialog", { name: "Scene timing", exact: true })
+async function timeRadio(page: Page) {
+  await button(page, "Salt Line").click()
+  await button(page, "Scene timing").click()
+  const modal = sceneTiming(page)
+  await button(modal, "Cue 2 · Daniel").click()
+  const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
+  await duration.fill("4150")
+  await duration.press("Tab")
+  await expect(button(modal, "Save")).toBeEnabled()
+  return { modal, duration }
+}
+
+test("paged timing revises one cue, exports subtitles and keeps another writer's separate scene", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  const before = await read(page, 1)
+  const actions: string[] = []
+  const changes: unknown[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    actions.push(action)
+    if (action === "saveScriptTiming") changes.push(payload)
+  })
+  const { modal, duration } = await timeRadio(page)
+  await button(modal, "Subtitle language · Original text").click()
+  await page.getByRole("menuitem", { name: "de", exact: true }).click()
+  await expect(modal.locator(".tc-monitor")).toContainText("Ist da noch jemand?")
+  await button(modal, "Subtitle language · de").click()
+  await page.getByRole("menuitem", { name: "Original text", exact: true }).click()
+  await expect(modal.locator(".tc-monitor")).toContainText("Is anyone still out there?")
+  await button(modal, "Undo").click()
+  await expect(button(modal, "Save")).toBeDisabled()
+  await button(modal, "Redo").click()
+  await expect(duration).toHaveValue("4150")
+  await button(modal, "Export subtitles").click()
+  const subtitles = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  const output = page.waitForEvent("download")
+  await button(subtitles, "Export").click()
+  const data = await readFile(await (await output).path(), "utf8")
+  expect(data).toContain("Is anyone still out there?")
+  expect(data).not.toContain("A voice answers")
+  await editDeck(page, 1, "Save the last seat")
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  const after = await read(page, 3)
+  before.scene.blocks[1].timing = { durationMs: 4150 }
+  expect(after.scene).toEqual(before.scene)
+  expect(changes).toEqual([{ ...location, revision: 1, reconcile: true, changes: [
+    { lineId: "radio", timing: { durationMs: 4150 } },
+  ] }])
+  await expect(page.locator(".pg-list")).toContainText("Save the last seat")
+  await button(page, "Scene timing").click()
+  await expect(button(modal, "Cue 2 · Daniel")).toHaveAttribute("aria-current", "true")
+  await expect(duration).toHaveValue("4150")
+  expect(actions).toContain("scriptTiming")
+  expect(actions.filter((a) => ["get", "save", "compactScript", "copyScript", "scriptMediaPage"].includes(a))).toEqual([])
+})
+
+test("paged timing retains a conflicting edit for recovery and guards discarding it", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  const { modal, duration } = await timeRadio(page)
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Can you still hear us?" })
+  await button(modal, "Save").click()
+  await expect(modal.getByRole("alert")).toContainText("The script changed")
+  await expect(button(modal, "Copy changes")).toBeVisible()
+  await expect(duration).toHaveValue("4150")
+  await expect(button(modal, "Save")).toBeDisabled()
+  await button(modal, "Close").click()
+  await button(page, "Keep editing").click()
+  await expect(duration).toHaveValue("4150")
+  await button(modal, "Close").click()
+  await button(page, "Discard").click()
+  await expect(modal).toHaveCount(0)
+  const result = await read(page, 2)
+  expect(result.scene.blocks[1].text).toBe("Can you still hear us?")
+  expect(result.scene.blocks[1].timing).toBeUndefined()
+})
+
+test("paged timing confirms a lost reply once without repeating the write", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const { modal, duration } = await timeRadio(page)
+  let attempts = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "saveScriptTiming") return route.continue()
+    attempts++
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    await route.abort()
+  })
+  await duration.fill("5500")
+  await expect(duration).toHaveValue("5500")
+  await duration.press("Control+s")
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  expect((await read(page, 2)).scene.blocks[1].timing).toEqual({ durationMs: 5500 })
+  expect(attempts).toBe(1)
+})

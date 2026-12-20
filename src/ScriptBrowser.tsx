@@ -18,6 +18,7 @@ import {
   History as Clock,
   Download,
   Languages,
+  Timer,
   TextQuote,
   Replace,
   Search,
@@ -132,6 +133,7 @@ const History = lazy(() => import("./History").then((m) => ({ default: m.History
 const ScriptAssets = lazy(() => import("./ScriptAssets"))
 const MediaCheck = lazy(() => import("./MediaCheck"))
 const ScriptRecording = lazy(() => import("./ScriptRecording"))
+const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
@@ -223,6 +225,7 @@ export default function ScriptBrowser({
   const recordingLocation = useRef(initialVisit?.recording)
   const [studio, setStudio] = useState(!!initialVisit?.openRecording && !!entry.paged && !readOnly)
   const [taking, record] = useState(false)
+  const [timing, timeScene] = useState(false)
   const [translating, translate] = useState(false)
   const [lastLocale, rememberLocale] = useState<string>()
   const language = place.lineFilter?.locale
@@ -697,7 +700,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
-    studio || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
+    studio || timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
     planning || assigning || exporting || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -1301,6 +1304,11 @@ export default function ScriptBrowser({
                     </>
                   )}
                   <span className="spacer" />
+                  {canBranch && current && row && !row.omitted && (
+                    <Icon label={t("tmTitle")} disabled={busy || !current.scene.blocks.length} run={() => timeScene(true)}>
+                      <Timer />
+                    </Icon>
+                  )}
                   {!readOnly && current && row && !row.omitted && (
                     <Button
                       size="sm"
@@ -1589,6 +1597,26 @@ export default function ScriptBrowser({
                     committed.current = undefined
                     visit({ ...place, index })
                   }
+                }}
+              />
+            </Suspense>
+          )}
+          {timing && canBranch && current && row && (
+            <Suspense>
+              <ScriptTiming
+                key={JSON.stringify([id, current.revision, row.id])}
+                id={id}
+                position={row.position}
+                current={current}
+                focus={focus}
+                unsentEdits={unsentEdits}
+                close={(target) => {
+                  timeScene(false)
+                  if (target) follow(row.id, target)
+                }}
+                saved={(receipt, target) => {
+                  timeScene(false)
+                  saved(current.revision, receipt, current.speakers, target)
                 }}
               />
             </Suspense>

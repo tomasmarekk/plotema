@@ -132,7 +132,7 @@ test("export only spoken words with source timecodes and block an incomplete tra
   expect(vtt).toContain("WEBVTT\n\n00:00:04.000 --> 00:00:06.000\nEli Ward: North Point")
   expect(vtt).not.toContain("Fog swallows")
   expect(vtt).not.toContain("Vous")
-  await button(page, "Subtitle language").click()
+  await button(page, "Subtitle language · Original text").click()
   await page.getByRole("menuitem", { name: "fr", exact: true }).click()
   await button(page, "Cue 3 · Eli Ward").click()
   await expect(page.locator(".tc-monitor")).toContainText("Vous nous voyez")
@@ -141,7 +141,9 @@ test("export only spoken words with source timecodes and block an incomplete tra
   await expect(modal.getByRole("alert")).toContainText("Translate every spoken line")
   await button(modal, "Cancel").click()
   await page.setViewportSize({ width: 390, height: 745 })
-  await page.getByRole("tab", { name: "Inspector", exact: true }).click()
+  const inspector = page.getByRole("radio", { name: "Inspector", exact: true })
+  await inspector.click()
+  await expect(inspector).toBeChecked()
   await expect(page.locator(".tc-inspector")).toBeVisible()
   await shot(page, "small")
 })
@@ -286,4 +288,69 @@ test("cue descriptions follow the script through filtering and distinguish readi
   await expect(cue).toHaveAccessibleDescription("00:08.000 " + line.text)
   await expect(option).toHaveAccessibleDescription("00:08.000 – 00:12.000")
   await expect(option).toHaveAccessibleName("Cue 3 00:04.000 " + line.text + " · Eli Ward")
+})
+
+test("paged timing searches a large audio catalog, trims a late cue and reopens its waveform", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(80000)
+  await signIn(page, "editor")
+  const clip = await invoke<Pick<Asset, "hash" | "mime" | "bytes">>(page, "putAsset", {
+    base64: wave(), mime: "audio/wav",
+  })
+  const project = example()
+  const scene = project.scenes[0]
+  project.assets = Array.from({ length: 4096 }, (_, index) => ({
+    ...clip, id: "audio-" + index, name: "Harbour " + index + ".wav", description: "",
+  }))
+  for (let i = scene.blocks.length; i < 128; i++) {
+    scene.blocks.push({
+      id: "extra-" + i, kind: "dialogue", speaker: "eli",
+      text: "Stand by " + i + " — " + ["光", "الساحل", "Fußweg", "e\u0301"][i % 4].repeat(i % 23 + 1),
+    })
+  }
+  const { id } = await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const open = () => button(page, "Scene timing").click()
+  const modal = page.getByRole("dialog", { name: "Scene timing", exact: true })
+  const reads: string[] = []
+  const clocks: number[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    reads.push(action)
+    if (action === "sceneTiming") clocks.push(payload.project.assets?.length ?? 0)
+  })
+  await open()
+  await modal.getByLabel("Find a cue or speaker").fill("Stand by 127")
+  await button(modal, "Cue 128 · Eli Ward").click()
+  await button(modal, "Audio clip").click()
+  const picker = page.getByRole("dialog", { name: "Audio clip", exact: true })
+  await expect(button(picker, "Harbour 0.wav")).toBeVisible()
+  await expect(button(picker, "Harbour 4095.wav")).toHaveCount(0)
+  await picker.getByLabel("Find files or uses").fill("Harbour 4095")
+  await button(picker, "Harbour 4095.wav").click()
+  await expect(button(modal, "Audio clip · Harbour 4095.wav")).toBeVisible()
+  await button(modal, "Undo").click()
+  await expect(button(modal, "Audio clip")).toBeVisible()
+  await button(modal, "Redo").click()
+  await expect(button(modal, "Audio clip · Harbour 4095.wav")).toBeVisible()
+  await numeric(modal.getByRole("textbox", { name: "Start offset (ms)", exact: true }), 750)
+  await button(modal, "Fit to audio 00:02.250").click()
+  await expect(modal.getByRole("textbox", { name: "Duration (ms)", exact: true })).toHaveValue("2250")
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  const { scene: updated } = await invoke<{ scene: typeof scene }>(page, "scriptScene", {
+    id, sceneId: scene.id, revision: 2, position: 0,
+  })
+  expect(updated.blocks[127].timing).toEqual({ audioId: "audio-4095", offsetMs: 750, durationMs: 2250 })
+  expect(updated.blocks[127].text).toBe(scene.blocks[127].text)
+  await open()
+  await expect(button(modal, "Cue 128 · Eli Ward")).toHaveAttribute("aria-current", "true")
+  await expect(modal.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+  expect(reads).toContain("scriptAssets")
+  expect(reads.filter((a) => ["scriptMediaPage", "get", "save", "putAsset", "compactScript"].includes(a))).toEqual([])
+  expect(Math.max(...clocks)).toBe(1)
 })

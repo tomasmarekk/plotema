@@ -2,7 +2,7 @@ import { memo, useId, useMemo, useState } from "react"
 import { Button, Input, Label, NumberField } from "@heroui/react"
 import { AudioLines, CircleAlert, CornerUpLeft, Filter, RotateCcw, Search, Timer, X } from "lucide-react"
 import { useT } from "./i18n"
-import { number, type Project, type Scene, type Timing } from "./model"
+import { number, type Block, type Project, type Scene, type Timing } from "./model"
 import { formatClock, characterCount, type TimingPlan } from "./timing"
 import { followRow, Icon } from "./ui"
 import { TimingAudio } from "./TimingAudio"
@@ -199,6 +199,7 @@ export const Inspector = memo(function Inspector({
   limit,
   setLimit,
   edit,
+  pickAudio,
   open,
 }: {
   project: Project
@@ -207,6 +208,7 @@ export const Inspector = memo(function Inspector({
   limit: number
   setLimit: (n: number) => void
   edit: (patch: Partial<Timing>) => void
+  pickAudio?: (block: Block) => void
   open: () => void
 }) {
   const t = useT()
@@ -274,7 +276,7 @@ export const Inspector = memo(function Inspector({
             {t("tmMissing")}
           </small>
         )}
-        <TimingAudio project={project} block={block} cue={cue} edit={edit} playing={playing} />
+        <TimingAudio pickAudio={pickAudio} project={project} block={block} cue={cue} edit={edit} playing={playing} />
         {block.kind === "dialogue" && (
           <section className="tc-cps">
             <div className="row">

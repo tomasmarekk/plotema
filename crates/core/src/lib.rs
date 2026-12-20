@@ -275,6 +275,7 @@ impl Store {
             | "restoreScriptText"
             | "saveParagraph"
             | "saveScriptTranslations"
+            | "saveScriptTiming"
             | "saveScriptScene"
             | "checkScriptSceneSave"
             | "placeScriptScene"
@@ -387,6 +388,8 @@ impl Store {
         match action {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
+            "scriptTiming" => self.script_timing(payload),
+            "saveScriptTiming" => self.save_script_timing(payload, caller),
             "scriptSceneChanges" => self.script_scene_changes(payload),
             "scriptCast" => self.script_cast(payload),
             "scriptCharacterArcs" => self.script_character_arcs(payload),

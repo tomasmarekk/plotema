@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, memo } from "react"
-import { Button, ComboBox, Input, ListBox, Spinner, Tabs } from "@heroui/react"
+import { Button, ComboBox, Input, ListBox, Spinner, ToggleButton, ToggleButtonGroup } from "@heroui/react"
 import {
   Captions,
   PanelsTopLeft,
@@ -22,7 +22,7 @@ import {
 } from "lucide-react"
 import { call } from "./api"
 import { useT, failure, type Key } from "./i18n"
-import { type Project, type Scene, type Timing, sceneLabel } from "./model"
+import { type Block, type Project, type Scene, type Timing, sceneLabel } from "./model"
 import { Icon, Menu, Popup } from "./ui"
 import { AssetMedia } from "./Assets"
 import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, type TimingPlan } from "./timing"
@@ -41,11 +41,11 @@ type Props = {
   choose: (id: string, b?: string) => void
   go: (id: string, b?: string) => void
   change: (next: Project, key?: string) => void
-  board: boolean
-  initialPanel?: string
-  mode: (board: boolean, lineId?: string) => void
   suspended: boolean
-}
+} & (
+  | { board: boolean; initialPanel?: string; mode: (board: boolean, lineId?: string) => void; pickAudio?: never }
+  | { board: false; initialPanel?: never; mode?: never; pickAudio: (block: Block) => void }
+)
 
 const SceneSelector = memo(function SceneSelector({
   scenes,
@@ -98,7 +98,7 @@ const SceneSelector = memo(function SceneSelector({
 
 export function SceneTiming(props: Props) {
   const t = useT(),
-    { project, scene, choose, go, selected } = props
+    { project, scene, choose, go, selected, mode } = props
   const [exporting, show] = useState(false),
     [language, set] = useState("")
   const [limit, setLimit] = useState(17)
@@ -111,24 +111,27 @@ export function SceneTiming(props: Props) {
           <Clapperboard size={16} />
           {t(props.board ? "sbTitle" : "tmTitle")}
         </strong>
-        <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />
+        {mode && <SceneSelector scenes={project.scenes} scene={scene} choose={choose} />}
         <Icon label={t("returnScript")} run={() => go(scene.id, selected)}>
           <CornerUpLeft />
         </Icon>
         <span className="spacer" />
-        <Button
-          size="sm"
-          variant="tertiary"
-          aria-label={t(props.board ? "timing" : "storyboard")}
-          onPress={() => props.mode(!props.board)}
-        >
-          {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
-          <span>{t(props.board ? "timing" : "storyboard")}</span>
-        </Button>
+        {mode && (
+          <Button
+            size="sm"
+            variant="tertiary"
+            aria-label={t(props.board ? "timing" : "storyboard")}
+            onPress={() => mode(!props.board)}
+          >
+            {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
+            <span>{t(props.board ? "timing" : "storyboard")}</span>
+          </Button>
+        )}
         {options.length > 0 && (
           <Menu
             label={t("tmSubtitleTrack")}
             style="tc-language"
+            valueLabel={locale || t("tmSource")}
             items={[{ id: "+", label: t("tmSource") }, ...options.map((id) => ({ id, label: id }))]}
             select={(v) => set(v === "+" ? "" : v)}
           >
@@ -224,6 +227,7 @@ function Playback({
   choose,
   go,
   suspended,
+  pickAudio,
   plan,
   pending,
   limit,
@@ -372,7 +376,9 @@ function Playback({
         )
       )
         return
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (document.querySelector('[role="menu"]')) return
+      const dialog = (event.target as Element)?.closest?.('[role="dialog"]')
+      if (pickAudio ? dialog !== body.current?.closest('[role="dialog"]') : document.querySelector('[role="dialog"]')) return
       if (event.code === "Space") {
         event.preventDefault()
         if (!event.repeat) toggle()
@@ -380,7 +386,7 @@ function Playback({
     }
     document.addEventListener("keydown", handle)
     return () => document.removeEventListener("keydown", handle)
-  }, [suspended, pending, playing, start, end, seek, pause])
+  }, [suspended, pending, playing, start, end, seek, pause, pickAudio])
   useLayoutEffect(() => {
     const el = body.current
     if (!el) return
@@ -547,18 +553,20 @@ function Playback({
     )
   return (
     <div ref={body} className="tc-deck" data-pane={pane}>
-      <Tabs className="tc-panes" selectedKey={pane} onSelectionChange={(id) => show(id as Key)}>
-        <Tabs.ListContainer>
-          <Tabs.List aria-label={t("view")}>
-            {(["tmCues", "tmMonitor", "details"] as const).map((key) => (
-              <Tabs.Tab id={key} key={key}>
-                {t(key)}
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs.ListContainer>
-      </Tabs>
+      <div className="tc-panes">
+        <ToggleButtonGroup
+          size="sm"
+          selectionMode="single"
+          disallowEmptySelection
+          aria-label={t("view")}
+          selectedKeys={[pane]}
+          onSelectionChange={(keys) => show(keys.values().next().value as Key)}
+        >
+          {(["tmCues", "tmMonitor", "details"] as const).map((key) => (
+            <ToggleButton id={key} key={key}>{t(key)}</ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </div>
       <div className="tc-main">
         <CueList
           rows={rows}
@@ -579,6 +587,7 @@ function Playback({
           row={current}
           playing={playing}
           edit={editCurrent}
+          pickAudio={pickAudio}
           open={openSelected}
           limit={limit}
           setLimit={setLimit}

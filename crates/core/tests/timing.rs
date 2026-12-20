@@ -873,3 +873,209 @@ fn paged_board_reads_only_linked_art_and_saves_shots_and_audio_atomically() {
     );
     assert_eq!(copy["scene"], expected);
 }
+
+#[test]
+fn paged_subtitles_match_full_clocks_and_ignore_omitted_time_across_pages() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    for i in 1..=42 {
+        let mut scene = doc["scenes"][2].clone();
+        scene["id"] = json!(format!("gap{i}"));
+        scene["productionNumber"] = json!(format!("{i}A"));
+        scene["omitted"] = json!(true);
+        scene["blocks"] = json!([{"id":format!("hidden{i}"),"kind":"dialogue","text":"Never print","speaker":"a"}]);
+        doc["scenes"].as_array_mut().unwrap().insert(i, scene);
+    }
+    call(&mut db, "createPagedScript", json!({"project":doc}));
+    let mut req = json!({"id":"p","revision":1,"scope":{"kind":"path","sceneIds":["s","gap8","t","empty","s"]}});
+    let info = call(&mut db, "scriptSubtitles", req.clone());
+    assert_eq!(
+        info,
+        json!({"scenes":4,"spoken":5,"estimated":0,"languages":[{"tag":"pt-BR","translated":4,"unapproved":4}]})
+    );
+    for format in ["vtt", "srt"] {
+        for speakers in [false, true] {
+            req["output"] = json!({"format":format,"speakers":speakers});
+            let mut reference = export(&doc, json!(["s", "t", "empty", "s"]), format);
+            reference["speakers"] = json!(speakers);
+            assert_eq!(
+                call(&mut db, "scriptSubtitles", req.clone())["text"],
+                call(&mut db, "subtitles", reference)
+            );
+        }
+    }
+    req["output"]["locale"] = json!("pt-br");
+    invalid(&mut db, "scriptSubtitles", req.clone());
+    req["scope"] = json!({"kind":"range","from":"s","to":"gap42"});
+    let mut reference = export(&doc, json!(["s"]), "srt");
+    reference["speakers"] = json!(true);
+    reference["locale"] = json!("PT-BR");
+    assert_eq!(
+        call(&mut db, "scriptSubtitles", req.clone())["text"],
+        call(&mut db, "subtitles", reference)
+    );
+    req["scope"] = json!({"kind":"all"});
+    req["output"] = json!({"format":"vtt","speakers":false});
+    assert_eq!(
+        call(&mut db, "scriptSubtitles", req.clone())["text"],
+        call(&mut db, "subtitles", export(&doc, json!(["s", "t"]), "vtt"))
+    );
+    for bad in [
+        json!({"kind":"path","sceneIds":[]}),
+        json!({"kind":"path","sceneIds":["s","absent"]}),
+        json!({"kind":"range","from":"t","to":"s"}),
+        json!({"kind":"path","sceneIds":["gap1","empty"]}),
+        json!({"kind":"path","sceneIds":vec!["s";100_002]}),
+    ] {
+        req["scope"] = bad;
+        invalid(&mut db, "scriptSubtitles", req.clone());
+    }
+    req["scope"] = json!({"kind":"all"});
+    call(
+        &mut db,
+        "saveScriptTiming",
+        json!({"id":"p","revision":1,"position":0,"sceneId":"s","changes":[{"lineId":"a1","timing":{"durationMs":543}}]}),
+    );
+    assert_eq!(
+        db.call("scriptSubtitles", req.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    req["output"] = Value::Null;
+    assert_eq!(
+        db.call("scriptSubtitles", req).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn subtitle_limits_account_for_every_visit_even_when_the_clock_is_reused() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    for i in 0..16 {
+        doc["scenes"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id":format!("stage{i}"),"speaker":"","kind":"action","text":"Stop."
+            }));
+    }
+    call(&mut db, "createPagedScript", json!({"project":doc}));
+    let mut req =
+        json!({"id":"p","revision":1,"scope":{"kind":"path","sceneIds":vec!["s";20_000]}});
+    let info = call(&mut db, "scriptSubtitles", req.clone());
+    assert_eq!(info["spoken"], 40_000);
+    assert_eq!(info["estimated"], 320_000);
+    req["output"] = json!({"format":"vtt","speakers":false});
+    let text = call(&mut db, "scriptSubtitles", req.clone());
+    assert_eq!(
+        text["text"].as_str().unwrap().matches(" --> ").count(),
+        40_000
+    );
+    doc["id"] = json!("over");
+    doc["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"extra","speaker":"","kind":"action","text":"One more."}));
+    call(&mut db, "createPagedScript", json!({"project":doc}));
+    req["id"] = json!("over");
+    invalid(&mut db, "scriptSubtitles", req.clone());
+    req["output"] = Value::Null;
+    invalid(&mut db, "scriptSubtitles", req);
+}
+
+#[test]
+fn saved_subtitles_require_editor_access_on_both_requests() {
+    let users = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    db.managed_call(
+        &users[0],
+        &users,
+        "createPagedScript",
+        json!({"project":project()}),
+    )
+    .unwrap();
+    let req = json!({"id":"p","revision":1,"scope":{"kind":"all"}});
+    assert_eq!(
+        db.managed_call(&users[1], &users, "scriptSubtitles", req.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        db.managed_call(&users[0],&users,"updateProjectAccess",json!({
+            "id":"p","version":version,"owner":"admin","members":[{"username":"writer","access":access}]
+        })).unwrap();
+        for output in [Value::Null, json!({"format":"srt","speakers":true})] {
+            let mut payload = req.clone();
+            payload["output"] = output;
+            let response = db.managed_call(&users[1], &users, "scriptSubtitles", payload);
+            if access == "editor" {
+                response.unwrap();
+            } else {
+                assert_eq!(response.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+}
+
+#[test]
+fn subtitle_pages_resume_within_a_scene_and_never_mix_revisions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut doc = project();
+    doc["scenes"][0]["blocks"][1]["text"] = json!("x".repeat(3000));
+    doc["scenes"][0]["blocks"][2]["text"] = json!("&".repeat(9000));
+    call(&mut db, "createPagedScript", json!({"project":doc}));
+    let visits = vec!["s"; 220];
+    for format in ["vtt", "srt"] {
+        let mut reference = export(&doc, json!(visits), format);
+        reference["speakers"] = json!(true);
+        let expected = call(&mut db, "subtitles", reference);
+        let mut req = json!({"id":"p","revision":1,"scope":{"kind":"path","sceneIds":visits},
+            "output":{"format":format,"speakers":true}});
+        let mut parts = 0;
+        let mut output = String::new();
+        let mut within = false;
+        loop {
+            let part = call(&mut db, "scriptSubtitles", req.clone());
+            let text = part["text"].as_str().unwrap();
+            assert!(text.len() <= 4 * 1024 * 1024 && !text.is_empty());
+            output.push_str(text);
+            parts += 1;
+            if part["next"].is_null() {
+                break;
+            }
+            assert!(parts < 6);
+            assert_eq!(part["next"]["bytes"], output.len());
+            within |= part["next"]["line"] == 1;
+            req["cursor"] = part["next"].clone();
+        }
+        assert!(within && parts >= 3);
+        assert!(expected.as_str() == Some(&output));
+        for key in ["visit", "line", "offsetMs", "index", "bytes"] {
+            let mut bad = req.clone();
+            bad["cursor"][key] = json!(i64::MAX);
+            invalid(&mut db, "scriptSubtitles", bad);
+        }
+        if format == "srt" {
+            call(
+                &mut db,
+                "saveScriptTiming",
+                json!({"id":"p","revision":1,"position":0,"sceneId":"s","changes":[{"lineId":"a1","timing":{"durationMs":504}}]}),
+            );
+            assert_eq!(
+                db.call("scriptSubtitles", req).unwrap_err().code(),
+                "conflict"
+            );
+        }
+    }
+}

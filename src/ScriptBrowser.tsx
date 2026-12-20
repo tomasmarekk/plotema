@@ -6,6 +6,7 @@ import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   AudioLines,
+  Captions,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -139,6 +140,7 @@ const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
+const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptMap = lazy(() => import("./ScriptMap"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
@@ -282,6 +284,7 @@ export default function ScriptBrowser({
   const [syncedRevision, setSyncedRevision] = useState<number>()
   const [editing, rewrite] = useState<string>()
   const [exporting, transfer] = useState(false)
+  const [subtitles, caption] = useState<{ revision: number; title: string; current?: Row }>()
   const sheet = useRef<HTMLDivElement>(null)
   const [listOnly, list] = useState(() => threadMode && !initialVisit?.write && matchMedia("(max-width: 760px)").matches)
   const sidebar = useRef<HTMLElement>(null)
@@ -714,7 +717,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    planning || assigning || exporting || leaving
+    planning || assigning || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -929,6 +932,12 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("pgCompact")} disabled={busy || !current} run={() => compact(true)}>
                 <FolderOpen />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("tmSubtitles")} disabled={busy || !page}
+                run={() => page && caption({ revision: page.revision, title: page.title, current: row })}>
+                <Captions />
               </Icon>
             )}
             {!issue && desktop && !managed && (
@@ -1698,6 +1707,20 @@ export default function ScriptBrowser({
                 }
               }}
             />
+          )}
+          {subtitles && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptSubtitles
+                id={id}
+                {...subtitles}
+                close={() => caption(undefined)}
+                denied={() => {
+                  caption(undefined)
+                  onAccess?.(null)
+                  fail({ code: "forbidden" })
+                }}
+              />
+            </Suspense>
           )}
           {exporting && page && (
             <Popup

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Captions,
   Check,
   CornerDownRight,
   FlaskConical,
@@ -28,6 +29,7 @@ import { Windowed } from "./Windowed"
 import "./play-state.css"
 import "./script-playback.css"
 
+const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptTests = lazy(() => import("./ScriptTests"))
 
 type Result = Pick<SceneContent, "scene" | "speakers"> & {
@@ -103,6 +105,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
+  const [subtitles, caption] = useState(false)
   const [next, send] = useState<Source>({
     start,
     initial: [],
@@ -116,7 +119,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
   useEffect(() => {
-    if (tests) return
+    if (tests || subtitles) return
     // A tooltip can briefly own Escape after focus returns to the page.
     // Keep nested dialogs in control of their own keyboard interaction.
     function escape(event: KeyboardEvent) {
@@ -133,7 +136,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [tests])
+  }, [tests, subtitles])
   const setup = !view
   const ready = view?.source === next && !issue
   useEffect(() => {
@@ -211,9 +214,9 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
   return (
     <Modal.Backdrop
       isOpen
-      isKeyboardDismissDisabled={tests}
+      isKeyboardDismissDisabled={tests || subtitles}
       onOpenChange={(visible) => {
-        if (!visible && !tests) close()
+        if (!visible && !tests && !subtitles) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -242,6 +245,9 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
             >
               <Undo2 />
             </Icon>
+            <Icon label={t("tmSubtitles")} disabled={!ready} run={() => caption(true)}>
+              <Captions />
+            </Icon>
             <Button
               size="sm"
               variant="tertiary"
@@ -260,7 +266,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
               onPress={() => scene && locate(scene.id)}
             >
               <BookOpen size={15} />
-              <span>{t("issueScene")}</span>
+              <span>{t("spToScript")}</span>
             </Button>
             <Button
               size="sm"
@@ -307,6 +313,18 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, clos
                   reset={reset}
                 />
               </div>
+              {subtitles && (
+                <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
+                  <ScriptSubtitles
+                    id={id}
+                    title={projectTitle}
+                    revision={revision}
+                    trail={view.result.frame.trail}
+                    close={() => caption(false)}
+                    denied={denied}
+                  />
+                </Suspense>
+              )}
               {tests && (
                 <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
                   <ScriptTests
@@ -365,7 +383,7 @@ function Page({
   const limit = path.length >= pathLimit
   return (
     <>
-      <div className="pg-scroll" ref={paper} role="region" aria-label={scene.title} tabIndex={0}>
+      <div className="pg-scroll" ref={paper} role="region" aria-label={t("playback") + " · " + scene.title} tabIndex={0}>
         <div className="read-page">
           {scene.blocks.length > 12 && !!scene.choices.length && (
             <Button

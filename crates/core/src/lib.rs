@@ -389,6 +389,7 @@ impl Store {
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "scriptTiming" => self.script_timing(payload),
+            "scriptSubtitles" => self.script_subtitles(payload),
             "saveScriptTiming" => self.save_script_timing(payload, caller),
             "scriptSceneChanges" => self.script_scene_changes(payload),
             "scriptCast" => self.script_cast(payload),

@@ -7,7 +7,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
@@ -243,12 +246,11 @@ pub(super) fn subtitles(request: Export) -> Result<String> {
     let Export {
         project,
         scene_ids,
-        locale: tag,
+        locale,
         format,
         speakers,
     } = request;
     project.validate()?;
-    let lang = locale(tag.as_deref())?;
     if !(1..=MAX_SCENES).contains(&scene_ids.len()) {
         return Err(Invalid("Select between 1 and 10,000 scene occurrences"));
     }
@@ -257,68 +259,197 @@ pub(super) fn subtitles(request: Export) -> Result<String> {
         .iter()
         .map(|s| (s.id.as_str(), s))
         .collect::<HashMap<_, _>>();
-    let cast = project
-        .characters
-        .iter()
-        .map(|c| (c.id.as_str(), c.name.as_str()))
-        .collect::<HashMap<_, _>>();
-    let (newline, point, mut out) = match format {
-        Format::Srt => ("\r\n", ',', String::new()),
-        Format::Vtt => ("\n", '.', String::from("WEBVTT\n\n")),
-    };
-    // Branch playback can visit a scene repeatedly. Compile its source
-    // once, including large action blocks that never appear in subtitles.
-    let mut compiled = HashMap::new();
-    let mut captions = HashMap::new();
-    let (mut visited, mut offset, mut index) = (0, 0, 0);
-    for id in scene_ids {
-        let scene = *scenes
-            .get(id.as_str())
-            .ok_or(Invalid("Unknown subtitle scene"))?;
-        visited += scene.blocks.len();
-        if visited > MAX_LINES {
-            return Err(Invalid("Subtitle sequence exceeds 100,000 blocks"));
+    let ids = scene_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    SubtitleOptions {
+        locale,
+        format,
+        speakers,
+    }
+    .render(&project, &ids, None, |id| {
+        scenes
+            .get(id)
+            .copied()
+            .map(Cow::Borrowed)
+            .ok_or(Invalid("Unknown subtitle scene"))
+    })
+    .map(|part| part.text)
+}
+
+const PAGE_BYTES: usize = 4 * 1024 * 1024;
+const FILE_BYTES: usize = 128 * 1024 * 1024;
+
+// These values resume formatting, never authorize reading a scene. Every
+// request must independently resolve access, revision, selection and bounds.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct SubtitleCursor {
+    visit: usize,
+    line: usize,
+    offset_ms: i64,
+    index: usize,
+    bytes: usize,
+}
+
+#[derive(Serialize)]
+pub(crate) struct SubtitlePart {
+    text: String,
+    next: Option<SubtitleCursor>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubtitleOptions {
+    locale: Option<String>,
+    format: Format,
+    speakers: bool,
+}
+
+struct Segment {
+    blocks: usize,
+    duration_ms: i64,
+    lines: Vec<(i64, i64, String)>,
+}
+
+impl SubtitleOptions {
+    // Keep only escaped dialogue and relative times for a repeated visit.
+    // The paged reader drops each decoded scene before opening the next one.
+    pub(crate) fn render<'a>(
+        &self,
+        project: &Project,
+        ids: &[&str],
+        page: Option<SubtitleCursor>,
+        mut load: impl FnMut(&str) -> Result<Cow<'a, Scene>>,
+    ) -> Result<SubtitlePart> {
+        let lang = locale(self.locale.as_deref())?;
+        let paged = page.is_some();
+        let limit = if paged {
+            crate::model::PAGED_LINES
+        } else {
+            MAX_LINES
+        };
+        let cursor = page.unwrap_or_default();
+        if cursor.visit >= ids.len()
+            || cursor.index > limit
+            || cursor.bytes > FILE_BYTES
+            || cursor.offset_ms < 0
+            || cursor.offset_ms > 2 * HOUR * limit as i64
+        {
+            return Err(Invalid("Invalid subtitle position"));
         }
-        let clock = compiled
-            .entry(scene.id.as_str())
-            .or_insert_with(|| timeline(scene, lang));
-        for (block, cue) in scene.blocks.iter().zip(&clock.cues) {
-            if !cue.subtitle {
-                continue;
-            }
-            if cue.missing {
-                return Err(Invalid(
-                    "Translate all nonempty dialogue before exporting subtitles",
-                ));
-            }
-            index += 1;
-            if matches!(format, Format::Srt) {
-                out.push_str(&index.to_string());
-                out.push_str(newline);
-            }
-            out.push_str(&timestamp(offset + cue.start_ms, point));
-            out.push_str(" --> ");
-            out.push_str(&timestamp(offset + cue.end_ms, point));
-            out.push_str(newline);
-            let body = match captions.entry(cue.line_id) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    let name = cast
-                        .get(block.speaker.as_str())
-                        .copied()
-                        .filter(|_| speakers);
-                    entry.insert(caption(cue.text, name, newline)?)
+        let cast = project
+            .characters
+            .iter()
+            .filter(|_| self.speakers)
+            .map(|c| (c.id.as_str(), c.name.as_str()))
+            .collect::<HashMap<_, _>>();
+        let (newline, point, mut out) = match self.format {
+            Format::Srt => ("\r\n", ',', String::new()),
+            Format::Vtt => ("\n", '.', String::from("WEBVTT\n\n")),
+        };
+        let mut seen = HashSet::new();
+        let repeated: HashSet<_> = ids.iter().copied().filter(|id| !seen.insert(*id)).collect();
+        let mut cache: HashMap<&str, Segment> = HashMap::new();
+        if cursor.index != 0 {
+            out.clear();
+        }
+        let (mut visited, mut offset, mut index) = (0, cursor.offset_ms, cursor.index);
+        for (visit, &id) in ids.iter().enumerate().skip(cursor.visit) {
+            let single;
+            let section = if let Some(section) = cache.get(id) {
+                section
+            } else {
+                let scene = load(id)?;
+                let clock = timeline(&scene, lang);
+                let mut lines = Vec::new();
+                let mut size = 0;
+                for (block, cue) in scene.blocks.iter().zip(clock.cues) {
+                    if !cue.subtitle {
+                        continue;
+                    }
+                    if cue.missing {
+                        return Err(Invalid(
+                            "Translate all nonempty dialogue before exporting subtitles",
+                        ));
+                    }
+                    let name = cast.get(block.speaker.as_str()).copied();
+                    let body = caption(cue.text, name, newline)?;
+                    size += body.len();
+                    if size > MAX_OUTPUT {
+                        return Err(Invalid(LIMIT));
+                    }
+                    lines.push((cue.start_ms, cue.end_ms, body));
+                }
+                single = Segment {
+                    blocks: scene.blocks.len(),
+                    duration_ms: clock.duration_ms,
+                    lines,
+                };
+                if repeated.contains(id) {
+                    cache.entry(id).or_insert(single)
+                } else {
+                    &single
                 }
             };
-            if out.len() + body.len() > MAX_OUTPUT {
-                return Err(Invalid(LIMIT));
+            visited += section.blocks;
+            if visited > limit {
+                return Err(Invalid(if limit == MAX_LINES {
+                    "Subtitle sequence exceeds 100,000 blocks"
+                } else {
+                    "Subtitle sequence exceeds 400,000 blocks"
+                }));
             }
-            out.push_str(body);
+            let first = if visit == cursor.visit {
+                cursor.line
+            } else {
+                0
+            };
+            if first > 0 && first >= section.lines.len() {
+                return Err(Invalid("Invalid subtitle line"));
+            }
+            for (line, (start, end, body)) in section.lines.iter().enumerate().skip(first) {
+                // Leave room for the counter and both timestamps. Never split
+                // a caption or re-emit the WebVTT header at a page boundary.
+                if paged && out.len() + body.len() + 128 > PAGE_BYTES {
+                    if index == cursor.index {
+                        return Err(Invalid("A single subtitle exceeds 4 MiB"));
+                    }
+                    let bytes = cursor.bytes + out.len();
+                    return Ok(SubtitlePart {
+                        text: out,
+                        next: Some(SubtitleCursor {
+                            visit,
+                            line,
+                            offset_ms: offset,
+                            index,
+                            bytes,
+                        }),
+                    });
+                }
+                index += 1;
+                if matches!(self.format, Format::Srt) {
+                    out.push_str(&index.to_string());
+                    out.push_str(newline);
+                }
+                out.push_str(&timestamp(offset + start, point));
+                out.push_str(" --> ");
+                out.push_str(&timestamp(offset + end, point));
+                out.push_str(newline);
+                if cursor.bytes + out.len() + body.len() > FILE_BYTES {
+                    return Err(Invalid("Subtitle export exceeds 128 MiB"));
+                }
+                if out.len() + body.len() > MAX_OUTPUT {
+                    return Err(Invalid(LIMIT));
+                }
+                out.push_str(body);
+            }
+            offset += section.duration_ms;
         }
-        offset += clock.duration_ms;
+        if index == 0 {
+            return Err(Invalid("Select a sequence with nonempty dialogue"));
+        }
+        Ok(SubtitlePart {
+            text: out,
+            next: None,
+        })
     }
-    if index == 0 {
-        return Err(Invalid("Select a sequence with nonempty dialogue"));
-    }
-    Ok(out)
 }

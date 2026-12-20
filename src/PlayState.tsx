@@ -430,6 +430,7 @@ export function PlayInspector({
               {(id, i) => {
                 const current = i === frame.trail.length - 1
                 const title = titles.get(id)
+                const caption = i > 0 ? captions.get(path[i - 1]) : undefined
                 return (
                   <Button
                     variant="ghost"
@@ -437,18 +438,19 @@ export function PlayInspector({
                     size="sm"
                     aria-current={current ? "step" : undefined}
                     aria-label={
-                      (current ? t("currentVersion") : t("playRewind")) + " " + number(i) + " · " + title
+                      (current ? t("currentVersion") : t("playRewind")) + " " + number(i) + " · " + title +
+                      (caption ? " " + caption : "")
                     }
                     onPress={() => rewind(i)}
                   >
-                    <span className="ordinal">{number(i)}</span>
+                    <span className="ordinal">{number(i)} ·</span>
                     <span className="trace-step">
                       <span className="ellipsis" title={title}>
                         {title}
                       </span>
-                      {i > 0 && (
-                        <small className="ellipsis" title={captions.get(path[i - 1])}>
-                          {captions.get(path[i - 1])}
+                      {caption && (
+                        <small className="ellipsis" title={caption}>
+                          {caption}
                         </small>
                       )}
                     </span>

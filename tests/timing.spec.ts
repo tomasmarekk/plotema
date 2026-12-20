@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { wave } from "./wave"
 import { example } from "../src/example"
-import type { Asset, Project } from "../src/model"
+import { makeBlock, makeScene, type Asset, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -598,7 +598,8 @@ test("paged timing keeps a regional subtitle track across different tag spelling
   await button(page, "Subtitle language · Original text").click()
   await page.getByRole("menuitem", { name: "pt-BR", exact: true }).click()
   await expect(page.locator(".tc-rows")).toContainText("Maré 0-4")
-  await button(page, "Export subtitles").click()
+  const timing = page.getByRole("dialog", { name: "Scene timing", exact: true })
+  await button(timing, "Export subtitles").click()
   const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
   const waiting = page.waitForEvent("download")
   await button(form, "Export").click()
@@ -615,4 +616,182 @@ test("paged timing keeps a regional subtitle track across different tag spelling
     id, sceneId: project.scenes[0].id, revision: 1, position: 0,
   })
   expect(scene.blocks[4].meta?.translations).toEqual(project.scenes[0].blocks[4].meta?.translations)
+})
+
+test("paged subtitles preserve every visit in the played route and return to the same decision", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const [first, second] = project.scenes
+  second.choices[0].target = first.id
+  second.choices[0].label = "Check the receiver again"
+  for (const scene of project.scenes) for (const block of scene.blocks) block.timing = { durationMs: 1000 }
+  const { id } = await invoke(page, "createPagedScript", { project })
+  const sceneIds = [first.id, second.id, first.id]
+  const expected = await invoke<string>(page, "subtitles", {
+    project: { ...project, id, revision: 1 }, sceneIds, locale: "", format: "vtt", speakers: true,
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, "Play from here").click()
+  const player = page.locator(".script-playback")
+  await button(player, "Answer the call").click()
+  await button(player, "Check the receiver again").click()
+  await expect(button(player, "Answer the call")).toBeEnabled()
+  const requests: { action: string; payload: unknown }[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    requests.push({ action, payload })
+  })
+  await button(player, "Export subtitles").click()
+  const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  await expect(form).toContainText("Path · 3")
+  await expect(form).toContainText(/Scenes 3.*Lines 8/i)
+  await form.getByText("Include speaker names").click()
+  const waiting = page.waitForEvent("download")
+  await button(form, "Export").click()
+  const content = await readFile(await (await waiting).path(), "utf8")
+  expect(content).toEqual(expected)
+  expect(content.match(/North Point, this is/g)).toHaveLength(2)
+  expect(content).toContain("00:00:12.000 --> 00:00:13.000")
+  const payload = { id, revision: 1, scope: { kind: "path", sceneIds } }
+  expect(requests.filter((r) => r.action === "scriptSubtitles")).toEqual([
+    { action: "scriptSubtitles", payload },
+    { action: "scriptSubtitles", payload: { ...payload, output: { format: "vtt", locale: "", speakers: true } } },
+  ])
+  expect(requests.map((r) => r.action)).not.toContain("scriptScene")
+  await expect(form).toHaveCount(0)
+  await expect(button(player, "Answer the call")).toBeEnabled()
+  await button(player, "Undo").click()
+  await expect(button(player, "Check the receiver again")).toBeEnabled()
+  await button(player, "Export subtitles").click()
+  await expect(form).toContainText(/Scenes 2.*Lines 5/i)
+  await page.keyboard.press("Escape")
+  await expect(form).toHaveCount(0)
+  await expect(button(player, "Check the receiver again")).toBeEnabled()
+})
+
+test("paged subtitles export all or a range across pages, omit cuts and keep language choices explicit", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  delete project.outline
+  const [first, omitted] = project.scenes
+  omitted.omitted = true
+  omitted.productionNumber = "X2"
+  omitted.blocks[0].text = "Do not export this"
+  for (const scene of project.scenes) for (const b of scene.blocks) b.timing = { durationMs: 1000 }
+  for (const [i, block] of first.blocks.entries()) {
+    if (block.kind === "dialogue") {
+      block.meta = { translations: { [i === 4 ? "FR" : "fr"]: { text: "Départ " + i, status: "review" } } }
+    }
+  }
+  for (let i = 0; i < 44; i++) project.scenes.push({ ...makeScene("Rest " + i), blocks: [] })
+  const last = makeScene("Final harbour")
+  last.blocks = [makeBlock("dialogue", "The last ship.", "eli")]
+  project.scenes.push(last)
+  const { id } = await invoke(page, "createPagedScript", { project })
+  const expected = await invoke<string>(page, "subtitles", {
+    project: { ...project, id, revision: 1 }, sceneIds: project.scenes.filter((s) => !s.omitted).map((s) => s.id),
+    locale: "", format: "srt", speakers: false,
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const open = button(page.locator(".pg-head"), "Export subtitles")
+  const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  async function pick(label: string, value: string) {
+    await form.getByRole("button", { name: new RegExp(label) }).click()
+    await page.getByRole("option", { name: value, exact: true }).click()
+  }
+  async function file() {
+    const waiting = page.waitForEvent("download")
+    await button(form, "Export").click()
+    const result = await readFile(await (await waiting).path(), "utf8")
+    await expect(form).toHaveCount(0)
+    return result
+  }
+  await open.click()
+  await pick("File format", "SubRip (.srt)")
+  const all = await file()
+  expect(all).toEqual(expected)
+  expect(all).toContain("00:00:10,000 --> 00:00:11,000")
+  expect(all).not.toContain("Do not export this")
+  await open.click()
+  await pick("Subtitle language", "fr")
+  await expect(button(form, "Export")).toBeDisabled()
+  await expect(form.getByRole("alert")).toContainText("Translate every spoken line")
+  await pick("Reading range", "Custom range")
+  await expect(form).toContainText("Check translation status")
+  await expect(form.locator(".subtitle-endpoint bdi")).toHaveText(["01 · The Night Watch", "01 · The Night Watch"])
+  await expect(button(form, "Export")).toBeEnabled()
+  const translated = await file()
+  expect(translated).toContain("Départ 4")
+  expect(translated).not.toContain("The last ship.")
+  await open.click()
+  await pick("Reading range", "Custom range")
+  await pick("Subtitle language", "fr")
+  await form.getByRole("button", { name: /From scene/ }).click()
+  const lookup = page.getByRole("dialog", { name: "From scene", exact: true })
+  await lookup.getByLabel("Find a scene, heading or number").fill(last.title)
+  await lookup.getByRole("option").filter({ hasText: last.title }).click()
+  await expect(form.getByRole("alert")).toContainText("Translate every spoken line")
+  await expect(button(form, "Export")).toBeDisabled()
+  await pick("Subtitle language", "Original text")
+  const end = await file()
+  expect(end).toContain("00:00:00.000 -->")
+  expect(end).toContain("The last ship.")
+  expect(end).not.toContain("North Point")
+  await expect(page.locator(".pg-head")).toContainText(project.title)
+})
+
+test("paged subtitles discard earlier pages when the script changes before the next response", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(60000)
+  await signIn(page, "editor")
+  const project = example()
+  const last = makeScene("Credits")
+  // The text fits in a single scene. Escaping markup pushes the subtitle
+  // file over the response size, including a page break inside this scene.
+  last.blocks = Array.from({ length: 950 }, (_, index) => ({
+    ...makeBlock("dialogue", index + " " + "&".repeat(900), "eli"),
+    timing: { durationMs: 1250 },
+  }))
+  delete project.outline
+  project.scenes.push(last)
+  const { id } = await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const files: string[] = []
+  page.on("download", (file) => files.push(file.suggestedFilename()))
+  const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  await button(page.locator(".pg-head"), "Export subtitles").click()
+  await expect(button(form, "Export")).toBeEnabled()
+  let changed = false
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "scriptSubtitles" && payload.cursor && !changed) {
+      changed = true
+      expect(payload.cursor.line).toBeGreaterThan(0)
+      await invoke(page, "saveScriptTiming", {
+        id, revision: 1, position: 0, sceneId: project.scenes[0].id,
+        changes: [{ lineId: project.scenes[0].blocks[0].id, timing: { durationMs: 456 } }],
+      })
+    }
+    await route.continue()
+  })
+  const refusal = page.waitForResponse((response) =>
+    response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptSubtitles" &&
+    !!response.request().postDataJSON().payload.cursor,
+  )
+  await button(form, "Export").click()
+  expect((await refusal).status()).toBe(409)
+  await expect(form.getByRole("alert")).toBeVisible()
+  expect(changed).toBe(true)
+  expect(files).toEqual([])
+  await button(form, "Cancel").click()
+  await expect(form).toHaveCount(0)
 })

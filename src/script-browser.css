@@ -709,3 +709,22 @@
     display: none;
   }
 }
+
+/* Allow the scrollable HeroUI body room for its focus ring. */
+.dialog-form:has(.subtitle-summary) {
+  margin-inline: -3px;
+  padding-inline: 3px;
+}
+.fields .subtitle-endpoint {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 10px;
+  justify-items: start;
+}
+.fields .subtitle-endpoint span {
+  color: var(--secondary-text);
+}
+.fields .subtitle-endpoint bdi {
+  max-width: 100%;
+}

@@ -262,6 +262,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
+| `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
 | `editionList` | `id` | Edition summaries, newest first |
@@ -1484,6 +1485,22 @@ Each cue starts at the preceding end plus its gap, bounded below by the precedin
 For `subtitles`, send `format` as `srt` or `vtt`. Use a case-insensitive locale tag for translated text. Omit `locale` or pass an empty string for the original language. A localized export requires a nonempty translation for every spoken line. Supply a nonempty `sceneIds` array in playback order. Each ID explicitly includes its scene, even if marked omitted. Repeat IDs to include repeat visits. Each visit advances by the scene's full duration. Limits are 10,000 visits, 100,000 blocks across visits and 16 MiB of UTF-8 output. The command rejects selections without spoken text. SubRip uses sequential cue numbers and CRLF, WebVTT uses a file header and LF. Both use millisecond precision.
 
 These commands require an editor in a managed project. Neither command changes the project. Save timing decisions through the normal project save. Per-line history records timing edits as production changes. Clip and offset are resolved together if a concurrent edit replaces the linked audio.
+
+### Paged subtitle export
+
+Editors can request `scriptSubtitles` with the saved project `id`, its current `revision` and a `scope`. The selection uses stable scene IDs. Omitted scenes add no dialogue or elapsed time. All other visits include their silent cues and gaps.
+
+| Scope | Selection |
+| --- | --- |
+| `{"kind":"all"}` | All scenes in script order |
+| `{"kind":"range","from":"pier","to":"cabin"}` | Both endpoints and all scenes between them, in script order |
+| `{"kind":"path","sceneIds":["pier","cabin","pier"]}` | The supplied visits, including repeats. Pass `scriptPlay`'s `frame.trail` for the path just played. |
+
+Omit `output` to check the selection. The result gives `scenes`, `spoken`, `estimated` and a `languages` array. The scene and line counts include repeat visits. Each language provides its `tag`, the number of nonempty translations in `translated` and the number of those still awaiting final approval in `unapproved`. Subtract `translated` from `spoken` to find missing lines. The summary supports up to 4,096 distinct language tags.
+
+Add `"output":{"format":"vtt","speakers":true,"locale":"pt-BR"}` to request translated WebVTT with speaker names. Use `srt` for SubRip. Omit `locale` for the original language. Append each returned `text` verbatim. While `next` is non-null, pass it unchanged as the top-level `cursor` on the same request. Each response contains up to 4 MiB of subtitle text in complete cues. The server checks permissions and the current revision again on each call. If a call fails, discard all parts and restart with the current project after resolving the error.
+
+The export supports up to 100,001 visits, 400,000 blocks across visits and 128 MiB of assembled UTF-8 output. A single scene can contain up to 16 MiB of escaped caption bodies. Use a smaller range for larger cuts.
 
 ## Screenplay layout
 

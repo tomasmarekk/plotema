@@ -25,6 +25,7 @@ mod screenplay_edit;
 mod speakers;
 mod storylines;
 mod structure;
+mod subtitles;
 mod takes;
 mod test_routes;
 mod text;

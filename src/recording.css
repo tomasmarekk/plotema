@@ -403,6 +403,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 .rec-actions {
   gap: 4px;
@@ -411,6 +412,37 @@
 .rec-actions h2 {
   padding-inline: 6px;
   font-size: 13px;
+}
+.rec-actions > small {
+  margin-right: 5px;
+}
+.rec-target {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.rec-target-sample {
+  padding: 10px 12px;
+  border: var(--hair);
+  background: var(--surface);
+  border-radius: 9px;
+}
+.rec-target-sample strong {
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rec-target-sample p {
+  margin-top: 6px;
+  font: 15px/1.45 var(--script);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6.6em;
+  overflow: auto;
+}
+.rec-target small {
+  color: var(--secondary-text);
 }
 .rec-info {
   padding: 9px 14px;
@@ -640,6 +672,11 @@
   .rec-actions {
     gap: 0;
     padding-inline: 4px;
+  }
+}
+@container (775px <= width < 830px) {
+  .rec-order:has(.rec-pagination) .rec-actions > small {
+    display: none;
   }
 }
 @container (max-width:774px) {

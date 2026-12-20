@@ -639,6 +639,7 @@
 !src/ProjectAccessDialog.tsx
 !src/ReadAudio.tsx
 !src/ReadSetup.tsx
+!src/ReadTarget.tsx
 !src/ReadingChapter.tsx
 !src/Readthrough.tsx
 !src/ReconnectPaths.tsx

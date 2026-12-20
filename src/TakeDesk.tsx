@@ -17,6 +17,7 @@ import {
   CircleDot,
   FileText,
   Flag,
+  Hash,
   MessageSquareQuote,
   Pencil,
   Plus,
@@ -31,6 +32,7 @@ import type { ChangeReason, Log, RecordingSource, Row, Session, Sync } from "./r
 import { Icon, Menu, Popup } from "./ui"
 import { AudioHandoff } from "./AudioHandoff"
 import { ReadAudio, type AudioPlace } from "./ReadAudio"
+import { ReadTarget } from "./ReadTarget"
 import { WaveIntake } from "./WaveIntake"
 import { audioCsv, concerns, ready, type ApplyAudio } from "./wav"
 import "./take-desk.css"
@@ -294,6 +296,7 @@ function Desk({
   )
   const [linked, acknowledge] = useState<{ saved: RecordingSource; version: number; count: number }>()
   const [picked, choose] = useState(initial?.readId ?? "")
+  const [finding, findRead] = useState(false)
   const [audio, audition] = useState(initial?.audio ?? false)
   const [monitor, compare] = useState(initial?.monitor)
   const [start, jump] = useState<{ readId: string; takeId: string }>()
@@ -537,9 +540,32 @@ function Desk({
               <X />
             </Icon>
           )}
+          {entries.length > 1 && (
+            <Icon label={t("recGo")} run={() => findRead(true)}>
+              <Hash />
+            </Icon>
+          )}
         </div>
         <Queue entries={shown} position={position} dirty={dirty} choose={choose} />
       </aside>
+      {finding && (
+        <ReadTarget
+          current={current?.order ?? -1}
+          count={entries.length}
+          preview={(index) => {
+            const entry = entries[index]
+            return { text: entry.row.text, variant: entry.row.variant, hidden: !shown.includes(entry) }
+          }}
+          apply={(index) => {
+            const entry = entries[index]
+            if (!matches(entry, filter, dirty, packet.fps)) setFilter("all")
+            if (!contains(entry, q)) search("")
+            choose(entry.row.readId)
+            findRead(false)
+          }}
+          close={() => findRead(false)}
+        />
+      )}
       <section className="take-details" aria-label={t("takeHeading")}>
         <div className="wa-tools wa-row">
           <Tabs

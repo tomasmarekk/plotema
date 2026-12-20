@@ -4,6 +4,7 @@ import { Button, ComboBox, Input, Label, ListBox, Pagination, Tabs, TextArea, Te
 import {
   AlertCircle,
   ArrowDown,
+  ArrowDownUp,
   ArrowUp,
   ArrowUpRight,
   Check,
@@ -11,6 +12,7 @@ import {
   CopyPlus,
   CornerDownRight,
   Film,
+  Hash,
   LockKeyhole,
   MessageSquareQuote,
   Mic,
@@ -38,6 +40,7 @@ import {
   type Source,
 } from "./recordingModel"
 import { RecordingLines } from "./RecordingLines"
+import { ReadTarget } from "./ReadTarget"
 import { missingSpeaker, recoverDraft, replacementSpeakers } from "./sessionRecovery"
 import { Icon, Menu, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
@@ -268,6 +271,8 @@ export function SessionBuilder({
   const { plan, speaker, summary } = draft
   const { reads, locale } = plan
   const order = useRef<HTMLDivElement>(null)
+  const focusRow = useRef<"keyboard" | "dialog" | "cancel" | null>(null)
+  const [target, setTarget] = useState<"go" | "move">()
   const [active, focus] = useState(initial?.readId ?? reads[0]?.readId)
   const [pane, show] = useState<PlanPlace["pane"]>(initial?.pane ?? "recPlan")
   const [column, reveal] = useState<PlanPlace["column"]>(initial?.column ?? "recSource")
@@ -314,8 +319,33 @@ export function SessionBuilder({
     remember(summary.version ? { readId, pane, column, query, scene: filter } : undefined)
   }, [remember, summary.version, readId, pane, column, query, filter])
   useLayoutEffect(() => {
-    order.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [readId, i, column])
+    if (target) return
+    const row = order.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    const request = focusRow.current
+    focusRow.current = null
+    if (!row || request === "cancel") return
+    const tall = row.offsetHeight > order.current!.clientHeight
+    row.scrollIntoView({ block: tall ? "start" : "nearest" })
+    if (!request) return
+    if (request === "keyboard") {
+      row.focus({ preventScroll: true })
+      return
+    }
+    // Let the modal return focus to its trigger first. A new user action wins.
+    const events = new AbortController()
+    const cancel = () => events.abort()
+    const options = { capture: true, signal: events.signal }
+    window.addEventListener("pointerdown", cancel, options)
+    window.addEventListener("keydown", cancel, options)
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (events.signal.aborted) return
+        cancel()
+        row.focus({ preventScroll: true })
+      }),
+    )
+    return cancel
+  }, [readId, i, column, target])
   const tags = useMemo(() => {
     const entries = new Map(index.locales)
     if (locale) entries.set(locale.toLowerCase(), locale)
@@ -354,6 +384,12 @@ export function SessionBuilder({
     focus(id)
     show("recDetails")
     reveal("details")
+  }
+  function goTo(index: number) {
+    focusRow.current = target ? "dialog" : "keyboard"
+    if (target === "move") patch({ reads: move(reads, i, index - i) })
+    else focus(reads[index].readId)
+    setTarget(undefined)
   }
   function add(lines: Source[]) {
     if (!lines.length || reads.length + lines.length > maxReads) return
@@ -513,9 +549,15 @@ export function SessionBuilder({
       </aside>
       <section className="rec-order">
         <div className="rec-actions row">
-          <h2 className="ellipsis">{t("recOrder")}</h2>
+          <h2 className="ellipsis" title={t("recOrder")}>{t("recOrder")}</h2>
           <small>{reads.length}</small>
           <span className="spacer" />
+          <Icon label={t("recGo")} disabled={reads.length < 2} run={() => setTarget("go")}>
+            <Hash />
+          </Icon>
+          <Icon label={t("recMove")} disabled={reads.length < 2} run={() => setTarget("move")}>
+            <ArrowDownUp />
+          </Icon>
           <Icon label={t("up")} disabled={!i} run={() => patch({ reads: move(reads, i, -1) })}>
             <ArrowUp />
           </Icon>
@@ -536,7 +578,30 @@ export function SessionBuilder({
         {!!summary.revision && summary.revision !== revision && (
           <p className="rec-info">{t("recChangedHint")}</p>
         )}
-        <div ref={order} className="rec-scroller">
+        <div
+          ref={order}
+          className="rec-scroller"
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing)
+              return
+            if (!(event.target instanceof HTMLButtonElement) || !event.target.dataset.readNumber) return
+            const at = Number(event.target.dataset.readNumber) - 1
+            const keys: Record<string, number> = {
+              ArrowUp: at - 1,
+              ArrowDown: at + 1,
+              PageUp: at - pageSize,
+              PageDown: at + pageSize,
+              Home: 0,
+              End: reads.length - 1,
+            }
+            if (!Object.hasOwn(keys, event.key)) return
+            event.preventDefault()
+            event.stopPropagation()
+            const next = Math.min(reads.length - 1, Math.max(0, keys[event.key]))
+            if (next === i) order.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus()
+            else goTo(next)
+          }}
+        >
           {reads.length === 0 && (
             <div className="rec-intro">
               <Mic size={30} />
@@ -553,6 +618,7 @@ export function SessionBuilder({
                 key={row.readId}
                 variant="ghost"
                 className="rec-read"
+                data-read-number={start + idx + 1}
                 aria-current={row === read}
                 aria-label={t("recRead") + " " + (start + idx + 1)}
                 onPress={() => inspect(row.readId)}
@@ -761,6 +827,23 @@ export function SessionBuilder({
           </div>
         )}
       </aside>
+      {target && read && (
+        <ReadTarget
+          current={i}
+          count={reads.length}
+          moving={target === "move"}
+          preview={(at) => {
+            const { lineId, variant } = reads[at]
+            const entry = index.blocks.get(lineId)
+            return { text: (entry && wording(entry.block, locale)) || lineId, variant }
+          }}
+          apply={goTo}
+          close={() => {
+            focusRow.current = "cancel"
+            setTarget(undefined)
+          }}
+        />
+      )}
       {adding && role && (
         <RecordingLines
           source={paged?.id ?? index}

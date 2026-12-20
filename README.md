@@ -2109,6 +2109,10 @@ Open **Recording** and choose a speaker, or select lines in **Dialogue** and use
 4. Log takes, enter the words actually spoken, select a take or request a pickup. **Prepare pickups** makes a new draft for requested retakes and readings affected by script changes. The original delivery stays available. **More actions → Take log CSV** includes private notes and belongs with the production team.
 5. In a source-language session, choose **More actions → Update dialogue status**. Review the proposed changes and uncheck any lines to skip. A pickup request takes priority. Otherwise, each variant needs a selected take. Changed lines are excluded. The update creates one undoable script revision and leaves the words intact.
 
+In **Recording order**, choose **Go to read** (#) and enter a number to preview the text and variant. Press Enter to select it or Escape to cancel. With a read focused, use the up and down arrows, Page Up, Page Down, Home or End to move through the session. **Move read** changes the selected read’s position in the draft. Check both numbers before confirming. Save the draft to keep the new order.
+
+In the issued session, **Go to read** uses the number on the performer’s sides even when the queue is filtered. If a read is hidden, **Reveal read** clears only the criteria that hide it. Unfinished take notes stay with their original reads.
+
 Drafts, issued sessions and take logs are workspace data accessible to project editors and owners. They are excluded from project JSON, portable projects and the review reader. Back up the workspace database to retain them.
 
 ### Reviewing studio audio

@@ -13618,6 +13618,61 @@
       "ja": "収録項目",
       "ko": "녹음 항목"
     },
+    "recGo": {
+      "en": "Go to read",
+      "cs": "Přejít na verzi repliky",
+      "de": "Zur Sprechfassung",
+      "es": "Ir a la interpretación",
+      "fr": "Aller à l’interprétation",
+      "pt-BR": "Ir para a interpretação",
+      "zh-CN": "转到录音项",
+      "ja": "収録項目に移動",
+      "ko": "녹음 항목으로 이동"
+    },
+    "recMove": {
+      "en": "Move read",
+      "cs": "Přesunout verzi repliky",
+      "de": "Sprechfassung verschieben",
+      "es": "Mover interpretación",
+      "fr": "Déplacer l’interprétation",
+      "pt-BR": "Mover interpretação",
+      "zh-CN": "移动录音项",
+      "ja": "収録順を変更",
+      "ko": "녹음 순서 변경"
+    },
+    "recPosition": {
+      "en": "Read number",
+      "cs": "Číslo verze repliky",
+      "de": "Nummer der Sprechfassung",
+      "es": "Número de interpretación",
+      "fr": "Numéro de l’interprétation",
+      "pt-BR": "Número da interpretação",
+      "zh-CN": "录音项编号",
+      "ja": "収録番号",
+      "ko": "녹음 항목 번호"
+    },
+    "recReveal": {
+      "en": "Reveal read",
+      "cs": "Zobrazit verzi repliky",
+      "de": "Sprechfassung einblenden",
+      "es": "Mostrar interpretación",
+      "fr": "Afficher l’interprétation",
+      "pt-BR": "Mostrar interpretação",
+      "zh-CN": "显示录音项",
+      "ja": "収録項目を表示",
+      "ko": "녹음 항목 표시"
+    },
+    "recHidden": {
+      "en": "This read is hidden. Continuing clears only the search or filters that hide it.",
+      "cs": "Tato verze repliky je skrytá. Zruší se jen vyhledávání nebo filtry, které ji skrývají.",
+      "de": "Diese Sprechfassung ist ausgeblendet. Nur die Suche oder die Filter, die sie ausblenden, werden zurückgesetzt.",
+      "es": "Esta interpretación está oculta. Solo se borrarán la búsqueda o los filtros que la ocultan.",
+      "fr": "Cette interprétation est masquée. Seuls la recherche ou les filtres qui la masquent seront réinitialisés.",
+      "pt-BR": "Esta interpretação está oculta. Apenas a busca ou os filtros que a ocultam serão removidos.",
+      "zh-CN": "此录音项已隐藏。继续操作将只清除隐藏该项的搜索条件或筛选条件。",
+      "ja": "この収録項目は非表示です。続けると、この項目を非表示にしている検索条件やフィルターのみが解除されます。",
+      "ko": "이 녹음 항목은 숨겨져 있습니다. 계속하면 이 항목을 숨기는 검색 조건이나 필터만 해제됩니다."
+    },
     "recRemove": {
       "en": "Remove read",
       "cs": "Odebrat verzi repliky",

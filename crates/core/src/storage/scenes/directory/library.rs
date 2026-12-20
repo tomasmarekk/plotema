@@ -306,6 +306,7 @@ impl Store {
             "alternateApply" => self.alternates(action, payload, caller),
             "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
+            "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
             "applyScriptName" => self.edit_script_name(payload, caller, true),
@@ -370,6 +371,7 @@ impl Store {
                 "alternateApply"
                     | "applyScriptReplace"
                     | "applyScriptDialogue"
+                    | "saveScriptLineFields"
                     | "applyScriptPaste"
                     | "saveScriptWorld"
                     | "applyScriptCast"
@@ -417,6 +419,7 @@ impl Store {
                     "alternateApply"
                         | "applyScriptReplace"
                         | "applyScriptDialogue"
+                        | "saveScriptLineFields"
                         | "applyScriptPaste"
                         | "saveScriptWorld"
                         | "applyScriptCast"

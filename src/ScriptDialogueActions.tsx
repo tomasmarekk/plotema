@@ -15,10 +15,11 @@ export type DialogueChange =
   | { removeTranslation: string }
   | { voice: Voice }
   | { assignee: string }
+  | { values: Record<string, import("./model").LineValue | null> }
 
 type Action = "status" | "translation" | "voice" | "assignee" | "removeTranslation"
 export type ProductionEdit = { action: Action; lineIds: string[]; name?: string }
-type Preview = {
+export type Preview = {
   selected: number
   changed: number
   scenes: number
@@ -48,7 +49,8 @@ function useActionLabels(locale?: string) {
   }
 }
 
-export function SelectionMenu({ selected, locale, open, removable }: {
+export function SelectionMenu({ selected, locale, open, removable, fields }: {
+  fields?: () => void
   selected: Set<string>
   locale?: string
   removable?: boolean
@@ -61,10 +63,10 @@ export function SelectionMenu({ selected, locale, open, removable }: {
     <Menu
       label={label}
       style="pd-selection"
-      items={Object.entries(labels)
+      items={Object.entries({ ...labels, ...(fields ? { fields: t("lfEdit") } : {}) })
         .filter(([id]) => id === "removeTranslation" ? locale && removable : id !== "translation" || locale)
         .map(([id, label]) => ({ id, label, danger: id === "removeTranslation" }))}
-      select={(action) => open({ action: action as Action, lineIds: [...selected] })}
+      select={(action) => action === "fields" ? fields?.() : open({ action: action as Action, lineIds: [...selected] })}
     >
       <ListChecks />
       {label}

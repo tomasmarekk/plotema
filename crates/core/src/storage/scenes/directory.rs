@@ -15,6 +15,7 @@ mod edit;
 mod events;
 mod follow;
 mod library;
+mod line_fields;
 mod map;
 mod map_scope;
 mod media;

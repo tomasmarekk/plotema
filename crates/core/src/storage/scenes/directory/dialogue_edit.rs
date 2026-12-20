@@ -11,7 +11,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 const CHANGE_BYTES: usize = 32 * 1024 * 1024;
 
@@ -32,6 +32,7 @@ enum Change {
     RemoveTranslation(String),
     Voice(Voice),
     Assignee(String),
+    Values(BTreeMap<String, Value>),
 }
 
 #[derive(Default, Serialize)]
@@ -45,11 +46,16 @@ struct Preview {
     approved: usize,
     placeholders: usize,
     limited: bool,
+    #[serde(skip)]
+    added_bytes: usize,
 }
 
 impl Change {
     fn update(&self, block: &mut Block, inherited: Status, preview: &mut Preview) -> bool {
-        if !matches!(self, Self::Assignee(_) | Self::RemoveTranslation(_)) && !visible(&block.text)
+        if !matches!(
+            self,
+            Self::Assignee(_) | Self::RemoveTranslation(_) | Self::Values(_)
+        ) && !visible(&block.text)
         {
             preview.empty += 1;
             return false;
@@ -75,6 +81,46 @@ impl Change {
                 }
                 block.meta.get_or_insert_default().assignee =
                     (!name.is_empty()).then(|| name.to_owned());
+            }
+            Self::Values(changes) => {
+                let prior = meta.and_then(|m| m.values.as_ref());
+                let mut changed = false;
+                for (id, value) in changes {
+                    if prior.and_then(|v| v.get(id)) != (!value.is_null()).then_some(value) {
+                        changed = true;
+                        if !value.is_null() && !preview.limited {
+                            // Bound amplification of a single long text value
+                            // before cloning it into every block of one scene.
+                            preview.added_bytes += id.len() + value.as_str().map_or(1, str::len);
+                            preview.limited = preview.added_bytes > CHANGE_BYTES;
+                        }
+                    }
+                }
+                if !changed || preview.limited {
+                    return changed;
+                }
+                let meta = block.meta.get_or_insert_default();
+                let values = meta.values.get_or_insert_default();
+                for (id, value) in changes {
+                    if value.is_null() {
+                        values.remove(id);
+                    } else {
+                        values.insert(id.clone(), value.clone());
+                    }
+                }
+                if values.is_empty() {
+                    meta.values = None;
+                    if meta.listener.is_none()
+                        && meta.direction.is_none()
+                        && meta.assignee.is_none()
+                        && meta.tags.is_none()
+                        && meta.status.is_none()
+                        && meta.voice.is_none()
+                        && meta.translations.is_none()
+                    {
+                        block.meta = None;
+                    }
+                }
             }
             Self::RemoveTranslation(locale) => {
                 // Already absent is a no-op, including in a mixed selection.
@@ -169,6 +215,23 @@ impl Store {
         let head = self
             .load_head(&id, revision, Commit::Save)?
             .ok_or(NotFound)?;
+        if let Change::Values(changes) = &change {
+            let directory = self.read_directory(&id, revision, &head.blob)?;
+            self.with_directory_header(&id, revision, &directory, |project| {
+                let fields = project.line_fields.as_deref().unwrap_or_default();
+                if changes.is_empty()
+                    || changes.len() > fields.len()
+                    || changes.iter().any(|(key, value)| {
+                        !fields
+                            .iter()
+                            .any(|f| f.id == *key && (value.is_null() || f.accepts(value)))
+                    })
+                {
+                    return Err(Invalid("Invalid production values"));
+                }
+                Ok(())
+            })?;
+        }
         let mut preview = Preview {
             selected: line_ids.len(),
             ..Preview::default()

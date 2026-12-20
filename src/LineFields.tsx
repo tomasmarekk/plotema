@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Button, Checkbox, Input, Label, ListBox, Modal, Select, TextArea, TextField } from "@heroui/react"
 import {
   ArrowDown,
@@ -30,7 +30,8 @@ import {
   parseLineValue,
   saveLineFields,
   saveLineValues,
-  schemaProblem,
+  schemaIssue,
+  type FieldUse,
 } from "./lineFields.ts"
 import "./lineFields.css"
 
@@ -85,7 +86,15 @@ function Choose({
   )
 }
 
+type Remote = {
+  stale: boolean
+  busy: boolean
+  error?: string
+  keep: (value: unknown) => () => void
+}
+
 function Sheet({
+  remote,
   title,
   fields,
   active,
@@ -102,6 +111,7 @@ function Sheet({
   tools,
   consent,
 }: {
+  remote?: Remote
   title: string
   fields: LineField[]
   active?: LineField
@@ -120,7 +130,11 @@ function Sheet({
 }) {
   const t = useT(),
     [discard, ask] = useState(false)
-  const leave = () => (dirty ? ask(true) : close())
+  const leave = () => {
+    if (remote?.busy) return
+    if (dirty) ask(true)
+    else close()
+  }
   const current = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" })
@@ -129,6 +143,7 @@ function Sheet({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
+      isKeyboardDismissDisabled={remote?.busy}
       onOpenChange={(v) => {
         if (!v && !discard) leave()
       }}
@@ -138,11 +153,11 @@ function Sheet({
           <div className="lf-head">
             <Modal.Heading>{title}</Modal.Heading>
             <span>{note}</span>
-            <Icon label={t("close")} run={leave}>
+            <Icon label={t("close")} run={leave} disabled={remote?.busy}>
               <X />
             </Icon>
           </div>
-          <div className="lf-panes">
+          <div className="lf-panes" inert={remote?.busy}>
             <div className="lf-side">
               {tools}
               <div className="lf-list" role="group" aria-label={t("wtFields")}>
@@ -178,15 +193,29 @@ function Sheet({
             </section>
           </div>
           <div className="lf-bottom">
-            {problem && <div role="alert">{t(problem)}</div>}
-            {consent}
+            {(problem || remote?.error) && (
+              <div role="alert">{problem && !remote?.stale ? t(problem) : remote?.error}</div>
+            )}
+            {!remote?.stale && consent}
             <div className="lf-actions">
-              <Button size="sm" variant="tertiary" onPress={leave}>
-                {t("cancel")}
-              </Button>
-              <Button size="sm" isDisabled={disabled || !!problem || !dirty} onPress={submit}>
-                {button}
-              </Button>
+              {remote?.stale ? (
+                <Button size="sm" onPress={leave}>
+                  {t("latest")}
+                </Button>
+              ) : (
+                <>
+                  <Button size="sm" variant="tertiary" onPress={leave} isDisabled={remote?.busy}>
+                    {t("cancel")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    isDisabled={disabled || !!problem || !dirty || remote?.busy}
+                    onPress={submit}
+                  >
+                    {remote?.busy ? t("saving") : button}
+                  </Button>
+                </>
+              )}
             </div>
           </div>
           {discard && (
@@ -239,20 +268,52 @@ function Tools({
 }
 
 export function LineFields({ project, change, close }: Props) {
+  const counts = useMemo(() => lineFieldUsage(project).counts, [project])
+  return (
+    <FieldSchema
+      source={project.lineFields}
+      counts={counts}
+      close={close}
+      save={(fields) => {
+        const next = saveLineFields(project, fields)
+        if (next !== project) {
+          change(next)
+          close()
+        }
+      }}
+    />
+  )
+}
+
+export function FieldSchema({
+  source,
+  counts,
+  close,
+  save,
+  remote,
+}: {
+  source?: LineField[]
+  counts: Map<string, FieldUse>
+  close: () => void
+  save: (fields: LineField[]) => void
+  remote?: Remote
+}) {
   const t = useT()
-  const [base] = useState(project.lineFields),
+  const [base] = useState(source),
     [fields, edit] = useState(() => base ?? [])
   const [selected, select] = useState(fields[0]?.id),
     [focus, focusItem] = useState("")
   const kept = useRef(new Map<string, Option[]>())
-  const counts = useMemo(() => lineFieldUsage(project).counts, [project])
+  const dirty = JSON.stringify(fields) !== JSON.stringify(base ?? [])
+  const keep = remote?.keep
+  useEffect(() => (dirty ? keep?.({ fields }) : undefined), [dirty, fields, keep])
   const active = fields.find((f) => f.id === selected) ?? fields[0],
     index = fields.indexOf(active)
   const use = counts.get(active?.id)
   const options = active?.options ?? [],
     invalid = invalidNames(fields),
     badItems = invalidNames(options)
-  const problem = base !== project.lineFields ? "staleEdit" : schemaProblem(project, fields, counts)
+  const problem = base !== source ? "staleEdit" : schemaIssue(source, fields, counts)
   const update = (patch: Partial<LineField>) =>
     edit(fields.map((f) => (f === active ? { ...f, ...patch } : f)))
   function add() {
@@ -281,16 +342,13 @@ export function LineFields({ project, change, close }: Props) {
       fields={fields}
       active={active}
       select={select}
-      dirty={JSON.stringify(fields) !== JSON.stringify(base ?? [])}
+      dirty={dirty}
+      remote={remote}
       problem={problem}
       close={close}
       button={t("lfSave")}
       submit={() => {
-        const next = saveLineFields(project, fields)
-        if (!problem && next !== project) {
-          change(next)
-          close()
-        }
+        if (!problem) save(fields)
       }}
       tools={
         <Button
@@ -410,11 +468,55 @@ export function LineFields({ project, change, close }: Props) {
 }
 type EditProps = Props & { ids: Set<string>; initial?: string; scope?: "dialogue" | "paragraph" }
 export function EditLineValues({ project, change, close, ids, initial, scope }: EditProps) {
-  const t = useT(),
-    fields = project.lineFields ?? []
-  const [selected, select] = useState(initial)
   const [base] = useState(() => ({ ids: new Set(ids), scenes: project.scenes, fields: project.lineFields }))
   const { counts, total } = useMemo(() => lineFieldUsage(project, base.ids, scope), [project, base, scope])
+  const stale =
+    base.scenes !== project.scenes ||
+    base.fields !== project.lineFields ||
+    !total ||
+    total !== base.ids.size ||
+    ids.size !== total ||
+    [...ids].some((id) => !base.ids.has(id))
+  return (
+    <FieldValues
+      fields={project.lineFields ?? []}
+      counts={counts}
+      total={total}
+      initial={initial}
+      stale={stale}
+      close={close}
+      save={(edits) => {
+        const next = saveLineValues(project, base.ids, edits, scope)
+        if (next !== project) {
+          change(next)
+          close()
+        }
+      }}
+    />
+  )
+}
+
+export function FieldValues({
+  fields,
+  counts,
+  total,
+  initial,
+  stale,
+  close,
+  save,
+  remote,
+}: {
+  fields: LineField[]
+  counts: Map<string, FieldUse>
+  total: number
+  initial?: string
+  stale?: boolean
+  close: () => void
+  save: (edits: Map<string, LineValue | null>) => void
+  remote?: Remote
+}) {
+  const t = useT()
+  const [selected, select] = useState(initial)
   const [drafts, setDrafts] = useState(new Map<string, string | null>()),
     [approved, approve] = useState(false)
   const active = fields.find((f) => f.id === selected) ?? fields[0]
@@ -434,13 +536,8 @@ export function EditLineValues({ project, change, close, ids, initial, scope }: 
     edits.set(field.id, next)
     if (total > 1 && use) confirm = true
   }
-  const stale =
-    base.scenes !== project.scenes ||
-    base.fields !== project.lineFields ||
-    !total ||
-    total !== base.ids.size ||
-    ids.size !== total ||
-    [...ids].some((id) => !base.ids.has(id))
+  const keep = remote?.keep
+  useEffect(() => (drafts.size ? keep?.({ drafts: Object.fromEntries(drafts) }) : undefined), [drafts, keep])
   const invalidField = fields.find((f) => invalid.has(f.id))
   const problem = stale
     ? "staleEdit"
@@ -472,6 +569,7 @@ export function EditLineValues({ project, change, close, ids, initial, scope }: 
   return (
     <Sheet
       title={t("lfEdit")}
+      remote={remote}
       fields={fields}
       active={active}
       select={select}
@@ -482,12 +580,7 @@ export function EditLineValues({ project, change, close, ids, initial, scope }: 
       close={close}
       button={t(total > 1 ? "lfApply" : "save")}
       submit={() => {
-        if (problem || (confirm && !approved)) return
-        const next = saveLineValues(project, base.ids, edits, scope)
-        if (next !== project) {
-          change(next)
-          close()
-        }
+        if (!problem && (!confirm || approved)) save(edits)
       }}
       detail={(f) => ({
         value: edits.has(f.id) ? label(f, edits.get(f.id) ?? undefined) : current(f),
@@ -496,7 +589,7 @@ export function EditLineValues({ project, change, close, ids, initial, scope }: 
       })}
       consent={
         confirm && (
-          <Checkbox isSelected={approved} onChange={approve}>
+          <Checkbox isSelected={approved} onChange={approve} isDisabled={remote?.busy}>
             <Checkbox.Content>
               <Checkbox.Control>
                 <Checkbox.Indicator />

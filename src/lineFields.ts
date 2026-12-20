@@ -96,11 +96,19 @@ export function schemaProblem(
   fields: LineField[],
   counts = lineFieldUsage(project).counts,
 ): Key | undefined {
+  return schemaIssue(project.lineFields, fields, counts)
+}
+
+export function schemaIssue(
+  previous: LineField[] | undefined,
+  fields: LineField[],
+  counts: Map<string, FieldUse>,
+): Key | undefined {
   if (fields.length > fieldLimit) return "worldLimit"
   if (invalidNames(fields).size) return "dvViewName"
   if (fields.some((field) => !Object.hasOwn(lineKinds, field.kind) || invalidOptions(field)))
     return "lfListHint"
-  const prior = new Map(project.lineFields?.map((f) => [f.id, f.kind]))
+  const prior = new Map(previous?.map((f) => [f.id, f.kind]))
   const next = new Map(fields.map((f) => [f.id, f]))
   for (const [id, use] of counts) {
     const field = next.get(id)
@@ -114,12 +122,15 @@ export function schemaProblem(
 
 export function saveLineFields(project: Project, fields: LineField[]): Project {
   if (schemaProblem(project, fields)) return project
-  const lineFields = fields.map((field) => ({
+  return { ...project, lineFields: namedFields(fields) }
+}
+
+export function namedFields(fields: LineField[]): LineField[] {
+  return fields.map((field) => ({
     ...field,
     name: field.name.trim(),
     ...(field.options ? { options: field.options.map((o) => ({ ...o, name: o.name.trim() })) } : {}),
   }))
-  return { ...project, lineFields }
 }
 
 function validValue(field: LineField, value: LineValue): boolean {

@@ -806,3 +806,242 @@ fn production_order_and_resume_span_id_batches_with_variable_dialogue() {
     assert_eq!(result["offset"], at / 40 * 40);
     assert_eq!(result["page"]["rows"][at % 40]["id"], anchor);
 }
+
+fn field_book() -> Value {
+    let mut p = project();
+    values(&mut p).clone_from(&json!({"done":false,"seconds":0,"venue":"a","slate":""}));
+    p["scenes"][0]["blocks"][1]["meta"] = json!({"values":{"done":true},"tags":"Keep"});
+    let mut other = p["scenes"][0].clone();
+    other["id"] = json!("remote");
+    other["blocks"] = json!([
+        {"id":"third","kind":"dialogue","text":"","speaker":"actor","meta":{"values":{"venue":"b"}}},
+        {"id":"detail","kind":"action","text":"Crossing","speaker":"","meta":{"values":{"venue":"c","slate":"Private note"}}}
+    ]);
+    p["scenes"].as_array_mut().unwrap().push(other);
+    p
+}
+
+#[test]
+fn paged_columns_protect_used_options_in_every_paragraph_and_replay_once() {
+    let mut p = field_book();
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["productionNumber"] = json!("2B");
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let read = json!({"id":"p","revision":1});
+    let snapshot = call(&mut db, "scriptLineFields", read.clone());
+    assert_eq!(snapshot["total"], 4);
+    assert_eq!(
+        snapshot["counts"]["venue"]["options"],
+        json!({"a":1,"b":1,"c":1})
+    );
+    assert!(!snapshot.to_string().contains("Private note"));
+    assert!(snapshot["counts"]["seconds"].get("value").is_none());
+    let mut req = json!({"id":"p","revision":1,"fields":p["lineFields"],"requestId":"3f6b14b4-feb9-4eba-b1fb-5fb20d261654"});
+    let mut bad = req.clone();
+    bad["fields"][3]["options"].as_array_mut().unwrap().pop();
+    assert_eq!(
+        db.call("saveScriptLineFields", bad).unwrap_err().code(),
+        "invalid"
+    );
+    for replacement in [
+        json!({"id":"venue","kind":"text","name":"Stage"}),
+        json!({"id":"new","kind":"text","name":"Stage"}),
+        json!({"id":"new","kind":"number","name":"Delivered"}),
+    ] {
+        let mut bad = req.clone();
+        bad["fields"][3] = replacement;
+        assert_eq!(
+            db.call("saveScriptLineFields", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let omitted = json!({"id":"p","revision":1,"lineIds":["third","first"],"change":{"values":{"done":true}}});
+    assert_eq!(
+        call(&mut db, "previewScriptDialogue", omitted.clone())["omitted"],
+        1
+    );
+    assert_eq!(
+        db.call("applyScriptDialogue", omitted).unwrap_err().code(),
+        "invalid"
+    );
+    req["fields"][3]["name"] = json!("  Location  ");
+    req["fields"][3]["options"][2]["name"] = json!("New hall");
+    req["fields"].as_array_mut().unwrap().reverse();
+    req["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"cost","kind":"number","name":"Cost"}));
+    let saved = call(&mut db, "saveScriptLineFields", req.clone());
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(saved, call(&mut db, "saveScriptLineFields", req.clone()));
+    assert_eq!(
+        db.call("scriptLineFields", read).unwrap_err().code(),
+        "conflict"
+    );
+    let mut stale = req.clone();
+    stale.as_object_mut().unwrap().remove("requestId");
+    assert_eq!(
+        db.call("saveScriptLineFields", stale).unwrap_err().code(),
+        "conflict"
+    );
+    let full = call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    req["fields"][0]["name"] = json!("Location");
+    assert_eq!(full["lineFields"], req["fields"]);
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn paged_typed_changes_are_atomic_and_distinguish_zero_false_empty_and_clear() {
+    let mut p = field_book();
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let read = json!({"id":"p","revision":1,"lineIds":["third","first"]});
+    let summary = call(&mut db, "scriptLineFields", read.clone());
+    assert_eq!(summary["total"], 2);
+    assert_eq!(summary["counts"]["venue"]["mixed"], true);
+    assert!(summary["counts"]["venue"].get("value").is_none());
+    assert_eq!(summary["counts"]["seconds"]["filled"], 1);
+    let one = call(
+        &mut db,
+        "scriptLineFields",
+        json!({"id":"p","revision":1,"lineIds":["first"]}),
+    );
+    for (key, value) in [
+        ("done", json!(false)),
+        ("slate", json!("")),
+        ("seconds", json!(0)),
+    ] {
+        assert_eq!(one["counts"][key]["value"], value);
+        assert_eq!(one["counts"][key]["mixed"], false);
+    }
+    for ids in [
+        json!([]),
+        json!(["missing"]),
+        json!(["detail"]),
+        json!(["first", "first"]),
+    ] {
+        let mut bad = read.clone();
+        bad["lineIds"] = ids;
+        assert_eq!(
+            db.call("scriptLineFields", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    for invalid in [
+        json!({}),
+        json!({"unknown":null}),
+        json!({"venue":"East"}),
+        json!({"seconds":"42"}),
+        json!({"done":0}),
+        json!({"done":false,"seconds":1.5}),
+        json!({"slate":"x".repeat(4097)}),
+    ] {
+        let mut bad = read.clone();
+        bad["change"] = json!({"values":invalid});
+        for action in ["previewScriptDialogue", "applyScriptDialogue"] {
+            assert_eq!(db.call(action, bad.clone()).unwrap_err().code(), "invalid");
+        }
+    }
+    let mut req = read;
+    req["change"] = json!({"values":{"venue":"c","done":false,"seconds":null,"slate":""}});
+    let preview = call(&mut db, "previewScriptDialogue", req.clone());
+    assert_eq!(preview["scenes"], 2);
+    assert_eq!(preview["changed"], 2);
+    assert_eq!(preview["empty"], 0);
+    let receipt = call(&mut db, "applyScriptDialogue", req.clone());
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(
+        db.call("applyScriptDialogue", req.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    req["revision"] = json!(2);
+    assert_eq!(call(&mut db, "applyScriptDialogue", req), receipt);
+    let full = call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    for i in [0, 1] {
+        p["scenes"][i]["blocks"][0]["meta"]["values"] =
+            json!({"venue":"c","done":false,"slate":""});
+    }
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn production_fields_recheck_roles_and_reservations_before_publication() {
+    use plotema_core::{Account, Role};
+    let people = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, body: Value| {
+        db.managed_call(&people[who], &people, action, body)
+    };
+    let p = field_book();
+    run(0, "createPagedScript", json!({"project":p})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let read = json!({"id":"p","revision":1,"lineIds":["first","third"]});
+    let edit = json!({"change":{"values":{"seconds":14}},"id":"p","revision":1,"lineIds":["first","third"]});
+    run(1, "scriptLineFields", read.clone()).unwrap();
+    assert_eq!(
+        run(1, "previewScriptDialogue", edit.clone()).unwrap()["changed"],
+        2
+    );
+    run(
+        0,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"remote","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        run(1, "applyScriptDialogue", edit.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, body) in [
+        ("scriptLineFields", read),
+        (
+            "saveScriptLineFields",
+            json!({"id":"p","revision":1,"fields":p["lineFields"]}),
+        ),
+        ("previewScriptDialogue", edit.clone()),
+        ("applyScriptDialogue", edit),
+    ] {
+        assert_eq!(run(1, action, body).unwrap_err().code(), "forbidden");
+    }
+    let one = run(
+        0,
+        "scriptLineFields",
+        json!({"id":"p","revision":1,"lineIds":["first"]}),
+    )
+    .unwrap();
+    assert_eq!(one["counts"]["seconds"]["value"], 0);
+}
+
+#[test]
+fn clearing_the_last_paged_field_matches_full_and_frees_the_column() {
+    let mut p = project();
+    let mut db = Store::open(":memory:").unwrap();
+    values(&mut p)["slate"] = json!("Open");
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    call(
+        &mut db,
+        "applyScriptDialogue",
+        json!({"id":"p","revision":1,"lineIds":["first"],"change":{"values":{"slate":null}}}),
+    );
+    let saved = call(
+        &mut db,
+        "saveScriptLineFields",
+        json!({"id":"p","revision":2,"fields":[]}),
+    );
+    assert_eq!(saved["revision"], 3);
+    let full = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+    assert_eq!(full["scenes"], project()["scenes"]);
+    assert_eq!(full["lineFields"], json!([]));
+}

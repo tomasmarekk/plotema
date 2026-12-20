@@ -439,3 +439,21 @@
     display: none;
   }
 }
+
+.pd-custom .pd-field {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  min-width: 0;
+  padding: 4px 5px;
+  margin-block: -4px;
+  text-align: start;
+  border-radius: 5px;
+  line-height: inherit;
+  font-weight: inherit;
+  overflow-wrap: anywhere;
+}
+.pd-custom .pd-field bdi {
+  display: block;
+}

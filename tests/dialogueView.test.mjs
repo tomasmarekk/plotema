@@ -4,6 +4,7 @@ import { example } from "../src/example.ts"
 import { dialogueRows } from "../src/grid.ts"
 import { editColumn, gridSettings, productionColumns } from "../src/productionViewModel.ts"
 import {
+  afterFieldChange,
   catalog,
   changeLanguage,
   changedDialogue,
@@ -250,4 +251,21 @@ test("reflow keeps stored pins and widths intact and never edits a hidden column
   assert.equal(view.columns[0].id, "voice")
   view.columns.push(defaultColumn("text"))
   assert.equal(editColumn(view,"de"), "text")
+})
+
+test("schema edits update live columns and sorts without changing saved layouts or broadening stale filters", () => {
+  const view = freshView()
+  const keep = { ...defaultColumn("field/b"), width: 201, pinned: true }
+  view.columns = [defaultColumn("field/a"), keep]
+  view.sorts = ["field/a", "field/b"].map((column) => ({ column, direction: "ascending" }))
+  view.groups = [{ rules: [{ column: "field/a", op: "filled", value: "" }] }]
+  const original = structuredClone(view)
+  const before = [{ id: "a" }, { id: "b" }, { id: "hidden" }]
+  const next = [{ id: "hidden" }, { id: "b" }, { id: "c" }]
+  const updated = { ...view, ...afterFieldChange(view, before, next) }
+  assert.deepEqual(updated.columns, [keep, defaultColumn("field/c")])
+  assert.deepEqual(updated.sorts, [view.sorts[1]])
+  assert.deepEqual(updated.groups, original.groups)
+  assert.deepEqual(view, original)
+  assert.deepEqual(afterFieldChange(view, before, []).columns, [defaultColumn("text")])
 })

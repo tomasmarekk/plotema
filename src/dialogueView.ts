@@ -70,6 +70,20 @@ export function freshView(compact = false): ViewSettings {
   return { ...initialFilter, columns: ids.map(defaultColumn), sorts: [], groups: [] }
 }
 
+// Repair only the live layout. A saved view belongs to its author, and
+// invalidated filter rules need an explicit decision before showing rows.
+export function afterFieldChange(settings: ViewSettings, prior: LineField[], next: LineField[]) {
+  const ids = new Set(next.map((f) => "field/" + f.id))
+  const visible = (id: LineColumn) => !id.startsWith("field/") || ids.has(id)
+  const columns = settings.columns.filter((c) => visible(c.id))
+  for (const field of next) {
+    if (!prior.some((f) => f.id === field.id) && !columns.some((c) => c.id === "field/" + field.id))
+      columns.push(defaultColumn(`field/${field.id}`))
+  }
+  if (!columns.length) columns.push(defaultColumn("text"))
+  return { columns, sorts: settings.sorts.filter((s) => visible(s.column)) }
+}
+
 export function changeLanguage(settings: ViewSettings, locale: string): ViewSettings {
   if (locale === settings.locale) return settings
   if (locale && settings.locale) return { ...settings, locale, voice: "", status: "" }

@@ -940,3 +940,158 @@ test("paged authors can save a layout, filter across pages, recover a stale view
   await expect(row(55).getByRole("checkbox")).toBeChecked()
   expect(errors).toEqual([])
 })
+
+async function fieldGrid(page: Page, script: Project) {
+  const { id } = script
+  await call(page, "createPagedScript", { project: script })
+  await call(page, "viewSave", {
+    id,
+    viewId: "mix",
+    version: 0,
+    name: "Sound desk",
+    shared: false,
+    settings: productionSettings(),
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, script.title).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  const grid = page.getByRole("dialog", { name: "Dialogue", exact: true })
+  const row = (n: number) => grid.locator('[data-line-id="cue' + n + '"]')
+  await button(grid, "Views · All dialogue").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Sound desk" }).click()
+  await expect(row(96)).toBeVisible()
+  return { grid, row }
+}
+
+test("paged production fields edit only checked values across pages and preserve the original saved layout", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(80000)
+  await signIn(page, "editor")
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  const script = productionScript()
+  const { id } = script
+  const { grid, row } = await fieldGrid(page, script)
+  const form = page.locator(".lf-sheet")
+  const edits: string[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) edits.push(req.postDataJSON().action)
+  })
+  await row(96).getByRole("checkbox").press("Space")
+  await button(grid, "Next page").click()
+  await row(55).getByRole("checkbox").press("Space")
+  await button(grid, "Production fields").click()
+  await expect(button(form, "Delete · Priority")).toBeDisabled()
+  await button(form, "Add field").click()
+  await form.getByLabel("Field name", { exact: true }).fill("Booth")
+  await button(form, "Save fields").click()
+  await expect(grid.locator("header")).toContainText("Revision 2")
+  await expect(grid.getByRole("columnheader", { name: "Booth" })).toHaveCount(1)
+  await expect(row(55).getByRole("checkbox")).toBeChecked()
+  await button(grid, "Edit selection · 2").click()
+  await page.getByRole("menuitem", { name: "Edit field values", exact: true }).click()
+  const field = (name: string) => form.locator(".lf-list button").filter({ hasText: name })
+  await expect(form.locator(".lf-existing")).toContainText("Mixed values")
+  const input = form.getByLabel("Value", { exact: true })
+  await input.fill("1.5")
+  await expect(form.getByRole("alert")).toContainText("Enter a whole number")
+  await button(form, "Undo").click()
+  await field("Studio").click()
+  await choose(page, form.locator(".select__trigger"), "East")
+  await field("Delivered").click()
+  await button(form, "Clear value").click()
+  await field("Booth").click()
+  await input.fill("B7 · 海")
+  const apply = button(form, "Apply to selection")
+  await expect(apply).toBeDisabled()
+  await form.getByRole("checkbox").press("Space")
+  await viewShot(page, "field-review-" + browserName)
+  await apply.click()
+  await expect(grid.locator("header")).toContainText("Revision 3")
+  await expect(button(row(55), "B7 · 海 · Booth · cue55")).toBeVisible()
+  await expect(button(row(55), "East · Studio · cue55")).toBeVisible()
+  await expect(button(row(55), "— · Delivered · cue55")).toBeVisible()
+  await expect(row(55).getByRole("checkbox")).toBeChecked()
+  await button(row(55), "55 · Priority · cue55").press("Enter")
+  await expect(input).toHaveValue("55")
+  await input.fill("1")
+  await button(form, "Save").click()
+  await expect(grid.locator("header")).toContainText("Revision 4")
+  await expect(grid.getByRole("alert")).toContainText("Some selected lines")
+  await expect(button(grid, "Custom CSV")).toBeDisabled()
+  await expect(button(grid, "Edit selection · 2")).toHaveCount(0)
+  expect(edits.filter((a) => a === "applyScriptDialogue")).toHaveLength(2)
+  expect(edits).not.toContain("openProject")
+  expect(edits).not.toContain("get")
+  const views = await call<SavedView[]>(page, "viewList", { id })
+  expect(views[0].settings).toEqual(productionSettings())
+  const restored = await call(page, "compactScript", { id, revision: 4 })
+  const key = restored.lineFields!.find((f) => f.name === "Booth")!.id
+  for (const n of [96, 55]) {
+    const values = script.scenes[n - 1].blocks[0].meta!.values!
+    delete values.read
+    values.stage = "east"
+    values[key] = "B7 · 海"
+    if (n === 55) values.priority = 1
+  }
+  expect(restored.scenes).toEqual(script.scenes)
+  expect(errors).toEqual([])
+})
+
+test("paged field drafts survive a conflicting write and omitted checks block the whole selection", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(65000)
+  await signIn(page, "editor")
+  const script = productionScript()
+  script.scenes[94].omitted = true
+  script.scenes[94].productionNumber = "95A"
+  const { grid, row } = await fieldGrid(page, script)
+  const pick = (n: number) => row(n).getByRole("checkbox").press("Space")
+  await pick(96)
+  await pick(95)
+  await button(grid, "Edit selection · 2").click()
+  await page.getByRole("menuitem", { name: "Edit field values", exact: true }).click()
+  await expect(modal(page).getByRole("alert")).toContainText("Omitted · 1")
+  await button(modal(page), "Close").click()
+  await expect(row(95).locator(".pd-field")).toHaveCount(0)
+  await pick(95)
+  await button(row(96), "96 · Priority · cue96").click()
+  await page.setViewportSize({ width: 390, height: 780 })
+  const form = page.locator(".lf-sheet")
+  const input = form.getByLabel("Value", { exact: true })
+  await input.fill("12")
+  await call(page, "applyScriptDialogue", {
+    id: script.id,
+    revision: 1,
+    lineIds: ["cue96"],
+    change: { values: { priority: 42 } },
+  })
+  await button(form, "Save").click()
+  await expect(form.getByRole("alert")).toContainText("The script changed")
+  await expect(input).toHaveValue("12")
+  await expect(input).toBeInViewport()
+  await expect(button(form, "Save")).toHaveCount(0)
+  await viewShot(page, "field-conflict-" + browserName)
+  await button(form, "Load latest").click()
+  await button(modal(page), "Cancel").click()
+  await expect(input).toHaveValue("12")
+  await button(form, "Load latest").click()
+  await button(modal(page), "Discard").click()
+  await expect(form).toHaveCount(0)
+  await expect(grid.locator("header")).toContainText("Revision 2")
+  await expect(button(row(96), "42 · Priority · cue96")).toBeVisible()
+  await expect(row(96).getByRole("checkbox")).toBeChecked()
+  await expect(row(96)).toBeFocused()
+  const result = await call<{ counts: Record<string, { value: number }> }>(page, "scriptLineFields", {
+    id: script.id,
+    revision: 2,
+    lineIds: ["cue96"],
+  })
+  expect(result.counts.priority.value).toBe(42)
+})

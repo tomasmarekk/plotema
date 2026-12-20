@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   ListFilter,
   RotateCcw,
+  Settings2,
   Save,
 } from "lucide-react"
 import { call, type Failure } from "./api"
@@ -153,7 +154,9 @@ export function ViewBar({
   reset,
   disabled,
   report,
+  fields,
 }: {
+  fields?: () => void
   tools: Controls
   active: boolean
   reset: () => void
@@ -215,6 +218,12 @@ export function ViewBar({
         <Columns3 />
         <span>{l("columns")}</span>
       </Button>
+      {fields && (
+        <Button size="sm" variant="ghost" aria-label={t("lfManage")} onPress={fields}>
+          <Settings2 />
+          <span>{t("lfManage")}</span>
+        </Button>
+      )}
       <span className="spacer" />
       <Button
         size="sm"

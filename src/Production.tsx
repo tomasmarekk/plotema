@@ -69,6 +69,7 @@ import {
   sameView,
   pinnedFirst,
   defaultColumn,
+  afterFieldChange,
   type ViewSettings,
   type ViewState,
 } from "./dialogueView"
@@ -443,12 +444,7 @@ function DialogueTable({
     toggleWorkload(false)
   }
   function schema(next: Project) {
-    const ids = new Set(next.lineFields?.map((f) => "field/" + f.id))
-    const columns = filter.columns.filter((c) => !c.id.startsWith("field/") || ids.has(c.id))
-    const added = (next.lineFields ?? []).filter((f) => !project.lineFields?.some((old) => old.id === f.id))
-    for (const f of added) columns.push(defaultColumn(`field/${f.id}`))
-    if (!columns.length) columns.push(defaultColumn("text"))
-    patch({ columns, sorts: sorts.filter((s) => !s.column.startsWith("field/") || ids.has(s.column)) })
+    patch(afterFieldChange(filter, project.lineFields ?? [], next.lineFields ?? []))
     change(next)
   }
   function toggleSort(next: LineSort) {

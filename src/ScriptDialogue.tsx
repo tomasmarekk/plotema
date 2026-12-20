@@ -19,10 +19,12 @@ import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
 import { useProductionView, ViewBar, ViewPanel } from "./ScriptDialogueViews"
 import { editColumn, productionColumns } from "./productionViewModel"
-import type { ViewState } from "./dialogueView"
+import { afterFieldChange, type ViewState } from "./dialogueView"
+import type { FieldTarget } from "./ScriptLineFields"
 import type { LineColumn } from "./grid"
 import "./script-dialogue.css"
 
+const ScriptLineFields = lazy(() => import("./ScriptLineFields"))
 const GridPaste = lazy(() => import("./GridPaste"))
 
 type PasteScope = { lineIds: string[]; total: number; omitted: number }
@@ -54,6 +56,7 @@ type Page = {
   resumePage?: boolean
   productionEdit?: boolean
   productionViews?: boolean
+  productionFields?: boolean
   pasteRows?: boolean
   removeTranslation?: boolean
   idBatch?: number
@@ -144,6 +147,7 @@ export default function ScriptDialogue({
   const restoring = !!validation
   const [editing, edit] = useState<Cell>()
   const [production, manage] = useState<ProductionEdit>()
+  const [fields, showFields] = useState<FieldTarget>()
   const [paste, setPaste] = useState<PasteScope>()
   const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
@@ -403,7 +407,18 @@ export default function ScriptDialogue({
     const field = tools.defs?.get(column)
     const key = column.slice(6)
     const raw = row.values && Object.hasOwn(row.values, key) ? row.values[key] : undefined
-    return <bdi data-kind={field?.field?.kind}>{raw === undefined ? "—" : (field?.options?.get(String(raw)) ?? String(raw))}</bdi>
+    const display = raw === undefined ? "—" : raw === "" ? t("lfEmptyText") : field?.options?.get(String(raw)) ?? String(raw)
+    const value = <bdi data-kind={field?.field?.kind} dir="auto">{display}</bdi>
+    if (!canEdit || !page?.productionFields || !field?.field) return value
+    return (
+      <Button
+        size="sm" variant="ghost" className="pd-field"
+        aria-label={[display, field.name, row.id].join(" · ")}
+        onPress={() => showFields({ lineIds: [row.id], initial: key })}
+      >
+        {value}
+      </Button>
+    )
   }
   function visit(row: Row, locale?: string) {
     session.current = {
@@ -587,9 +602,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || !!tools.panel}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || !!fields || !!tools.panel}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production && !paste && !tools.panel) close()
+        if (!v && !editing && !busy && !production && !paste && !fields && !tools.panel) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -608,6 +623,7 @@ export default function ScriptDialogue({
           </header>
           {(view || result?.data?.productionViews || tools.panel) && (
             <ViewBar tools={tools} active={!!view} reset={() => switchView()} disabled={busy || !!editing}
+              fields={page?.productionFields && !stale ? () => showFields({}) : undefined}
               report={!!page && !!size && !stale && !unavailable.length}/>
           )}
           {tools.panel && <ViewPanel tools={tools} apply={switchView} count={size} preview={previewCsv} report={exportCsv}/>}
@@ -650,7 +666,9 @@ export default function ScriptDialogue({
                 </Button>
               )}
             {!!selected.size && !unavailable.length && editable && (
-              <SelectionMenu selected={selected} locale={language} open={manage} removable={page?.removeTranslation} />
+              <SelectionMenu selected={selected} locale={language} open={manage} removable={page?.removeTranslation}
+                fields={page?.productionFields ? () => showFields({ lineIds: [...selected] }) : undefined}
+              />
             )}
             {!!selected.size && !busy && !validation?.revisit && (
               <Button size="sm" variant="ghost" onPress={clearSelection}>
@@ -981,6 +999,40 @@ export default function ScriptDialogue({
                   })
                   const here = rows.find((row) => data.picks.includes(row.id))
                   productionSaved(receipt, here?.id ?? data.picks[0], !!data.locale)
+                }}
+              />
+            </Suspense>
+          )}
+          {fields && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptLineFields
+                id={id} revision={revision} target={fields} unsentEdits={unsentEdits}
+                denied={denied} close={() => showFields(undefined)}
+                refresh={() => {
+                  const ids = fields.lineIds
+                  const here = ids && (rows.find((row) => ids.includes(row.id))?.id ?? ids[0])
+                  session.current = {
+                    id, revision, scope, selected, unavailable, resumePage,
+                    anchor: here ? { id: here, translation: false } : anchor,
+                  }
+                  showFields(undefined)
+                  refresh()
+                }}
+                saved={(receipt, schema) => {
+                  if (schema) {
+                    const state = tools.state
+                    const columns = afterFieldChange(state.settings, schema.previous, schema.next)
+                    const next = { ...state, settings: { ...state.settings, ...columns } }
+                    session.current = {
+                      id, revision, selected, unavailable, resumePage, anchor,
+                      scope: { ...scope, filter: undefined, view: next },
+                    }
+                    publish(receipt)
+                  } else {
+                    const ids = fields.lineIds!
+                    const here = rows.find((row) => ids.includes(row.id))
+                    productionSaved(receipt, here?.id ?? ids[0])
+                  }
                 }}
               />
             </Suspense>

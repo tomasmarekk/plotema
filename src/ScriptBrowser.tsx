@@ -242,7 +242,7 @@ export default function ScriptBrowser({
   const [mapping, showMap] = useState<{
     start: string
     revision: number
-    draft?: { content: Content; position: number; route: RouteFocus; blockId?: string }
+    draft?: { content: Content; position: number; route: RouteFocus; blockId?: string; inline?: boolean }
     focus?: { sceneId: string; blockId: string }
   }>()
   const [playing, play] = useState(false)
@@ -780,6 +780,81 @@ export default function ScriptBrowser({
     page && page.rows.length
       ? page.offset + 1 + "–" + (page.offset + page.rows.length) + " / " + page.matches
       : "0"
+  const writer = writing && manuscript && manuscriptPosition !== undefined && (
+    <SceneWriter
+      account={user?.username}
+      denied={() => onAccess?.(null)}
+      unsentEdits={unsentEdits}
+      id={id}
+      projectTitle={page?.title ?? entry.title}
+      search={canBranch ? { recent, history: rememberSearch } : undefined}
+      position={manuscriptPosition}
+      current={manuscript}
+      rejoined={rejoined}
+      inline={mapping?.draft?.inline}
+      fromMap={mapping?.draft?.route}
+      focus={mapping?.draft ? mapping.draft.blockId : focus}
+      initialPlace={rejoined || mapping?.draft ? undefined : writingPlace}
+      initialTimeline={undo}
+      references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
+      resume={resume}
+      close={({ receipt, target, refresh, position, undo, destination, visible }) => {
+        rememberUndo(undo)
+        finishRejoin(undefined)
+        restoreCommand.current = !destination && !mapping?.draft
+        write(false)
+        if (mapping?.draft) {
+          // Only resume the old route on the same scene lineage. A refresh
+          // or a deliberate navigation can make the old endpoints invalid.
+          if (destination || refresh || receipt?.reconciledFrom || visible.id !== manuscript.scene.id) {
+            showMap(undefined)
+          } else {
+            showMap({
+              start: mapping.start,
+              revision: receipt?.revision ?? mapping.revision,
+              focus: { sceneId: visible.id, blockId: target },
+            })
+            if (!receipt) return
+            if (current?.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
+              depart()
+            list(false)
+          }
+        }
+        if (destination) {
+          if (receipt) updated?.(manuscript.revision, receipt)
+          if ("match" in destination) {
+            openMatch(destination.match, destination.revision)
+            return
+          }
+          if ("changed" in destination) {
+            publishWording(destination.base, destination.revision, destination.changed, false, "replace", visible.id)
+            return
+          }
+          if (destination.swap) {
+            const key = tabKey(destination.swap)
+            setReferences((state) => openReference(closeReference(state, key), {
+              kind: "scene", targetId: visible.id, title: visible.title,
+            }))
+          }
+          depart()
+          revision.current = undefined
+          const {sceneId, blockId} = destination
+          visit({ ...start, locate: sceneId, writingPlace: {sceneId, blockId, start: 0, end: 0, direction: "none"} })
+          autoWrite.current = true
+          return
+        }
+        // An in-place swap can leave the reader, last save and
+        // visible manuscript pointing to different scenes.
+        if (rejoined || refresh || (receipt?.scene.id ?? manuscript.scene.id) !== visible.id) {
+          if (receipt) updated?.(manuscript.revision, receipt)
+          if (visible.id !== manuscript.scene.id) depart()
+          revision.current = undefined
+          visit({ ...start, locate: visible.id, focus: target })
+        } else if (receipt) saved(manuscript.revision, receipt, receipt.speakers, target)
+        rememberWriting(position)
+      }}
+    />
+  )
   return (
     <Modal.Backdrop
       isOpen
@@ -1699,8 +1774,9 @@ export default function ScriptBrowser({
                   fail({ code: "forbidden" })
                 }}
                 focus={mapping.focus}
-                write={(content, position, route, blockId) => {
-                  showMap({ ...mapping, draft: { content, position, route, blockId } })
+                card={mapping.draft?.inline && writer}
+                write={(content, position, route, blockId, inline) => {
+                  showMap({ ...mapping, draft: { content, position, route, blockId, inline } })
                   write(true)
                 }}
                 open={(target, latest) => {
@@ -1794,80 +1870,7 @@ export default function ScriptBrowser({
               }}
             />
           )}
-          {writing && manuscript && manuscriptPosition !== undefined && (
-            <SceneWriter
-              account={user?.username}
-              denied={() => onAccess?.(null)}
-              unsentEdits={unsentEdits}
-              id={id}
-              projectTitle={page?.title ?? entry.title}
-              search={canBranch ? { recent, history: rememberSearch } : undefined}
-              position={manuscriptPosition}
-              current={manuscript}
-              rejoined={rejoined}
-              fromMap={mapping?.draft?.route}
-              focus={mapping?.draft ? mapping.draft.blockId : focus}
-              initialPlace={rejoined || mapping?.draft ? undefined : writingPlace}
-              initialTimeline={undo}
-              references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
-              resume={resume}
-              close={({ receipt, target, refresh, position, undo, destination, visible }) => {
-                rememberUndo(undo)
-                finishRejoin(undefined)
-                restoreCommand.current = !destination && !mapping?.draft
-                write(false)
-                if (mapping?.draft) {
-                  // Only resume the old route on the same scene lineage. A refresh
-                  // or a deliberate navigation can make the old endpoints invalid.
-                  if (destination || refresh || receipt?.reconciledFrom || visible.id !== manuscript.scene.id) {
-                    showMap(undefined)
-                  } else {
-                    showMap({
-                      start: mapping.start,
-                      revision: receipt?.revision ?? mapping.revision,
-                      focus: { sceneId: visible.id, blockId: target },
-                    })
-                    if (!receipt) return
-                    if (current?.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
-                      depart()
-                    list(false)
-                  }
-                }
-                if (destination) {
-                  if (receipt) updated?.(manuscript.revision, receipt)
-                  if ("match" in destination) {
-                    openMatch(destination.match, destination.revision)
-                    return
-                  }
-                  if ("changed" in destination) {
-                    publishWording(destination.base, destination.revision, destination.changed, false, "replace", visible.id)
-                    return
-                  }
-                  if (destination.swap) {
-                    const key = tabKey(destination.swap)
-                    setReferences((state) => openReference(closeReference(state, key), {
-                      kind: "scene", targetId: visible.id, title: visible.title,
-                    }))
-                  }
-                  depart()
-                  revision.current = undefined
-                  const {sceneId, blockId} = destination
-                  visit({ ...start, locate: sceneId, writingPlace: {sceneId, blockId, start: 0, end: 0, direction: "none"} })
-                  autoWrite.current = true
-                  return
-                }
-                // An in-place swap can leave the reader, last save and
-                // visible manuscript pointing to different scenes.
-                if (rejoined || refresh || (receipt?.scene.id ?? manuscript.scene.id) !== visible.id) {
-                  if (receipt) updated?.(manuscript.revision, receipt)
-                  if (visible.id !== manuscript.scene.id) depart()
-                  revision.current = undefined
-                  visit({ ...start, locate: visible.id, focus: target })
-                } else if (receipt) saved(manuscript.revision, receipt, receipt.speakers, target)
-                rememberWriting(position)
-              }}
-            />
-          )}
+          {!mapping?.draft?.inline && writer}
           {editing && current && row && (
             <ScriptRewrite
               unsentEdits={unsentEdits}

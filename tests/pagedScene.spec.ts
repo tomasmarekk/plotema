@@ -1419,6 +1419,255 @@ test("read and revise a dialogue line from a map card without losing the map tra
   })
 })
 
+async function writeOnMap(page: Page) {
+  await button(page, "Salt Line").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  await button(map, "Script · A borrowed signal").click()
+  const panel = map.locator(".graph-node.current .graph-script")
+  await button(panel, "Edit").click()
+  const card = panel.locator(".sw-card")
+  await expect(card).toBeVisible()
+  await expect(writer(page)).toHaveCount(0)
+  return card
+}
+
+test("inline map writing recasts a line and keeps unsaved changes and undo through expansion", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  const actions: string[] = []
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/call")) actions.push(req.postDataJSON().action)
+  })
+  const card = await writeOnMap(page)
+  const line = card.getByLabel("Dialogue 2", { exact: true })
+  await expect(button(card, "Choose speaker 2 · Daniel")).toBeEnabled()
+  await line.press("F2")
+  const lookup = page.getByLabel("Find a speaker by name, alias or ID")
+  await lookup.fill("Reed")
+  await lookup.press("Enter")
+  await expect(button(card, "Choose speaker 2 · Mara")).toContainText("Mara")
+  await line.fill("I can see the shore.")
+  await line.press("Control+s")
+  await expect(card.getByText("Revision 2", { exact: true })).toBeVisible()
+  const { scene } = await read(page, 2)
+  expect(scene.blocks[1]).toMatchObject({
+    id: "radio",
+    speaker: "mara",
+    text: "I can see the shore.",
+    meta: { voice: "pickup", translations: { de: { status: "review" } } },
+  })
+  await button(card, "Add · Action").click()
+  const added = card.getByLabel("Action 4", { exact: true })
+  await expect(added).toBeFocused()
+  await added.fill("A floodlight sweeps the deck.")
+  await added.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 12, "backward"))
+  await button(card, "Open · Action 4").click()
+  const full = writer(page)
+  const draft = full.getByLabel("Action 4", { exact: true })
+  await expect(draft).toBeFocused()
+  await expect(draft).toHaveValue("A floodlight sweeps the deck.")
+  expect(
+    await draft.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd, el.selectionDirection]),
+  ).toEqual([2, 12, "backward"])
+  await draft.press("Control+z")
+  await expect(draft).toHaveValue("")
+  await draft.press("Control+y")
+  await expect(draft).toHaveValue("A floodlight sweeps the deck.")
+  expect(actions.filter((action) => action === "saveScriptScene")).toHaveLength(1)
+  await draft.press("Control+s")
+  await expect(full.getByText("Revision 3", { exact: true })).toBeVisible()
+  await button(full, "Back · Story map").click()
+  await expect(page.locator(".graph-block[data-current-line]")).toContainText("A floodlight sweeps the deck.")
+  expect((await read(page, 3)).scene.choices).toEqual(scene.choices)
+  expect(actions).not.toContain("get")
+})
+
+test("inline map writing keeps a draft through resize and guards Escape and discard", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const card = await writeOnMap(page)
+  const line = card.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("We need a second boat.")
+  await page.setViewportSize({ width: 360, height: 640 })
+  await expect(line).toHaveValue("We need a second boat.")
+  await expect(button(card, "Save")).toBeInViewport({ ratio: 0.96 })
+  await line.press("Escape")
+  const prompt = page.getByRole("dialog", { name: "Unsaved changes", exact: true })
+  await button(prompt, "Keep editing").click()
+  await expect(line).toHaveValue("We need a second boat.")
+  await button(card, "Read").press("Enter")
+  await button(prompt, "Discard").click()
+  await expect(card).toHaveCount(0)
+  await expect(page.locator(".graph-script")).toContainText("Is anyone still out there?")
+  await expect(button(page.locator(".graph-script"), "Edit")).toBeFocused()
+  expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+})
+
+test("inline map writing cancels a late open and rejects a stale card on retry", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  await button(map, "Script · A borrowed signal").click()
+  const panel = map.locator(".graph-node.current .graph-script")
+  await expect(panel).toContainText("Is anyone still out there?")
+  const ready = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const delivered = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "scriptScene" || ++reads > 1) return route.continue()
+    const response = await route.fetch()
+    ready.resolve()
+    await release.promise
+    await route.fulfill({ response })
+    delivered.resolve()
+  })
+  try {
+    await button(panel, "Edit").press("Enter")
+    await ready.promise
+    await button(panel, "Cancel").press("Escape")
+    await expect(button(panel, "Edit")).toBeFocused()
+    await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Wait until dawn." })
+  } finally {
+    release.resolve()
+  }
+  await delivered.promise
+  await button(panel, "Edit").click()
+  await expect(map.getByRole("alert")).toContainText("The script changed")
+  await expect(map.locator(".sw-card")).toHaveCount(0)
+  await button(map, "Load latest").click()
+  await expect(page.locator(".read-chapter")).toContainText("Wait until dawn.")
+})
+
+test("inline map writing starts an empty scene and returns to the saved paragraph with the keyboard", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page, "Take the ferry").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  await button(map, "Script · On deck").press("Enter")
+  const panel = map.locator(".graph-node.current .graph-script")
+  await button(panel, "Edit").press("Enter")
+  const add = button(panel, "Add · Action")
+  await expect(add).toBeFocused()
+  await add.press("Enter")
+  const line = panel.getByLabel("Action 1", { exact: true })
+  await expect(line).toBeFocused()
+  await page.keyboard.type("An empty deck.")
+  await line.press("Control+s")
+  await expect(panel.getByText("Revision 2", { exact: true })).toBeVisible()
+  await line.press("Escape")
+  await expect(button(panel, "Edit")).toBeFocused()
+  await expect(panel.locator("[data-current-line]")).toContainText("An empty deck.")
+  await button(map, "Close").click()
+  await expect(page.locator(".read-chapter")).toContainText("An empty deck.")
+  expect((await read(page, 2)).scene.choices[0].target).toBe("deck")
+})
+
+test("inline map writing recovers an interrupted save while preserving newer words", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const card = await writeOnMap(page)
+  const line = card.getByLabel("Dialogue 2", { exact: true })
+  let writes = 0, checks = 0
+  let release!: () => void, committed!: () => void
+  const waiting = new Promise<void>((resolve) => (release = resolve))
+  const saved = new Promise<void>((resolve) => (committed = resolve))
+  await page.route("**/api/call", async (route) => {
+    const { action } = route.request().postDataJSON()
+    if (action === "saveScriptScene" && ++writes === 1) {
+      expect((await route.fetch()).ok()).toBe(true)
+      committed()
+      await waiting
+      return route.abort()
+    }
+    if (action === "checkScriptSceneSave" && ++checks === 1) return route.abort()
+    return route.continue()
+  })
+  await line.fill("Wait for the light.")
+  await line.press("Control+s")
+  await saved
+  try {
+    await expect(button(card, "Read")).toBeDisabled()
+    await line.fill("Wait for two lights.")
+    await line.press("Escape")
+    await expect(line).toHaveValue("Wait for two lights.")
+  } finally {
+    release()
+  }
+  const full = writer(page)
+  await expect(full.locator(".sw-state")).toHaveText("Unconfirmed")
+  await expect(full.getByLabel("Dialogue 2", { exact: true })).toHaveValue("Wait for two lights.")
+  await button(full, "Check save").click()
+  await expect(full.getByText("Revision 2", { exact: true })).toBeVisible()
+  await expect(full.locator(".sw-state")).toHaveText("Unsaved changes")
+  expect((await read(page, 2)).scene.blocks[1].text).toBe("Wait for the light.")
+  expect(writes).toBe(1)
+  await button(full, "Save").click()
+  await expect(full.getByText("Revision 3", { exact: true })).toBeVisible()
+  await button(full, "Back · Story map").click()
+  await expect(page.locator(".graph-block[data-current-line]")).toContainText("Wait for two lights.")
+  expect((await read(page, 3)).scene.blocks[1].text).toBe("Wait for two lights.")
+  expect(writes).toBe(2)
+})
+
+test("inline map writing can merge a concurrent change without losing the other paragraph", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const card = await writeOnMap(page)
+  const line = card.getByLabel("Dialogue 2", { exact: true })
+  await line.fill("We saw your light.")
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "We heard you." })
+  await api(page, "saveParagraph", { ...location, revision: 2, lineId: "end", text: "A bell rings twice." })
+  await button(card, "Save").click()
+  const comparison = page.getByRole("dialog", { name: "Merge changes", exact: true })
+  await expect(comparison).toContainText("We heard you.")
+  await expect(comparison).toContainText("We saw your light.")
+  await button(comparison, "Keep mine").click()
+  await button(comparison, "Keep editing").click()
+  await expect(card.getByLabel("Action 3", { exact: true })).toHaveValue("A bell rings twice.")
+  await line.press("Control+s")
+  await expect(card.getByText("Revision 4", { exact: true })).toBeVisible()
+  const result = await read(page, 4)
+  expect(result.scene.blocks[1].text).toBe("We saw your light.")
+  expect(result.scene.blocks[2].text).toBe("A bell rings twice.")
+})
+
+test("revoking access during inline map writing offers the exact unsaved text on return", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await setEditorAccess(page, true)
+  const editor = await browser.newPage({ viewport: { width: 1280, height: 780 } })
+  try {
+    await signIn(editor, "editor")
+    const card = await writeOnMap(editor)
+    const draft = "Hold at the mouth of the river."
+    await card.getByLabel("Dialogue 2", { exact: true }).fill(draft)
+    await setEditorAccess(page, false)
+    await button(card, "Save").click()
+    await expect(editor.locator(".script-map")).toHaveCount(0)
+    await expect(editor.locator(".script-browser")).toHaveCount(0)
+    await expect(button(editor, "Download draft")).toBeVisible()
+    expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+    await setEditorAccess(page, true)
+    await button(editor, "Edit scene").click()
+    const full = writer(editor)
+    await expect(full.getByLabel("Dialogue 2", { exact: true })).toHaveValue(draft)
+    await button(full, "Save").click()
+    await expect(full.getByText("Revision 2", { exact: true })).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[1].text).toBe(draft)
+  } finally {
+    await editor.close()
+  }
+})
+
 test("revoking access while writing from the map closes both surfaces and retains the unsaved scene", async ({
   page,
   browser,
@@ -1501,6 +1750,45 @@ test.describe("long scripts in a map card", () => {
   }))
   quay.choices.push({ ...quay.choices[0], id: "loop", label: "Wait here", target: quay.id })
   test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("inline map writing starts on the visible page and undoes an insertion across pages", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Script · A borrowed signal").click()
+    const panel = map.locator(".graph-node.current .graph-script")
+    await button(panel, "Lines · 33–64").press("Enter")
+    await button(panel, "Edit").press("Enter")
+    const card = panel.locator(".sw-card")
+    const first = card.getByLabel("Action 33", { exact: true })
+    await expect(first).toBeFocused()
+    await expect(card.locator("textarea")).toHaveCount(32)
+    await first.fill("The gangway rattles.")
+    await button(card, "Add · Dialogue").click()
+    const added = card.getByLabel("Dialogue 69", { exact: true })
+    await expect(added).toBeFocused()
+    await expect(added).toBeInViewport({ ratio: 0.9 })
+    await added.press("Control+z")
+    await expect(first).toBeFocused()
+    await expect(first).toHaveValue("The gangway rattles.")
+    await first.press("Control+y")
+    await expect(added).toBeFocused()
+    await added.fill("Clear to board.")
+    await added.press("Control+s")
+    await expect(card.getByText("Revision 2", { exact: true })).toBeVisible()
+    await added.press("Escape")
+    await expect(panel).toContainText("65–69 / 69")
+    await expect(button(panel, "Edit")).toBeFocused()
+    await expect(panel.locator("[data-current-line]")).toContainText("Clear to board.")
+    const saved = (await read(page, 2)).scene
+    expect(saved.blocks[32].text).toBe("The gangway rattles.")
+    expect(saved.blocks.slice(33, 68)).toEqual(quay.blocks.slice(33))
+    expect(saved.choices).toEqual(quay.choices)
+  })
 
   test("return to the exact line on a later card page and edit a loop without opening a second copy", async ({
     page,

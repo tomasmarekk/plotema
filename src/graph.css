@@ -178,6 +178,16 @@
 .graph-node.moving .graph-summary {
   cursor: grabbing;
 }
+/* The script owns navigation until the author returns to reading. */
+.script-map [inert] button {
+  opacity: 0.55;
+}
+.script-map .graph-canvas[tabindex="-1"] {
+  cursor: default;
+}
+.script-map .graph-canvas[tabindex="-1"] .graph-hit {
+  pointer-events: none;
+}
 .graph-world {
   position: absolute;
   inset: 0;

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps } from "react"
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -37,14 +37,15 @@ function samePlace(a: Place, b: Place) {
     a.level?.anchor === b.level?.anchor
   )
 }
-type Edit = { source: Row; choiceId?: string; destination?: Row; writing?: { blockId?: string } }
+type Edit = { source: Row; choiceId?: string; destination?: Row; writing?: { blockId?: string; inline?: boolean } }
 type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> & {
   id: string
   revision: number
   start: string
   close: () => void
   open: (id: string, latest?: boolean) => void
-  write: (content: SceneContent, position: number, route: RouteFocus, blockId?: string) => void
+  card?: ReactNode
+  write: (content: SceneContent, position: number, route: RouteFocus, blockId?: string, inline?: boolean) => void
   focus?: { sceneId: string; blockId: string }
   denied: () => void
 }
@@ -136,6 +137,8 @@ function MapScript({
   row,
   height,
   edit,
+  toggleRef,
+  cancel,
   focus,
   fail,
 }: {
@@ -143,7 +146,9 @@ function MapScript({
   revision: number
   row: Row
   height: number
-  edit: (blockId?: string) => void
+  edit: (blockId?: string, inline?: boolean) => void
+  toggleRef: (button: HTMLButtonElement | null) => void
+  cancel?: () => void
   focus?: string
   fail: (error: unknown) => void
 }) {
@@ -180,7 +185,9 @@ function MapScript({
       scene={content.scene}
       height={height}
       focus={focus}
-      toggle={() => edit()}
+      toggleRef={toggleRef}
+      cancel={cancel}
+      toggle={(blockId) => edit(blockId, true)}
       open={(_, blockId) => edit(blockId)}
     />
   )
@@ -192,6 +199,7 @@ export default function ScriptMap({
   start,
   close,
   open,
+  card,
   write,
   focus,
   denied,
@@ -208,6 +216,7 @@ export default function ScriptMap({
   const [listing, list] = useState(false)
   const scope = useRef<HTMLDivElement>(null)
   const focusOnArrival = useRef(false)
+  const returnToCard = useRef(false)
   const [edit, setEdit] = useState<Edit>()
   const [source, setSource] = useState<SceneContent>()
   const onWrite = useEffectEvent(write)
@@ -245,6 +254,7 @@ export default function ScriptMap({
             setEdit(undefined)
             const connected =
               route && (route.source.id === content.scene.id || route.target.id === content.scene.id)
+            returnToCard.current = !!edit.writing.inline
             onWrite(
               content,
               edit.source.position,
@@ -254,6 +264,7 @@ export default function ScriptMap({
                 page: content.scene.id === sceneId ? data : undefined,
               },
               edit.writing.blockId,
+              edit.writing.inline,
             )
           } else setSource(content)
           return
@@ -317,19 +328,35 @@ export default function ScriptMap({
     })
   }
   const last = data ? Math.min(offset + data.pageSize, data.total) : 0
-  const nested = !!edit || finding || listing
+  const nested = !!edit || finding || listing || !!card
+  const opening = !!edit?.writing?.inline && !issue
+  const writing = opening || !!card
+  // The dialog can focus its first button while the saved card reloads.
+  // An intentional move before the text arrives takes precedence.
+  useEffect(() => {
+    if (writing || !returnToCard.current) return
+    const events = new AbortController()
+    const moved = () => {
+      returnToCard.current = false
+      events.abort()
+    }
+    window.addEventListener("pointerdown", moved, { capture: true, signal: events.signal })
+    window.addEventListener("keydown", moved, { capture: true, signal: events.signal })
+    return () => events.abort()
+  }, [writing])
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={nested}
+      isKeyboardDismissDisabled={nested && !opening}
       onOpenChange={(visible) => {
-        if (!visible && !nested) close()
+        if (!visible && opening) setEdit(undefined)
+        else if (!visible && !nested) close()
       }}
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-map" aria-label={t("map")}>
-          <header className="row">
+          <header className="row" inert={writing}>
             <Icon
               label={t("back")}
               disabled={!previous || !!edit}
@@ -421,6 +448,7 @@ export default function ScriptMap({
               slice={map.slice}
               selected={sceneId}
               page={{
+                writing,
                 rows: map.rows,
                 trace: route
                   ? {
@@ -442,14 +470,24 @@ export default function ScriptMap({
                   />
                 ),
                 write: (key) => setEdit({ source: map.rows.get(key)!, writing: {} }),
-                script: (height) => (
+                script: (height) => card ? (
+                  <div className="graph-script" style={{ height }}>
+                    {card}
+                  </div>
+                ) : (
                   <MapScript
                     id={id}
                     revision={revision}
                     row={active}
                     height={height}
                     focus={focus?.sceneId === sceneId ? focus.blockId : undefined}
-                    edit={(blockId) => setEdit({ source: active, writing: { blockId } })}
+                    cancel={opening ? () => setEdit(undefined) : undefined}
+                    toggleRef={(button) => {
+                      if (!button || !returnToCard.current) return
+                      returnToCard.current = false
+                      button.focus({ preventScroll: true })
+                    }}
+                    edit={(blockId, inline) => setEdit({ source: active, writing: { blockId, inline } })}
                     fail={(error) => {
                       if ((error as Failure)?.code === "forbidden") denied()
                       else fail(error)
@@ -546,7 +584,7 @@ export default function ScriptMap({
               </div>
             </Popup>
           )}
-          {edit && !source && !issue && (
+          {edit && !opening && !source && !issue && (
             <Popup title={t("loading")} close={() => setEdit(undefined)}>
               <Spinner aria-label={t("loading")} />
             </Popup>

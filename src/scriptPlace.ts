@@ -90,7 +90,7 @@ const manuscript = ".script-pane .page-scroll .manuscript .screenplay"
 export function useWritingPosition(key: string, sceneId: string, enabled: boolean | undefined, paged = false) {
   const position = useRef<ScriptPlace | undefined>(undefined)
   useLayoutEffect(() => {
-    const scope = paged ? ".scene-writer .manuscript .screenplay" : manuscript
+    const scope = paged ? ".scene-writer .manuscript .screenplay, .sw-card" : manuscript
     const prefix = paged ? "scene-write-" : "b-"
     if (enabled === false) {
       try {

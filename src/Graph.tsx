@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react"
-import { Breadcrumbs, Button, Tooltip } from "@heroui/react"
+import { Breadcrumbs, Button, Spinner, Tooltip } from "@heroui/react"
 import {
   ArrowDownLeft,
   ArrowLeft,
@@ -277,13 +277,17 @@ export function NodeScript({
   write,
   open,
   toggle,
+  toggleRef,
+  cancel,
   height,
   focus,
 }: Pick<Props, "open"> & {
   characters: { id: string; name: string }[]
   scene: Scene
   write?: (blocks: Block[], key?: string) => void
-  toggle: () => void
+  toggle: (blockId?: string) => void
+  toggleRef?: (button: HTMLButtonElement | null) => void
+  cancel?: () => void
   height: number
   focus?: string
 }) {
@@ -327,9 +331,22 @@ export function NodeScript({
   return (
     <div className="graph-script" style={{ height }}>
       <div className="graph-script-tools">
-        <Button size="sm" variant="tertiary" onPress={toggle}>
-          {editing ? <BookOpen /> : <PencilLine />}
-          {t(editing ? "read" : "edit")}
+        <Button
+          ref={toggleRef}
+          size="sm"
+          variant="tertiary"
+          onPress={() => {
+            if (cancel) return cancel()
+            const viewport = list.current
+            const pager = viewport?.querySelector(".play-pages")
+            const top = pager?.getBoundingClientRect().bottom ?? viewport?.getBoundingClientRect().top ?? 0
+            const first = Array.from(viewport?.querySelectorAll<HTMLElement>("[data-line]") ?? [])
+              .find((row) => row.getBoundingClientRect().bottom > top)
+            toggle(first?.dataset.line)
+          }}
+        >
+          {cancel ? <Spinner size="sm" aria-hidden /> : editing ? <BookOpen /> : <PencilLine />}
+          {t(cancel ? "cancel" : editing ? "read" : "edit")}
         </Button>
         <span className="spacer" />
         {editing ? (
@@ -351,7 +368,7 @@ export function NodeScript({
           </small>
         )}
       </div>
-      <div className="graph-script-lines" ref={list}>
+      <div className="graph-script-lines" ref={list} inert={!!cancel}>
         {!scene.blocks.length && <small>{t("emptyScene")}</small>}
         <Windowed
           items={scene.blocks}
@@ -363,7 +380,7 @@ export function NodeScript({
             const label = t(block.kind) + " " + (i + 1)
             const speaker = names.get(block.speaker) || t("speaker")
             return (
-              <div key={block.id} className="graph-block" data-current-line={i === initialIndex || undefined}>
+              <div key={block.id} className="graph-block" data-line={block.id} data-current-line={i === initialIndex || undefined}>
                 <div className="graph-block-head">
                   <span>{number(i)}</span>
                   {editing && block.kind === "dialogue" ? (
@@ -935,6 +952,7 @@ type MapSource =
         trail?: ReactNode
         write: (id: string) => void
         script: (height: number) => ReactNode
+        writing?: boolean
         more: (id: string) => void
       }
     }
@@ -1021,9 +1039,14 @@ export function SceneGraph({
   const pendingFocus = useRef<string | undefined>(undefined)
   const [size, resize] = useState<Size>({ width: 0, height: 0 })
   const [panel, showPanel] = useState<{ id: string; editing: boolean }>()
-  const expanded = !compact && panel?.id === selected ? selected : undefined
+  // An active writer owns its undo stack and desktop journal. Never virtualize
+  // it away, even if a resize briefly leaves the canvas without a viewport.
+  const writing = !!page?.writing
+  const expanded = writing || (!compact && panel?.id === selected) ? selected : undefined
   const scriptHeight = expanded
-    ? Math.min(290, Math.max(164, size.height - (size.width < 610 ? 300 : 200)))
+    ? writing
+      ? Math.min(460, Math.max(180, size.height - 100))
+      : Math.min(290, Math.max(164, size.height - (size.width < 610 ? 300 : 200)))
     : 0
   const canvas = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -1032,6 +1055,7 @@ export function SceneGraph({
     selected: string
     compact?: boolean
     expanded?: string
+    writing: boolean
     direct: boolean
   } | null>(null)
   const marker = useId().replace(/[^a-zA-Z0-9_-]/g, "")
@@ -1053,8 +1077,8 @@ export function SceneGraph({
   const area = useMemo(() => bounds(nodes), [nodes])
   const active = byId.get(selected) ?? nodes[0]
   const connecting = source && byId.get(source)
-  const overview = view.zoom < 0.4 && !moving
-  const summary = view.zoom < detailZoom
+  const overview = !writing && view.zoom < 0.4 && !moving
+  const summary = !writing && view.zoom < detailZoom
   const midpoint = { x: size.width / 2, y: size.height / 2 }
   const centerZoom = compact ? 0.9 : 1
   const zoom = (factor: number) => setView((v) => zoomAt(v, midpoint, factor))
@@ -1095,7 +1119,7 @@ export function SceneGraph({
   useLayoutEffect(() => {
     if (!size.width || !size.height || !active) return
     const prior = previous.current
-    previous.current = { size, selected, compact, expanded, direct }
+    previous.current = { size, selected, compact, expanded, writing, direct }
     if (pendingFocus.current) return
     if (focus && lastFocus.current !== focus && detail) {
       lastFocus.current = focus
@@ -1130,6 +1154,7 @@ export function SceneGraph({
       }
     } else if (
       prior.expanded !== expanded ||
+      prior.writing !== writing ||
       (expanded && (prior.size !== size || prior.direct !== direct))
     ) {
       const zoom = Math.min(1, (size.width - 16) / active.width)
@@ -1166,6 +1191,7 @@ export function SceneGraph({
     compact,
     centerZoom,
     expanded,
+    writing,
     slice.entry,
     focus,
     peer,
@@ -1180,7 +1206,7 @@ export function SceneGraph({
     const wheel = (event: WheelEvent) => {
       if (!event.ctrlKey && event.target instanceof Element && event.target.closest(".graph-script")) return
       event.preventDefault()
-      if (gesture.current) return
+      if (gesture.current || writing) return
       const rect = el.getBoundingClientRect()
       const delta = event.deltaY * (event.deltaMode ? 16 : 1)
       const factor = Math.exp(Math.max(-0.45, Math.min(0.45, -delta * (event.ctrlKey ? 0.008 : 0.002))))
@@ -1188,7 +1214,7 @@ export function SceneGraph({
     }
     el.addEventListener("wheel", wheel, { passive: false })
     return () => el.removeEventListener("wheel", wheel)
-  }, [])
+  }, [writing])
 
   function remember(next: Map<string, Point>) {
     if (direct) {
@@ -1265,7 +1291,7 @@ export function SceneGraph({
     link(source === id ? undefined : id)
   }
   function start(event: PointerEvent<HTMLDivElement>) {
-    if (event.button > 1 || gesture.current) return
+    if (writing || event.button > 1 || gesture.current) return
     const el = event.target as Element
     // HeroUI menus use a portal. Their React events still reach this capture handler.
     if (!event.currentTarget.contains(el)) return
@@ -1371,6 +1397,7 @@ export function SceneGraph({
       className={"story-graph" + (compact ? " compact" : "")}
       aria-label={t("map")}
       onKeyDown={(e) => {
+        if (writing) return
         if (e.key === "Escape" && (gesture.current || connecting)) {
           e.stopPropagation()
           cancel()
@@ -1389,8 +1416,8 @@ export function SceneGraph({
         }
       }}
     >
-      {nav}
-      <div className="graph-tools">
+      {writing ? <div inert style={{ display: "contents" }}>{nav}</div> : nav}
+      <div className="graph-tools" inert={writing}>
         {overviewOrigin && (
           <Icon label={t("back") + " · " + t("map")} run={returnToOverview}>
             <ArrowLeft />
@@ -1505,12 +1532,12 @@ export function SceneGraph({
           </>
         )}
       </div>
-      {trail}
+      {writing ? <div inert style={{ display: "contents" }}>{trail}</div> : trail}
       <div
         ref={canvas}
         className={"graph-canvas" + (connecting ? " linking" : "")}
         role="group"
-        tabIndex={0}
+        tabIndex={writing ? -1 : 0}
         aria-label={labels("pan")}
         style={{
           backgroundSize: grid + "px " + grid + "px",
@@ -1521,7 +1548,7 @@ export function SceneGraph({
         onPointerUpCapture={finish}
         onPointerCancel={cancel}
         onFocusCapture={(event) => {
-          if (gesture.current || event.target.closest(".graph-script-lines")) return
+          if (writing || gesture.current || event.target.closest(".graph-script-lines")) return
           const delta = focusPan(event.currentTarget, event.target)
           if (delta) setView((v) => ({ ...v, x: v.x + delta.x, y: v.y + delta.y }))
         }}
@@ -1529,7 +1556,7 @@ export function SceneGraph({
           if (!gesture.current?.moved) gesture.current = null
         }}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
+          if (writing || e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
           const step = e.shiftKey ? 200 : 60
           const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0
           const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0
@@ -1590,7 +1617,7 @@ export function SceneGraph({
                       <path
                         d={d}
                         className="graph-hit"
-                        onClick={() => edit(n.scene.id, choice)}
+                        onClick={() => !writing && edit(n.scene.id, choice)}
                         onPointerEnter={() => highlight(choice.id)}
                         onPointerLeave={() => highlight(undefined)}
                       >
@@ -1614,14 +1641,14 @@ export function SceneGraph({
             )}
           </svg>
           {!overview &&
-            size.width > 0 &&
-            size.height > 0 &&
+            (writing || (size.width > 0 && size.height > 0)) &&
             nodes
-              .filter((n) => within(n, visible))
+              .filter((n) => (writing && n.scene.id === selected) || within(n, visible))
               .map(({ scene: s, index, x, y, width, height, hidden }) => (
                 <div
                   key={s.id}
                   data-scene={s.id}
+                  inert={writing && selected !== s.id}
                   className={
                     "graph-node" +
                     (selected === s.id ? " current" : "") +
@@ -1671,6 +1698,7 @@ export function SceneGraph({
                           size="sm"
                           variant="tertiary"
                           className="graph-incoming"
+                          isDisabled={writing}
                           aria-label={
                             t("incoming") + " · " + s.title + " · " + slice.incoming.get(s.id)!.length
                           }
@@ -1680,7 +1708,7 @@ export function SceneGraph({
                           {slice.incoming.get(s.id)!.length}
                         </Button>
                       )}
-                      <div className="graph-heading" style={{ height: headerHeight }}>
+                      <div className="graph-heading" style={{ height: headerHeight }} inert={writing}>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -1770,6 +1798,7 @@ export function SceneGraph({
                             key={c.id}
                             variant="ghost"
                             aria-current={page?.trace?.id === c.id ? "true" : undefined}
+                            isDisabled={writing}
                             className={"graph-choice" + (hover === c.id ? " highlighted" : "")}
                             style={{ height: rowHeight(c) }}
                             aria-label={t("editChoice") + " · " + title}
@@ -1828,6 +1857,7 @@ export function SceneGraph({
                       variant="ghost"
                       size="sm"
                       className="graph-more"
+                      isDisabled={writing}
                       aria-label={t("gmMore") + " " + hidden + " · " + s.title}
                       onPress={() => {
                         if (external) inspect(s.id)
@@ -1848,9 +1878,9 @@ export function SceneGraph({
             {labels("local")}
           </span>
         )}
-        {!compact && !storageError && <span className="graph-hint">{labels("pan")}</span>}
+        {!compact && !storageError && !writing && <span className="graph-hint">{labels("pan")}</span>}
       </div>
-      {!compact && size.width > 0 && size.height > 0 && (
+      {!compact && !writing && size.width > 0 && size.height > 0 && (
         <MiniMap {...{ nodes, byId, active, area, size, view }} move={setView} />
       )}
     </section>

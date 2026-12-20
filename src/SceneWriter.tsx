@@ -17,6 +17,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ArrowUpRight,
+  BookOpen,
   Check,
   ChevronDown,
   Columns2,
@@ -41,6 +43,7 @@ import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
 import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
 import { ScriptRows } from "./ScriptRows"
+import { Windowed } from "./Windowed"
 import { SceneChoices, SceneLineMenu } from "./SceneChoices"
 import { useAlternateCounts } from "./useAlternateCounts"
 import { SceneUpdates } from "./SceneUpdates"
@@ -118,6 +121,7 @@ type Destination =
   | { match: Hit; revision: number }
   | { base: number; revision: number; changed: number }
 type Props = {
+  inline?: boolean
   fromMap?: RouteFocus
   search?: { recent: Recent[]; history: (next: Recent[]) => void }
   references?: ScriptReferences
@@ -160,6 +164,7 @@ export default function SceneWriter(props: Props) {
 }
 
 function SceneEditor({
+  inline,
   fromMap,
   references,
   search,
@@ -179,6 +184,8 @@ function SceneEditor({
   denied,
 }: Props) {
   const t = useT()
+  const [inCard, showCard] = useState(!!inline)
+  const addAction = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(current)
   const [timeline, retain] = useState(initialTimeline)
   const [initialUndo] = useState(() => sceneHistory(initialTimeline, current.scene.id))
@@ -664,13 +671,16 @@ function SceneEditor({
     caret.current = undefined
     const input = target.id
       ? document.getElementById("scene-write-" + target.id)
-      : document.querySelector(".scene-writer .manuscript textarea.slug")
-    if (!(input instanceof HTMLTextAreaElement)) return
-    const offset = target.offset ?? input.value.length
+      : inCard
+        ? addAction.current
+        : document.querySelector(".scene-writer .manuscript textarea.slug")
+    if (!(input instanceof HTMLElement)) return
     const selection = cueSelection.current
     cueSelection.current = undefined
     const restore = () => {
       input.focus({ preventScroll: true })
+      if (!(input instanceof HTMLTextAreaElement)) return
+      const offset = target.offset ?? input.value.length
       if (selection?.id === target.id)
         input.setSelectionRange(caretOffset(input.value, selection.start), caretOffset(input.value, selection.end), selection.direction)
       else input.setSelectionRange(offset, offset)
@@ -1072,13 +1082,21 @@ function SceneEditor({
   const toolbarKeys = useToolbarKeys()
   function hotkey(e: KeyboardEvent) {
     if (locked || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return
+    if (inCard && e.key === "Escape") {
+      e.stopPropagation()
+      e.preventDefault()
+      dismiss()
+      return
+    }
     toolbarKeys.handle(e)
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
     const key = e.key.toLowerCase()
     const command = findShortcut(e)
     if (search && command) {
+      showCard(false)
       if (!e.repeat) findText(command === "replace")
     } else if (references && !e.shiftKey && (key === "\\" || e.code === "Backslash")) {
+      showCard(false)
       if (!e.repeat) toggleReferences()
     } else if (e.shiftKey && key === "l") {
       const row = (e.target as Element).closest<HTMLElement>(".sw-center [data-alt-id]")
@@ -1113,6 +1131,85 @@ function SceneEditor({
     }
   }
   const KindIcon = line && symbols[line.kind]
+  // Keep the same editor instance and recovery token when switching layouts.
+  // Longer error and recovery messages belong in the full writer.
+  useLayoutEffect(() => {
+    if (inCard && (issue || uncertain || notSaved || journalProblem || castError)) showCard(false)
+  }, [inCard, issue, uncertain, notSaved, journalProblem, castError])
+  if (inCard) {
+    const expand = (blockId: string) => {
+      if (place.current?.blockId === blockId) cueSelection.current = { ...place.current, id: blockId }
+      showCard(false)
+      go(blockId)
+    }
+    return (
+      <>
+        <section
+          className="sw-card"
+          aria-label={t("pgWrite") + " · " + scene.title}
+          inert={locked}
+          onKeyDownCapture={hotkey}
+        >
+          <div className="graph-script-tools">
+            <Icon label={t("read")} disabled={saving} run={dismiss}><BookOpen /></Icon>
+            <Icon label={t("undo")} disabled={!history.past.length} run={() => undo()}><Undo2 /></Icon>
+            <Icon label={t("redo")} disabled={!history.next.length} run={() => undo(true)}><Redo2 /></Icon>
+            <span className="spacer" />
+            <span className="ellipsis" role="status">
+              {saving ? t("saving") : dirty ? t("unsaved") : t("revision") + " " + revision}
+            </span>
+            <Icon
+              label={t("save")}
+              disabled={saving || !dirty || !scene.title.trim()}
+              run={() => void submit(false, true)}
+            >
+              {saving ? <Spinner size="sm" aria-hidden /> : <Save />}
+            </Icon>
+            <Icon label={t("pgWrite")} run={() => expand(active)}><ArrowUpRight /></Icon>
+          </div>
+          <div className="graph-script-lines">
+            <Windowed
+              items={blocks}
+              size={32}
+              label={t("lines")}
+              cursor={{ index: Math.max(0, index), select: (first) => go(first.id, 0) }}
+            >
+              {(block, i) => (
+                <Paragraph
+                  key={block.id}
+                  block={block}
+                  index={i}
+                  selected={block.id === active}
+                  actions={actions}
+                  ready={!!cast}
+                  person={cast?.get(block.speaker)}
+                  fallback={base.speakers[block.speaker]}
+                  expand={expand}
+                />
+              )}
+            </Windowed>
+            {!blocks.length && <small>{t("emptyScene")}</small>}
+          </div>
+          <div className="graph-script-tools sw-card-add">
+            {(["action", "dialogue"] as const).map((kind) => (
+              <Button
+                key={kind}
+                ref={kind === "action" ? addAction : undefined}
+                size="sm"
+                variant="ghost"
+                aria-label={t("add") + " · " + t(kind)}
+                onPress={() => insert(blocks.length - 1, kind)}
+              >
+                <Plus />
+                <span className="ellipsis">{t(kind)}</span>
+              </Button>
+            ))}
+          </div>
+        </section>
+        {overlays()}
+      </>
+    )
+  }
   return (
     <Modal.Backdrop
       className="scene-writer-layer"
@@ -1592,6 +1689,15 @@ function SceneEditor({
               )}
             </div>
           </div>
+          {overlays()}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+
+  function overlays() {
+    return (
+      <>
           {assigning && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptAssignments
@@ -1842,10 +1948,9 @@ function SceneEditor({
               }}
             />
           )}
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
-  )
+      </>
+    )
+  }
 }
 
 const Details = memo(function Details({
@@ -1896,6 +2001,7 @@ const Paragraph = memo(function Paragraph({
   person,
   fallback,
   ready,
+  expand,
 }: {
   block: Block
   index: number
@@ -1905,40 +2011,63 @@ const Paragraph = memo(function Paragraph({
   person?: Character
   fallback?: string
   ready: boolean
+  expand?: (id: string) => void
 }) {
   const t = useT()
   const cue = useRef<HTMLButtonElement>(null)
+  const name = [person?.name || fallback || t("psNone"), b.cueExtension].filter(Boolean).join(" ")
+  const speaker = b.kind === "dialogue" && (
+    <Button
+      ref={cue}
+      variant="ghost"
+      className={expand ? "graph-speaker" : "speaker"}
+      aria-label={expand ? t("speaker") + " " + (index + 1) + " · " + name : undefined}
+      isDisabled={!ready}
+      onPress={() => {
+        actions.current.select(index)
+        actions.current.pick({ index, anchor: cue.current! })
+      }}
+    >
+      {person && <i style={{ background: person.color }} />}
+      {name}
+      <ChevronDown size={12} />
+    </Button>
+  )
+  const field = (
+    <WritingArea
+      id={"scene-write-" + b.id}
+      label={t(b.kind) + " " + (index + 1)}
+      placeholder={t(b.kind)}
+      value={b.text}
+      emphasis={b.emphasis}
+      focus={() => actions.current.select(index)}
+      change={(text) => actions.current.text(index, text)}
+      keys={(e) => actions.current.key(e, index)}
+    />
+  )
+  if (expand) {
+    const label = t(b.kind) + " " + (index + 1)
+    return (
+      <div className="graph-block" data-current-line={selected || undefined}>
+        <div className="graph-block-head">
+          <span>{index + 1}</span>
+          {speaker || <span className="ellipsis">{t(b.kind)}</span>}
+          <span className="spacer" />
+          <Icon label={t("open") + " · " + label} run={() => expand(b.id)}>
+            <ArrowUpRight />
+          </Icon>
+        </div>
+        {field}
+      </div>
+    )
+  }
   return (
     <div className={"paragraph " + b.kind} data-selected={selected} data-alt-id={b.id}>
       <span className="sw-index" aria-hidden="true" data-alt-count={count}>
         {index + 1}
       </span>
-      {b.kind === "dialogue" && (
-        <Button
-          ref={cue}
-          variant="ghost"
-          className="speaker"
-          isDisabled={!ready}
-          onPress={() => {
-            actions.current.select(index)
-            actions.current.pick({ index, anchor: cue.current! })
-          }}
-        >
-          {person && <i style={{ background: person.color }} />}
-          {person?.name || fallback || t("psNone")} {b.cueExtension}
-          <ChevronDown size={12} />
-        </Button>
-      )}
-      <WritingArea
-        id={"scene-write-" + b.id}
-        label={t(b.kind) + " " + (index + 1)}
-        placeholder={t(b.kind)}
-        value={b.text}
-        emphasis={b.emphasis}
-        focus={() => actions.current.select(index)}
-        change={(text) => actions.current.text(index, text)}
-        keys={(e) => actions.current.key(e, index)}
-      />
+      {speaker}
+      {field}
       {selected && (
         <SceneLineMenu
           label={t(b.kind) + " " + (index + 1)}

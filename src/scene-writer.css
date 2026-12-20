@@ -675,3 +675,29 @@
     left: calc(100% + 10px);
   }
 }
+.sw-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-size: 12px;
+}
+.sw-card .graph-script-lines {
+  flex: 1;
+  scroll-padding-block: 36px 8px;
+}
+.sw-card .graph-block-head {
+  padding-left: 6px;
+}
+.sw-card .graph-script-tools button.tool {
+  width: 28px;
+  flex: none;
+}
+.sw-card .sw-card-add {
+  justify-content: center;
+  border-top: var(--edge);
+  border-bottom: none;
+}
+.sw-card .sw-card-add button {
+  min-width: 0;
+}

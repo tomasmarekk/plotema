@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
+import { scriptTools } from "../src/panelLayout"
 import { viewSetKey } from "../src/viewSets.ts"
 
 test.use({
@@ -72,7 +73,9 @@ test("each set restores its panel sizes and open dock without losing a text sele
   )
   expect(saved).toHaveLength(2)
   for (const [, value] of saved) {
-    expect(Object.keys(JSON.parse(value)).sort()).toEqual([
+    const layout = JSON.parse(value)
+    expect(layout.scriptTools).toEqual(scriptTools)
+    expect(Object.keys(layout).sort()).toEqual([
       "bottom",
       "dock",
       "h",
@@ -83,6 +86,7 @@ test("each set restores its panel sizes and open dock without losing a text sele
       "referenceWidth",
       "reviewsWidth",
       "right",
+      "scriptTools",
       "stacked",
     ])
   }

@@ -292,3 +292,54 @@ test("open a studio view, edit the inspector, detect stale saves and recover a d
   await expect(rows.first().locator(".pg-text")).toHaveText(actors[0].text)
   expect(errors).toEqual([])
 })
+
+test("reveal dialogue commands with a mouse or keyboard when the sidebar narrows the grid", async ({
+  page,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 880, height: 620 })
+  await signIn(page, "editor")
+  await call(page, "save", { project: example() })
+  const grid = await enter(page)
+  const tools = grid.locator(".dv-toolbar")
+  const group = tools.locator("..")
+  const earlier = button(group, "Show earlier commands")
+  const later = button(group, "Show more commands")
+  const report = button(tools, "Custom CSV")
+  await expect(report).not.toBeInViewport()
+  await expect(later).toBeInViewport({ ratio: 0.99 })
+  await later.click()
+  await expect(report).toBeInViewport({ ratio: 0.99 })
+  await expect(later).toHaveCount(0)
+  await expect(earlier).toBeVisible()
+  await report.click()
+  await expect(modal(page)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(modal(page)).toHaveCount(0)
+  await earlier.click()
+  await expect(earlier).toHaveCount(0)
+  await expect(later).toBeVisible()
+  const commands = tools.getByRole("button")
+  await commands.first().focus()
+  for (let i = 0; i < (await commands.count()); i++) {
+    const command = commands.nth(i)
+    await expect(command).toBeFocused()
+    await expect(command).toBeInViewport({ ratio: 0.99 })
+    await expect
+      .poll(() =>
+        command.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return [r.left + 4, r.right - 4].every((x) =>
+            el.contains(document.elementFromPoint(x, r.top + r.height / 2)),
+          )
+        }),
+      )
+      .toBe(true)
+    if (i + 1 < (await commands.count())) await page.keyboard.press("Tab")
+  }
+  await expect(report).toBeFocused()
+  await page.setViewportSize({ width: 1900, height: 940 })
+  await expect(earlier).toHaveCount(0)
+  await expect(later).toHaveCount(0)
+  await expect(report).toBeInViewport({ ratio: 0.99 })
+})

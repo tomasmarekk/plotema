@@ -15477,6 +15477,28 @@
       "ja": "本読み、セリフ確定…",
       "ko": "대본 리딩, 대사 확정…"
     },
+    "pgToolsBack": {
+      "en": "Show earlier commands",
+      "cs": "Zobrazit předchozí příkazy",
+      "de": "Vorherige Befehle anzeigen",
+      "es": "Mostrar comandos anteriores",
+      "fr": "Afficher les commandes précédentes",
+      "pt-BR": "Mostrar comandos anteriores",
+      "zh-CN": "显示前面的命令",
+      "ja": "前のコマンドを表示",
+      "ko": "이전 명령 표시"
+    },
+    "pgToolsNext": {
+      "en": "Show more commands",
+      "cs": "Zobrazit další příkazy",
+      "de": "Weitere Befehle anzeigen",
+      "es": "Mostrar más comandos",
+      "fr": "Afficher plus de commandes",
+      "pt-BR": "Mostrar mais comandos",
+      "zh-CN": "显示更多命令",
+      "ja": "次のコマンドを表示",
+      "ko": "다음 명령 표시"
+    },
     "dvViews": {
       "en": "Views",
       "cs": "Zobrazení",

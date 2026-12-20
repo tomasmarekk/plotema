@@ -8,9 +8,10 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react"
-import { Kbd, Button, Input, Pagination, Table, TextArea, Spinner } from "@heroui/react"
+import { Kbd, Button, Input, Pagination, Table, TextArea, Spinner, ScrollShadow } from "@heroui/react"
 import {
   Upload,
   History,
@@ -27,6 +28,8 @@ import {
   PencilLine,
   Pin,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Columns3,
   Download,
   Languages,
@@ -79,6 +82,44 @@ import "./production.css"
 import "./dialogueViews.css"
 
 const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
+
+function DialogueTools({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const t = useT()
+  const bar = useRef<HTMLDivElement>(null)
+  const [edges, show] = useState("none")
+  function move(direction: number) {
+    const row = bar.current
+    if (row) row.scrollLeft += direction * Math.max(1, row.clientWidth - 96)
+  }
+  return (
+    <div className="pg-commands">
+      {(edges === "both" || edges === "left") && (
+        <Icon className="pg-back" label={t("pgToolsBack")} run={() => move(-1)}>
+          <ChevronLeft />
+        </Icon>
+      )}
+      <ScrollShadow
+        ref={bar}
+        orientation="horizontal"
+        size={48}
+        hideScrollBar
+        className={"pg-toolbar " + className}
+        onVisibilityChange={show}
+        onFocusCapture={(event) => {
+          const item = event.target.closest("button, .pg-query")
+          if (item) item.scrollIntoView({ block: "nearest", inline: "nearest" })
+        }}
+      >
+        {children}
+      </ScrollShadow>
+      {(edges === "both" || edges === "right") && (
+        <Icon className="pg-forward" label={t("pgToolsNext")} run={() => move(1)}>
+          <ChevronRight />
+        </Icon>
+      )}
+    </div>
+  )
+}
 
 interface ProductionProps {
   flush: () => Promise<Project>
@@ -582,7 +623,7 @@ function DialogueTable({
   return (
     <div className={"production-grid" + (compact ? " pg-compact" : "")} aria-label={t("dialogue")}>
       {!compact && (
-        <div className="pg-toolbar dv-toolbar">
+        <DialogueTools className="dv-toolbar">
           <Button
             size="sm"
             variant="tertiary"
@@ -687,9 +728,9 @@ function DialogueTable({
             <Download />
             {t("dvReport")}
           </Button>
-        </div>
+        </DialogueTools>
       )}
-      <div className="pg-toolbar">
+      <DialogueTools>
         <div className="pg-query">
           <Search size={14} />
           <Input
@@ -808,9 +849,9 @@ function DialogueTable({
           <Download />
           <span title={exportLabel}>CSV · {selection || rows.length}</span>
         </Button>
-      </div>
+      </DialogueTools>
       {!!selection && (
-        <div className="pg-toolbar pg-bulk">
+        <DialogueTools className="pg-bulk">
           <Icon label={t("clear")} run={() => check(new Set())}>
             <X />
           </Icon>
@@ -864,7 +905,7 @@ function DialogueTable({
             <UserRound />
             {t("assignee")}
           </Button>
-        </div>
+        </DialogueTools>
       )}
       {!ready && (
         <div className="pg-error" role="alert">

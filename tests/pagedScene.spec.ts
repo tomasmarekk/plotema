@@ -643,6 +643,7 @@ test("compact light layout preserves text through a failed request, retry and sp
     "Paragraph type",
     "Add paragraph",
     "Write together",
+    "Direct connections",
     "Search project",
     "Move up",
     "Move down",
@@ -1356,6 +1357,121 @@ test("connect map scenes in a paged script and reopen the destination for writin
   await expect(writer(page).getByLabel("Action 1", { exact: true })).toHaveValue(/Across the empty harbour/)
 })
 
+test("read and revise a dialogue line from a map card without losing the map trail", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  const original = (await read(page, 1)).scene
+  await expect(page.locator(".read-chapter")).toContainText(original.blocks[1].text)
+  const actions: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+  })
+  await button(page, "Story map").click()
+  const map = page.getByRole("dialog", { name: "Story map", exact: true })
+  const panel = map.locator(".graph-node.current .graph-script")
+  await button(map, "02 On deck").click()
+  await expect(map.locator(".script-map-scope")).toContainText("02 On deck")
+  await button(map, "01 A borrowed signal").click()
+  await expect(map.locator(".script-map-scope")).toContainText("01 A borrowed signal")
+  expect(actions).not.toContain("scriptScene")
+  await button(map, "Script · A borrowed signal").press("Enter")
+  await expect(panel).toBeInViewport({ ratio: 0.96 })
+  await expect(panel).toContainText("Daniel")
+  await expect(panel).toContainText(original.blocks[1].text)
+  expect(actions.filter((action) => action === "scriptScene")).toHaveLength(1)
+  const mapReads = actions.filter((action) => action === "scriptMap").length
+  await button(panel, "Open · Dialogue 2").click()
+  const editor = writer(page)
+  const line = editor.getByLabel("Dialogue 2", { exact: true })
+  await expect(line).toBeFocused()
+  await expect(editor.locator(".sw-routes")).toContainText("Take the ferry")
+  expect(actions.filter((action) => action === "scriptMap")).toHaveLength(mapReads)
+  await line.fill("Three lights. Who else is listening?")
+  await line.press("Control+s")
+  await expect(editor.getByText("Revision 2", { exact: true })).toBeVisible()
+  await button(editor, "Back · Story map").click()
+  await expect(panel).toContainText("Three lights. Who else is listening?")
+  await expect(panel.locator("[data-current-line]")).toContainText("Three lights.")
+  await expect(panel).toBeInViewport({ ratio: 0.96 })
+  await button(panel, "Open · Dialogue 2").click()
+  await expect(line).toBeFocused()
+  await line.press("Control+z")
+  await expect(line).toHaveValue(original.blocks[1].text)
+  await line.press("Control+y")
+  await expect(line).toHaveValue("Three lights. Who else is listening?")
+  await button(editor, "Back · Story map").click()
+  await button(map, "Back").click()
+  await expect(map.locator(".script-map-scope")).toContainText("02 On deck")
+  await button(map, "Script · On deck").click()
+  await expect(panel.locator(".graph-script-lines > small")).toBeVisible()
+  await button(map, "Close · On deck").click()
+  await expect(panel).toHaveCount(0)
+  await button(map, "Close").click()
+  await expect(page.locator(".read-chapter")).toContainText("Three lights. Who else is listening?")
+  expect(actions).not.toContain("get")
+  const saved = (await read(page, 2)).scene
+  expect(saved.choices).toEqual(original.choices)
+  expect(saved.blocks[1]).toMatchObject({
+    id: "radio",
+    speaker: "dan",
+    text: "Three lights. Who else is listening?",
+    meta: { voice: "pickup", translations: { de: { status: "review" } } },
+  })
+})
+
+test("revoking access while writing from the map closes both surfaces and retains the unsaved scene", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await setEditorAccess(page, true)
+  const editor = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  try {
+    await signIn(editor, "editor")
+    await button(editor, "Salt Line").click()
+    await button(editor, "Story map").click()
+    const map = editor.locator(".script-map")
+    await button(map, "Edit · A borrowed signal").click()
+    const desk = writer(editor)
+    const line = desk.getByLabel("Dialogue 2", { exact: true })
+    await expect(desk.locator(".sw-routes")).toContainText("Take the ferry")
+    await line.fill("Wait until the sky clears.")
+    await setEditorAccess(page, false)
+    await button(desk, "Save").click()
+    await expect(desk).toHaveCount(0)
+    await expect(map).toHaveCount(0)
+    await expect(editor.locator(".script-browser")).toHaveCount(0)
+    await expect(button(editor, "Download draft")).toBeVisible()
+    await button(editor, "Edit scene").click()
+    await expect(editor.getByRole("alert")).toContainText("You no longer have permission")
+    expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
+    await setEditorAccess(page, true)
+    await button(editor, "Edit scene").click()
+    await expect(line).toHaveValue("Wait until the sky clears.")
+    await button(desk, "Save").click()
+    await expect(desk.getByText("Revision 2", { exact: true })).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[1].text).toBe("Wait until the sky clears.")
+  } finally {
+    await editor.close()
+  }
+})
+
+test("a stale card cannot open a newer scene as the displayed version", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  await button(page, "Story map").click()
+  const map = page.locator(".script-map")
+  await button(map, "Script · A borrowed signal").click()
+  await expect(map.locator(".graph-script")).toContainText("Is anyone still out there?")
+  await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "The channel is busy." })
+  await button(map, "Open · Dialogue 2").click()
+  await expect(map.getByRole("alert")).toContainText("The script changed")
+  await expect(writer(page)).toHaveCount(0)
+  await button(map, "Load latest").click()
+  await expect(page.locator(".read-chapter")).toContainText("The channel is busy.")
+})
+
 test("a stale map cannot open a choice from a different revision", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await button(page, "Salt Line").click()
@@ -1374,6 +1490,55 @@ test("a stale map cannot open a choice from a different revision", async ({ page
   await button(map, "Close").click()
   await expect(map).toHaveCount(0)
   expect((await read(page, 2)).scene.choices[0].label).toBe("Take the ferry")
+})
+
+test.describe("long scripts in a map card", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  quay.blocks = Array.from({ length: 68 }, (_, i) => ({
+    ...quay.blocks[0],
+    id: "beat" + i,
+    text: "Beat " + (i + 1) + " · " + "A pair of ships. ".repeat(1 + i % 9),
+  }))
+  quay.choices.push({ ...quay.choices[0], id: "loop", label: "Wait here", target: quay.id })
+  test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("return to the exact line on a later card page and edit a loop without opening a second copy", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Script · A borrowed signal").click()
+    const card = map.locator(".graph-node.current .graph-script")
+    await expect(card.locator(".graph-block")).toHaveCount(32)
+    await button(card, "Lines · 33–64").press("Enter")
+    await button(card, "Lines · 65–68").press("Enter")
+    await expect(card.locator(".graph-block")).toHaveCount(4)
+    await button(card, "Open · Action 68").click()
+    const editor = writer(page)
+    const line = editor.getByLabel("Action 68", { exact: true })
+    await expect(line).toBeFocused()
+    await line.fill("Daylight on the horizon.")
+    const loop = editor.locator(".sw-route-open").filter({ hasText: "Wait here" })
+    await loop.press("Enter")
+    const wording = editor.locator("#scene-choice-loop")
+    await expect(wording).toBeFocused()
+    await expect(editor.locator(".reference-pane")).toHaveCount(0)
+    await wording.fill("Hold position")
+    await expect(editor.locator(".sw-routes")).toContainText("Hold position")
+    await line.press("Control+s")
+    await expect(editor.getByText("Revision 2", { exact: true })).toBeVisible()
+    await button(editor, "Back · Story map").click()
+    await expect(card).toContainText("65–68 / 68")
+    const current = card.locator("[data-current-line]")
+    await expect(current).toContainText("Daylight on the horizon.")
+    await expect(current).toBeInViewport({ ratio: 0.9 })
+    const saved = (await read(page, 2)).scene
+    expect(saved.blocks.slice(0, 67)).toEqual(quay.blocks.slice(0, 67))
+    expect(saved.choices[1]).toEqual({ ...quay.choices[1], label: "Hold position" })
+  })
 })
 
 test.describe("paged map with many choices", () => {
@@ -5150,6 +5315,127 @@ test.describe("paged group map", () => {
     expect(requests).not.toContain("scriptScene")
     expect(requests).not.toContain("get")
     await button(map, "Close").click()
+    expect((await read(page, 1)).scene.choices).toEqual(quay.choices)
+  })
+
+  test("keep a traced incoming route and open its source alongside the draft", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Group view").click()
+    await button(map, "Connections · Arrival → Boarding · 20").click()
+    const list = page.getByRole("dialog", { name: "Connections", exact: true })
+    const field = list.getByRole("textbox", { name: "Page" })
+    await field.fill("2")
+    await field.press("Enter")
+    await button(list.locator(".graph-link-option").filter({ hasText: "Route 19" }), "Open · 02 On deck").click()
+    await button(map, "Edit · On deck").click()
+    const editor = writer(page)
+    const rail = editor.locator(".sw-routes")
+    await expect(rail).toContainText("17–20 / 20")
+    const marked = rail.locator('[aria-current="true"]')
+    await expect(marked).toContainText("Incoming")
+    await expect(marked).toContainText("Route 19")
+    await expect(marked).toBeInViewport({ ratio: 0.96 })
+    const notes = editor.getByLabel("Notes", { exact: true })
+    await notes.fill("Hold until the ship clears the channel.")
+    await marked.press("Enter")
+    const other = editor.getByRole("complementary", { name: "References" })
+    await expect(other.locator(".ref-heading h2")).toHaveText("A borrowed signal")
+    const action = other.locator(".rsheet-line textarea").first()
+    await action.fill("A shadow crosses the wharf.")
+    await action.press("Control+s")
+    await expect(editor.getByText("Revision 2", { exact: true })).toBeVisible()
+    await button(editor, "Back · Story map").click()
+    await expect(map.locator(".graph-trace")).toContainText("Route 19")
+    await expect(map.locator(".script-map-scope")).toContainText("17–20 / 20")
+    await expect(map.locator(".graph-node.current")).toHaveAttribute("data-scene", "deck")
+    const source = (await read(page, 2)).scene
+    expect(source.blocks[0].text).toBe("A shadow crosses the wharf.")
+    expect(source.choices).toEqual(quay.choices)
+    const peer = await api(page, "scriptScene", { id: "salt", position: 1, sceneId: "deck", revision: 2 })
+    expect(peer.scene.notes).toBe("Hold until the ship clears the channel.")
+  })
+
+  test("a slow route change never takes focus away from a newer edit", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const editor = writer(page)
+    await button(editor, "Direct connections").click()
+    const rail = editor.locator(".sw-routes")
+    await expect(rail).toContainText("1–16 / 21")
+    const release = Promise.withResolvers<void>()
+    const loading = Promise.withResolvers<void>()
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action === "scriptMap" && payload.offset === 16) {
+        loading.resolve()
+        await release.promise
+      }
+      await route.continue()
+    })
+    const line = editor.getByLabel("Dialogue 2", { exact: true })
+    try {
+      await button(rail, "Next page").click()
+      await loading.promise
+      await line.click()
+      await line.press("End")
+      await page.keyboard.type(" One more call.")
+    } finally {
+      release.resolve()
+    }
+    await expect(rail).toContainText("17–21 / 21")
+    await expect(line).toBeFocused()
+    await expect(line).toHaveValue("Is anyone still out there? One more call.")
+  })
+
+  test("browse direct connections during a draft, including a narrow writer and local choice changes", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const editor = writer(page)
+    const routes = button(editor, "Direct connections")
+    await routes.click()
+    const rail = editor.locator(".sw-routes")
+    await expect(rail).toContainText("1–16 / 21")
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) requests.push(req.postDataJSON().action)
+    })
+    const prompt = editor.locator("#scene-choice-route0")
+    await prompt.fill("Stay here tonight.")
+    await expect(rail.locator(".sw-route-list button").first()).toContainText("Stay here tonight.")
+    expect(requests).not.toContain("scriptMap")
+    await button(rail, "Next page").click()
+    await expect(rail).toContainText("17–21 / 21")
+    await expect(rail).toContainText("Go back")
+    await button(rail, "Edit choice · Route 19").press("Enter")
+    await expect(editor.locator("#scene-choice-route18")).toBeFocused()
+    await editor.locator("#scene-choice-route18").fill("Take the night shift.")
+    await expect(rail).toContainText("Take the night shift.")
+    await button(rail, "Previous page").click()
+    await button(rail, "Edit choice · Stay here tonight.").click()
+    await expect(prompt).toBeFocused()
+    await button(rail, "Next page").click()
+    await expect(rail).toContainText("Take the night shift.")
+    await page.setViewportSize({ width: 320, height: 760 })
+    await expect(rail).toHaveCount(0)
+    await expect(prompt).toHaveValue("Stay here tonight.")
+    await routes.click()
+    const popup = page.getByRole("dialog", { name: "Direct connections", exact: true })
+    await expect(popup).toContainText("17–21 / 21")
+    await expect(popup).toContainText("Take the night shift.")
+    expect(await popup.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await button(popup, "Previous page").click()
+    await expect(popup).toContainText("Stay here tonight.")
+    await expect(popup.locator(".sw-route-open").first()).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(popup).toHaveCount(0)
+    await expect(routes).toBeFocused()
+    await expect(prompt).toHaveValue("Stay here tonight.")
     expect((await read(page, 1)).scene.choices).toEqual(quay.choices)
   })
 

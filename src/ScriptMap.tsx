@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react"
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -13,28 +13,18 @@ import {
 } from "lucide-react"
 import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
-import { SceneGraph } from "./Graph"
+import { NodeScript, SceneGraph } from "./Graph"
 import { RouteBar } from "./MapDetails"
 import { failure, useT } from "./i18n"
 import { graphSlice } from "./layout"
-import { number, sceneLabel, type Choice, type Scene, type Variable } from "./model"
+import { number, sceneLabel, type Choice, type Scene } from "./model"
 import { SceneLookup } from "./SceneLookup"
 import { PageJump, ScriptMapScope, type Level, type MapRow as Row } from "./ScriptMapScope"
 import ScriptChoice from "./ScriptChoice"
 import { choiceLabels } from "./stateModel"
 import { Icon, Popup } from "./ui"
+import { requestMapPage, type MapPage as Page, type RouteFocus } from "./mapPage"
 
-type Page = {
-  revision: number
-  sceneId: string
-  offset: number
-  pageSize: number
-  total: number
-  rows: Row[]
-  edges: { source: string; choice: Choice }[]
-  variables: Pick<Variable, "id" | "name" | "kind" | "options">[]
-  prior: Record<string, { position: number; label: string }>
-}
 type Place = { sceneId: string; offset: number; level?: Level; choiceId?: string }
 
 function samePlace(a: Place, b: Place) {
@@ -47,13 +37,15 @@ function samePlace(a: Place, b: Place) {
     a.level?.anchor === b.level?.anchor
   )
 }
-type Edit = { source: Row; choiceId?: string; destination?: Row }
+type Edit = { source: Row; choiceId?: string; destination?: Row; writing?: { blockId?: string } }
 type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> & {
   id: string
   revision: number
   start: string
   close: () => void
-  open: (id: string, write: boolean, latest?: boolean) => void
+  open: (id: string, latest?: boolean) => void
+  write: (content: SceneContent, position: number, route: RouteFocus, blockId?: string) => void
+  focus?: { sceneId: string; blockId: string }
   denied: () => void
 }
 
@@ -137,7 +129,75 @@ function Connections({
   )
 }
 
-export default function ScriptMap({ id, revision, start, close, open, denied, saved, unsentEdits }: Props) {
+// Mount only for the expanded card. The drawing data intentionally has no script text.
+function MapScript({
+  id,
+  revision,
+  row,
+  height,
+  edit,
+  focus,
+  fail,
+}: {
+  id: string
+  revision: number
+  row: Row
+  height: number
+  edit: (blockId?: string) => void
+  focus?: string
+  fail: (error: unknown) => void
+}) {
+  const t = useT()
+  const [content, set] = useState<SceneContent>()
+  const reject = useEffectEvent(fail)
+  useEffect(() => {
+    let live = true
+    void call<SceneContent>("scriptScene", { id, revision, sceneId: row.id, position: row.position })
+      .then((scene) => {
+        if (live) set(scene)
+      })
+      .catch((cause) => {
+        if (live) reject(cause)
+      })
+    return () => {
+      live = false
+    }
+  }, [id, revision, row.id, row.position])
+  const cast = useMemo(
+    () => Object.entries(content?.speakers ?? {}).map(([id, name]) => ({ id, name })),
+    [content],
+  )
+  if (!content || content.revision !== revision || content.scene.id !== row.id)
+    return (
+      <div className="graph-script" style={{ height }}>
+        <Spinner aria-label={t("loading")} />
+      </div>
+    )
+  return (
+    <NodeScript
+      key={focus}
+      characters={cast}
+      scene={content.scene}
+      height={height}
+      focus={focus}
+      toggle={() => edit()}
+      open={(_, blockId) => edit(blockId)}
+    />
+  )
+}
+
+export default function ScriptMap({
+  id,
+  revision,
+  start,
+  close,
+  open,
+  write,
+  focus,
+  denied,
+  saved,
+  unsentEdits,
+}: Props) {
   const t = useT()
   const [place, setPlace] = useState<Place>({ sceneId: start, offset: 0 })
   const [trail, setTrail] = useState<Place[]>([])
@@ -150,10 +210,8 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
   const focusOnArrival = useRef(false)
   const [edit, setEdit] = useState<Edit>()
   const [source, setSource] = useState<SceneContent>()
-  const onDenied = useRef(denied)
-  useEffect(() => {
-    onDenied.current = denied
-  }, [denied])
+  const onWrite = useEffectEvent(write)
+  const onDenied = useEffectEvent(denied)
   const { sceneId, offset: requested, level, choiceId } = place
   const offset = data?.offset ?? requested
   const fallback = t("continue")
@@ -170,7 +228,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
 
   useEffect(() => {
     let live = true
-    let timer: number | undefined
+    const controller = new AbortController()
     async function read() {
       try {
         if (edit) {
@@ -183,31 +241,41 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
           if (!live) return
           if (edit.choiceId && !content.scene.choices.some((choice) => choice.id === edit.choiceId))
             throw { code: "conflict" }
-          setSource(content)
+          if (edit.writing) {
+            setEdit(undefined)
+            const connected =
+              route && (route.source.id === content.scene.id || route.target.id === content.scene.id)
+            onWrite(
+              content,
+              edit.source.position,
+              {
+                offset: content.scene.id === sceneId ? offset : 0,
+                choiceId: connected ? choiceId : undefined,
+                page: content.scene.id === sceneId ? data : undefined,
+              },
+              edit.writing.blockId,
+            )
+          } else setSource(content)
           return
         }
-        if (level) return
-        const result = await call<Page | { pending: true }>("scriptMap", {
-          id,
-          revision,
-          sceneId,
-          choiceId,
-          offset: requested,
-          background: true,
-        })
-        if (!live) return
-        if ("pending" in result) timer = window.setTimeout(read, 140)
-        else receive(result)
+        // Navigation and choice changes clear the drawing. A writer can
+        // close without changing anything, leaving this exact page current.
+        if (level || (data?.revision === revision && data.sceneId === sceneId)) return
+        const result = await requestMapPage(
+          { id, revision, sceneId, choiceId, offset: requested },
+          controller.signal,
+        )
+        if (live && result) receive(result)
       } catch (error) {
         if (!live) return
-        if ((error as Failure)?.code === "forbidden") onDenied.current()
+        if ((error as Failure)?.code === "forbidden") onDenied()
         else fail(error)
       }
     }
     void read()
     return () => {
       live = false
-      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [id, revision, sceneId, requested, choiceId, attempt, edit, level])
 
@@ -301,7 +369,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
               <Button
                 variant="secondary"
                 onPress={() => {
-                  if (stale) open(edit?.source.id ?? sceneId, false, true)
+                  if (stale) open(edit?.source.id ?? sceneId, true)
                   else {
                     fail(undefined)
                     retry(attempt + 1)
@@ -337,7 +405,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
               direct={(key, via, choiceId) => navigate({ sceneId: key, offset: 0, choiceId }, false, via)}
               edit={(source, choiceId) => setEdit({ source, choiceId })}
               fail={(error) => {
-                if ((error as Failure)?.code === "forbidden") onDenied.current()
+                if ((error as Failure)?.code === "forbidden") denied()
                 else fail(error)
               }}
             />
@@ -372,13 +440,27 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                     }}
                   />
                 ),
-                write: (key) => open(key, true),
+                write: (key) => setEdit({ source: map.rows.get(key)!, writing: {} }),
+                script: (height) => (
+                  <MapScript
+                    id={id}
+                    revision={revision}
+                    row={active}
+                    height={height}
+                    focus={focus?.sceneId === sceneId ? focus.blockId : undefined}
+                    edit={(blockId) => setEdit({ source: active, writing: { blockId } })}
+                    fail={(error) => {
+                      if ((error as Failure)?.code === "forbidden") denied()
+                      else fail(error)
+                    }}
+                  />
+                ),
                 more: (key) =>
                   key === sceneId ? navigate({ sceneId, offset: last < data.total ? last : 0 }) : select(key),
               }}
               rules={(c) => choiceLabels(c, map.vars, t, map.names)}
               select={select}
-              open={(key) => open(key, false)}
+              open={(key) => open(key)}
               edit={change}
               connect={(from, to) => change(from, undefined, to)}
               reveal={select}
@@ -511,7 +593,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
               }}
               unsentEdits={unsentEdits}
               close={(reload) => {
-                if (reload) open(edit.source.id, false, true)
+                if (reload) open(edit.source.id, true)
                 else {
                   setSource(undefined)
                   setEdit(undefined)

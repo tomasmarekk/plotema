@@ -46,6 +46,7 @@ import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
+import type { RouteFocus } from "./mapPage"
 import { closeReference, emptyReferences, openReference, tabKey } from "./referenceModel"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
 import { ScriptThreads, type ThreadLocation } from "./ScriptThreads"
@@ -238,7 +239,12 @@ export default function ScriptBrowser({
     // Let the reader establish its focus scope before mounting its editor.
     if (rejoined) write(true)
   }, [rejoined])
-  const [mapping, showMap] = useState<{ start: string; revision: number }>()
+  const [mapping, showMap] = useState<{
+    start: string
+    revision: number
+    draft?: { content: Content; position: number; route: RouteFocus; blockId?: string }
+    focus?: { sceneId: string; blockId: string }
+  }>()
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
@@ -515,8 +521,8 @@ export default function ScriptBrowser({
   }, [cursor, current])
   // A restored draft must remain mounted even if the latest reader page
   // is slow or the scene moved since the interrupted save.
-  const manuscript = rejoined?.main.base ?? current
-  const manuscriptPosition = rejoined?.main.base.position ?? row?.position
+  const manuscript = mapping?.draft?.content ?? rejoined?.main.base ?? current
+  const manuscriptPosition = mapping?.draft?.position ?? rejoined?.main.base.position ?? row?.position
   const focus = writingPlace ? writingPlace.blockId || undefined
     : row?.line?.id ?? (row?.id === place.locate ? place.focus : undefined)
   useEffect(() => {
@@ -1692,25 +1698,21 @@ export default function ScriptBrowser({
                   onAccess?.(null)
                   fail({ code: "forbidden" })
                 }}
-                open={(target, edit, latest) => {
+                focus={mapping.focus}
+                write={(content, position, route, blockId) => {
+                  showMap({ ...mapping, draft: { content, position, route, blockId } })
+                  write(true)
+                }}
+                open={(target, latest) => {
                   showMap(undefined)
                   list(false)
                   if (latest) {
                     revision.current = undefined
                     remember(emptySteps)
                     visit({ ...start, locate: target, fallbackToStart: true })
-                  } else if (target === current?.scene.id) {
-                    if (edit) write(true)
-                  } else {
+                  } else if (target !== current?.scene.id) {
                     depart()
-                    visit({
-                      ...start,
-                      locate: target,
-                      writingPlace: edit
-                        ? { sceneId: target, blockId: "", start: 0, end: 0, direction: "none" }
-                        : undefined,
-                    })
-                    autoWrite.current = edit
+                    visit({ ...start, locate: target })
                   }
                 }}
                 saved={(receipt) => {
@@ -1803,16 +1805,34 @@ export default function ScriptBrowser({
               position={manuscriptPosition}
               current={manuscript}
               rejoined={rejoined}
-              focus={focus}
-              initialPlace={rejoined ? undefined : writingPlace}
+              fromMap={mapping?.draft?.route}
+              focus={mapping?.draft ? mapping.draft.blockId : focus}
+              initialPlace={rejoined || mapping?.draft ? undefined : writingPlace}
               initialTimeline={undo}
               references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
               resume={resume}
               close={({ receipt, target, refresh, position, undo, destination, visible }) => {
                 rememberUndo(undo)
                 finishRejoin(undefined)
-                restoreCommand.current = !destination
+                restoreCommand.current = !destination && !mapping?.draft
                 write(false)
+                if (mapping?.draft) {
+                  // Only resume the old route on the same scene lineage. A refresh
+                  // or a deliberate navigation can make the old endpoints invalid.
+                  if (destination || refresh || receipt?.reconciledFrom || visible.id !== manuscript.scene.id) {
+                    showMap(undefined)
+                  } else {
+                    showMap({
+                      start: mapping.start,
+                      revision: receipt?.revision ?? mapping.revision,
+                      focus: { sceneId: visible.id, blockId: target },
+                    })
+                    if (!receipt) return
+                    if (current?.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
+                      depart()
+                    list(false)
+                  }
+                }
                 if (destination) {
                   if (receipt) updated?.(manuscript.revision, receipt)
                   if ("match" in destination) {

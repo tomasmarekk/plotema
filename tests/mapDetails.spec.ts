@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import { example } from "../src/example"
-import { makeChoice, type Project } from "../src/model"
+import { makeBlock, makeChoice, type Project } from "../src/model"
 
 test.use({
   managed: true,
@@ -333,6 +333,40 @@ test("keep an open script in view when isolating a distant scene on the full map
   await button(graph, "Direct connections").click()
   await expect(panel).toBeInViewport({ ratio: 0.98 })
   expect(await head()).toEqual(saved)
+})
+
+test("page a long full-editor card, append a line and keep its place when switching to read mode", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const sample = example()
+  const scene = sample.scenes.find((s) => s.id === "stairs")!
+  while (scene.blocks.length < 64) scene.blocks.push(makeBlock("action", "Checkpoint " + scene.blocks.length))
+  const { graph, group, node, head } = await setup(page, sample)
+  await button(graph, "Find scene on map").click()
+  const modal = page.getByRole("dialog")
+  await modal.getByRole("textbox").fill("Footsteps Below")
+  await modal.locator(".graph-option").click()
+  await group.click()
+  const panel = node("stairs").locator(".graph-script")
+  await button(graph, "Script · Footsteps Below").click()
+  await expect(panel.locator(".graph-block")).toHaveCount(32)
+  await button(panel, "Lines · 33–64").click()
+  await expect(panel).toContainText("Checkpoint 63")
+  await button(panel, "Edit").click()
+  await expect(panel.getByLabel("Action 64", { exact: true })).toHaveValue("Checkpoint 63")
+  await button(panel, "Add · Action").click()
+  const line = panel.getByLabel("Action 65", { exact: true })
+  await expect(line).toBeFocused()
+  await line.fill("A new signal.")
+  await button(panel, "Read").click()
+  await expect(panel).toContainText("65–65 / 65")
+  await expect(panel).toContainText("A new signal.")
+  await page.keyboard.press("Control+s")
+  await expect
+    .poll(async () => (await head()).scenes.find((s) => s.id === "stairs")?.blocks[64]?.text)
+    .toBe("A new signal.")
 })
 
 test("pan a tall map card and edit a conditional choice at the end of its outgoing links", async ({

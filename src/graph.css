@@ -526,11 +526,19 @@
   height: 13px;
 }
 .graph-script-lines {
+  position: relative;
   overflow: auto;
   min-height: 0;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: 1px 9px 10px 12px;
+}
+.graph-script-lines .play-pages {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  font-size: 12px;
 }
 .graph-script-lines > small {
   color: var(--muted);
@@ -539,6 +547,10 @@
 }
 .graph-block {
   padding: 5px 0 6px;
+}
+.graph-block[data-current-line] {
+  background: color-mix(in srgb, var(--route) 9%, transparent);
+  box-shadow: inset 2px 0 var(--route);
 }
 .graph-block + .graph-block {
   border-top: var(--edge);

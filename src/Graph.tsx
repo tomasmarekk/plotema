@@ -73,6 +73,7 @@ import {
 import { detailView, groupLayoutKey, readPlacements, writePlacements, type GroupNode } from "./groupMap"
 import { RouteBar, sceneResults, useMapDetails, type MapFocus } from "./MapDetails"
 import { fold as searchText } from "./navigation"
+import { Windowed } from "./Windowed"
 import "./graph.css"
 
 interface Props {
@@ -270,48 +271,49 @@ function MiniMap({
   )
 }
 
-function NodeScript({
-  project,
+export function NodeScript({
+  characters,
   scene,
-  change,
+  write,
   open,
-  editing,
   toggle,
   height,
-}: Pick<Props, "project" | "change" | "open"> & {
+  focus,
+}: Pick<Props, "open"> & {
+  characters: { id: string; name: string }[]
   scene: Scene
-  editing: boolean
+  write?: (blocks: Block[], key?: string) => void
   toggle: () => void
   height: number
+  focus?: string
 }) {
   const t = useT()
   const list = useRef<HTMLDivElement>(null)
   const pending = useRef<string | undefined>(undefined)
-  const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
-  const cast = [
-    { id: "+", label: t("none") },
-    ...project.characters.map((c) => ({ id: c.id, label: c.name })),
-  ]
-  const write = (blocks: Block[], key?: string) =>
-    change(
-      {
-        ...project,
-        scenes: project.scenes.map((s) => (s.id === scene.id ? { ...s, blocks } : s)),
-      },
-      key,
-    )
+  const names = useMemo(() => new Map(characters.map((c) => [c.id, c.name])), [characters])
+  const cast = [{ id: "+", label: t("none") }, ...characters.map((c) => ({ id: c.id, label: c.name }))]
+  const editing = !!write
+  const initialIndex = focus ? scene.blocks.findIndex((b) => b.id === focus) : -1
+  const [cursor, jump] = useState(Math.max(0, initialIndex))
+  useLayoutEffect(() => {
+    if (!list.current) return
+    const block = list.current.querySelector<HTMLElement>("[data-current-line]")
+    const pager = list.current.querySelector<HTMLElement>(".play-pages")
+    list.current.scrollTop = block ? block.offsetTop - (pager?.offsetHeight ?? 0) : 0
+  }, [initialIndex, cursor])
   const patch = (block: Block, fields: Partial<Block>) => {
-    write(
+    write?.(
       scene.blocks.map((b) => (b.id === block.id ? { ...b, ...fields } : b)),
       fields.text !== undefined ? scene.id + block.id : undefined,
     )
   }
   const add = (kind: "action" | "dialogue") => {
     const prev = scene.blocks.findLast((b) => b.kind === "dialogue")?.speaker
-    const speaker = project.characters.find((c) => c.id !== prev) ?? project.characters[0]
+    const speaker = characters.find((c) => c.id !== prev) ?? characters[0]
     const block = makeBlock(kind, "", kind === "dialogue" ? speaker?.id : "")
     pending.current = block.id
-    write([...scene.blocks, block])
+    jump(scene.blocks.length)
+    write?.([...scene.blocks, block])
   }
   useLayoutEffect(() => {
     if (!pending.current || !list.current) return
@@ -351,45 +353,52 @@ function NodeScript({
       </div>
       <div className="graph-script-lines" ref={list}>
         {!scene.blocks.length && <small>{t("emptyScene")}</small>}
-        {scene.blocks.map((block, i) => {
-          const label = t(block.kind) + " " + (i + 1)
-          const speaker = names.get(block.speaker) || t("speaker")
-          return (
-            <div key={block.id} className="graph-block">
-              <div className="graph-block-head">
-                <span>{number(i)}</span>
-                {editing && block.kind === "dialogue" ? (
-                  <Menu
-                    label={t("speaker") + " " + (i + 1)}
-                    items={cast}
-                    style="graph-speaker"
-                    select={(id) => patch(block, { speaker: id === "+" ? "" : id })}
-                  >
-                    <span className="ellipsis">{speaker}</span>
-                    <ChevronDown />
-                  </Menu>
+        <Windowed
+          items={scene.blocks}
+          label={t("lines")}
+          size={32}
+          cursor={{ index: cursor, select: (first) => jump(scene.blocks.indexOf(first)) }}
+        >
+          {(block, i) => {
+            const label = t(block.kind) + " " + (i + 1)
+            const speaker = names.get(block.speaker) || t("speaker")
+            return (
+              <div key={block.id} className="graph-block" data-current-line={i === initialIndex || undefined}>
+                <div className="graph-block-head">
+                  <span>{number(i)}</span>
+                  {editing && block.kind === "dialogue" ? (
+                    <Menu
+                      label={t("speaker") + " " + (i + 1)}
+                      items={cast}
+                      style="graph-speaker"
+                      select={(id) => patch(block, { speaker: id === "+" ? "" : id })}
+                    >
+                      <span className="ellipsis">{speaker}</span>
+                      <ChevronDown />
+                    </Menu>
+                  ) : (
+                    <span className="ellipsis">{block.kind === "dialogue" ? speaker : t(block.kind)}</span>
+                  )}
+                  <span className="spacer" />
+                  <Icon label={t("open") + " · " + label} run={() => open(scene.id, block.id)}>
+                    <ArrowUpRight />
+                  </Icon>
+                </div>
+                {editing ? (
+                  <WritingArea
+                    id={"graph-text-" + block.id}
+                    label={label}
+                    value={block.text}
+                    change={(text) => patch(block, { text })}
+                    placeholder={t("write")}
+                  />
                 ) : (
-                  <span className="ellipsis">{block.kind === "dialogue" ? speaker : t(block.kind)}</span>
+                  <p dir="auto">{block.text || t("emptyBlock")}</p>
                 )}
-                <span className="spacer" />
-                <Icon label={t("open") + " · " + label} run={() => open(scene.id, block.id)}>
-                  <ArrowUpRight />
-                </Icon>
               </div>
-              {editing ? (
-                <WritingArea
-                  id={"graph-text-" + block.id}
-                  label={label}
-                  value={block.text}
-                  change={(text) => patch(block, { text })}
-                  placeholder={t("write")}
-                />
-              ) : (
-                <p dir="auto">{block.text || t("emptyBlock")}</p>
-              )}
-            </div>
-          )
-        })}
+            )
+          }}
+        </Windowed>
       </div>
     </div>
   )
@@ -925,6 +934,7 @@ type MapSource =
         trace?: { id: string; peer: string }
         trail?: ReactNode
         write: (id: string) => void
+        script: (height: number) => ReactNode
         more: (id: string) => void
       }
     }
@@ -1241,7 +1251,7 @@ export function SceneGraph({
   }, [summary, overviewOrigin, shape, direct])
   function togglePanel(id: string, editing: boolean) {
     cancel()
-    if (page) return page.write(id)
+    if (page && editing && id !== expanded) return page.write(id)
     if (id === expanded) showPanel(undefined)
     else {
       select(id)
@@ -1471,7 +1481,7 @@ export function SceneGraph({
                 className="graph-read"
                 aria-pressed={!!expanded}
                 aria-label={t("script") + " · " + active.scene.title}
-                onPress={() => (page ? open(active.scene.id) : togglePanel(active.scene.id, false))}
+                onPress={() => togglePanel(active.scene.id, false)}
               >
                 <BookOpen />
                 <span>{t("script")}</span>
@@ -1720,14 +1730,27 @@ export function SceneGraph({
                           <Plus />
                         </Button>
                       </div>
+                      {page && expanded === s.id && page.script(scriptHeight)}
                       {project && panel && expanded === s.id && (
                         <NodeScript
-                          project={project}
+                          characters={project.characters}
                           scene={slice.scenes[index]}
-                          change={change}
+                          write={
+                            panel.editing
+                              ? (blocks, key) =>
+                                  change(
+                                    {
+                                      ...project,
+                                      scenes: project.scenes.map((item) =>
+                                        item.id === s.id ? { ...item, blocks } : item,
+                                      ),
+                                    },
+                                    key,
+                                  )
+                              : undefined
+                          }
                           open={open}
                           height={scriptHeight}
-                          editing={panel.editing}
                           toggle={() => showPanel({ ...panel, editing: !panel.editing })}
                         />
                       )}

@@ -22,6 +22,7 @@ import {
   Columns2,
   Download,
   MessageSquare,
+  Network,
   PanelRight,
   Parentheses,
   Plus,
@@ -95,7 +96,10 @@ import { localChanges, type Rejoined, type SentScene } from "./interruptedWritin
 import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
 import { changeKind, editLine, fixedParagraph, type LineEdit, type Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
+import type { RouteFocus } from "./mapPage"
 import "./scene-writer.css"
+
+const SceneConnections = lazy(() => import("./SceneConnections"))
 
 const ReferencePicker = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ReferencePicker })))
 const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => ({ default: m.ScriptReferencePane })))
@@ -114,6 +118,7 @@ type Destination =
   | { match: Hit; revision: number }
   | { base: number; revision: number; changed: number }
 type Props = {
+  fromMap?: RouteFocus
   search?: { recent: Recent[]; history: (next: Recent[]) => void }
   references?: ScriptReferences
   id: string
@@ -155,6 +160,7 @@ export default function SceneWriter(props: Props) {
 }
 
 function SceneEditor({
+  fromMap,
   references,
   search,
   id,
@@ -213,6 +219,17 @@ function SceneEditor({
   const { blocks } = scene
   const index = blocks.findIndex((b) => b.id === active)
   const line = blocks[index]
+  const [routes, showRoutes] = useState<"panel" | "modal" | undefined>(() =>
+    fromMap && innerWidth >= 1200 ? "panel" : undefined,
+  )
+  const [route, track] = useState({ sceneId: current.scene.id, focus: fromMap ?? { offset: 0 } })
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 1200px)")
+    // Resizing while typing should never open a modal over the manuscript.
+    const resize = () => showRoutes((mode) => (mode === "panel" && !wide.matches ? undefined : mode))
+    wide.addEventListener("change", resize)
+    return () => wide.removeEventListener("change", resize)
+  }, [])
   const [docked, dock] = useState(true)
   const [drawer, toggle] = useState<boolean | undefined>(() => (window.innerWidth <= 860 ? false : undefined))
   const inspector = useRef<HTMLElement>(null)
@@ -1115,7 +1132,7 @@ function SceneEditor({
               focusOther(!!target.closest(".reference-pane[data-companion]"))
           }} onKeyDownCapture={hotkey} inert={locked}>
             <header className="row sw-head">
-              <Icon label={t("pgBrowse")} disabled={saving} run={dismiss}>
+              <Icon label={fromMap ? t("back") + " · " + t("map") : t("pgBrowse")} disabled={saving} run={dismiss}>
                 <ArrowLeft />
               </Icon>
               <span className="sw-number">{scene.productionNumber || position + 1}</span>
@@ -1193,6 +1210,34 @@ function SceneEditor({
               </Button>
             </header>
             <div className="sw-main">
+              {routes && references && (
+                <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                  <SceneConnections
+                    id={id}
+                    revision={revision}
+                    scene={scene}
+                    route={route.sceneId === sceneId ? route.focus : { offset: 0 }}
+                    jump={(focus) => track({ sceneId, focus })}
+                    modal={routes === "modal"}
+                    close={() => showRoutes(undefined)}
+                    denied={denied}
+                    alongside={(peer) => {
+                      showRoutes(undefined)
+                      references.set((state) =>
+                        openReference(state, {
+                          kind: "scene",
+                          targetId: peer.id,
+                          title: peer.title,
+                        }),
+                      )
+                    }}
+                    showChoice={(id) => {
+                      if (routes === "modal") showRoutes(undefined)
+                      jumpChoice({ id })
+                    }}
+                  />
+                </Suspense>
+              )}
               <div className="sw-center" ref={center}>
                 <Toolbar className="row sw-tools st-bar" aria-label={t("stBar")} aria-keyshortcuts="Alt+F10">
                   {line && (
@@ -1251,6 +1296,22 @@ function SceneEditor({
                     </Button>
                   )}
                   <div className="spacer" />
+                  {references && (
+                    <Tooltip delay={500}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        isIconOnly
+                        aria-label={t("gmDirect")}
+                        aria-pressed={!!routes}
+                        isDisabled={reserving}
+                        onPress={() => showRoutes(routes ? undefined : innerWidth >= 1200 ? "panel" : "modal")}
+                      >
+                        <Network size={16} />
+                      </Button>
+                      <Tooltip.Content>{t("gmDirect")}</Tooltip.Content>
+                    </Tooltip>
+                  )}
                   {search && (
                     <Icon label={t("projectSearch")} disabled={saving || !!uncertain || !!notice?.held} run={() => findText(false)}>
                       <Search />

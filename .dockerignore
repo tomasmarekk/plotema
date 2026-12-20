@@ -672,6 +672,9 @@
 !src/SceneCards.tsx
 !src/SceneChoices.tsx
 !src/scene-choices.css
+!src/SceneConnections.tsx
+!src/scene-connections.css
+!src/mapPage.ts
 !src/SceneFollow.tsx
 !src/SceneLineTools.tsx
 !src/SceneReservation.tsx

@@ -15,6 +15,7 @@ import {
   ArrowUpRight,
   BookOpen,
   ChartSpline,
+  CopyPlus,
   Download,
   Images,
   Link2,
@@ -32,7 +33,8 @@ import { call, download, prepareScriptEdit, type Failure } from "./api"
 import { AssetPicker } from "./Assets"
 import { Portrait } from "./CastPortrait"
 import { failure, useT, type Key } from "./i18n"
-import { palette, type Character, type CharacterProfile, type Asset, type Project } from "./model"
+import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
+import { palette, uid, type Character, type CharacterProfile, type Asset, type Project } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
 import ScriptArcs from "./ScriptArcs"
@@ -174,10 +176,12 @@ function AppearancesList({
   )
 }
 
+const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
 type Intent =
   | { kind: "table" }
+  | { kind: "copy" }
   | { kind: "close" }
   | { kind: "choose"; personId?: string }
   | { kind: "visit"; target: Target }
@@ -199,6 +203,8 @@ export default function ScriptCast({
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
   const [table, showTable] = useState(false)
+  const [copying, copy] = useState(false)
+  const [transfer, remember] = useState<CopyUndo<Roster>>()
   const session = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const [draft, set] = useState<Character>()
   const [assets, link] = useState<Asset[]>([])
@@ -268,11 +274,12 @@ export default function ScriptCast({
     }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
-    if (next.kind === "table") {
+    if (next.kind === "table" || next.kind === "copy") {
       uploads.current.clear()
       link(book.assets)
       set(base)
-      showTable(true)
+      if (next.kind === "copy") copy(true)
+      else showTable(true)
       return
     }
     switching(true)
@@ -393,6 +400,49 @@ export default function ScriptCast({
       wait(false)
     }
   }
+  function displayTransfer(next: Roster) {
+    const character = next.character ?? empty("", next.total)
+    receive(next)
+    set(character)
+    origin(character)
+    link(next.assets)
+    list(false)
+    open("castProfile")
+    fail(undefined)
+    mark(true)
+    saved({ id, revision: next.revision, updatedAt: next.updatedAt, character })
+  }
+  function copied(personId: string, project: Project) {
+    if (!book) return
+    const index = project.characters.findIndex((c) => c.id === personId)
+    const character = project.characters[index]
+    const links = new Set([...(character.profile?.assetIds ?? []), character.profile?.portrait])
+    copy(false)
+    remember({ previous: book, requestId: uid() })
+    displayTransfer({
+      ...book,
+      revision: project.revision,
+      updatedAt: project.updatedAt,
+      character,
+      assets: project.assets?.filter((a) => links.has(a.id)) ?? [],
+      fileCount: project.assets?.length ?? 0,
+      total: project.characters.length,
+      offset: Math.floor(index / book.pageSize) * book.pageSize,
+      duplicate: undefined,
+    })
+  }
+  async function undoCopy() {
+    if (!book || !transfer || busy || dirty || stale) return
+    wait(true)
+    try {
+      displayTransfer(await restoreCopy(transfer, book.revision))
+      remember(undefined)
+    } catch (error) {
+      fail(error)
+    } finally {
+      wait(false)
+    }
+  }
   function field(
     key: keyof Omit<CharacterProfile, "assetIds" | "portrait" | "fields">,
     label: Key,
@@ -428,7 +478,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent}
+      isKeyboardDismissDisabled={busy || !!intent || copying}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -445,6 +495,13 @@ export default function ScriptCast({
             <Modal.Heading>{title}</Modal.Heading>
             <small className="ellipsis">{book?.title}</small>
             <span className="spacer" />
+            {!assigning && book && (
+              <Button size="sm" variant="ghost" className="sk-copy" aria-label={t("ccOpen")}
+                isDisabled={busy || stale} onPress={() => request({ kind: "copy" })}>
+                <CopyPlus size={15} />
+                <span>{t("ccOpen")}</span>
+              </Button>
+            )}
             {!assigning && draft?.id && (
               <Button size="sm" variant="secondary" isDisabled={busy || stale} onPress={() => request({ kind: "table" })}>
                 <Sheet size={15} />
@@ -455,6 +512,9 @@ export default function ScriptCast({
               <X />
             </Icon>
           </header>
+          {transfer && book?.revision === transfer.previous.revision + 1 && (
+            <ScriptCopyNotice disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
+          )}
           {book && draft ? (
             <div className="sk-content" inert={busy}>
               {!assigning && (
@@ -793,6 +853,11 @@ export default function ScriptCast({
                 <Spinner aria-label={t("loading")} />
               )}
             </div>
+          )}
+          {copying && book && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptLibrary kind="cast" project={book} done={copied} close={() => copy(false)} />
+            </Suspense>
           )}
           {table && book && base && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>

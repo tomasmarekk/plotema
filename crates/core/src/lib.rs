@@ -475,6 +475,10 @@ impl Store {
             "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
                 self.cast_sheet(action, payload, caller)
             }
+            "scriptCopyTarget" => self.script_copy_target(payload),
+            "castCopyApply" | "worldCopyApply" if payload["paged"] == true => {
+                self.commit_script_revision(action, payload, caller)
+            }
             "castCopySource" | "castCopyPreview" | "castCopyApply" => {
                 self.cast_copy(action, payload, caller)
             }

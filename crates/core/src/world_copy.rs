@@ -31,6 +31,8 @@ struct Plan {
     revision: i64,
     source_id: String,
     source_revision: i64,
+    #[serde(default)]
+    paged: bool,
     templates: Vec<Template>,
     entries: Vec<Entry>,
     locations: Vec<Place>,
@@ -110,12 +112,30 @@ fn plan(payload: Value) -> Result<Plan> {
     parse(payload)
 }
 
-fn summary(project: &Project) -> Value {
+fn summary(store: &Store, project: &Project, head: i64) -> Result<Value> {
     let empty = World::default();
     let world = project.world.as_ref().unwrap_or(&empty);
     let locations = project.locations.as_deref().unwrap_or_default();
     let mut media = HashSet::new();
-    let available = world.targets(project);
+    let mut available = world.targets(project);
+    // Historical paged revisions have no live directory. Resolve linked
+    // scene names against the selected revision, never today's headings.
+    let titles;
+    if project.scenes.is_empty() {
+        let wanted = world
+            .entries
+            .iter()
+            .flat_map(|e| &e.links)
+            .filter(|link| link.kind == Target::Scene)
+            .map(|link| link.target.as_str())
+            .collect::<HashSet<_>>();
+        if !wanted.is_empty() {
+            titles = store.library_scene_titles(&project.id, project.revision, head, &wanted)?;
+            for (id, name) in &titles {
+                available.insert((Target::Scene, id.as_str()), name.as_str());
+            }
+        }
+    }
     let mut seen = HashSet::new();
     let mut targets = Vec::new();
     for entry in &world.entries {
@@ -123,7 +143,8 @@ fn summary(project: &Project) -> Value {
         for link in &entry.links {
             let id = (link.kind, link.target.as_str());
             if !matches!(link.kind, Target::Entry | Target::Location) && seen.insert(id) {
-                targets.push(json!({"kind":link.kind,"target":link.target,"name":available[&id]}));
+                let name = available.get(&id).ok_or(crate::Error::Corrupt)?;
+                targets.push(json!({"kind":link.kind,"target":link.target,"name":name}));
             }
         }
     }
@@ -137,8 +158,10 @@ fn summary(project: &Project) -> Value {
         .flatten()
         .filter(|a| media.contains(&a.id))
         .collect();
-    json!({"id":project.id,"revision":project.revision,"title":project.title,
-        "world":world,"locations":locations,"assets":assets,"targets":targets})
+    Ok(
+        json!({"id":project.id,"revision":project.revision,"title":project.title,
+        "world":world,"locations":locations,"assets":assets,"targets":targets}),
+    )
 }
 
 fn fresh() -> String {
@@ -616,10 +639,14 @@ impl Store {
                 }
                 if at != head.revision {
                     drop(head);
-                    return Ok(summary(&self.snapshot(&request.id, Some(at), true)?));
+                    return summary(
+                        self,
+                        &self.library_snapshot(&request.id, Some(at))?,
+                        request.revision,
+                    );
                 }
             }
-            return Ok(summary(&head));
+            return summary(self, &head, request.revision);
         }
         let plan = plan(payload)?;
         let (mut project, source) = self.copy_projects(
@@ -627,11 +654,11 @@ impl Store {
             plan.revision,
             &plan.source_id,
             plan.source_revision,
+            plan.paged,
         )?;
         let before = project.encoded()?;
         let mut response = transfer(self, &mut project, &source, &plan)?;
-        response["project"] =
-            self.finish_copy(project, before, action == "worldCopyApply", caller)?;
+        response["project"] = self.finish_copy(project, before, action, caller)?;
         Ok(response)
     }
 }

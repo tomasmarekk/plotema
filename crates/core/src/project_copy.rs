@@ -21,7 +21,7 @@ pub(super) fn key(name: &str) -> String {
 
 impl Store {
     pub(super) fn copy_head(&self, id: &str, revision: i64) -> Result<Project> {
-        let project = self.snapshot(id, None, true)?;
+        let project = self.library_snapshot(id, None)?;
         if project.revision != revision {
             return Err(Conflict);
         }
@@ -34,27 +34,35 @@ impl Store {
         revision: i64,
         source_id: &str,
         source_revision: i64,
+        paged: bool,
     ) -> Result<(Project, Project)> {
         if id == source_id {
             return Err(Invalid("Select a different source project"));
         }
-        Ok((
-            self.copy_head(id, revision)?,
-            self.copy_head(source_id, source_revision)?,
-        ))
+        let project = self.copy_head(id, revision)?;
+        // A Full project always contains at least one scene. Only a paged
+        // header has an empty list. Never return one to a Full save path.
+        if project.scenes.is_empty() != paged {
+            return Err(Conflict);
+        }
+        Ok((project, self.copy_head(source_id, source_revision)?))
     }
 
     pub(super) fn finish_copy(
         &self,
         project: Project,
         before: Vec<u8>,
-        apply: bool,
+        action: &str,
         caller: Caller<'_>,
     ) -> Result<Value> {
-        project.validate()?;
         if project.encoded()? == before {
             return Err(Invalid("No changes selected"));
         }
+        if project.scenes.is_empty() {
+            return self.finish_script_copy(project, action, caller);
+        }
+        project.validate()?;
+        let apply = matches!(action, "castCopyApply" | "worldCopyApply");
         if apply {
             self.write(project, Commit::Save, caller)
         } else {

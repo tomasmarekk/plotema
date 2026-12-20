@@ -117,6 +117,19 @@ impl Store {
         Ok(serde_json::json!({"total":assets.len(),"rows":rows}))
     }
 
+    // A workbook or library transfer may cross either storage transition. An old paged
+    // revision no longer owns the directory, but its manifest is immutable.
+    pub(crate) fn library_snapshot(&self, id: &str, revision: Option<i64>) -> Result<Project> {
+        let (rev, blob) = self.revision_bytes(id, revision, true)?;
+        if !paged::is_paged(&blob) {
+            return self.snapshot(id, Some(rev), true);
+        }
+        let manifest = super::Manifest::open(&self.0, id, &blob)?
+            .filter(|m| m.paged)
+            .ok_or(Corrupt)?;
+        super::reading::decode_header(id, rev, &manifest)
+    }
+
     fn metadata_head(&self, id: &str, revision: i64) -> Result<SavedHead> {
         valid_id(id)?;
         let head = self

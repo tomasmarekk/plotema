@@ -1,0 +1,15 @@
+.script-copy-notice {
+  flex: none;
+  gap: 8px;
+  padding: 4px 12px;
+  border-bottom: var(--hair);
+  background: var(--panel);
+  font-size: 13px;
+}
+.script-copy-notice > svg {
+  color: var(--success);
+  flex: none;
+}
+.script-copy-notice > span {
+  flex: 1;
+}

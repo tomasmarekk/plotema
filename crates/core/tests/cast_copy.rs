@@ -704,3 +704,61 @@ fn selected_media_budget_charges_each_original_once_before_reading_blobs() {
     req["characters"][0]["assetIds"] = json!(ids);
     rejected(&mut db, req, "not_found");
 }
+
+#[test]
+fn cast_library_accepts_both_storage_modes_and_replays_committed_ids() {
+    for from_paged in [false, true] {
+        for to_paged in [false, true] {
+            let mut db = Store::open(":memory:").unwrap();
+            for (project, paged) in [(original(), from_paged), (target(), to_paged)] {
+                call(
+                    &mut db,
+                    if paged { "createPagedScript" } else { "save" },
+                    json!({"project":project}),
+                );
+            }
+            let brief = call(&mut db, SOURCE, json!({"id":"foreign","revision":1}));
+            assert_eq!(brief["characters"], original()["characters"]);
+            assert!(!brief.to_string().contains("Confidential scene notes"));
+            assert!(brief["relationships"][0].get("turns").is_none());
+            let mut req = request();
+            req["paged"] = json!(!to_paged);
+            rejected(&mut db, req.clone(), "conflict");
+            req["paged"] = json!(to_paged);
+            let preview = call(&mut db, PREVIEW, req.clone());
+            assert_eq!(preview["project"]["revision"], 1);
+            if to_paged {
+                req["requestId"] = json!(Uuid::new_v4().to_string());
+                let target = call(
+                    &mut db,
+                    "scriptCopyTarget",
+                    json!({"id":"local","revision":1,"kind":"cast"}),
+                );
+                assert_eq!(target["characters"].as_array().unwrap().len(), 2);
+                assert_eq!(preview["project"]["scenes"], json!([]));
+                assert!(!preview.to_string().contains("Ray?"));
+            }
+            let result = call(&mut db, APPLY, req.clone());
+            let p = &result["project"];
+            assert_eq!(p["revision"], 2);
+            assert_eq!(p["characters"][0]["profile"]["aliases"], "S");
+            assert_eq!(p["characters"][0]["profile"]["actor"], "Local actor");
+            assert_eq!(p["relationships"][0]["to"], result["characterIds"][0]);
+            assert_eq!(result["characterIds"][1], "a");
+            if to_paged {
+                assert_eq!(call(&mut db, APPLY, req.clone()), result);
+                let mut other = req.clone();
+                other["characters"][0]["name"] = json!("Another pilot");
+                assert_eq!(db.call(APPLY, other).unwrap_err().code(), "conflict");
+                let doc = call(&mut db, "compactScript", json!({"id":"local","revision":2}));
+                assert_eq!(doc["characters"], p["characters"]);
+                assert_eq!(db.call(APPLY, req).unwrap_err().code(), "conflict");
+            }
+            assert_eq!(head(&mut db, "local")["scenes"], target()["scenes"]);
+            assert_eq!(
+                call(&mut db, SOURCE, json!({"id":"foreign","revision":1})),
+                brief
+            );
+        }
+    }
+}

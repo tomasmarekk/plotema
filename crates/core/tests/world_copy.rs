@@ -1049,3 +1049,224 @@ fn maps_and_covers_share_one_media_budget_with_record_attachments() {
     rejected(&mut db, req, "not_found");
     assert_eq!(head(&mut db, "local"), before);
 }
+
+#[test]
+fn world_library_transfers_across_storage_modes_preserve_mappings_and_local_marks() {
+    for from_paged in [false, true] {
+        for to_paged in [false, true] {
+            let mut local = destination();
+            local["scenes"][0]["pin"] = json!({"x":0.2,"y":0.4});
+            local["mapMarks"] = json!([{"id":"exit","locationId":"bank","label":"Exit","notes":"Local note",
+                "kind":"spot","points":[{"x":0,"y":0.25}],"color":"#f2de88","link":{"kind":"scene","target":"local"}}]);
+            let mut db = Store::open(":memory:").unwrap();
+            for (project, paged) in [(source(), from_paged), (local.clone(), to_paged)] {
+                call(
+                    &mut db,
+                    if paged { "createPagedScript" } else { "save" },
+                    json!({"project":project}),
+                );
+            }
+            let brief = call(&mut db, SOURCE, json!({"id":"source","revision":1}));
+            assert!(
+                brief["targets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|t| t["kind"] == "scene" && t["name"] == "Dock")
+            );
+            assert!(!brief.to_string().contains("Director only"));
+            let mut req = fresh();
+            req["paged"] = json!(to_paged);
+            let mut forged = req.clone();
+            forged["entries"][1]["links"][3]["targetId"] = json!("source");
+            rejected(&mut db, forged, "invalid");
+            let preview = call(&mut db, PREVIEW, req.clone());
+            assert_eq!(preview["project"]["revision"], 1);
+            if to_paged {
+                let usage = call(
+                    &mut db,
+                    "scriptCopyTarget",
+                    json!({"id":"local","revision":1,"kind":"world"}),
+                );
+                assert_eq!(
+                    usage["mapUsage"],
+                    json!({"pins":{"bank":1},"marks":{"bank":1}})
+                );
+                assert!(!usage.to_string().contains("Local note"));
+                assert_eq!(preview["project"]["scenes"], json!([]));
+                assert!(!preview.to_string().contains("Confidential casting note"));
+                req["requestId"] = json!(Uuid::new_v4().to_string());
+            }
+            let receipt = call(&mut db, APPLY, req.clone());
+            let p = &receipt["project"];
+            assert_eq!(p["revision"], 2);
+            let lamp = by_id(&p["world"]["entries"], &receipt["entryIds"][1]);
+            assert_eq!(lamp["links"][0]["target"], receipt["entryIds"][0]);
+            assert_eq!(lamp["links"][1]["target"], receipt["locationIds"][0]);
+            assert_eq!(lamp["links"][3]["target"], "local");
+            if to_paged {
+                assert_eq!(call(&mut db, APPLY, req), receipt);
+                let doc = call(&mut db, "compactScript", json!({"id":"local","revision":2}));
+                assert_eq!(doc["world"], p["world"]);
+            }
+            let saved = head(&mut db, "local");
+            assert_eq!(saved["scenes"], local["scenes"]);
+            assert_eq!(saved["mapMarks"], local["mapMarks"]);
+            assert_eq!(
+                call(&mut db, SOURCE, json!({"id":"source","revision":1})),
+                brief
+            );
+        }
+    }
+}
+
+#[test]
+fn paged_library_rechecks_access_and_media_on_apply_and_after_retry() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut upload = |n| managed(&mut db, "Source", "putAsset", image(n)).unwrap();
+    let map = upload(1);
+    let detail = upload(2);
+    let private = upload(3);
+    let selected = json!({"hash":map["hash"]});
+    let hidden = json!({"hash":private["hash"]});
+    let src = illustrated(&map, &detail, &private);
+    managed(
+        &mut db,
+        "Source",
+        "createPagedScript",
+        json!({"project":src}),
+    )
+    .unwrap();
+    managed(
+        &mut db,
+        "Local",
+        "createPagedScript",
+        json!({"project":destination()}),
+    )
+    .unwrap();
+    grant(&mut db, "Source", Some("editor"));
+    grant(&mut db, "Local", Some("editor"));
+    let mut input = media_request();
+    input["paged"] = json!(true);
+    let read = json!({"id":"local","revision":1,"kind":"world"});
+    forbidden(&mut db, "Reader", "scriptCopyTarget", read.clone());
+    managed(&mut db, "Writer", PREVIEW, input.clone()).unwrap();
+    input["requestId"] = json!(Uuid::new_v4().to_string());
+    grant(&mut db, "Source", Some("reviewer"));
+    forbidden(&mut db, "Writer", APPLY, input.clone());
+    grant(&mut db, "Source", Some("editor"));
+    grant(&mut db, "Local", Some("reviewer"));
+    forbidden(&mut db, "Writer", APPLY, input.clone());
+    grant(&mut db, "Local", Some("editor"));
+    managed(&mut db, "Writer", "scriptCopyTarget", read).unwrap();
+    assert!(managed(&mut db, "Local", "getAsset", selected.clone()).is_err());
+    let receipt = managed(&mut db, "Writer", APPLY, input.clone()).unwrap();
+    assert_eq!(receipt["project"]["revision"], 2);
+    assert_eq!(
+        receipt["project"]["world"]["entries"][0]["cover"],
+        receipt["project"]["locations"][0]["mapId"]
+    );
+    assert_eq!(receipt["project"]["assets"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        managed(&mut db, "Writer", APPLY, input.clone()).unwrap(),
+        receipt
+    );
+    grant(&mut db, "Source", None);
+    forbidden(&mut db, "Writer", APPLY, input);
+    managed(&mut db, "Local", "getAsset", selected).unwrap();
+    assert!(managed(&mut db, "Local", "getAsset", hidden).is_err());
+    assert_eq!(
+        managed(&mut db, "Local", "history", json!({"id":"local"}))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+#[ignore = "above-limit source and destination with historical library references"]
+fn transfer_between_large_scripts_resolves_historical_scene_names_without_compaction() {
+    let mut db = Store::open(":memory:").unwrap();
+    let n = 10_037;
+    for project in [source(), destination()] {
+        let mut p = save(&mut db, project);
+        for i in 1..n {
+            let mut scene = p["scenes"][0].clone();
+            scene["id"] = json!(format!("quay{i}"));
+            scene["title"] = json!(format!("Landing {i}"));
+            scene["blocks"][0]["id"] = json!(format!("line{i}"));
+            scene["blocks"][0]["text"] = json!(format!(
+                "Signal {i} / {:x} — {}",
+                i * 7919,
+                "岸辺, escale, محطة. ".repeat(i % 31)
+            ));
+            p["scenes"].as_array_mut().unwrap().push(scene);
+        }
+        if p["id"] == "source" {
+            p["world"]["entries"][0]["links"][3]["target"] = json!("quay10036");
+        }
+        call(
+            &mut db,
+            "expandScript",
+            json!({"id":p["id"], "revision":1, "project":p}),
+        );
+    }
+    let mut input = fresh();
+    input["paged"] = json!(true);
+    input["revision"] = json!(2);
+    input["sourceRevision"] = json!(2);
+    input["entries"][1]["links"][3]["targetId"] = json!("quay10035");
+    call(&mut db, PREVIEW, input.clone());
+    call(
+        &mut db,
+        "applyScriptCast",
+        json!({"id":"source","revision":2,"cells":[{"id":"source","column":"role","value":"Pilot"}]}),
+    );
+    rejected(&mut db, input.clone(), "conflict");
+    let brief = call(
+        &mut db,
+        SOURCE,
+        json!({"id":"source","revision":3,"atRevision":2}),
+    );
+    assert!(
+        brief["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["kind"] == "scene" && t["name"] == "Landing 10036")
+    );
+    assert!(brief.to_string().len() < 4096);
+    input["sourceRevision"] = json!(3);
+    let receipt = call(&mut db, APPLY, input);
+    assert!(receipt.to_string().len() < 8192);
+    let lamp = by_id(
+        &receipt["project"]["world"]["entries"],
+        &receipt["entryIds"][1],
+    );
+    assert_eq!(lamp["links"][3]["target"], "quay10035");
+    let scene = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"local","revision":3,"position":10035,"sceneId":"quay10035"}),
+    );
+    assert!(
+        scene["scene"]["blocks"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Signal 10035")
+    );
+    call(
+        &mut db,
+        "restoreScriptRevision",
+        json!({"id":"local","revision":3,"fromRevision":2}),
+    );
+    let restored = call(
+        &mut db,
+        "scriptWorld",
+        json!({"id":"local","revision":4,"offset":0}),
+    );
+    assert_eq!(restored["catalog"]["world"], destination()["world"]);
+}

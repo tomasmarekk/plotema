@@ -1890,6 +1890,7 @@ export default function ScriptBrowser({
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptWorld
                 id={id}
+                username={user?.username}
                 revision={page.revision}
                 title={page.title}
                 unsentEdits={unsentEdits}

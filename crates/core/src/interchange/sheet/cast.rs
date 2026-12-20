@@ -409,7 +409,7 @@ impl Store {
             });
         }
         let mut head = if action == "castSheetPreview" {
-            self.cast_snapshot(&id, None)?
+            self.library_snapshot(&id, None)?
         } else {
             self.snapshot(&id, None, true)?
         };

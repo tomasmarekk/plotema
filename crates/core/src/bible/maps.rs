@@ -37,7 +37,7 @@ pub(crate) struct Mark {
     pub id: String,
     pub location_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    floor_id: Option<String>,
+    pub(crate) floor_id: Option<String>,
     kind: Shape,
     points: Vec<Pin>,
     pub label: String,

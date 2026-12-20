@@ -308,6 +308,8 @@ impl Store {
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptCast" => self.cast_sheet(action, payload, caller),
+            "castCopyApply" => self.cast_copy(action, payload, caller),
+            "worldCopyApply" => self.world_copy(action, payload, caller),
             "saveScriptWorld" => self.save_script_world(payload, caller),
             "expandScript" => self.expand_script(payload, caller),
             "compactScript" => self.compact_script(payload, caller),
@@ -368,6 +370,8 @@ impl Store {
                     | "applyScriptPaste"
                     | "saveScriptWorld"
                     | "applyScriptCast"
+                    | "castCopyApply"
+                    | "worldCopyApply"
                     | "saveScriptAsset"
                     | "saveScriptLinks"
                     | "addScriptAssets"
@@ -386,6 +390,9 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if matches!(action, "castCopyApply" | "worldCopyApply") {
+                    return super::transfer::replay(&project, action, &payload);
+                }
                 if matches!(
                     action,
                     "alternateApply"
@@ -404,7 +411,12 @@ impl Store {
             return Ok(json!(self.read(&id, None)?));
         }
         let result = apply(payload)?;
-        let revision = result["revision"].as_i64().ok_or(Corrupt)?;
+        let receipt = if matches!(action, "castCopyApply" | "worldCopyApply") {
+            &result["project"]
+        } else {
+            &result
+        };
+        let revision = receipt["revision"].as_i64().ok_or(Corrupt)?;
         if self.0.execute(
             "INSERT INTO script_format_receipts(project_id,request_id,principal,digest,revision)
              VALUES (?1,?2,?3,?4,?5)",

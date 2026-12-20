@@ -46,13 +46,12 @@ type Connections = {
   open: OpenWorldTarget
 }
 export type WorldReferences = { states: number; marks: number; elements: number }
-type PagedConnections = Pick<Connections, "project" | "change" | "open"> & {
+type PagedConnections = Pick<Connections, "project" | "change" | "open" | "library"> & {
   paged: {
     protected: ReadonlySet<string>
     references: ReadonlyMap<string, WorldReferences>
     dirty: boolean
   }
-  library?: never
   continuity?: never
   objectives?: never
   chronology?: never

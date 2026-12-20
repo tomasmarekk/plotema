@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
 import { Globe2, Redo2, Save, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
@@ -11,8 +11,12 @@ import type { UnsentEdits } from "./sceneDraft"
 import type { SavedRevision } from "./ScriptRewrite"
 import { Icon, Popup } from "./ui"
 import { World } from "./World"
+import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
+import type { Receipt } from "./worldCopyModel"
 import { WorldContext, type WorldReferences } from "./WorldLinks"
 import type { Target as LinkTarget } from "./worldModel"
+
+const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 
 type Page = {
   id: string
@@ -33,6 +37,7 @@ type Props = {
   id: string
   title: string
   revision: number
+  username?: string
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
   close: (reload: boolean, scene?: string) => void
@@ -117,7 +122,7 @@ function Related({
   )
 }
 
-export default function ScriptWorld({ id, title, revision, saved, denied, close, unsentEdits }: Props) {
+export default function ScriptWorld({ id, title, revision, username, saved, denied, close, unsentEdits }: Props) {
   const t = useT()
   const [base, setBase] = useState<Project>()
   const [draft, setDraft] = useState<Project>()
@@ -133,6 +138,8 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
   const [related, inspect] = useState<Target>()
   const [jump, select] = useState({ id: "", key: 0 })
   const [recovery, copy] = useState(false)
+  const [library, showLibrary] = useState(false)
+  const [transfer, remember] = useState<CopyUndo<Project>>()
   const [attempt, retry] = useState(0)
   const [progress, update] = useState("")
   const last = useRef<string | undefined>(undefined)
@@ -259,13 +266,54 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
       undoStack([])
       redoStack([])
       request.current = undefined
-      if (receipt.revision !== base.revision) saved(receipt)
+      if (receipt.revision !== base.revision) {
+        remember(undefined)
+        saved(receipt)
+      }
+      return true
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") return denied()
       fail(e)
     } finally {
       saving.current = false
       wait(false)
+    }
+  }
+  async function importLibrary() {
+    if (busy || saving.current || stale) return
+    if (!dirty || await save()) showLibrary(true)
+  }
+  function displayTransfer(next: Project, focus = "") {
+    setDraft(next)
+    setBase(next)
+    undoStack([])
+    redoStack([])
+    last.current = undefined
+    fail(undefined)
+    select((old) => ({ id: focus, key: old.key + 1 }))
+    saved({ id, revision: next.revision, updatedAt: next.updatedAt })
+  }
+  function copied({ project, entryIds, locationIds }: Receipt) {
+    showLibrary(false)
+    remember({ previous: base!, requestId: uid() })
+    displayTransfer(project, entryIds[0])
+    if (!entryIds.length && locationIds.length) {
+      inspect({ kind: "location", targetId: locationIds[0] })
+    }
+  }
+  async function undoCopy() {
+    if (!transfer || dirty || stale || !base || saving.current) return
+    saving.current = true
+    wait(true)
+    try {
+      displayTransfer(await restoreCopy(transfer, base.revision))
+      remember(undefined)
+    } catch (error) {
+      if ((error as Failure)?.code === "forbidden") return denied()
+      fail(error)
+    } finally {
+      wait(false)
+      saving.current = false
     }
   }
   function leave(scene?: string) {
@@ -283,7 +331,7 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!leaving || !!related || recovery}
+      isKeyboardDismissDisabled={busy || !!leaving || !!related || recovery || library}
       onOpenChange={(open) => {
         if (!open) leave()
       }}
@@ -334,6 +382,9 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
                 <X />
               </Icon>
             </header>
+            {transfer && base?.revision === transfer.previous.revision + 1 && (
+              <ScriptCopyNotice world disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
+            )}
             {!!error && (
               <div className="row wrap" role="alert">
                 {stale ? t("gpStale") : failure(t, error)}
@@ -368,6 +419,7 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
                   value={{
                     project: draft,
                     change,
+                    library: importLibrary,
                     open: (kind, targetId) => visit({ kind, targetId }),
                     paged,
                   }}
@@ -408,6 +460,11 @@ export default function ScriptWorld({ id, title, revision, saved, denied, close,
                   onFocus={(e) => e.target.select()}
                 />
               </Popup>
+            )}
+            {library && base && (
+              <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                <ScriptLibrary kind="world" project={base} username={username} done={copied} close={() => showLibrary(false)} />
+              </Suspense>
             )}
             {related && draft && (
               <Related

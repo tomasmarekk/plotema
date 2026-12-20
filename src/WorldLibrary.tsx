@@ -95,7 +95,7 @@ export default function WorldLibrary({ project, username, flush, apply, close, d
       .then(([saved, list]) => {
         if (!live) return
         setDestination(saved)
-        setAvailable(list.filter((p) => !p.paged && p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
+        setAvailable(list.filter((p) => p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
       })
       .catch((e) => {
         if (live) warn(e)
@@ -158,9 +158,15 @@ export default function WorldLibrary({ project, username, flush, apply, close, d
       const head = await flush()
       if (head.id !== destination.id || head.revision !== destination.revision) throw { code: "conflict" }
       const data = plan(source, picks)
-      if (!preview)
-        setPreview(await call<Receipt>("worldCopyPreview", { id: head.id, revision: head.revision, ...data }))
-      else {
+      if (!preview) {
+        const receipt = await call<Receipt>("worldCopyPreview", {
+          id: head.id, revision: head.revision, paged: head.paged, ...data,
+        })
+        // Reuse the local scene and character labels already loaded by
+        // the paged World editor. A transfer cannot change those records.
+        if (head.paged) receipt.project = { ...head, ...receipt.project }
+        setPreview(receipt)
+      } else {
         const saved = await apply(head.revision, data)
         if (keep) remember(key, [record(source, data, saved), ...recent(key)])
         done(saved)

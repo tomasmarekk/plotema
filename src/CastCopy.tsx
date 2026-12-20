@@ -73,7 +73,7 @@ export default function CastCopy({ project, flush, apply, close, done }: Props) 
       .then(([saved, list]) => {
         if (!live) return
         setDestination(saved)
-        setAvailable(list.filter((p) => !p.paged && p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
+        setAvailable(list.filter((p) => p.id !== saved.id && (!("access" in p) || p.access !== "reviewer")))
       })
       .catch((e) => {
         if (live) warn(e)
@@ -142,7 +142,9 @@ export default function CastCopy({ project, flush, apply, close, done }: Props) 
       const plan = copyPlan(source, choices, chosen)
       if (!preview) {
         setPreview(
-          await call<CopyResult>("castCopyPreview", { id: head.id, revision: head.revision, ...plan }),
+          await call<CopyResult>("castCopyPreview", {
+            id: head.id, revision: head.revision, paged: head.paged, ...plan,
+          }),
         )
       } else {
         const saved = await apply(head.revision, plan)

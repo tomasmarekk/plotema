@@ -454,6 +454,8 @@ The server reads one scene at a time and reconstructs the edits from stored text
 
 Use `list` to choose another editable project in the same workspace. Call `castCopySource` with its `id` and current `revision`. It returns `id`, `revision`, `title`, `characters`, the `assets` referenced by profiles and the base `relationships` without scene turns. It exposes full profiles, including production details, to editors.
 
+Either project may use paged storage. For a paged destination, call `scriptCopyTarget` with `id`, `revision` and `kind: "cast"` to get current characters, base relationships and asset metadata. Add `paged: true` to both preview and apply for that destination. Include a fresh `requestId` UUID on apply to retry a lost response. Reuse it only for the identical request by the same caller while the saved destination revision is current. The returned `project` is a catalog with a revision and an empty `scenes` array. Use the existing scene reader for the manuscript. A storage change or stale revision requires a fresh preview.
+
 Send a selection to `castCopyPreview`. In this example the first character updates an existing role. The second becomes a new character.
 
 ```json
@@ -496,7 +498,7 @@ All keys are required. The core reads the values from the specified source revis
 
 The result contains `project` and `characterIds` in selection order. After inspection send the same request to `castCopyApply`. Use the IDs **from the saved response**. IDs generated during preview are temporary. Apply repeats the checks in the write transaction, creates a single destination revision and leaves the source unchanged. An empty change is rejected. Source identifiers and access grants are absent from the copied profiles.
 
-Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and 8 MiB for the resulting serialized project. See the [transfer tests](tests/cast_copy.rs).
+Limits are 500 selected characters, 500 relationships, 128 MiB of distinct original media counted once per hash, and either 8 MiB for a Full project or 32 MiB for paged metadata. See the [transfer tests](tests/cast_copy.rs).
 
 ## Location plans
 
@@ -587,6 +589,8 @@ See the [continuity tests](tests/world_continuity.rs) for guarded choices, cycle
 
 Call `worldCopySource` with `id` and the current `revision` of an active editable project. Optional `atRevision` reads an earlier saved version after checking the current head. The reply contains `id`, `revision` of the returned snapshot, `title`, `world` with `templates` and `entries`, `locations`, referenced `assets` and a list of external `targets` with `kind`, `target` and `name`. It includes labels for linked characters, scenes, storylines and variables. Text and assets may be sensitive.
 
+Both projects may use either storage mode. For a paged destination, combine `scriptWorld` with `scriptCopyTarget` at the same `id` and `revision` using `kind: "world"`. The latter returns locations and per-location `mapUsage.pins` and `mapUsage.marks` counts for the base map. Replacing a map retains the coordinates. Show these counts before applying. Add `paged: true` to preview and apply for a paged destination. Use a fresh `requestId` UUID on apply with the same retry rules as cast transfers. The returned `project` contains the revised world, locations and asset metadata. Keep the existing scene and character labels. The empty `scenes` and `characters` arrays in this catalog do not describe the manuscript.
+
 Send the following form to `worldCopyPreview`. Here an incoming template maps to an existing one. The new entry copies one field and links to a new location and an existing character.
 
 ```json
@@ -635,7 +639,7 @@ Send the following form to `worldCopyPreview`. Here an incoming template maps to
 - Each `index` is a zero-based position in the source entry's links. For a selected entry or location, use an empty link `targetId` to resolve its assigned identity, including forward references and cycles. Otherwise supply a local target of the same kind. Self-links and duplicate targets are invalid.
 - The response contains `project`, `templateIds`, `entryIds` and `locationIds` in request order. Send the original request to `worldCopyApply` and keep **only the IDs returned by apply**. The transaction checks current edit access to both active projects, both head revisions, media integrity and the resulting project. Only a nonempty change creates a destination revision. The source is read-only throughout.
 
-Limits are 256 templates, 500 entries, 500 locations, 5,000 links, 128 MiB of distinct files by hash and 8 MiB for the resulting project document. See the [integration tests](tests/world_copy.rs).
+Limits are 256 templates, 500 entries, 500 locations, 5,000 links, 128 MiB of distinct files by hash and either 8 MiB for a Full project or 32 MiB for paged metadata. See the [integration tests](tests/world_copy.rs).
 
 ## Renaming a character
 

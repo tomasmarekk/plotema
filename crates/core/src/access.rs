@@ -693,6 +693,7 @@ impl Store {
             | "scriptWorld"
             | "scriptWorldCsv"
             | "scriptCastTable"
+            | "scriptCopyTarget"
             | "scriptCastCounts"
             | "restoreText"
             | "restore"
@@ -900,6 +901,7 @@ impl Store {
             | "scriptWorld"
             | "scriptWorldCsv"
             | "scriptCastTable"
+            | "scriptCopyTarget"
             | "scriptCastCounts"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}

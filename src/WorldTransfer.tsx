@@ -44,7 +44,7 @@ import type { Project } from "./model"
 type Props = {
   books: Books
   source: Source
-  project: Project
+  project: Project & { mapUsage?: { pins: Record<string, number>; marks: Record<string, number> } }
   lost: number
   picks: Picks
   invalid: Set<string>
@@ -351,12 +351,12 @@ export function WorldTransfer({ books, source, project, lost, picks, invalid, ch
                 {...common}
                 m={location}
                 pins={
-                  project.scenes.filter(
+                  project.mapUsage?.pins[location.targetId] ?? project.scenes.filter(
                     (s) => location.targetId && s.locationId === location.targetId && !s.floorId && s.pin,
                   ).length
                 }
                 marks={
-                  project.mapMarks?.filter((m) => m.locationId === location.targetId && !m.floorId).length ??
+                  project.mapUsage?.marks[location.targetId] ?? project.mapMarks?.filter((m) => m.locationId === location.targetId && !m.floorId).length ??
                   0
                 }
                 change={(m) =>

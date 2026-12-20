@@ -31,6 +31,8 @@ struct Request {
     revision: i64,
     source_id: String,
     source_revision: i64,
+    #[serde(default)]
+    paged: bool,
     characters: Vec<Selection>,
     relationship_ids: Vec<String>,
 }
@@ -325,10 +327,11 @@ impl Store {
             request.revision,
             &request.source_id,
             request.source_revision,
+            request.paged,
         )?;
         let before = project.encoded()?;
         let ids = transfer(self, &mut project, source, request)?;
-        let project = self.finish_copy(project, before, action == "castCopyApply", caller)?;
+        let project = self.finish_copy(project, before, action, caller)?;
         let mut response = json!({"characterIds":ids});
         response["project"] = project;
         Ok(response)

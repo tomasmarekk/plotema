@@ -32,6 +32,7 @@ mod subtitles;
 mod takes;
 mod test_routes;
 mod text;
+mod transfer;
 mod translations;
 mod world;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};

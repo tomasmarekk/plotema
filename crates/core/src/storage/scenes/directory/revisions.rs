@@ -301,6 +301,23 @@ impl Store {
         Ok(result)
     }
 
+    pub(crate) fn library_scene_titles(
+        &self,
+        id: &str,
+        revision: i64,
+        head: i64,
+        wanted: &HashSet<&str>,
+    ) -> Result<HashMap<String, String>> {
+        let index = self.revision_index(id, revision, head)?;
+        wanted
+            .iter()
+            .map(|&id| {
+                let at = *index.positions.get(id).ok_or(Corrupt)?;
+                Ok((id.into(), index.rows[at].entry.title.clone()))
+            })
+            .collect()
+    }
+
     fn revision_index(&self, id: &str, revision: i64, head: i64) -> Result<Arc<Index>> {
         if revision < 1 || revision > head {
             return Err(Invalid("Invalid script revision"));

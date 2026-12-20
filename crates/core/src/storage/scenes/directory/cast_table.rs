@@ -1,6 +1,6 @@
 //! The character table only needs profiles, portrait descriptors, storyline
 //! labels and production totals. Keep the manuscript on the server.
-use super::{Manifest, metadata::MetadataChange, paged, reading::decode_header, roster};
+use super::{metadata::MetadataChange, roster};
 use crate::{
     Caller,
     Error::{Corrupt, NotFound},
@@ -41,19 +41,6 @@ struct Counts {
 }
 
 impl Store {
-    // A workbook may cross either storage transition. An old paged
-    // revision no longer owns the directory, but its manifest is immutable.
-    pub(crate) fn cast_snapshot(&self, id: &str, revision: Option<i64>) -> Result<Project> {
-        let (rev, blob) = self.revision_bytes(id, revision, true)?;
-        if !paged::is_paged(&blob) {
-            return self.snapshot(id, Some(rev), true);
-        }
-        let manifest = Manifest::open(&self.0, id, &blob)?
-            .filter(|m| m.paged)
-            .ok_or(Corrupt)?;
-        decode_header(id, rev, &manifest)
-    }
-
     pub(crate) fn script_cast_table(&self, payload: Value) -> Result<Value> {
         let Read {
             id,

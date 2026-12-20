@@ -8,6 +8,13 @@
   --accent-line: #3356b4;
   --rail: var(--background);
 }
+/* Keep small secondary labels readable on the tinted light panels. */
+:root[data-theme="light"] {
+  --workspace-muted: color-mix(in srgb, var(--muted) 86%, var(--foreground));
+}
+:root[data-theme="light"] .workspace {
+  --muted: var(--workspace-muted);
+}
 .workspace {
   font-size: 13px;
 }
@@ -652,7 +659,7 @@ button.project-select {
   text-align: right;
   font: 430 10.5px/1.5 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--muted) 65%, var(--paper));
+  color: var(--muted);
   user-select: none;
 }
 .paragraph[data-selected="true"] .lineno {

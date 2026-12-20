@@ -20,6 +20,31 @@ async function customize(page: Page) {
   return editor(page)
 }
 
+test("workspace tabs expose the selected panel during keyboard navigation and after switching sets", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "Sample project").click()
+  const selected = bar(page).getByRole("tab", { selected: true })
+  const panel = page.locator(".active-view")
+  async function connected(name: string) {
+    await expect(selected).toHaveAccessibleName(name)
+    await expect(panel).toHaveAttribute("role", "tabpanel")
+    await expect(panel).toHaveAccessibleName(name)
+    await expect(selected).toHaveAttribute("aria-controls", (await panel.getAttribute("id"))!)
+    await expect(panel).toHaveAttribute("aria-labelledby", (await selected.getAttribute("id"))!)
+    await expect(bar(page).locator('[role=tab][aria-controls]')).toHaveCount(1)
+  }
+  await connected("Script")
+  await selected.focus()
+  await page.keyboard.press("ArrowRight")
+  await connected("Structure")
+  await expect(selected).toBeFocused()
+  await select(page, "Writing")
+  await tabs(page).first().click()
+  await connected("Script")
+})
+
 test("edit, reorder, copy and delete personal tab sets with keyboard and mouse", async ({ page, signIn }) => {
   await signIn(page, "editor")
   await button(page, "Sample project").click()

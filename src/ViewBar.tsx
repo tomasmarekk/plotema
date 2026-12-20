@@ -97,7 +97,12 @@ function SwitchSet({
   )
 }
 
-function ViewTabs({ tabs, page, select }: { tabs: Page[]; page: Page; select: (v: Page) => void }) {
+function ViewTabs({ tabs, page, select, panelId }: {
+  tabs: Page[]
+  page: Page
+  select: (v: Page) => void
+  panelId: string
+}) {
   const t = useT()
   const language = useContext(Language)
   const views = visibleTabs(tabs, page)
@@ -194,6 +199,11 @@ function ViewTabs({ tabs, page, select }: { tabs: Page[]; page: Page; select: (v
               <Tabs.Tab
                 key={id}
                 id={id}
+                render={(props, state) => {
+                  // The live editor stays mounted outside the scrolling tab strip.
+                  const link = { id: panelId + "-" + id, "aria-controls": state.isSelected ? panelId : undefined }
+                  return "href" in props ? <a {...props} {...link} /> : <div {...props} {...link} />
+                }}
                 data-view={id}
                 data-extra={extra || undefined}
                 aria-label={t(id)}
@@ -225,6 +235,7 @@ function ViewTabs({ tabs, page, select }: { tabs: Page[]; page: Page; select: (v
 }
 
 export function ViewBar({
+  panelId,
   page,
   select,
   go,
@@ -237,6 +248,7 @@ export function ViewBar({
   page: Page
   select: (v: Page) => void
   go: () => void
+  panelId: string
   settings: Settings
   edit: () => void
   failed: (error: "vsLocal" | "vsStale") => void
@@ -248,7 +260,7 @@ export function ViewBar({
     <>
       <SwitchSet settings={settings} edit={edit} failed={failed} />
       <div className="bar row">
-        <ViewTabs page={page} select={select} tabs={tabsFor(settings.model, allViews)} />
+        <ViewTabs panelId={panelId} page={page} select={select} tabs={tabsFor(settings.model, allViews)} />
         <Button className="nav-switch" size="sm" variant="ghost" aria-label={t("navPalette")} onPress={go}>
           <LayoutGrid />
           <span>{t("navGo")}</span>

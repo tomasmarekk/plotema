@@ -71,6 +71,7 @@ import type { Reproduction } from "./issueRoutes"
 import {
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -406,6 +407,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     state,
     quit,
   } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo)
+  const panelId = useId()
   const assetLocation = useRef(initialVisit?.assets)
   const initialPlace = initialVisit?.position
   const passageFocus = useRef<FocusTarget | null>(null)
@@ -1973,7 +1975,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           </div>
         )}
         {!focused && (
-          <div className="workbench-bar row">
+          <div className="workbench-bar row" role="navigation" aria-label={t("view")}>
             <Menu
               style="project-select"
               label={t("projects")}
@@ -2030,6 +2032,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
               refresh={reviews.refresh}
             />
             <ViewBar
+              panelId={panelId}
               page={page}
               select={switchPage}
               go={() => launch("navAll")}
@@ -2058,7 +2061,13 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
           <div className="workspace-pair" data-stack={split && stacked}>
             <VisibleRecord.Provider value={navigation.report}>
               <div className="center-pane" ref={centerPane}>
-                <div className="active-view" data-scroll-workspace={split && stacked && !compact}>
+                <div
+                  className="active-view"
+                  id={panelId}
+                  role={focused ? undefined : "tabpanel"}
+                  aria-labelledby={focused ? undefined : panelId + "-" + page}
+                  data-scroll-workspace={split && stacked && !compact}
+                >
                   {rec && (
                     <Suspense fallback={page === "recordings" ? <Spinner /> : null}>
                       <Recordings

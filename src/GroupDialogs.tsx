@@ -25,7 +25,7 @@ import {
   outlineTree,
   putGroup,
   relocate,
-  sceneLimit,
+  sceneCapacity,
   siblings,
   ungroup,
   type GroupEntry,
@@ -203,7 +203,7 @@ export function GroupDialog({
     )
   }
   if (dialog.mode === "newScene") {
-    if (project.scenes.length >= sceneLimit)
+    if (project.scenes.length >= sceneCapacity(project))
       return (
         <Popup title={t("newScene")} close={close}>
           <p role="alert">{t("sceneLimitReached")}</p>

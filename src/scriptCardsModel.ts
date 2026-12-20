@@ -1,4 +1,4 @@
-import type { Asset, OutlineItem, Project, Scene } from "./model.ts"
+import type { OutlineItem, Project, Scene } from "./model.ts"
 import type { Order, Stat } from "./cardModel.ts"
 import { groupIndex, organize, outlineTree } from "./outline.ts"
 
@@ -55,13 +55,16 @@ type Edit = Pick<Scene, "id"> &
   }
 type Placement = { storyId: string; beatId: string; sceneId: string }
 export type CardWrite =
-  { order: Order } | { outline?: OutlineItem[]; edits: Edit[]; assets: Asset[]; placements: Placement[] }
+  | { order: Order }
+  | ReturnType<typeof cardPatch>
 
 // Cards carry excerpts and a union of cast and listeners. Those display
 // fields cannot be written back as scene contents or explicit cast credits.
 export function cardPatch(base: Project, draft: Project) {
   const before = new Map(base.scenes.map((s) => [s.id, s]))
   const edits: Edit[] = []
+  const notes: { id: string; before: string; after: string }[] = []
+  const continuations: { source: string; id: string; target: string }[] = []
   const added = new Set<string>()
   const existingFiles = new Set(base.assets?.map((a) => a.id))
   for (const s of draft.scenes) {
@@ -71,6 +74,12 @@ export function cardPatch(base: Project, draft: Project) {
     if (!was) {
       added.add(s.id)
       edit.newLineId = s.blocks[0].id
+    }
+    if (s.notes !== undefined && (was?.notes ?? "") !== s.notes)
+      notes.push({ id: s.id, before: was?.notes ?? "", after: s.notes })
+    if (!was?.choices.length && s.choices.length === 1) {
+      const { id, target } = s.choices[0]
+      continuations.push({ source: s.id, id, target })
     }
     if (was?.title !== s.title) edit.title = s.title
     if (was?.heading !== s.heading) edit.heading = s.heading
@@ -87,7 +96,15 @@ export function cardPatch(base: Project, draft: Project) {
         placements.push({ storyId: story.id, beatId: beat.id, sceneId: beat.sceneId })
   }
   const assets = (draft.assets ?? []).filter((file) => !existingFiles.has(file.id))
-  return { edits, assets, placements, outline: draft.outline !== base.outline ? draft.outline : undefined }
+  return {
+    edits,
+    assets,
+    placements,
+    notes,
+    continuations,
+    startSceneId: draft.startSceneId !== base.startSceneId ? draft.startSceneId : undefined,
+    outline: draft.outline !== base.outline ? draft.outline : undefined,
+  }
 }
 
 export function orderedCards(project: Project, order: Order) {

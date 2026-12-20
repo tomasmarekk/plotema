@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
 import { cardData, moveCards, createCard, changeCards } from "../src/cardModel.ts"
 import { collectCards, cardPatch, orderedCards } from "../src/scriptCardsModel.ts"
-import { sceneCapacity, canAddScene } from "../src/outline.ts"
+import { sceneCapacity, canAddScene, insertScene, metrics, structureSearch } from "../src/outline.ts"
+import { propose, applyTable } from "../src/sceneTableModel.ts"
 import { makeScene } from "../src/model.ts"
 
 test("page boundaries retain stable IDs and reject stale, duplicate or incomplete card rows", async () => {
@@ -72,4 +73,67 @@ test("only editable fields and fresh identities cross the card write boundary", 
   assert.equal(canAddScene(capacity, makeScene("Late")), true)
   assert.equal(canAddScene({ ...capacity, paged: false }, makeScene("Late")), false)
   assert.equal(sceneCapacity(capacity), 20000)
+})
+
+test("structure keeps measured counts and matches complete metadata without treating previews as the script", () => {
+  const p = { ...example(), paged: true }
+  const first = p.scenes[0]
+  first.blocks = [{ ...first.blocks[0], text: "preview fragment" }]
+  first.notes = "Storm warning"
+  first.castIds = [p.characters[0].id]
+  const counts = metrics(p, p.outline, new Map([["watch", { words: 121, lines: 7 }]]))
+  assert.equal(counts.get("scene/watch").words, 121)
+  assert.equal(counts.get("scene/watch").lines, 7)
+  assert.equal(counts.get("group/call").words, 121 + counts.get("group/verify").words)
+  assert.equal(structureSearch(p, "storm warning")[0].id, first.id)
+  assert.equal(structureSearch(p, p.characters[0].name)[0].id, first.id)
+  assert.deepEqual(structureSearch(p, "The lost ferry").map((s) => s.id), ["answer", "log"])
+  assert.deepEqual(structureSearch(p, "preview fragment"), [])
+})
+
+test("a structure patch carries continuations, notes and playback without copying existing choices", () => {
+  const base = { ...example(), paged: true }
+  base.scenes[0].notes = "Studio"
+  const first = makeScene("Arrival")
+  const second = makeScene("Mist")
+  const next = insertScene(base, first, { parent: "aftermath", index: 2 }, true)
+  const draft = insertScene(next, second, { parent: "aftermath", index: 3 }, true)
+  draft.scenes[0] = { ...draft.scenes[0], notes: "" }
+  draft.scenes[9] = { ...draft.scenes[9], notes: "Dusk" }
+  draft.startSceneId = second.id
+  const data = cardPatch(base, draft)
+  assert.deepEqual(data.notes, [
+    { id: "watch", before: "Studio", after: "" },
+    { id: second.id, before: "", after: "Dusk" },
+  ])
+  assert.equal(data.startSceneId, second.id)
+  assert.deepEqual(data.continuations.map(({ source, target }) => [source, target]), [
+    ["dawn", first.id],
+    [first.id, second.id],
+  ])
+  assert.equal(data.edits.length, 2)
+  assert.ok(data.edits.every((edit) => !("notes" in edit) && !("choices" in edit)))
+})
+
+test("table append respects the storage limit and preserves the existing ten thousand rows", () => {
+  const base = { ...example(), paged: true }
+  base.scenes = Array.from({ length: 10000 }, (_, i) => ({ ...base.scenes[0], id: "s" + i }))
+  base.outline = base.scenes.map(({ id }) => ({ type: "scene", id }))
+  const request = {
+    grid: { width: 1, rows: [{ n: 1, cells: ["Next page"] }] },
+    header: false,
+    skipEmpty: true,
+    destination: { kind: "append", group: "" },
+  }
+  const report = propose(base, request)
+  const next = applyTable(base, report)
+  assert.equal(next.scenes.length, 10001)
+  assert.equal(next.scenes[10000].title, "Next page")
+  assert.equal(next.scenes[9999].id, "s9999")
+  const full = { ...base, paged: false }
+  assert.equal(propose(full, request).error, "stLimit")
+  assert.equal(applyTable(full, report), full)
+  const large = { ...base, scenes: [...base.scenes, ...base.scenes] }
+  assert.equal(propose(large, request).error, "stLimit")
+  assert.equal(applyTable(large, report), large)
 })

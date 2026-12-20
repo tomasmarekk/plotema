@@ -42,6 +42,7 @@ type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> 
   id: string
   revision: number
   start: string
+  initialGroup?: string
   close: () => void
   open: (id: string, latest?: boolean) => void
   card?: ReactNode
@@ -197,6 +198,7 @@ export default function ScriptMap({
   id,
   revision,
   start,
+  initialGroup,
   close,
   open,
   card,
@@ -207,7 +209,11 @@ export default function ScriptMap({
   unsentEdits,
 }: Props) {
   const t = useT()
-  const [place, setPlace] = useState<Place>({ sceneId: start, offset: 0 })
+  const [place, setPlace] = useState<Place>({
+    sceneId: start,
+    offset: 0,
+    level: initialGroup ? { scope: initialGroup, offset: 0 } : undefined,
+  })
   const [trail, setTrail] = useState<Place[]>([])
   const [data, receive] = useState<Page>()
   const [issue, fail] = useState<unknown>()

@@ -1415,6 +1415,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
       value ? showCast(value.id) : setDialog({ kind: "character", blockId, attach, initialName }),
   }
   const hierarchy = {
+    assign: (ids: string[]) => afterSave({ kind: "assignments", ids }),
     alongside,
     flush,
     project,

@@ -21,6 +21,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  ClipboardList,
   Clock3,
   Columns2,
   Ellipsis,
@@ -61,6 +62,7 @@ import {
   pathToScene,
   relocate,
   sceneStart,
+  structureSearch,
   type Position,
   type OutlineRow,
   type Counts,
@@ -71,6 +73,7 @@ import "./outline.css"
 const SceneTable = lazy(() => import("./SceneTable"))
 
 export type OutlineActions = {
+  assign: (ids: string[]) => void
   edit: (dialog: OutlineDialog) => void
   map: (id: string) => void
   read: (id: string) => void
@@ -85,12 +88,12 @@ type Props = OutlineActions & {
   change: ScriptProps["change"]
   flush: () => Promise<Project>
   choose: (id: string) => void
-  actions: (id: string) => void
-  character: ScriptProps["character"]
   groupId: string
   selectGroup: (id: string) => void
-  wide?: boolean
-}
+  measured?: ReadonlyMap<string, Pick<Counts, "words" | "lines">>
+  canReference?: boolean
+  cellDraft?: (draft?: import("./SceneTable").CellDraft) => void
+} & ({ wide: true } | { wide?: false; actions: (id: string) => void; character: ScriptProps["character"] })
 type Drop = { key: string; edge: "before" | "after" | "in"; position: Position }
 const sceneKey = (id: string) => "scene/" + id
 
@@ -167,6 +170,7 @@ function Details({
   const group = node.type === "group" ? node : undefined
   const range = project.scenes.slice(index, index + count)
   const ids = new Set(range.map((s) => s.id))
+  const assignable = range.filter((s) => !s.omitted).map((s) => s.id)
   const incoming = new Set<string>(),
     outgoing = new Set<string>(),
     people = new Set<string>()
@@ -233,7 +237,10 @@ function Details({
             {t("script")}
           </Button>
         )}
-        <Icon disabled={!count} label={t("current")} run={() => actions.play(range[0].id)}>
+        <Icon disabled={!assignable.length} label={t("axTitle")} run={() => actions.assign(assignable)}>
+          <ClipboardList />
+        </Icon>
+        <Icon disabled={!count || !!range[0]?.omitted} label={t("current")} run={() => actions.play(range[0].id)}>
           <Play />
         </Icon>
       </div>
@@ -418,8 +425,7 @@ export function Outline(props: Props) {
     scene,
     change,
     choose,
-    actions,
-    character,
+    measured,
     groupId,
     selectGroup,
     wide = false,
@@ -453,14 +459,14 @@ export function Outline(props: Props) {
     () =>
       filtered
         ? new Set(
-            search(project, query, t)
+            (measured ? structureSearch(project, query) : search(project, query, t))
               .filter(
                 (s) => status === "all" || s.status === status || (status === "pin" && pins.includes(s.id)),
               )
               .map((s) => s.id),
           )
         : undefined,
-    [project, query, status, pins, filtered, language],
+    [project, query, status, pins, filtered, language, measured],
   )
   const rows = useMemo(
     () => flattenOutline(project, tree, closed, matches, query),
@@ -468,8 +474,8 @@ export function Outline(props: Props) {
   )
   useLayoutEffect(() => () => drag.current?.(), [rows, project])
   const stats = useMemo(
-    () => (wide && !editing ? metrics(project, tree) : null),
-    [project, tree, wide, editing],
+    () => (wide && !editing ? metrics(project, tree, measured) : null),
+    [project, tree, wide, editing, measured],
   )
   const nav = useRef<HTMLElement>(null)
   const [offset, scroll] = useState(0),
@@ -823,7 +829,7 @@ export function Outline(props: Props) {
           </>
         )}
         <RowMenu
-          persistent={!group || !!project.outline}
+          persistent={props.canReference !== false && (!group || !!project.outline)}
           index={index}
           run={run}
           title={r.title}
@@ -855,8 +861,8 @@ export function Outline(props: Props) {
       <div className="search row">
         <Search size={14} />
         <Input
-          aria-label={t("filterScenes")}
-          placeholder={t("filterScenes")}
+          aria-label={t(measured ? "cbPattern" : "filterScenes")}
+          placeholder={t(measured ? "cbPattern" : "filterScenes")}
           value={query}
           onChange={(e) => filter(e.target.value)}
         />
@@ -889,7 +895,7 @@ export function Outline(props: Props) {
       {closed.size ? <ChevronsUpDown /> : <ChevronsDownUp />}
     </Icon>
   )
-  if (!wide)
+  if (!props.wide)
     return (
       <aside className="outline" aria-label={t("outline")}>
         {searchTools}
@@ -912,16 +918,16 @@ export function Outline(props: Props) {
             run={() => {
               clear()
               setClosed(new Set())
-              actions("newScene")
+              props.actions("newScene")
             }}
           >
             <Plus />
           </Icon>
         </div>
         {list}
-        <CastLinks cast={project.characters} character={character} alongside={props.alongside} />
+        <CastLinks cast={project.characters} character={props.character} alongside={props.alongside} />
         <div className="outline-foot">
-          <Button variant="ghost" onPress={() => actions("history")}>
+          <Button variant="ghost" onPress={() => props.actions("history")}>
             <Clock3 />
             {t("history")}
           </Button>
@@ -931,6 +937,7 @@ export function Outline(props: Props) {
   if (table !== undefined)
     return (
       <SceneTable
+        cellDraft={props.cellDraft}
         project={project}
         scene={scene}
         choose={choose}

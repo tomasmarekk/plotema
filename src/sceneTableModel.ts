@@ -3,7 +3,7 @@ import {
   groupIndex,
   organize,
   outlineTree,
-  sceneLimit,
+  sceneCapacity,
   siblings,
   validTitle,
   type GroupEntry,
@@ -121,7 +121,7 @@ export function propose(project: Project, { grid, header, skipEmpty, destination
       })
     else skipped++
   }
-  if (append && project.scenes.length + rows.length > sceneLimit) return { error: "stLimit" }
+  if (append && project.scenes.length + rows.length > sceneCapacity(project)) return { error: "stLimit" }
   if (!rows.length) return { error: "stSame" }
   return { rows, skipped, cleared, group: append ? destination.group : undefined }
 }
@@ -134,7 +134,7 @@ export function applyTable(project: Project, changes: Report) {
     return next
   }
   if (changes.group !== undefined) {
-    if (project.scenes.length + changes.rows.length > sceneLimit) return project
+    if (project.scenes.length + changes.rows.length > sceneCapacity(project)) return project
     const tree = structuredClone(outlineTree(project))
     const target = siblings(tree, changes.group)
     if (!target) return project

@@ -45,3 +45,11 @@
     display: none;
   }
 }
+.read-page.structure-reader {
+  --size: 15px;
+  max-height: 60dvh;
+  overflow-y: auto;
+  width: 100%;
+  padding: 0 1.25rem;
+  color: var(--foreground);
+}

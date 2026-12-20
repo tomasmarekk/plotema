@@ -15,6 +15,7 @@ import {
   ClipboardList,
   Columns3,
   FolderOpen,
+  FolderTree,
   Globe2,
   FileCheck2,
   Images,
@@ -259,6 +260,7 @@ export default function ScriptBrowser({
   }, [rejoined])
   const [mapping, showMap] = useState<{
     start: string
+    initialGroup?: string
     revision: number
     draft?: { content: Content; position: number; route: RouteFocus; blockId?: string; inline?: boolean }
     focus?: { sceneId: string; blockId: string }
@@ -268,7 +270,8 @@ export default function ScriptBrowser({
   const [dialogueOpen, showDialogue] = useState(false)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
-  const [cards, showCards] = useState(false)
+  const [cards, showCards] = useState<"structure" | "cards">()
+  const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
   const [worldOpen, showWorld] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
@@ -533,8 +536,18 @@ export default function ScriptBrowser({
     return () => cancelAnimationFrame(frame)
   }, [row, listOnly, threadMode, discussion, writing])
 
+  const canBranch = entry.paged && !readOnly
   const current =
     content && content.revision === page?.revision && content.scene.id === row?.id ? content : undefined
+  useEffect(() => {
+    const target = companion.current
+    if (!target) return
+    if (issue) companion.current = undefined
+    else if (current && current.revision >= target.revision) {
+      companion.current = undefined
+      if (current.scene.id === target.scene && !current.scene.omitted && canBranch) write(true)
+    }
+  }, [current, issue, canBranch])
   // Reloading the saved page temporarily disables the command that opened
   // the writer. Restore its focus once the reader is ready, unless the
   // author has already moved to a different control during the request.
@@ -638,7 +651,6 @@ export default function ScriptBrowser({
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   })
-  const canBranch = entry.paged && !readOnly
   const hit = row?.line && current?.scene.blocks[row.line.index]
   const dialogue = hit?.id === row?.line?.id && hit?.kind === "dialogue" ? hit : undefined
 
@@ -755,7 +767,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    cards || worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
+    !!cards || worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1040,7 +1052,12 @@ export default function ScriptBrowser({
               </Button>
             )}
             {!issue && canBranch && (
-              <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards(true)}>
+              <Icon label={t("structure")} disabled={busy || !row || !page} run={() => showCards("structure")}>
+                <FolderTree />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
                 <Columns3 />
               </Icon>
             )}
@@ -1897,6 +1914,21 @@ export default function ScriptBrowser({
           {cards && canBranch && page && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptCards
+                mode={cards}
+                alongside={row.omitted ? undefined : (tab, version) => {
+                  showCards(undefined)
+                  setReferences((state) => openReference(state, tab))
+                  list(false)
+                  setThreadMode(false)
+                  companion.current = { scene: row.id, revision: version }
+                  revision.current = undefined
+                  visit({ ...start, locate: row.id })
+                }}
+                map={(initialGroup, start, version) => {
+                  showCards(undefined)
+                  if (version !== page.revision) refreshDialogueReader()
+                  showMap({ initialGroup, start, revision: version })
+                }}
                 id={id}
                 current={row.id}
                 username={user?.username}
@@ -1904,19 +1936,23 @@ export default function ScriptBrowser({
                 title={page.title}
                 unsentEdits={unsentEdits}
                 denied={() => {
-                  showCards(false)
+                  showCards(undefined)
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
                 close={(reload, scene) => {
-                  showCards(false)
+                  showCards(undefined)
                   if (scene) {
                     depart()
                     list(false)
                     setThreadMode(false)
                     revision.current = undefined
                     visit({ ...start, locate: scene })
-                  } else if (reload) refreshDialogueReader()
+                  } else if (reload) {
+                    committed.current = undefined
+                    revision.current = undefined
+                    visit({ ...place, index, expected: { sceneId: row.id, lineId: row.line?.id } })
+                  }
                 }}
               />
             </Suspense>
@@ -1992,6 +2028,7 @@ export default function ScriptBrowser({
                 id={id}
                 revision={mapping.revision}
                 start={mapping.start}
+                initialGroup={mapping.initialGroup}
                 unsentEdits={unsentEdits}
                 close={() => showMap(undefined)}
                 denied={() => {

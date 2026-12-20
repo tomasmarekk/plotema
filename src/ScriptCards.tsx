@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { Columns3, Redo2, Save, Undo2, X } from "lucide-react"
+import { Columns3, FolderTree, Redo2, Save, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { uid, type Project } from "./model"
@@ -12,8 +12,12 @@ import { SceneCards } from "./SceneCards"
 import { Icon, Popup } from "./ui"
 import "./script-cards.css"
 
+const ScriptStructure = lazy(() => import("./ScriptStructure"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 type Props = {
+  mode: "structure" | "cards"
+  map: (group: string, start: string, revision: number) => void
+  alongside?: (tab: import("./referenceModel").ReferenceTab, revision: number) => void
   id: string
   title: string
   revision: number
@@ -27,6 +31,9 @@ type Props = {
 type Frame = { project: Project; focus: string }
 
 export default function ScriptCards({
+  mode,
+  map,
+  alongside,
   id,
   title,
   revision,
@@ -38,8 +45,14 @@ export default function ScriptCards({
   close,
 }: Props) {
   const t = useT()
+  const structure = mode === "structure"
   const [base, setBase] = useState<Project>()
   const [draft, setDraft] = useState<Project>()
+  // A table cell commits on blur. Ctrl+S can request a save in the same event.
+  const pending = useRef<Project | undefined>(undefined)
+  useLayoutEffect(() => {
+    pending.current = draft
+  }, [draft])
   const [measures, measure] = useState(new Map<string, Stat>())
   const [focus, choose] = useState(current)
   const [progress, report] = useState("")
@@ -57,7 +70,8 @@ export default function ScriptCards({
   const last = useRef<string | undefined>(undefined)
   const request = useRef<{ target: Project; requestId: string } | undefined>(undefined)
   const guard = useRef<((finish: () => void) => boolean) | null>(null)
-  const dirty = draft !== base
+  const [cell, setCell] = useState<import("./SceneTable").CellDraft>()
+  const dirty = draft !== base || !!cell
   const stale = (issue as Failure)?.code === "conflict"
   const changed = stale || (!!base && base.revision !== revision)
 
@@ -66,7 +80,7 @@ export default function ScriptCards({
     collectCards(
       id,
       revision,
-      (offset) => call<CardPage>("scriptCards", { id, revision, offset }, task.signal),
+      (offset) => call<CardPage>("scriptCards", { id, revision, offset, structure }, task.signal),
       (n, total) => {
         if (!task.signal.aborted) report(n + " / " + total)
       },
@@ -84,10 +98,10 @@ export default function ScriptCards({
         fail(e)
       })
     return () => task.abort()
-  }, [id, revision, current, attempt])
+  }, [id, revision, current, attempt, structure])
 
   function exportDraft() {
-    return JSON.stringify({ id, revision: base!.revision, ...cardPatch(base!, draft!) }, null, 2)
+    return JSON.stringify({ id, revision: base!.revision, ...cardPatch(base!, draft!), cell }, null, 2)
   }
   useLayoutEffect(() => {
     const previous = unsentEdits?.current
@@ -108,7 +122,7 @@ export default function ScriptCards({
       window.removeEventListener("beforeunload", prevent)
       window.removeEventListener("plotema:before-close", prevent)
     }
-  }, [draft, base, changed, dirty, unsentEdits])
+  }, [draft, base, changed, dirty, cell, unsentEdits])
 
   function change(next: Project, key?: string) {
     if (!draft || saving.current || draft === next) return
@@ -122,6 +136,7 @@ export default function ScriptCards({
     }
     ahead([])
     last.current = key
+    pending.current = next
     setDraft(next)
   }
   function accept(next: Project, r: SavedRevision) {
@@ -173,8 +188,9 @@ export default function ScriptCards({
     }
   }
   async function flush() {
-    if (!base || !draft || stale || saving.current) throw { code: "conflict" }
-    return dirty ? persist(draft) : base
+    const next = pending.current
+    if (!base || !next || stale || saving.current) throw { code: "conflict" }
+    return next !== base ? persist(next) : base
   }
   async function apply(expected: number, order: Order) {
     if (!base || dirty || base.revision !== expected) throw { code: "conflict" }
@@ -247,7 +263,7 @@ export default function ScriptCards({
       }}
     >
       <Modal.Container size="full" placement="center">
-        <Modal.Dialog className="script-cards" aria-label={t("cards")}>
+        <Modal.Dialog className="script-cards" aria-label={t(mode)}>
           <div
             className="script-cards-body"
             onKeyDown={(e) => {
@@ -272,8 +288,8 @@ export default function ScriptCards({
             }}
           >
             <header className="row">
-              <Columns3 size={16} />
-              <strong className="ellipsis">{title}</strong>
+              {structure ? <FolderTree size={16} /> : <Columns3 size={16} />}
+              <strong className="ellipsis">{structure ? t("structure") + " · " + title : title}</strong>
               <span className="spacer" />
               <small role="status">
                 {dirty ? t("unsaved") : t("revision") + " " + (base?.revision ?? revision)}
@@ -292,7 +308,7 @@ export default function ScriptCards({
               >
                 <Redo2 />
               </Icon>
-              <Button size="sm" isDisabled={busy || !dirty || stale} onPress={() => run()}>
+              <Button size="sm" isDisabled={busy || !dirty || stale || cell?.invalid} onPress={() => run()}>
                 {busy ? <Spinner size="sm" /> : <Save />}
                 {t("save")}
               </Button>
@@ -330,19 +346,41 @@ export default function ScriptCards({
             )}
             {draft && scene ? (
               <div className="script-cards-content" inert={busy}>
-                <SceneCards
-                  project={draft}
-                  scene={scene}
-                  choose={choose}
-                  go={(target) => run(() => close(true, target))}
-                  change={change}
-                  measures={measures}
-                  saved={!dirty}
-                  guard={guard}
-                  apply={apply}
-                  assign={(ids) => run(() => assign(ids))}
-                  flush={flush}
-                />
+                {structure ? (
+                  <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+                    <ScriptStructure
+                      cellDraft={setCell}
+                      project={draft}
+                      scene={scene}
+                      choose={choose}
+                      change={change}
+                      measured={measures}
+                      assign={(ids) => run(() => assign(ids))}
+                      flush={flush}
+                      run={run}
+                      alongside={alongside}
+                      map={map}
+                      saved={saved}
+                      denied={denied}
+                      close={close}
+                      unsentEdits={unsentEdits}
+                    />
+                  </Suspense>
+                ) : (
+                  <SceneCards
+                    project={draft}
+                    scene={scene}
+                    choose={choose}
+                    go={(target) => run(() => close(true, target))}
+                    change={change}
+                    measures={measures}
+                    saved={!dirty}
+                    guard={guard}
+                    apply={apply}
+                    assign={(ids) => run(() => assign(ids))}
+                    flush={flush}
+                  />
+                )}
               </div>
             ) : (
               !issue && (

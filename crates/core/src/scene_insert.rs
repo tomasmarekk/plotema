@@ -204,8 +204,12 @@ fn opening(speaker: String, heading: &str, text: String) -> Result<Block> {
 }
 
 fn onward(target: String) -> Choice {
+    continuation(new_id(), target)
+}
+
+pub(crate) fn continuation(id: String, target: String) -> Choice {
     Choice {
-        id: new_id(),
+        id,
         target,
         label: String::new(),
         effect: String::new(),

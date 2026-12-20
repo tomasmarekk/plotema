@@ -317,7 +317,11 @@ export function flattenOutline(
 }
 
 export type Counts = { words: number; lines: number; choices: number; approved: number }
-export function metrics(project: Project, tree: OutlineItem[]) {
+export function metrics(
+  project: Project,
+  tree: OutlineItem[],
+  measured?: ReadonlyMap<string, Pick<Counts, "words" | "lines">>,
+) {
   const map = new Map<string, Counts>()
   const empty = () => ({ words: 0, lines: 0, choices: 0, approved: 0 })
   let index = 0
@@ -329,9 +333,15 @@ export function metrics(project: Project, tree: OutlineItem[]) {
       else {
         const s = project.scenes[index++]
         value = { ...empty(), choices: s.choices.length, approved: Number(s.status === "final") }
-        for (const b of s.blocks) {
-          value.words += b.text.match(/\S+/gu)?.length ?? 0
-          if (b.kind === "dialogue") value.lines++
+        const exact = measured?.get(s.id)
+        if (exact) {
+          value.words = exact.words
+          value.lines = exact.lines
+        } else {
+          for (const b of s.blocks) {
+            value.words += b.text.match(/\S+/gu)?.length ?? 0
+            if (b.kind === "dialogue") value.lines++
+          }
         }
       }
       map.set(identify(node), value)
@@ -344,4 +354,26 @@ export function metrics(project: Project, tree: OutlineItem[]) {
   }
   map.set("", visit(tree))
   return map
+}
+
+// Match complete fields only. An excerpt cannot answer a manuscript text query.
+export function structureSearch(project: Project, query: string) {
+  const pattern = query.trim().toLocaleLowerCase()
+  if (!pattern) return project.scenes
+  const match = (text?: string) => text?.toLocaleLowerCase().includes(pattern)
+  const cast = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
+  const places = new Set(project.locations?.filter((p) => match(p.name)).map((p) => p.id))
+  const inGroup = new Set<string>()
+  for (const { group, start, count } of groupIndex(outlineTree(project))) {
+    if (match(group.title) || match(group.summary))
+      for (let i = start; i < start + count; i++) inGroup.add(project.scenes[i].id)
+  }
+  return project.scenes.filter(
+    (s) =>
+      inGroup.has(s.id) ||
+      s.castIds?.some((id) => cast.has(id)) ||
+      (s.locationId && places.has(s.locationId)) ||
+      [s.title, s.heading, s.synopsis, s.notes, s.id, s.section, s.productionNumber].some(match) ||
+      (s.productionNumber && match("#" + s.productionNumber)),
+  )
 }

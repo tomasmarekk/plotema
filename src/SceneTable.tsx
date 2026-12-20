@@ -19,7 +19,9 @@ import { GroupField } from "./GroupDialogs"
 import { StatusIcon } from "./ui"
 import "./sceneTable.css"
 
+export type CellDraft = { cell: SceneCell; text: string; invalid: boolean }
 type Props = {
+  cellDraft?: (draft?: CellDraft) => void
   project: Project
   scene: Scene
   choose: (id: string) => void
@@ -50,6 +52,7 @@ function cast(scene: Scene, names: Map<string, string>) {
 }
 
 export default function SceneTable({
+  cellDraft,
   project,
   scene,
   choose,
@@ -89,6 +92,11 @@ export default function SceneTable({
   const value = active?.[column] ?? ""
   const writing = draft?.cell.id === active?.id && draft?.cell.field === column ? draft : undefined
   const invalid = !!writing && column === "title" && !validTitle(writing.text.trim())
+  useLayoutEffect(() => {
+    if (!cellDraft || !writing || writing.text === value) return
+    cellDraft({ ...writing, invalid })
+    return () => cellDraft()
+  }, [cellDraft, writing, value, invalid])
   const address = active ? String.fromCharCode(65 + fields.indexOf(column)) + (rows[index].index + 1) : "—"
   function focus(cell: SceneCell) {
     choose(cell.id)

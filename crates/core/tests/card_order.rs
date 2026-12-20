@@ -765,7 +765,9 @@ fn card_writes_recheck_membership_and_content_reservations_before_commit() {
     )
     .unwrap();
     let mut edit = json!({"id":"film","revision":1,"edits":[{"id":"b","synopsis":"Board"},{"id":"a","title":"Collision"}]});
-    for input in [apply(1, order()), edit.clone()] {
+    let notes =
+        json!({"id":"film","revision":1,"notes":[{"id":"a","before":"","after":"Reserved"}]});
+    for input in [apply(1, order()), edit.clone(), notes] {
         assert_eq!(
             db.managed_call(second, &users, EDIT, input)
                 .unwrap_err()
@@ -848,4 +850,70 @@ fn card_board_above_full_limits_reorders_and_restores_without_losing_translation
     )
     .unwrap();
     assert_eq!(read(&mut db, 5, 10036), p["scenes"][10036]);
+}
+
+#[test]
+fn nested_structure_checks_the_entire_batch_and_preserves_choice_and_line_translations() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["notes"] = json!("Lighting cue");
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"l1","kind":"dialogue","text":"Night-fall. 灯台","speaker":"",
+            "meta":{"translations":{"fr":{"status":"final","text":"Le phare"}}}},
+        {"id":"l2","kind":"action","text":"one","speaker":""},
+        {"id":"l3","kind":"action","text":"two","speaker":""},
+        {"id":"l4","kind":"dialogue","text":"three four\u{feff}five\u{85}six","speaker":""}
+    ]);
+    p["scenes"][0]["choices"] = json!([{"id":"stay","target":"b","label":"Stay","condition":"","effect":"",
+        "translations":{"fr":{"text":"Rester","status":"final"}}}]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let cards = db.call(BOARD, board(1)).unwrap();
+    assert!(!cards.to_string().contains("Lighting cue"));
+    let mut request = board(1);
+    request["structure"] = json!(true);
+    let structure = db.call(BOARD, request).unwrap();
+    let row = &structure["rows"][0];
+    assert_eq!(row["scene"]["notes"], "Lighting cue");
+    assert_eq!(row["scene"]["blocks"].as_array().unwrap().len(), 3);
+    assert_eq!(row["stats"]["words"], 7);
+    assert_eq!(row["stats"]["lines"], 2);
+    let mut tree = p["outline"].clone();
+    tree[0]["children"][1]["children"] = json!([leaf("b"), leaf("e")]);
+    tree[0]["children"][1]["title"] = json!("Signals");
+    let change = json!({"id":"film","revision":1,"outline":tree,"startSceneId":"e",
+        "edits":[{"id":"e","newLineId":"e1","title":"Return"},{"id":"a","synopsis":"Beacon"}],
+        "notes":[{"id":"a","before":"Lighting cue","after":""},{"id":"e","before":"","after":"Dusk"}],
+        "continuations":[{"source":"b","id":"continue","target":"e"}]});
+    for (field, val) in [
+        ("/startSceneId", json!("missing")),
+        ("/notes/0/before", json!("stale")),
+        ("/notes/1/id", json!("a")),
+        ("/continuations/0/source", json!("a")),
+        ("/continuations/0/source", json!("e")),
+        ("/continuations/0/target", json!("d")),
+        ("/continuations/0/id", json!("stay")),
+    ] {
+        let mut bad = change.clone();
+        *bad.pointer_mut(field).unwrap() = val;
+        assert!(db.call(EDIT, bad).is_err(), "{field}");
+    }
+    for key in ["notes", "startSceneId", "continuations"] {
+        let mut trial = apply(1, order());
+        trial[key] = change[key].clone();
+        assert!(db.call(EDIT, trial).is_err(), "{key}");
+    }
+    assert_eq!(db.call(EDIT, change).unwrap()["revision"], 2);
+    let saved = db
+        .call("compactScript", json!({"id":"film","revision":2}))
+        .unwrap();
+    assert_eq!(saved["startSceneId"], "e");
+    assert_eq!(saved["outline"], tree);
+    let scenes = &saved["scenes"];
+    assert_eq!(scenes[0]["blocks"], p["scenes"][0]["blocks"]);
+    assert_eq!(scenes[0]["choices"], p["scenes"][0]["choices"]);
+    assert_eq!(scenes[0]["notes"], "");
+    assert_eq!(scenes[1]["choices"][0]["target"], "e");
+    assert_eq!(scenes[1]["choices"][0]["id"], "continue");
+    assert_eq!(scenes[2]["notes"], "Dusk");
+    assert_eq!(scenes[2]["section"], "Signals");
 }

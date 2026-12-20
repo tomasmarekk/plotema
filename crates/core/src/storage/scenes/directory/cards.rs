@@ -24,9 +24,11 @@ struct Read {
     id: String,
     revision: i64,
     offset: usize,
+    #[serde(default)]
+    structure: bool,
 }
 
-fn row(scene: &Scene) -> Value {
+fn row(scene: &Scene, structure: bool) -> Value {
     // Match the three-line preview on the wall. Participants must include
     // speakers and listeners from later lines, even in a very long scene.
     let mut seen = HashSet::new();
@@ -46,13 +48,26 @@ fn row(scene: &Scene) -> Value {
         .iter()
         .map(|c| json!({"id":c.id,"target":c.target,"label":c.label}))
         .collect();
-    json!({"stats":card_report::measure(scene),"scene":{
+    let mut result = json!({"stats":card_report::measure(scene),"scene":{
         "id":scene.id, "title":scene.title,"heading":scene.heading, "synopsis":scene.synopsis,
         "status":scene.status,"section":scene.section, "omitted":scene.omitted,
         "productionNumber":scene.production_number,"locationId":scene.location_id,
         "castIds":cast,"assetIds":scene.asset_ids,"storylineIds":scene.storyline_ids,
         "blocks":preview,"choices":choices
-    }})
+    }});
+    if structure {
+        result["scene"]["notes"] = json!(scene.notes);
+        // Full Structure counts whitespace-delimited tokens, while the
+        // card report uses Unicode word boundaries for production estimates.
+        let boundary = |c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}';
+        let words = scene
+            .blocks
+            .iter()
+            .map(|b| b.text.split(boundary).filter(|w| !w.is_empty()).count())
+            .sum::<usize>();
+        result["stats"]["words"] = json!(words);
+    }
+    result
 }
 
 #[derive(Deserialize)]
@@ -68,6 +83,11 @@ struct Save {
     assets: Vec<Asset>,
     #[serde(default)]
     placements: Vec<Placement>,
+    start_scene_id: Option<String>,
+    #[serde(default)]
+    notes: Vec<Note>,
+    #[serde(default)]
+    continuations: Vec<Continuation>,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +109,22 @@ struct Placement {
     story_id: String,
     beat_id: String,
     scene_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Note {
+    id: String,
+    before: String,
+    after: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Continuation {
+    source: String,
+    id: String,
+    target: String,
 }
 
 fn chapters(
@@ -121,6 +157,9 @@ impl Save {
                 || !self.edits.is_empty()
                 || !self.assets.is_empty()
                 || !self.placements.is_empty()
+                || self.start_scene_id.is_some()
+                || !self.notes.is_empty()
+                || !self.continuations.is_empty()
             {
                 return Err(Invalid("Apply a card plan separately from edits"));
             }
@@ -173,6 +212,30 @@ impl Save {
             if let Some(stories) = edit.storyline_ids {
                 scene.storyline_ids = Some(stories);
             }
+        }
+        let mut noted = HashSet::new();
+        for note in self.notes {
+            let at = *positions.get(&note.id).ok_or(NotFound)?;
+            let scene = &mut project.scenes[at];
+            if !noted.insert(at) || scene.notes != note.before {
+                return Err(Conflict);
+            }
+            touched.insert(note.id);
+            scene.notes = note.after;
+        }
+        for link in self.continuations {
+            let at = *positions.get(&link.source).ok_or(NotFound)?;
+            let target = *positions.get(&link.target).ok_or(NotFound)?;
+            if target < existing || at == target || !project.scenes[at].choices.is_empty() {
+                return Err(Invalid("Only link an open end to a newly inserted scene"));
+            }
+            touched.insert(link.source);
+            project.scenes[at]
+                .choices
+                .push(scene_insert::continuation(link.id, link.target));
+        }
+        if let Some(start) = self.start_scene_id {
+            project.start_scene_id = Some(start);
         }
         for link in self.placements {
             let at = *positions.get(&link.scene_id).ok_or(NotFound)?;
@@ -228,6 +291,7 @@ impl Store {
             id,
             revision,
             offset,
+            structure,
         } = parse(payload)?;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
@@ -240,7 +304,7 @@ impl Store {
         let mut bytes = 0;
         let mut rows = Vec::new();
         for at in offset..total.min(offset + 256) {
-            let card = row(&self.read_member_at(&id, manifest, at, 0)?);
+            let card = row(&self.read_member_at(&id, manifest, at, 0)?, structure);
             bytes += serde_json::to_vec(&card).map_err(|_| Corrupt)?.len();
             if !rows.is_empty() && bytes > 1024 * 1024 {
                 break;
@@ -321,6 +385,12 @@ impl Store {
                 scene.title = card.title;
                 scene.heading = card.heading;
                 scene.synopsis = card.synopsis;
+                scene.notes = card.notes;
+                // The only allowed link edit is appending a continuation
+                // to an empty choice list. Keep translated choices intact.
+                if scene.choices.is_empty() {
+                    scene.choices = card.choices;
+                }
                 scene.status = card.status;
                 scene.asset_ids = card.asset_ids;
                 scene.storyline_ids = card.storyline_ids;

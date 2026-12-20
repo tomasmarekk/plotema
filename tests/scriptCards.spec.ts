@@ -21,7 +21,7 @@ async function call(page: Page, action: string, payload: object) {
   expect(response.status(), action).toBe(200)
   return response.json()
 }
-async function start(page: Page, extra = 0) {
+async function start(page: Page, extra = 0, structure = false) {
   page.on("pageerror", (error) => {
     throw error
   })
@@ -42,12 +42,13 @@ async function start(page: Page, extra = 0) {
   const { id } = await call(page, "createPagedScript", { project })
   await button(page, "Refresh projects").click()
   await button(page, project.title).click()
-  const open = button(page.locator(".pg-head"), "Scene cards")
+  const open = button(page.locator(".pg-head"), structure ? "Structure" : "Scene cards")
   await open.click()
-  const desk = page.locator(".cb-desk")
-  await expect(desk.locator(".cb-card").first()).toBeVisible()
+  const desk = page.locator(structure ? ".structure-view" : ".cb-desk")
+  await expect(desk.locator(structure ? ".scene-entry" : ".cb-card").first()).toBeVisible()
   const bar = page.locator(".script-cards-body > header")
-  const read = (revision: number, offset = 0) => call(page, "scriptCards", { id, revision, offset })
+  const read = (revision: number, offset = 0) =>
+    call(page, "scriptCards", { id, revision, offset, structure })
   return { id, project, open, desk, bar, read, modal: page.getByRole("dialog").last() }
 }
 async function shot(page: Page, name: string) {
@@ -228,4 +229,200 @@ test("assign more than one schedule page from filtered scene cards", async ({ pa
     view: { ids, today: "2026-10-28" },
   })
   expect(rows.map((row: { version: number }) => row.version)).toEqual([0, 1])
+})
+
+test("paged structure keeps nested groups, playback entry, reader position and bookmarks across revisions", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  await signIn(page, "editor")
+  const { desk, bar, open, modal, read, project } = await start(page, 0, true)
+  const info = desk.locator(".structure-info")
+  const sheet = desk.locator(".structure-sheet")
+  const option = (name: string) => page.getByRole("menuitem", { name, exact: true })
+  const watch = sheet.locator('[data-key="scene/watch"]')
+  const count = project.scenes[0].blocks.reduce((n, b) => n + (b.text.match(/\S+/gu)?.length ?? 0), 0)
+  await expect(watch.locator(".outline-words")).toHaveText(String(count))
+  await button(sheet, "More actions · The Night Watch").click()
+  await option("Bookmark").click()
+  await button(sheet, "The Crossing").press("Alt+ArrowUp")
+  await expect(sheet.locator(".outline-item").first()).toHaveAttribute("data-key", "group/crossing")
+  await button(sheet, "The Call").click()
+  await button(desk, "New group").click()
+  await modal.getByLabel("Title").fill("Intercept")
+  await modal.getByText("Group existing items", { exact: true }).click()
+  await button(modal, "Create").click()
+  await expect(info.locator("h2")).toHaveText("Intercept")
+  await button(info, "Edit group").click()
+  await modal.getByLabel("Title").fill("First contact")
+  await modal.getByLabel("Synopsis").fill("A long-distance call.")
+  await button(modal, "Save").click()
+  await expect(info).toContainText("A long-distance call.")
+  await shot(page, "structure-" + browserName)
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("2")
+  const first = await read(2)
+  expect(first.catalog.outline[1].children[0].title).toBe("First contact")
+  expect(first.rows[3].scene).toMatchObject({ id: "watch", section: "First contact" })
+  expect(first.catalog.startSceneId).toBe("watch")
+  await button(bar, "Close").click()
+  await expect(page.locator(".pg-scroll .read-chapter")).toHaveAccessibleName("The Night Watch")
+  await open.click()
+  await expect(watch.locator(".lucide-pin")).toBeVisible()
+  await button(sheet, "More actions · First contact").click()
+  await option("Ungroup").click()
+  await button(modal, "Ungroup").click()
+  await expect(button(sheet, "First contact")).toHaveCount(0)
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("3")
+  expect((await read(3)).rows[3].scene.section).toBe("The Call")
+  await button(bar, "Undo").click()
+  await expect(button(sheet, "First contact")).toBeVisible()
+  expect((await read(4)).rows[3].scene.section).toBe("First contact")
+})
+
+test("paged structure inserts a continuation and reads, assigns and maps just its parent group", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  await signIn(page, "editor")
+  const { desk, bar, modal, read } = await start(page, 0, true)
+  const info = desk.locator(".structure-info")
+  const sheet = desk.locator(".structure-sheet")
+  await button(sheet, "Aftermath").click()
+  await button(desk, "New scene").click()
+  await modal.getByLabel("Title").fill("An epilogue")
+  await modal.getByText("Link from the last scene · First Light").click()
+  await button(modal, "Create").click()
+  await expect(info.locator("h2")).toHaveText("An epilogue")
+  await button(info, "Set as start").click()
+  await button(sheet, "Aftermath").click()
+  await button(info, "Read").click()
+  await expect(modal.locator(".read-chapter")).toHaveAccessibleName("Black Water")
+  await button(modal, "Next scene").click()
+  await expect(modal.locator(".read-chapter")).toContainText("two coins, still warm")
+  await shot(page, "chapter-" + browserName)
+  await button(modal, "Next scene").click()
+  await expect(modal.locator(".read-chapter")).toHaveAccessibleName("An epilogue")
+  await expect(button(modal, "Next scene")).toBeDisabled()
+  await button(modal, "Close").click()
+  await expect(bar).toContainText("2")
+  const next = await read(2)
+  const last = next.rows.at(-1).scene
+  expect(last.section).toBe("Aftermath")
+  expect(next.catalog.startSceneId).toBe(last.id)
+  expect(next.rows.at(-2).scene.choices[0].target).toBe(last.id)
+  await button(info, "Scene assignments").click()
+  const tasks = page.locator(".sa-paged")
+  await button(tasks, "Assign to me").click()
+  const request = page.waitForRequest(
+    (r) => r.url().endsWith("/api/call") && r.postDataJSON().action === "assignScenes",
+  )
+  await button(tasks, "Save changes").click()
+  const edit = (await request).postDataJSON().payload.edit
+  expect(edit.scenes.map(({ id }: { id: string }) => id)).toEqual(["dark", "dawn", last.id])
+  await expect(tasks).toHaveCount(0)
+  await button(info, "Story map").click()
+  const graph = page.locator(".script-map .story-graph")
+  await expect(graph.locator(".graph-node")).toHaveCount(3)
+  await expect(graph).toContainText("An epilogue")
+})
+
+test("paged structure saves a live cell and pastes through filters and page boundaries without losing notes", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  await signIn(page, "editor")
+  const { desk, bar, modal, read } = await start(page, 281, true)
+  await button(desk, "Scene table").click()
+  await button(desk, "01 · Notes").click()
+  const cell = desk.getByLabel("Edit cell", { exact: true })
+  await expect(cell).toHaveValue("Private production detail")
+  await cell.fill("Keep the wind")
+  await expect(button(bar, "Save")).toBeEnabled()
+  expect(await page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true })
+    return !window.dispatchEvent(event)
+  })).toBe(true)
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("2")
+  expect((await read(2)).rows[0].scene.notes).toBe("Keep the wind")
+  const filter = desk.getByRole("textbox", { name: /Filter by title/ })
+  await filter.fill("Sequence 2")
+  await button(desk, "37 · Synopsis").click()
+  await button(desk, "Paste cells").click()
+  await modal.getByLabel("Cells from a spreadsheet").fill("Before the turn\tHold\nAfter the turn\t雲")
+  await button(modal, "Review changes").click()
+  await expect(modal).toContainText("Sequence 200")
+  await button(modal, "Apply changes · 2").click()
+  await button(bar, "Save").click()
+  await expect(bar).toContainText("3")
+  const rows = (await read(3)).rows
+  expect(rows[36].scene).toMatchObject({ title: "Sequence 29", notes: "Hold" })
+  expect(rows[37].scene.notes).toBe("")
+  expect(rows[207].scene).toMatchObject({ title: "Sequence 200", notes: "雲" })
+  await filter.fill("Sequence 28")
+  await button(desk, "289 · Notes").click()
+  await cell.fill("Last note")
+  await cell.press("Control+s")
+  await expect(bar).toContainText("4")
+  expect((await read(4, 288)).rows[0].scene.notes).toBe("Last note")
+  await shot(page, "table-" + browserName)
+  await button(bar, "Undo").click()
+  await expect(bar).toContainText("5")
+  expect((await read(5, 288)).rows[0].scene.notes).toBe("")
+})
+
+test("paged structure appends rows to a nested group and opens the new scene in the reader", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { desk, modal, read } = await start(page, 0, true)
+  await page.setViewportSize({ width: 390, height: 780 })
+  await button(desk, "Toggle scene details").click()
+  await button(desk, "The lost ferry").click()
+  expect(await desk.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await button(desk, "Scene table").click()
+  await expect(desk.locator(".sct-grid tbody tr")).toHaveCount(2)
+  await button(desk, "Append scenes").click()
+  const cells = modal.getByLabel("Cells from a spreadsheet")
+  await cells.fill("Helm\tINT. SHIP\tThe bell rings\tSilence\nReturn")
+  await button(modal, "Review changes").click()
+  await expect(modal.getByRole("alert")).toContainText("Row 2")
+  await cells.fill("Helm\tINT. SHIP\tThe bell rings\tSilence\nReturn\t\t\t")
+  await button(modal, "Review changes").click()
+  await button(modal, "Apply changes · 2").click()
+  await button(desk, "Open in script · Helm").click()
+  await expect(page.locator(".pg-scroll .read-chapter")).toHaveAccessibleName("Helm")
+  const rows = (await read(2)).rows
+  expect(rows[3].scene).toMatchObject({ section: "The lost ferry", title: "Helm", notes: "Silence" })
+  expect(rows[4].scene.title).toBe("Return")
+  expect(rows[5].scene.id).toBe("stairs")
+})
+
+test("paged structure opens cast and playback, then brings the saved group alongside the writer", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { desk, modal } = await start(page, 0, true)
+  const info = desk.locator(".structure-info")
+  await info.getByRole("button", { name: /Mara Vale/ }).click()
+  await expect(page.locator(".sk-identity")).toContainText("Mara Vale")
+  await button(page.locator(".sk-top"), "Close").click()
+  await button(desk, "Aftermath").click()
+  await button(info, "Play from here").click()
+  await expect(modal.locator(".read-chapter")).toHaveAccessibleName("Black Water")
+  await button(modal, "Back").click()
+  await button(info, "Edit group").click()
+  await modal.getByLabel("Title").fill("Last lights")
+  await button(modal, "Save").click()
+  await button(desk, "More actions · Last lights").click()
+  await page.getByRole("menuitem", { name: "Open alongside", exact: true }).click()
+  await expect(page.locator(".sw-reference")).toContainText("Last lights")
+  await expect(page.locator(".sw-reference")).toContainText("Black Water")
 })

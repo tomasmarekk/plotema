@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import { ChevronDown, ChevronLeft, ChevronRight, Mic, UserRound } from "lucide-react"
 import { call, type Failure } from "./api"
@@ -11,7 +11,7 @@ import { Recordings, type RecordingPlace } from "./Recordings"
 import { useRecordingQueue } from "./recordingQueue"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import { FindPerson, RecordingStatus, TargetLanguage } from "./ScriptLineFilters"
-import { Icon, Picker, Popup, SelectionMark } from "./ui"
+import { Icon, Picker, Popup, SelectionMark, renderTab, tabPanel } from "./ui"
 import { Windowed } from "./Windowed"
 import "./script-recording.css"
 
@@ -239,6 +239,7 @@ function Selection({
   const t = useT()
   const grid = useGridLabels()
   const [picking, pick] = useState(false)
+  const panelId = useId()
   const [view, browse] = useState(count ? "sessions" : "lines")
   const [excluded, omit] = useState(new Set<string>())
   function change(patch: Partial<Filters>) {
@@ -265,7 +266,11 @@ function Selection({
         <h2>{t("recNew")}</h2>
         <div className="pg-rec-speaker">
           <small>{t("speakerLabel")}</small>
-          <Button variant="secondary" aria-label={t("speaker")} onPress={() => pick(true)}>
+          <Button
+            variant="secondary"
+            aria-label={person?.name ? t("speaker") + " · " + person.name : t("speaker")}
+            onPress={() => pick(true)}
+          >
             <UserRound size={16} />
             <span className="ellipsis">{person?.name || t("speaker")}</span>
             <ChevronDown size={16} />
@@ -358,7 +363,6 @@ function Selection({
           {!person && <small>{t("recRoleHint")}</small>}
           {error && <p role="alert">{failure(t, error)}</p>}
           <Button
-            aria-label={t("recOpen")}
             isDisabled={busy || !selected.length}
             onPress={() => {
               if (person && selected.length) start(blankDraft(person.id, locale, selected))
@@ -384,72 +388,74 @@ function Selection({
         <Tabs selectedKey={view} onSelectionChange={(key) => browse(String(key))}>
           <Tabs.ListContainer>
             <Tabs.List aria-label={t("recHeading")}>
-              <Tabs.Tab id="lines">
+              <Tabs.Tab id="lines" render={renderTab(panelId, "lines")}>
                 {t("wgtLines")}
                 <Tabs.Indicator />
               </Tabs.Tab>
-              <Tabs.Tab id="sessions">
+              <Tabs.Tab id="sessions" render={renderTab(panelId, "sessions")}>
                 {t("recLibrary")} · {count}
                 <Tabs.Indicator />
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.ListContainer>
         </Tabs>
-        {view === "sessions" ? (
-          catalog
-        ) : (
-          <div className="pg-rec-lines">
-            <header>
-              <h2 className="ellipsis">{person?.name || t("speaker")}</h2>
-              <small>{locale || t("locOriginal")}</small>
-            </header>
-            {batch?.lineIds.length ? (
-              <>
-                <div className="pg-rec-line pg-rec-head">
-                  <SelectionMark
-                    label={grid("selectAll")}
-                    checked={selected.length === batch.lineIds.length}
-                    partial={selected.length > 0 && selected.length < batch.lineIds.length}
-                    set={(on) => omit(new Set(on ? [] : batch.lineIds))}
-                  />
-                  <span>{t("scene")}</span>
-                  <span>
-                    {t("dialogue")} · {selected.length} / {batch.lineIds.length}
-                  </span>
-                  {!translated && <span>{t("pgTake")}</span>}
-                </div>
-                <Windowed items={batch.rows} size={25} label={t("wgtLines")}>
-                  {(row, i) => {
-                    const key = batch.lineIds[i]
-                    return (
-                      <div className="pg-rec-line" key={key} data-skipped={excluded.has(key) || undefined}>
-                        <SelectionMark
-                          label={t("dialogue") + " " + (offset + i + 1)}
-                          checked={!excluded.has(key)}
-                          set={(on) =>
-                            omit((prev) => {
-                              const next = new Set(prev)
-                              if (on) next.delete(key)
-                              else next.add(key)
-                              return next
-                            })
-                          }
-                        />
-                        <small>{String(row.scene).padStart(2, "0")}</small>
-                        <span>{row.text}</span>
-                        {!translated && <RecordingStatus voice={row.voice} />}
-                      </div>
-                    )
-                  }}
-                </Windowed>
-              </>
-            ) : ready && !batch && !error ? (
-              <Spinner size="sm" aria-label={t("loading")} />
-            ) : (
-              <p>{!person ? t("recRoleHint") : !ready ? t("recSourceHint") : t("noResults")}</p>
-            )}
-          </div>
-        )}
+        <div className="pg-rec-pane" {...tabPanel(panelId, view)}>
+          {view === "sessions" ? (
+            catalog
+          ) : (
+            <div className="pg-rec-lines">
+              <header>
+                <h2 className="ellipsis">{person?.name || t("speaker")}</h2>
+                <small>{locale || t("locOriginal")}</small>
+              </header>
+              {batch?.lineIds.length ? (
+                <>
+                  <div className="pg-rec-line pg-rec-head">
+                    <SelectionMark
+                      label={grid("selectAll")}
+                      checked={selected.length === batch.lineIds.length}
+                      partial={selected.length > 0 && selected.length < batch.lineIds.length}
+                      set={(on) => omit(new Set(on ? [] : batch.lineIds))}
+                    />
+                    <span>{t("scene")}</span>
+                    <span>
+                      {t("dialogue")} · {selected.length} / {batch.lineIds.length}
+                    </span>
+                    {!translated && <span>{t("pgTake")}</span>}
+                  </div>
+                  <Windowed items={batch.rows} size={25} label={t("wgtLines")}>
+                    {(row, i) => {
+                      const key = batch.lineIds[i]
+                      return (
+                        <div className="pg-rec-line" key={key} data-skipped={excluded.has(key) || undefined}>
+                          <SelectionMark
+                            label={t("dialogue") + " " + (offset + i + 1)}
+                            checked={!excluded.has(key)}
+                            set={(on) =>
+                              omit((prev) => {
+                                const next = new Set(prev)
+                                if (on) next.delete(key)
+                                else next.add(key)
+                                return next
+                              })
+                            }
+                          />
+                          <small>{String(row.scene).padStart(2, "0")}</small>
+                          <span>{row.text}</span>
+                          {!translated && <RecordingStatus voice={row.voice} />}
+                        </div>
+                      )
+                    }}
+                  </Windowed>
+                </>
+              ) : ready && !batch && !error ? (
+                <Spinner size="sm" aria-label={t("loading")} />
+              ) : (
+                <p>{!person ? t("recRoleHint") : !ready ? t("recSourceHint") : t("noResults")}</p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </>
   )

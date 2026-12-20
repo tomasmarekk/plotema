@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   Button,
   ColorSwatchPicker,
@@ -36,7 +36,7 @@ import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
 import ScriptArcs from "./ScriptArcs"
 import ScriptRelationships from "./ScriptRelationships"
-import { Icon, Popup } from "./ui"
+import { Icon, Popup, renderTab, tabPanel } from "./ui"
 import { Pager, RosterList, RosterFiles, useDuplicate, type Roster } from "./ScriptRoster"
 import "./script-cast.css"
 
@@ -191,6 +191,7 @@ export default function ScriptCast({
   close,
 }: Props) {
   const t = useT()
+  const panelId = useId()
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
   const [draft, set] = useState<Character>()
@@ -505,7 +506,7 @@ export default function ScriptCast({
                             (!!current && !!draft.id && !assigning),
                         )
                         .map(([key, Symbol]) => (
-                          <Tabs.Tab key={key} id={key}>
+                          <Tabs.Tab key={key} id={key} render={renderTab(panelId, key)}>
                             <Symbol size={14} aria-hidden />
                             {t(key)}
                             <Tabs.Indicator />
@@ -514,7 +515,7 @@ export default function ScriptCast({
                     </Tabs.List>
                   </Tabs.ListContainer>
                 </Tabs>
-                <div className="sk-details" key={tab + "-" + draft.id}>
+                <div className="sk-details" key={tab + "-" + draft.id} {...tabPanel(panelId, tab)}>
                   {tab === "castProfile" && (
                     <>
                       <div className="sk-grid">

@@ -95,6 +95,16 @@
   flex-direction: column;
   min-width: 0;
 }
+.pg-rec-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.pg-rec-library > .tabs .tabs__tab[aria-selected="false"] {
+  color: var(--secondary-text);
+}
 .pg-rec-library > [data-slot="tabs"] {
   flex: none;
   padding: 14px clamp(16px, 3vw, 44px);
@@ -156,7 +166,8 @@
   }
 }
 @container (max-width: 774px) {
-  .pg-rec-library {
+  .pg-rec-library,
+  .pg-rec-pane {
     flex: none;
   }
   .pg-rec-lines {

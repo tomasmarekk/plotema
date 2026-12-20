@@ -53,6 +53,7 @@
   grid-template-columns: clamp(298px, 25vw, 370px) minmax(0, 1fr);
 }
 .pg-body > aside,
+.pg-directory,
 .pg-right {
   min-height: 0;
   min-width: 0;
@@ -63,6 +64,13 @@
   border-right: var(--hair);
   background: var(--rail);
   padding: 14px 0 0;
+}
+.pg-directory {
+  flex: 1;
+}
+.pg-directory .pagination__summary,
+.pg-scope .tabs__tab[aria-selected="false"] {
+  color: var(--secondary-text);
 }
 .pg-body .search-field {
   margin-inline: 14px;

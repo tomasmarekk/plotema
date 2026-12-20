@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { invoke } from "@tauri-apps/api/core"
 import type { Hit, Recent } from "./findModel"
@@ -68,7 +68,7 @@ import {
   lineRequest,
   type LineFilter,
 } from "./ScriptLineFilters"
-import { Icon, Menu, Popup, StatusIcon } from "./ui"
+import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
 import "./script-browser.css"
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
@@ -162,6 +162,7 @@ export default function ScriptBrowser({
   updated,
 }: Props) {
   const t = useT()
+  const panelId = useId()
   const id = entry.id
   const [undo, rememberUndo] = useState(initialVisit?.undo)
   const [rejoined, finishRejoin] = useState(initialDraft)
@@ -499,9 +500,14 @@ export default function ScriptBrowser({
       active = false
     }
   }, [id, page, sceneId, position])
-  useEffect(() => {
-    if (row) sidebar.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [row, listOnly])
+  useLayoutEffect(() => {
+    if (!row || threadMode || discussion || writing) return
+    // Wait for the list box to mount the new page. The scope tab is selected too.
+    const frame = requestAnimationFrame(() => {
+      sidebar.current?.querySelector('[role="option"][aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [row, listOnly, threadMode, discussion, writing])
 
   const current =
     content && content.revision === page?.revision && content.scene.id === row?.id ? content : undefined
@@ -802,6 +808,7 @@ export default function ScriptBrowser({
     )
   }
   const stale = (issue as { code?: string } | undefined)?.code === "conflict"
+  const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
   const range =
     page && page.rows.length
@@ -1119,7 +1126,7 @@ export default function ScriptBrowser({
               <aside ref={sidebar}>
                 <Tabs
                   className="pg-scope"
-                  selectedKey={threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"}
+                  selectedKey={scope}
                   onSelectionChange={(value) => {
                     setThreadMode(value === "notePanel")
                     if (value === "notePanel") return
@@ -1133,7 +1140,7 @@ export default function ScriptBrowser({
                     <Tabs.List aria-label={t("search")}>
                       {(["scenes", "bdScript", ...(entry.paged ? ["notePanel" as const] : [])] as const).map(
                         (key) => (
-                          <Tabs.Tab isDisabled={busy} id={key} key={key}>
+                          <Tabs.Tab isDisabled={busy} id={key} key={key} render={renderTab(panelId, key)}>
                             {t(key)}
                             <Tabs.Indicator />
                           </Tabs.Tab>
@@ -1142,186 +1149,189 @@ export default function ScriptBrowser({
                     </Tabs.List>
                   </Tabs.ListContainer>
                 </Tabs>
-                {threadMode ? (
-                  <ScriptThreads
-                    id={id}
-                    search={threadSearch}
-                    sceneId={row?.id}
-                    user={user}
-                    change={searchThreads}
-                    open={discuss}
-                    onAccess={onAccess}
-                    busy={busy}
-                  />
-                ) : (
-                  <>
-                    <SearchField
-                      aria-label={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
-                      isDisabled={busy}
-                      value={place.query}
-                      onChange={(q) => filter(q, place.status)}
-                    >
-                      <SearchField.Group>
-                        <SearchField.SearchIcon />
-                        <SearchField.Input
-                          maxLength={160}
-                          placeholder={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
-                        />
-                        <SearchField.ClearButton aria-label={t("clear")} />
-                      </SearchField.Group>
-                    </SearchField>
-                    <div className="row pg-filters">
-                      <strong className="ellipsis">
-                        {t(language ? "locMatching" : textScope && (place.query.trim() || place.lineFilter) ? "pgHits" : "scenes")}
-                      </strong>
-                      <div className="spacer" />
-                      <Menu
-                        label={t("status")}
-                        items={statuses.map((id) => ({
-                          id,
-                          label: t(id),
-                          icon: status === id ? <Check /> : undefined,
-                          disabled: busy,
-                        }))}
-                        select={(value) =>
-                          filter(place.query, value === "all" ? undefined : (value as Status))
-                        }
+                <div className="pg-directory" {...tabPanel(panelId, scope)}>
+                  {threadMode ? (
+                    <ScriptThreads
+                      id={id}
+                      search={threadSearch}
+                      sceneId={row?.id}
+                      user={user}
+                      change={searchThreads}
+                      open={discuss}
+                      onAccess={onAccess}
+                      busy={busy}
+                    />
+                  ) : (
+                    <>
+                      <SearchField
+                        aria-label={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
+                        isDisabled={busy}
+                        value={place.query}
+                        onChange={(q) => filter(q, place.status)}
                       >
-                        {status !== "all" && <StatusIcon status={status} />}
-                        {t(status)}
-                        <ChevronDown size={14} />
-                      </Menu>
-                      {canBranch && (
-                        <Icon label={t("projectSearch")} disabled={busy || !page} run={() => findText(false)}>
-                          <Search />
-                        </Icon>
-                      )}
-                      {textScope && (
-                        <Icon
-                          label={t("pgLineFilters")}
-                          disabled={busy || !page}
-                          run={() => setFiltering(true)}
+                        <SearchField.Group>
+                          <SearchField.SearchIcon />
+                          <SearchField.Input
+                            maxLength={160}
+                            placeholder={t(language ? "pgSearchPair" : textScope ? "findQuery" : "spSearch")}
+                          />
+                          <SearchField.ClearButton aria-label={t("clear")} />
+                        </SearchField.Group>
+                      </SearchField>
+                      <div className="row pg-filters">
+                        <strong className="ellipsis">
+                          {t(language ? "locMatching" : textScope && (place.query.trim() || place.lineFilter) ? "pgHits" : "scenes")}
+                        </strong>
+                        <div className="spacer" />
+                        <Menu
+                          label={t("status")}
+                          valueLabel={t(status)}
+                          items={statuses.map((id) => ({
+                            id,
+                            label: t(id),
+                            icon: status === id ? <Check /> : undefined,
+                            disabled: busy,
+                          }))}
+                          select={(value) =>
+                            filter(place.query, value === "all" ? undefined : (value as Status))
+                          }
                         >
-                          <SlidersHorizontal />
-                        </Icon>
-                      )}
-                    </div>
-                    {place.lineFilter && (
-                      <div className="row pg-active-filter">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          isDisabled={busy || !page}
-                          onPress={() => setFiltering(true)}
-                        >
-                          <span className="ellipsis" title={filterLabel}>
-                            {filterLabel}
-                          </span>
-                        </Button>
-                        <Icon label={t("findReset")} disabled={busy} run={() => applyLines()}>
-                          <X />
-                        </Icon>
-                      </div>
-                    )}
-                    {page?.rows.length ? (
-                      <ListBox
-                        aria-label={t("scenes")}
-                        className="pg-list"
-                        selectionMode="single"
-                        disallowEmptySelection
-                        selectedKeys={row ? [rowId(row)] : []}
-                        onSelectionChange={(keys) => {
-                          if (busy || keys === "all" || !keys.size) return
-                          const next = page.rows.findIndex((r) => keys.has(rowId(r)))
-                          if (next >= 0) selectRow(next)
-                        }}
-                      >
-                        {page.rows.map((r, i) => (
-                          <ListBox.Item
-                            key={rowId(r)}
-                            id={rowId(r)}
-                            textValue={
-                              r.line
-                                ? [
-                                    r.title,
-                                    ...(r.line.name ? [r.line.name] : []),
-                                    r.line.choice ? t("objChoice") + " " + (r.line.index + 1) : r.line.index + 1,
-                                    r.line.excerpt.before + r.line.excerpt.match + r.line.excerpt.after,
-                                  ].join(" · ")
-                                : r.title
-                            }
-                            isDisabled={busy}
-                            onPress={() => {
-                              selectRow(i)
-                              list(false)
-                            }}
+                          {status !== "all" && <StatusIcon status={status} />}
+                          {t(status)}
+                          <ChevronDown size={14} />
+                        </Menu>
+                        {canBranch && (
+                          <Icon label={t("projectSearch")} disabled={busy || !page} run={() => findText(false)}>
+                            <Search />
+                          </Icon>
+                        )}
+                        {textScope && (
+                          <Icon
+                            label={t("pgLineFilters")}
+                            disabled={busy || !page}
+                            run={() => setFiltering(true)}
                           >
-                            <span className="pg-num">
-                              {sceneLabel({ productionNumber: r.number ?? undefined }, r.position)}
+                            <SlidersHorizontal />
+                          </Icon>
+                        )}
+                      </div>
+                      {place.lineFilter && (
+                        <div className="row pg-active-filter">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={busy || !page}
+                            onPress={() => setFiltering(true)}
+                          >
+                            <span className="ellipsis" title={filterLabel}>
+                              {filterLabel}
                             </span>
-                            <span className="pg-title">
-                              <strong className="ellipsis">
-                                {r.line && (
-                                  <span className="pg-line-no">
-                                    {r.line.choice ? t("objChoice") : "¶"} {r.line.index + 1}
-                                  </span>
+                          </Button>
+                          <Icon label={t("findReset")} disabled={busy} run={() => applyLines()}>
+                            <X />
+                          </Icon>
+                        </div>
+                      )}
+                      {page?.rows.length ? (
+                        <ListBox
+                          aria-label={t("scenes")}
+                          className="pg-list"
+                          selectionMode="single"
+                          disallowEmptySelection
+                          selectedKeys={row ? [rowId(row)] : []}
+                          onSelectionChange={(keys) => {
+                            if (busy || keys === "all" || !keys.size) return
+                            const next = page.rows.findIndex((r) => keys.has(rowId(r)))
+                            if (next >= 0) selectRow(next)
+                          }}
+                        >
+                          {page.rows.map((r, i) => (
+                            <ListBox.Item
+                              key={rowId(r)}
+                              id={rowId(r)}
+                              textValue={
+                                r.line
+                                  ? [
+                                      r.title,
+                                      ...(r.line.name ? [r.line.name] : []),
+                                      r.line.choice ? t("objChoice") + " " + (r.line.index + 1) : r.line.index + 1,
+                                      r.line.excerpt.before + r.line.excerpt.match + r.line.excerpt.after,
+                                    ].join(" · ")
+                                  : r.title
+                              }
+                              isDisabled={busy}
+                              onPress={() => {
+                                selectRow(i)
+                                list(false)
+                              }}
+                            >
+                              <span className="pg-num">
+                                {sceneLabel({ productionNumber: r.number ?? undefined }, r.position)}
+                              </span>
+                              <span className="pg-title">
+                                <strong className="ellipsis">
+                                  {r.line && (
+                                    <span className="pg-line-no">
+                                      {r.line.choice ? t("objChoice") : "¶"} {r.line.index + 1}
+                                    </span>
+                                  )}
+                                  {r.omitted ? t("spOmitted") : r.title}
+                                </strong>
+                                {r.line?.voice && (
+                                  <small className="pg-cue-detail">
+                                    <span className="ellipsis">{r.line.name || t("psNone")}</span>
+                                    <RecordingStatus voice={r.line.voice} />
+                                  </small>
                                 )}
-                                {r.omitted ? t("spOmitted") : r.title}
-                              </strong>
-                              {r.line?.voice && (
-                                <small className="pg-cue-detail">
-                                  <span className="ellipsis">{r.line.name || t("psNone")}</span>
-                                  <RecordingStatus voice={r.line.voice} />
-                                </small>
-                              )}
-                              {r.line ? (
-                                <small className="pg-excerpt">
-                                  <Snippet value={r.line.excerpt} />
-                                </small>
-                              ) : (
-                                r.heading && !r.omitted && <small className="ellipsis">{r.heading}</small>
-                              )}
-                              {language && r.line && (
-                                <small className="pg-excerpt pg-target-result">
-                                  <strong>{t(progressKey(r.line.translation?.status ?? "missing"))}</strong>
-                                  {r.line.translation && <Snippet value={r.line.translation.excerpt} />}
-                                </small>
-                              )}
-                            </span>
-                            <StatusIcon status={r.status} />
-                          </ListBox.Item>
-                        ))}
-                      </ListBox>
-                    ) : (
-                      <div className="pg-message">
-                        {page ? t("noResults") : <Spinner aria-label={t("loading")} />}
-                      </div>
-                    )}
-                    <Pagination aria-label={t("scenes")} size="sm">
-                      <Pagination.Summary aria-live="polite">{page ? range : ""}</Pagination.Summary>
-                      <Pagination.Content>
-                        <Pagination.Item>
-                          <Pagination.Previous
-                            aria-label={t("readerPrevPage")}
-                            isDisabled={busy || !page?.offset}
-                            onPress={() => turn(-1)}
-                          >
-                            <Pagination.PreviousIcon />
-                          </Pagination.Previous>
-                        </Pagination.Item>
-                        <Pagination.Item>
-                          <Pagination.Next
-                            aria-label={t("readerNextPage")}
-                            isDisabled={busy || !page || page.offset + page.pageSize >= page.matches}
-                            onPress={() => turn(1)}
-                          >
-                            <Pagination.NextIcon />
-                          </Pagination.Next>
-                        </Pagination.Item>
-                      </Pagination.Content>
-                    </Pagination>
-                  </>
-                )}
+                                {r.line ? (
+                                  <small className="pg-excerpt">
+                                    <Snippet value={r.line.excerpt} />
+                                  </small>
+                                ) : (
+                                  r.heading && !r.omitted && <small className="ellipsis">{r.heading}</small>
+                                )}
+                                {language && r.line && (
+                                  <small className="pg-excerpt pg-target-result">
+                                    <strong>{t(progressKey(r.line.translation?.status ?? "missing"))}</strong>
+                                    {r.line.translation && <Snippet value={r.line.translation.excerpt} />}
+                                  </small>
+                                )}
+                              </span>
+                              <StatusIcon status={r.status} />
+                            </ListBox.Item>
+                          ))}
+                        </ListBox>
+                      ) : (
+                        <div className="pg-message">
+                          {page ? t("noResults") : <Spinner aria-label={t("loading")} />}
+                        </div>
+                      )}
+                      <Pagination aria-label={t("scenes")} size="sm">
+                        <Pagination.Summary aria-live="polite">{page ? range : ""}</Pagination.Summary>
+                        <Pagination.Content>
+                          <Pagination.Item>
+                            <Pagination.Previous
+                              aria-label={t("readerPrevPage")}
+                              isDisabled={busy || !page?.offset}
+                              onPress={() => turn(-1)}
+                            >
+                              <Pagination.PreviousIcon />
+                            </Pagination.Previous>
+                          </Pagination.Item>
+                          <Pagination.Item>
+                            <Pagination.Next
+                              aria-label={t("readerNextPage")}
+                              isDisabled={busy || !page || page.offset + page.pageSize >= page.matches}
+                              onPress={() => turn(1)}
+                            >
+                              <Pagination.NextIcon />
+                            </Pagination.Next>
+                          </Pagination.Item>
+                        </Pagination.Content>
+                      </Pagination>
+                    </>
+                  )}
+                </div>
               </aside>
               <div className="pg-right">
                 <div className="row pg-tools">
@@ -1405,7 +1415,7 @@ export default function ScriptBrowser({
                     key={row.id}
                     className="pg-scroll"
                     tabIndex={0}
-                    role="region"
+                    role="group"
                     aria-label={row.title}
                   >
                     <div className="read-page">

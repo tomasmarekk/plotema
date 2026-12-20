@@ -1964,7 +1964,7 @@ test("search from the companion saves both scenes once and scopes to the focused
   await button(prompt, "Save changes").click()
   await modal.getByLabel("Search script").fill("copper lantern")
   await expect(modal.locator(".fs-hit")).toHaveCount(2)
-  await button(modal, "Search in").click()
+  await button(modal, "Search in · Script").click()
   await page.getByRole("menuitem", { name: /Current scene/ }).click()
   await expect(modal.locator(".fs-hit")).toHaveCount(1)
   await expect(modal.locator(".fs-hit")).toContainText("by the shore.")

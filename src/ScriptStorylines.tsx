@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { Button, ListBox, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -24,7 +24,7 @@ import {
   type StoryReceipt,
   type Track,
 } from "./ScriptStoryForm"
-import { Icon, StatusIcon } from "./ui"
+import { Icon, StatusIcon, renderTab, tabPanel } from "./ui"
 import { Windowed } from "./Windowed"
 import "./script-storylines.css"
 
@@ -133,12 +133,14 @@ function Catalog({
 }
 
 function Sequence({
+  panelId,
   sheet,
   filter,
   current,
   open,
   visit,
 }: {
+  panelId: string
   sheet: Sheet
   filter: Filter
   current: SceneRow
@@ -156,7 +158,7 @@ function Sequence({
   }, [sheet])
   const label = (s: SceneRow) => (s.number || s.position + 1) + " · " + s.title
   return (
-    <div ref={list} className="psl-list">
+    <div ref={list} className="psl-list" {...tabPanel(panelId, filter.view)}>
       {!sheet.matches ? (
         <p className="psl-empty">{t(filter.view === "scenes" ? "noResults" : "ctNone")}</p>
       ) : filter.view === "scenes" ? (
@@ -239,6 +241,7 @@ export default function ScriptStorylines({
   close,
 }: Props) {
   const t = useT()
+  const panelId = useId()
   const [revision, pin] = useState(initial)
   const [filter, choose] = useState<Filter>(start)
   const [result, show] = useState<{ sheet: Sheet; filter: Filter }>()
@@ -414,7 +417,7 @@ export default function ScriptStorylines({
                     <Tabs.ListContainer>
                       <Tabs.List aria-label={t("storylines")}>
                         {Object.entries(views).map(([key, label]) => (
-                          <Tabs.Tab id={key} key={key}>
+                          <Tabs.Tab id={key} key={key} render={renderTab(panelId, key)}>
                             {t(label)}
                             <Tabs.Indicator />
                           </Tabs.Tab>
@@ -434,6 +437,7 @@ export default function ScriptStorylines({
                 </div>
                 {ready ? (
                   <Sequence
+                    panelId={panelId}
                     sheet={sheet}
                     filter={filter}
                     current={current}
@@ -441,7 +445,7 @@ export default function ScriptStorylines({
                     visit={(scene, anchor) => close(true, { scene, anchor })}
                   />
                 ) : (
-                  <div className="psl-empty">{spinner}</div>
+                  <div className="psl-empty" {...tabPanel(panelId, filter.view)}>{spinner}</div>
                 )}
                 <div className="psl-foot">
                   <small role="status">

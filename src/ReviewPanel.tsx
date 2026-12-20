@@ -1,4 +1,4 @@
-import { useState, useRef, useContext, useLayoutEffect } from "react"
+import { useId, useState, useRef, useContext, useLayoutEffect } from "react"
 import { Button, Input, Spinner, TextArea } from "@heroui/react"
 import {
   AlertCircle,
@@ -26,7 +26,7 @@ import {
 } from "lucide-react"
 import { keys } from "./shortcuts"
 import { useT, Language, failure } from "./i18n"
-import { Field, Icon, Menu, Popup, SelectionMark } from "./ui"
+import { Field, Icon, Menu, Popup, SelectionMark, tabPanel } from "./ui"
 import { Windowed } from "./Windowed"
 import { Bar } from "./Panels"
 import {
@@ -245,10 +245,12 @@ function Status({ item }: { item: ReviewItem }) {
 
 function Inbox({ reviews: r }: Props) {
   const t = useT()
+  const panelId = useId()
   const { filter, search } = r
   return (
     <>
       <Bar
+        panelId={panelId}
         label={t("status")}
         value={filter.status}
         set={(id) => search({ ...filter, status: id as ReviewFilter["status"] })}
@@ -295,7 +297,7 @@ function Inbox({ reviews: r }: Props) {
         )}
       </div>
       {!r.readOnly && !r.project.paged && <SuggestionBatch reviews={r} />}
-      <div className="note-inbox" key={JSON.stringify(filter)}>
+      <div className="note-inbox" key={JSON.stringify(filter)} {...tabPanel(panelId, filter.status)}>
         {!r.results.length && (
           <div className="note-empty">
             <MessagesSquare size={25} />

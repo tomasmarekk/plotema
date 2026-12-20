@@ -32,7 +32,8 @@
 .sw-head {
   min-height: 55px;
 }
-.sw-head .kbd {
+.sw-head .kbd,
+.sw-foot .kbd {
   color: var(--secondary-text);
 }
 .sw-head strong {

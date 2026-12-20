@@ -144,6 +144,7 @@ export function ScriptThreads({
       <div className="row pg-filters pg-thread-filters">
         <Menu
           label={t("status")}
+          valueLabel={t(labels[status])}
           items={(Object.keys(labels) as Status[]).map((id) => ({
             id,
             label: t(labels[id]),

@@ -820,6 +820,37 @@ test("reviewers discuss a paged line with its editor without gaining write acces
   }
 })
 
+test("keyboard users can follow each reader tab to its search results and return to the selected scene", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await button(page, "Salt Line").click()
+  const reader = page.locator(".script-browser")
+  const scenes = reader.getByRole("tab", { name: "Scenes" })
+  await expect(reader.locator(".read-chapter")).toHaveAccessibleName("A borrowed signal")
+  await expect(reader.getByRole("region", { name: "A borrowed signal" })).toHaveCount(1)
+  await scenes.focus()
+  for (const [tabName, field] of [
+    ["Scenes", "Find a scene, heading or number"],
+    ["Script text", "Search text"],
+    ["Comments", "Search comments or authors"],
+  ]) {
+    if (tabName !== "Scenes") await page.keyboard.press("ArrowRight")
+    const tab = reader.getByRole("tab", { name: tabName, exact: true })
+    const panel = reader.getByRole("tabpanel", { name: tabName, exact: true })
+    await expect(tab).toBeFocused()
+    await expect(tab).toHaveAttribute("aria-selected", "true")
+    await expect(panel).toBeVisible()
+    await expect(tab).toHaveAttribute("aria-controls", (await panel.getAttribute("id"))!)
+    await expect(panel.getByRole("searchbox", { name: field, exact: true })).toBeVisible()
+  }
+  await page.keyboard.press("Home")
+  await expect(scenes).toBeFocused()
+  await expect(reader.getByRole("tabpanel", { name: "Scenes" }).getByRole("option", { selected: true }))
+    .toContainText("A borrowed signal")
+})
+
 test("find a reply across scenes, open its thread and return to the same search on a narrow screen", async ({
   page,
   signIn,
@@ -865,7 +896,7 @@ test("find a reply across scenes, open its thread and return to the same search 
   await expect(rows.first()).toContainText("On deck")
   if (process.env.PLOTEMA_PAGE_SHOTS)
     await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/threads.png", animations: "disabled" })
-  await button(page, "Status").click()
+  await button(page, "Status · Open").click()
   await page.getByRole("menuitem", { name: "High priority" }).click()
   await expect(rows).toHaveCount(1)
   await page.setViewportSize({ width: 390, height: 844 })

@@ -171,6 +171,9 @@
 .psl-tools .tabs__list-container {
   overflow-x: auto;
 }
+.psl-tools .tabs__tab[aria-selected="false"] {
+  color: var(--secondary-text);
+}
 .psl-tools .tabs__tab {
   width: auto;
   flex: 1 0 auto;

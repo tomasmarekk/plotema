@@ -191,6 +191,7 @@ export function FindFilters({
       icon: <FolderTree />,
     })),
   ]
+  const selectedRange = range.find((g) => g.id === (value.scope || "all"))?.label
   const counts = results?.areas
   const filtered = !!(
     value.scope ||
@@ -209,11 +210,12 @@ export function FindFilters({
       </div>
       <Menu
         label={t("findScope")}
+        valueLabel={selectedRange}
         items={range}
         style="fs-range"
         select={(id) => set({ scope: id === "all" ? "" : id })}
       >
-        <span className="ellipsis">{range.find((g) => g.id === (value.scope || "all"))?.label}</span>
+        <span className="ellipsis">{selectedRange}</span>
         <ChevronDown />
       </Menu>
       {script && <small>{t("gpOmitted")}</small>}

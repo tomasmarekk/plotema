@@ -134,6 +134,9 @@
   ) {
   padding-inline: 20px;
 }
+.sk-tabs .tabs__tab[aria-selected="false"] {
+  color: var(--secondary-text);
+}
 .sk-tabs .tabs__tab {
   min-width: max-content;
   flex: 1 0 auto;

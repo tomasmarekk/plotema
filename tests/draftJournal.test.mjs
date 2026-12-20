@@ -295,8 +295,12 @@ test("paged recovery records only changed choice IDs and labels and refuses an u
   journal.captureScene(base.id, base.title, { scene, revision: 8, updatedAt: 1234 }, 0, "", draft)
   await journal.commit()
   const local = calls[0].draft.change.script.scene
-  assert.deepEqual(local.choiceLabels, [{ id: "turn", label: "" }])
-  assert.doesNotMatch(JSON.stringify(local), /Gira|Turn|Wait|paid|fee|Translations/)
+  const { id, title, heading, synopsis, notes, blocks } = scene
+  assert.deepEqual(local, {
+    id, title, heading, synopsis, notes,
+    blocks: blocks.map(({ id, kind, speaker, text }) => ({ id, kind, speaker, text })),
+    choiceLabels: [{ id: "turn", label: "" }],
+  })
   assert.deepEqual(resumeScene(scene, local), draft)
   assert.deepEqual(resumeScene(scene, { ...local, choiceLabels: undefined }), scene)
   assert.throws(() => resumeScene(scene, { ...local, choiceLabels: [{ id: "gone", label: "" }] }))

@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
+import { wave } from "./wave"
 
 test.use({ managed: true, trace: "off", video: "off", screenshot: "off" })
 
@@ -946,6 +947,71 @@ test("inspect and restore a paragraph from before expansion without fetching the
   expect(requests).not.toContain("get")
   expect(requests).not.toContain("openProject")
 })
+
+for (const paged of [false, true]) {
+  test((paged ? "paged" : "full") + " external comparison reveals both long filenames next to the selected take", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { origin } = new URL(page.url())
+    const sound = wave()
+    const response = await page.request.post(origin + "/api/call", {
+      headers: { Origin: origin },
+      data: { username: users.editor.username, action: "putAsset", payload: { mime: "audio/wav", base64: sound } },
+    })
+    expect(response.status()).toBe(200)
+    const recording = await response.json()
+    const seed = script()
+    const prefix = "VoiceOver_".repeat(10)
+    const localName = prefix + "local.wav"
+    seed.assets = Array.from({ length: 10 }, (_, i) => ({
+      ...recording, id: "take-" + i, name: prefix + i + ".wav", description: "",
+    }))
+    const saved = await save(page, seed)
+    if (paged) {
+      const expand = await page.request.post(origin + "/api/call", {
+        headers: { Origin: origin },
+        data: { username: users.editor.username, action: "expandScript", payload: { id: saved.id, revision: 1 } },
+      })
+      expect(expand.ok()).toBe(true)
+    }
+    await button(page, "Refresh projects").click()
+    await button(page, saved.title).click()
+    if (!paged) await page.locator(".workbench-bar").getByRole("tab", { name: "Assets", exact: true }).click()
+    await button(page, "Check external files").click()
+    const dialog = page.getByRole("dialog", { name: "Check external files", exact: true })
+    await expect(button(dialog, "Choose files")).toBeEnabled()
+    await page.setViewportSize({ width: 390, height: 740 })
+    await dialog.locator('input[type="file"]').first().setInputFiles({
+      name: localName, mimeType: "audio/wav", buffer: Buffer.from(sound, "base64"),
+    })
+    const row = dialog.locator(".mc-item").nth(7)
+    await expect(row).toContainText(localName)
+    await row.evaluate((el) => el.scrollIntoView({ block: "end" }))
+    await row.press("Enter")
+    await expect(row).toHaveAttribute("aria-pressed", "true")
+    const player = dialog.locator(".mc-preview")
+    await expect(player.getByRole("button", { name: "Close", exact: true })).toBeVisible()
+    await expect(player.locator("audio")).toHaveAccessibleName(prefix + "7.wav")
+    await expect(player).toBeInViewport({ ratio: 0.95 })
+    const geometry = await row.evaluate((el) => {
+      const fields = [...el.querySelectorAll("small, bdi")]
+      const box = el.getBoundingClientRect()
+      const next = el.nextElementSibling!.getBoundingClientRect()
+      return {
+        clipped: fields.filter((field) => field.scrollWidth > field.clientWidth + 1).length,
+        distance: next.top - box.bottom,
+      }
+    })
+    expect(geometry.clipped).toBe(0)
+    expect(geometry.distance).toBeGreaterThanOrEqual(-1)
+    expect(geometry.distance).toBeLessThanOrEqual(12)
+    await button(player, "Close").press("Enter")
+    await expect(player).toHaveCount(0)
+    await expect(row).toBeFocused()
+    await expect(row).toHaveAttribute("aria-pressed", "false")
+  })
+}
 
 async function holdFileRead(page: Page) {
   await page.evaluate(() => {

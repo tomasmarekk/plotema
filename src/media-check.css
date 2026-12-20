@@ -54,6 +54,7 @@
   height: auto;
   min-height: 48px;
   padding: 6px 10px;
+  border-radius: var(--radius);
   justify-content: start;
   gap: 10px;
   font-weight: 500;
@@ -77,6 +78,22 @@
 }
 .mc-item :is([data-check="mcChanged"], [data-check="mcMissing"], [data-check="mcUnknown"]) {
   color: var(--danger);
+}
+.mc-item[aria-pressed="true"] .ellipsis {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .mc-list > .mc-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+  .mc-item > [data-check] {
+    grid-column: 2;
+    max-width: none;
+    text-align: start;
+  }
 }
 .mc-preview {
   display: flex;

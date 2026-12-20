@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import { AudioLines, FileCheck2, FolderOpen, Image as Picture, X } from "lucide-react"
 import { call } from "./api"
@@ -28,6 +28,15 @@ const checks = {
   mcMissing: "mcMissing",
   mcUnknown: "mcUnknown",
 } as const satisfies Record<CheckState, Key>
+
+// Opening the last visible row can put its controls below the dialog.
+// The player can change size again once its media finishes loading.
+function revealPreview(element: HTMLDivElement | null) {
+  if (!element) return
+  const observer = new ResizeObserver(() => element.scrollIntoView({ block: "nearest" }))
+  observer.observe(element)
+  return () => observer.disconnect()
+}
 
 export default function MediaCheck(props: Props) {
   // A local catalog is captured when the dialog opens. Saving the working
@@ -143,7 +152,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
     }
     return { same, bytes, shared: same > matchedHashes.size }
   }, [items, report])
-  const current = rows.find((a) => a.id === active)
+  const selected = useRef<HTMLButtonElement>(null)
   const pick = (a: Filter) => {
     choose(a)
     preview("")
@@ -256,54 +265,60 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
                 {rows.length} / {items.length}
               </small>
             </div>
-            {current && (
-              <div className="mc-preview">
-                <AssetMedia asset={current} />
-                <Icon label={t("close")} run={() => preview("")}>
-                  <X />
-                </Icon>
-              </div>
-            )}
             <div className="mc-list">
               <Windowed key={JSON.stringify([filter, query])} items={rows} size={10} label={t("assets")}>
                 {(a) => {
                   const hit = report?.matches.get(a.id)
+                  const expanded = active === a.id
                   return (
-                    <Button
-                      key={a.id}
-                      variant={current === a ? "secondary" : "ghost"}
-                      className="mc-item"
-                      aria-pressed={current === a}
-                      onPress={() => preview(current === a ? "" : a.id)}
-                    >
-                      {a.mime.startsWith("image/") ? <Picture size={16} /> : <AudioLines size={16} />}
-                      <span>
-                        {a.cue && (
-                          <bdi className="ellipsis" title={a.cue.label + (a.cue.detail ? " · " + a.cue.detail : "")}>
-                            {a.cue.label}{a.cue.detail && " · " + a.cue.detail}
-                          </bdi>
-                        )}
-                        <bdi className="ellipsis" title={a.name}>
-                          {a.name}
-                        </bdi>
-                        <small className="ellipsis" title={a.hash}>
-                          {a.mime} · {mediaSize(a.bytes)} · {a.hash.slice(0, 12)}
-                        </small>
-                      </span>
-                      {hit && (
-                        <span data-check={hit.state}>
-                          <bdi>
-                            {t(hit.state)}
-                            {hit.copies > 1 ? " × " + hit.copies : ""}
-                          </bdi>
-                          {hit.name && (
-                            <small className="ellipsis" title={hit.name}>
-                              {hit.name}
-                            </small>
+                    <Fragment key={a.id}>
+                      <Button
+                        ref={expanded ? selected : undefined}
+                        variant={expanded ? "secondary" : "ghost"}
+                        className="mc-item"
+                        aria-pressed={expanded}
+                        onPress={() => preview(expanded ? "" : a.id)}
+                      >
+                        {a.mime.startsWith("image/") ? <Picture size={16} /> : <AudioLines size={16} />}
+                        <span>
+                          {a.cue && (
+                            <bdi className="ellipsis" title={a.cue.label + (a.cue.detail ? " · " + a.cue.detail : "")}>
+                              {a.cue.label}{a.cue.detail && " · " + a.cue.detail}
+                            </bdi>
                           )}
+                          <bdi className="ellipsis" title={a.name}>
+                            {a.name}
+                          </bdi>
+                          <small className="ellipsis" title={a.hash}>
+                            {a.mime} · {mediaSize(a.bytes)} · {a.hash.slice(0, 12)}
+                          </small>
                         </span>
+                        {hit && (
+                          <span data-check={hit.state}>
+                            <bdi>
+                              {t(hit.state)}
+                              {hit.copies > 1 ? " × " + hit.copies : ""}
+                            </bdi>
+                            {hit.name && (
+                              <small className="ellipsis" title={hit.name}>
+                                {hit.name}
+                              </small>
+                            )}
+                          </span>
+                        )}
+                      </Button>
+                      {expanded && (
+                        <div ref={revealPreview} className="mc-preview">
+                          <AssetMedia asset={a} />
+                          <Icon label={t("close")} run={() => {
+                            selected.current?.focus()
+                            preview("")
+                          }}>
+                            <X />
+                          </Icon>
+                        </div>
                       )}
-                    </Button>
+                    </Fragment>
                   )
                 }}
               </Windowed>

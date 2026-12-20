@@ -22,7 +22,7 @@ import { failure, useT } from "./i18n"
 import { call } from "./api"
 import { Icon, StatusIcon } from "./ui"
 import { number, type Project, type Scene } from "./model"
-import { sceneLimit } from "./outline"
+import { sceneCapacity } from "./outline"
 import { Windowed } from "./Windowed"
 import { AssetPicker } from "./Assets"
 import { CardWall, type WallState } from "./CardWall"
@@ -52,6 +52,7 @@ type Props = {
   guard: CardGuard
   flush: () => Promise<Project>
   saved: boolean
+  measures?: Map<string, Stat>
 }
 type Form = "edit" | "add" | "batch" | "library" | "export"
 type Trial = { order: Order; plan?: Plan; initial: WallState; moving: boolean; project: Project }
@@ -79,7 +80,8 @@ function useStats(project: Project, saved: boolean) {
 export function SceneCards(props: Props) {
   const { project, scene, choose, go, change, guard, apply, flush, saved } = props
   const t = useT(),
-    { stats, error } = useStats(project, saved)
+    { stats: measured, error } = useStats(project, saved && !props.measures)
+  const stats = props.measures ?? measured
   const data = useMemo(() => cardData(project), [project])
   const [trial, stage] = useState<Trial>()
   const [value, set] = useState<WallState>(() => ({
@@ -182,7 +184,7 @@ export function SceneCards(props: Props) {
         >
           <PanelRight />
         </Button>
-        <Button size="sm" isDisabled={project.scenes.length >= sceneLimit} onPress={() => open("add")}>
+        <Button size="sm" isDisabled={project.scenes.length >= sceneCapacity(project)} onPress={() => open("add")}>
           <Plus />
           {t("cbInsert")}
         </Button>

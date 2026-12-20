@@ -303,3 +303,42 @@ fn report_and_stats_follow_active_editor_grants() {
         );
     }
 }
+
+#[test]
+fn paged_card_statistics_and_reports_match_full_output_even_for_a_trial() {
+    let (mut full, _) = save(sample());
+    let mut paged = Store::open(":memory:").unwrap();
+    paged
+        .call("createPagedScript", json!({"project":sample()}))
+        .unwrap();
+    let stats = full.call("cardStats", head()).unwrap();
+    assert_eq!(paged.call("cardStats", head()).unwrap(), stats);
+    let read = json!({"id":"internal-id","revision":1,"offset":0});
+    let cards = paged.call("scriptCards", read).unwrap();
+    let summary = &cards["rows"][0];
+    assert_eq!(summary["stats"], stats[0]);
+    assert_eq!(
+        summary["scene"]["castIds"],
+        json!(["witness", "pilot", "listener"])
+    );
+    for field in [
+        "Confidential scene",
+        "Confidential performer",
+        "Confidential direction",
+        "secret",
+    ] {
+        assert!(!cards.to_string().contains(field));
+    }
+    for format in ["csv", "cards", "treatment"] {
+        for trial in [false, true] {
+            let mut input = request(format);
+            if trial {
+                input["order"] = json!([{"type":"scene","id":"c"},{"type":"group","id":"g","children":[{"type":"scene","id":"a"},{"type":"scene","id":"b"}]}]);
+            }
+            assert_eq!(
+                content(&mut full, input.clone(), 2),
+                content(&mut paged, input, 2)
+            );
+        }
+    }
+}

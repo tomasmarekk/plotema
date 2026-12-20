@@ -1,0 +1,374 @@
+//! Scene cards share the same plans and reports as a Full project. A client
+//! receives only the fields used on the board, never the source document.
+use super::super::{INSERT, LOOKUP, encode_manifest, paged, put_group, read_scene};
+use super::{Directory, Entry, TABLE, decode_group, write};
+use crate::{
+    Caller,
+    Error::{Conflict, Corrupt, Invalid, NotFound},
+    Result, Store,
+    assets::Asset,
+    card_order::{self, Order},
+    card_report,
+    model::{OutlineItem, Project, Scene, Status, valid_id},
+    parse, scene_insert,
+    storage::Commit,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Read {
+    id: String,
+    revision: i64,
+    offset: usize,
+}
+
+fn row(scene: &Scene) -> Value {
+    // Match the three-line preview on the wall. Participants must include
+    // speakers and listeners from later lines, even in a very long scene.
+    let mut seen = HashSet::new();
+    let cast: Vec<_> = scene
+        .cast_ids
+        .iter()
+        .flatten()
+        .chain(scene.blocks.iter().flat_map(|b| {
+            std::iter::once(&b.speaker).chain(b.meta.as_ref().and_then(|m| m.listener.as_ref()))
+        }))
+        .filter(|id| !id.is_empty() && seen.insert(*id))
+        .collect();
+    let preview: Vec<_> = scene.blocks.iter().filter(|b|!b.text.is_empty()).take(3)
+        .map(|b|json!({"id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text.chars().take(420).collect::<String>()})).collect();
+    let choices: Vec<_> = scene
+        .choices
+        .iter()
+        .map(|c| json!({"id":c.id,"target":c.target,"label":c.label}))
+        .collect();
+    json!({"stats":card_report::measure(scene),"scene":{
+        "id":scene.id, "title":scene.title,"heading":scene.heading, "synopsis":scene.synopsis,
+        "status":scene.status,"section":scene.section, "omitted":scene.omitted,
+        "productionNumber":scene.production_number,"locationId":scene.location_id,
+        "castIds":cast,"assetIds":scene.asset_ids,"storylineIds":scene.storyline_ids,
+        "blocks":preview,"choices":choices
+    }})
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Save {
+    id: String,
+    revision: i64,
+    order: Option<Order>,
+    outline: Option<Vec<OutlineItem>>,
+    #[serde(default)]
+    edits: Vec<Edit>,
+    #[serde(default)]
+    assets: Vec<Asset>,
+    #[serde(default)]
+    placements: Vec<Placement>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Edit {
+    id: String,
+    new_line_id: Option<String>,
+    title: Option<String>,
+    heading: Option<String>,
+    synopsis: Option<String>,
+    status: Option<Status>,
+    asset_ids: Option<Vec<String>>,
+    storyline_ids: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Placement {
+    story_id: String,
+    beat_id: String,
+    scene_id: String,
+}
+
+fn chapters(
+    items: &[OutlineItem],
+    section: Option<&str>,
+    scenes: &mut HashMap<String, Scene>,
+    output: &mut Vec<Scene>,
+) -> Result<()> {
+    for node in items {
+        match node {
+            OutlineItem::Scene { id } => {
+                let mut scene = scenes
+                    .remove(id)
+                    .ok_or(Invalid("Unknown or repeated scene in outline"))?;
+                scene.section = section.map(str::to_owned);
+                output.push(scene);
+            }
+            OutlineItem::Group {
+                title, children, ..
+            } => chapters(children, Some(title), scenes, output)?,
+        }
+    }
+    Ok(())
+}
+
+impl Save {
+    fn prepare(self, mut project: Project, touched: &mut HashSet<String>) -> Result<Project> {
+        if let Some(order) = self.order {
+            if self.outline.is_some()
+                || !self.edits.is_empty()
+                || !self.assets.is_empty()
+                || !self.placements.is_empty()
+            {
+                return Err(Invalid("Apply a card plan separately from edits"));
+            }
+            return card_order::arranged(project, order, true);
+        }
+        let first = project.scenes[0].id.clone();
+        let mut positions: HashMap<_, _> = project
+            .scenes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.id.clone(), i))
+            .collect();
+        let existing = project.scenes.len();
+        for edit in self.edits {
+            if !touched.insert(edit.id.clone()) {
+                return Err(Invalid("Duplicate scene card"));
+            }
+            if let Some(line) = edit.new_line_id {
+                if self.outline.is_none()
+                    || positions
+                        .insert(edit.id.clone(), project.scenes.len())
+                        .is_some()
+                {
+                    return Err(Invalid(
+                        "New cards need a unique scene and outline position",
+                    ));
+                }
+                valid_id(&line)?;
+                let mut scene = scene_insert::blank_scene(String::new(), String::new())?;
+                scene.id = edit.id.clone();
+                scene.blocks[0].id = line;
+                project.scenes.push(scene);
+            }
+            let scene = &mut project.scenes[*positions.get(&edit.id).ok_or(NotFound)?];
+            if let Some(title) = edit.title {
+                scene.title = title;
+            }
+            if let Some(heading) = edit.heading {
+                scene.heading = heading;
+            }
+            if let Some(synopsis) = edit.synopsis {
+                scene.synopsis = synopsis;
+            }
+            if let Some(status) = edit.status {
+                scene.status = status;
+            }
+            if let Some(files) = edit.asset_ids {
+                scene.asset_ids = Some(files);
+            }
+            if let Some(stories) = edit.storyline_ids {
+                scene.storyline_ids = Some(stories);
+            }
+        }
+        for link in self.placements {
+            let at = *positions.get(&link.scene_id).ok_or(NotFound)?;
+            if at < existing
+                || !project.scenes[at]
+                    .storyline_ids
+                    .iter()
+                    .flatten()
+                    .any(|id| *id == link.story_id)
+            {
+                return Err(Invalid(
+                    "Only attach a loose beat to a new card in its storyline",
+                ));
+            }
+            let beat = project
+                .storylines
+                .iter_mut()
+                .flatten()
+                .find(|s| s.id == link.story_id)
+                .and_then(|s| s.beats.iter_mut().find(|b| b.id == link.beat_id))
+                .ok_or(NotFound)?;
+            if beat.scene_id.is_some() || beat.anchor.is_some() {
+                return Err(Conflict);
+            }
+            beat.scene_id = Some(link.scene_id);
+        }
+        if !self.assets.is_empty() {
+            project.assets.get_or_insert_default().extend(self.assets);
+        }
+        if let Some(tree) = self.outline {
+            let mut remaining = project
+                .scenes
+                .drain(..)
+                .map(|s| (s.id.clone(), s))
+                .collect();
+            chapters(&tree, None, &mut remaining, &mut project.scenes)?;
+            if !remaining.is_empty() {
+                return Err(Invalid("Include every scene in the outline"));
+            }
+            if project.start_scene_id.is_none() && project.scenes[0].id != first {
+                project.start_scene_id = Some(first);
+            }
+            project.outline = Some(tree);
+        }
+        project.validate_paged()?;
+        Ok(project)
+    }
+}
+
+impl Store {
+    pub(crate) fn script_cards(&self, payload: Value) -> Result<Value> {
+        let Read {
+            id,
+            revision,
+            offset,
+        } = parse(payload)?;
+        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let total = directory.count();
+        if offset >= total {
+            return Err(NotFound);
+        }
+        let mut bytes = 0;
+        let mut rows = Vec::new();
+        for at in offset..total.min(offset + 256) {
+            let card = row(&self.read_member_at(&id, manifest, at, 0)?);
+            bytes += serde_json::to_vec(&card).map_err(|_| Corrupt)?.len();
+            if !rows.is_empty() && bytes > 1024 * 1024 {
+                break;
+            }
+            rows.push(card);
+        }
+        let mut page =
+            json!({"id":id,"revision":revision,"offset":offset,"total":total,"rows":rows});
+        if offset == 0 {
+            let characters: Vec<_> = project
+                .characters
+                .iter()
+                .map(|p| json!({"id":p.id,"name":p.name,"color":p.color}))
+                .collect();
+            let locations: Vec<_> = project
+                .locations
+                .iter()
+                .flatten()
+                .map(|l| json!({"id":l.id,"name":l.name}))
+                .collect();
+            page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
+                "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
+                "outline":project.outline,"characters":characters,"locations":locations,
+                "assets":project.assets.as_deref().unwrap_or_default(),"storylines":project.storylines.as_deref().unwrap_or_default()
+            });
+        }
+        Ok(page)
+    }
+
+    pub(crate) fn save_script_cards(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+        let input: Save = parse(payload)?;
+        let id = input.id.clone();
+        let revision = input.revision;
+        let (head, directory, previous, metadata) = self.script_metadata(&id, revision)?;
+        let Directory::Shared { manifest, .. } = directory else {
+            return Err(Corrupt);
+        };
+        let db = &self.0;
+        let checked = paged::verify(db, &id, revision, &head.blob, |_| Ok(()))?;
+        let original: HashMap<_, _> = checked
+            .project
+            .scenes
+            .iter()
+            .zip(manifest.keys())
+            .map(|(scene, key)| (scene.id.clone(), (*key, scene.section.clone())))
+            .collect();
+        let mut touched = HashSet::new();
+        let mut next = input.prepare(checked.project, &mut touched)?;
+        self.require_media(&next, caller)?;
+        let scenes = std::mem::take(&mut next.scenes);
+        let mut changed = next.encoded()? != metadata;
+        let mut size = checked.size.checked_sub(metadata.len()).ok_or(Corrupt)?;
+        let mut source = checked.source;
+        let mut entries = Vec::with_capacity(scenes.len());
+        let mut keys = Vec::with_capacity(scenes.len());
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let mut insert = db.prepare_cached(INSERT)?;
+        for (i, card) in scenes.into_iter().enumerate() {
+            entries.push(Entry::new(&card, i, 0));
+            let original_scene = original.get(&card.id);
+            let scene = if let Some((key, section)) = original_scene {
+                if *section == card.section && !touched.contains(&card.id) {
+                    keys.push(*key);
+                    continue;
+                }
+                // The verified projection omits translations. Patch only the
+                // approved fields on the original authenticated scene.
+                let old = read_scene(&mut lookup, &id, key, paged::SCENE)?.ok_or(Corrupt)?;
+                let mut scene = decode_group(&old)?.pop().ok_or(Corrupt)?;
+                if scene.id != card.id {
+                    return Err(Corrupt);
+                }
+                size = size.checked_sub(old.len()).ok_or(Corrupt)?;
+                source = source
+                    .checked_sub(paged::source_size(&scene)?)
+                    .ok_or(Corrupt)?;
+                scene.section = card.section;
+                scene.title = card.title;
+                scene.heading = card.heading;
+                scene.synopsis = card.synopsis;
+                scene.status = card.status;
+                scene.asset_ids = card.asset_ids;
+                scene.storyline_ids = card.storyline_ids;
+                scene
+            } else {
+                size += 1; // separator between scene records
+                card
+            };
+            let data = serde_json::to_vec(&scene).map_err(|_| Corrupt)?;
+            if data.len() > paged::SCENE {
+                return Err(Invalid("A scene exceeds 4 MiB"));
+            }
+            size += data.len();
+            source += paged::source_size(&scene)?;
+            let key = Sha256::digest(&data).into();
+            if original_scene.is_none_or(|(before, _)| *before != key) {
+                self.check_scene_writer(&id, &scene.id, caller)?;
+                put_group(&mut lookup, &mut insert, &id, &key, &data)?;
+                changed = true;
+            }
+            keys.push(key);
+            // Existing lines cannot change through the card API. Only a
+            // newly inserted scene contributes a new line-history record.
+            if original_scene.is_none() {
+                next.scenes.push(scene);
+            }
+        }
+        if changed {
+            self.advance(&mut next)?;
+            let inserted = std::mem::take(&mut next.scenes);
+            let encoded = next.encoded()?;
+            if encoded.len() > paged::METADATA
+                || size + encoded.len() > paged::TOTAL
+                || source > paged::SOURCE
+            {
+                return Err(Invalid("Scene cards exceed the paged script limits"));
+            }
+            let mut body = paged::start_manifest(&encoded, keys.len())?;
+            for key in keys {
+                body.extend_from_slice(&key);
+            }
+            body.extend_from_slice(&encoded);
+            let blob = encode_manifest(db, &id, &body, true)?;
+            write(db, TABLE, &id, &blob, &entries)?;
+            next.scenes = inserted;
+            self.publish_head(&next, Commit::Save)?;
+            self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
+        }
+        Ok(json!({"id":id,"revision":next.revision,"updatedAt":next.updated_at}))
+    }
+}

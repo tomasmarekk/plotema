@@ -3,13 +3,14 @@ import type { OutlineGroup, OutlineItem, Project, Scene } from "./model"
 export const maxGroupDepth = 12
 export const groupLimit = 10000
 export const sceneLimit = 10000
+export const sceneCapacity = (project: Pick<Project, "paged">) => project.paged ? 20000 : sceneLimit
 const encoder = new TextEncoder()
 export function validTitle(value: string) {
   return !!value.trim() && !/\p{Cc}/u.test(value) && encoder.encode(value).length <= 1024
 }
 export function canAddScene(project: Project, scene: Scene) {
   return (
-    project.scenes.length < sceneLimit &&
+    project.scenes.length < sceneCapacity(project) &&
     validTitle(scene.title) &&
     !project.scenes.some((s) => s.id === scene.id)
   )

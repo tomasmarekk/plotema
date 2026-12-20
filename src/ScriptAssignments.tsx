@@ -52,6 +52,7 @@ type Props = {
   revision: number
   title: string
   current?: string
+  selection?: string[]
   account?: string
   unsentEdits?: UnsentEdits
   close: () => void
@@ -67,6 +68,7 @@ export default function ScriptAssignments({
   revision,
   title,
   current,
+  selection,
   account,
   unsentEdits,
   close,
@@ -78,8 +80,8 @@ export default function ScriptAssignments({
   const formatter = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: "medium" }), [language])
   const date = (s: string) => (s ? formatter.format(new Date(s + "T12:00:00")) : "—")
   const count = (n: number) => n.toLocaleString(language)
-  // An inspector opens just its own scene. The schedule can navigate the whole script.
-  const single = !visit && current
+  // Inspectors and card selections open the editor directly.
+  const single = !visit && (current || selection)
   const [view, show] = useState<View>({
     query: "",
     filter: "all",
@@ -118,11 +120,26 @@ export default function ScriptAssignments({
     warn(undefined)
     const timer = window.setTimeout(
       () => {
-        const request = single ? { ids: [single] } : view
-        void call<Page>("sceneAssignments", { id, revision, view: { ...request, today } }, task.signal)
+        async function read() {
+          if (!single)
+            return call<Page>("sceneAssignments", { id, revision, view: { ...view, today } }, task.signal)
+          const ids = typeof single === "string" ? [single] : single
+          const rows: Task[] = []
+          for (let i = 0; i < ids.length; i += 40) {
+            const batch = ids.slice(i, i + 40)
+            const page = await call<Page>("sceneAssignments", {
+              id, revision, view: { ids: batch, today },
+            }, task.signal)
+            if (page.rows.length !== batch.length || page.rows.some((row) => !batch.includes(row.id)))
+              throw { code: "conflict" }
+            rows.push(...page.rows)
+          }
+          return { rows }
+        }
+        void read()
           .then((result) => {
             if (task.signal.aborted) return
-            if (single) change(draft(result.rows))
+            if (!("board" in result)) change(draft(result.rows))
             else {
               receive(result)
               summarize(result.board)

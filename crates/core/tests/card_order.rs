@@ -628,3 +628,224 @@ fn expanding_a_long_section_over_ten_thousand_scenes_is_rejected_atomically() {
         1
     );
 }
+
+const BOARD: &str = "scriptCards";
+const EDIT: &str = "saveScriptCards";
+fn board(revision: i64) -> Value {
+    json!({"id":"film","revision":revision,"offset":0})
+}
+
+#[test]
+fn paged_trial_keeps_scene_contents_history_and_the_original_start_across_storage_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["blocks"] = json!([{"kind":"dialogue","text":"Hello","id":"first","speaker":"",
+        "meta":{"translations":{"fr":{"status":"final","text":"Salut"}},"voice":"recorded"}}]);
+    p["scenes"][0]["choices"] = json!([{"id":"branch","target":"b","label":"A","condition":"","effect":"",
+        "translations":{"fr":{"text":"Choisir","status":"final"}}}]);
+    let original = db.call("save", json!({"project":p})).unwrap();
+    let saved = db.call("cardPlanSave", save("Rescue", false)).unwrap();
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":original}),
+    )
+    .unwrap();
+    let before = db.call(BOARD, board(2)).unwrap();
+    assert!(!before.to_string().contains("Salut"));
+    assert!(!before.to_string().contains("Choisir"));
+    let plan = db.call("cardPlanGet", get(&saved)).unwrap();
+    let mut copy = save("Team", true);
+    copy["revision"] = json!(2);
+    let second = db.call("cardPlanSave", copy).unwrap();
+    assert_eq!(second["order"], plan["order"]);
+    let mut change = apply(2, plan["order"].clone());
+    assert!(db.call("cardApply", change.clone()).is_err());
+    change["requestId"] = json!("d2b37d27-f720-4375-b623-23c1abfad32e");
+    let result = db.call(EDIT, change.clone()).unwrap();
+    assert_eq!(result["revision"], 3);
+    assert_eq!(db.call(EDIT, change.clone()).unwrap(), result);
+    assert_eq!(db.call(EDIT, apply(3, order())).unwrap(), result);
+    let current = db.call(BOARD, board(3)).unwrap();
+    assert_eq!(current["rows"][0]["scene"]["id"], "d");
+    assert_eq!(current["catalog"]["startSceneId"], "a");
+    assert_eq!(current["rows"][2]["scene"]["section"], "Arrival");
+    let restored = db
+        .call("compactScript", json!({"id":"film","revision":3}))
+        .unwrap();
+    let mut expected = original["scenes"][0].clone();
+    expected["section"] = json!("Arrival");
+    assert_eq!(restored["scenes"][2], expected);
+    assert_eq!(db.call("cardPlanGet", get(&second)).unwrap(), second);
+    assert!(db.call(EDIT, change).is_err());
+    assert_eq!(
+        db.call(
+            "lineHistory",
+            json!({"id":"film","revision":4,"lineId":"first"})
+        )
+        .unwrap()["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn card_batch_places_a_loose_beat_and_updates_only_selected_content() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["storylines"] = json!([{"id":"route","title":"Return","color":"#202020","summary":"",
+        "status":"draft","beats":[{"id":"land","title":"Land","description":"","status":"draft"}]}]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut outline = p["outline"].clone();
+    outline[0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(leaf("e"));
+    let change = json!({"id":"film","revision":1,"outline":outline,
+        "edits":[{"id":"e","newLineId":"e1","title":"Crossing","storylineIds":["route"]},
+            {"id":"a","status":"review","synopsis":"New information"}],
+        "placements":[{"storyId":"route","beatId":"land","sceneId":"e"}]});
+    for (field, val) in [
+        ("/edits/0/newLineId", json!("invalid id")),
+        ("/edits/1/id", json!("missing")),
+        ("/edits/0/id", json!("a")),
+        ("/edits/1/status", json!("bogus")),
+        ("/placements/0/sceneId", json!("a")),
+        ("/outline/1/id", json!("a")),
+    ] {
+        let mut bad = change.clone();
+        *bad.pointer_mut(field).unwrap() = val;
+        assert!(db.call(EDIT, bad).is_err(), "{field}");
+    }
+    for extra in [
+        json!({"blocks":[]}),
+        json!({"choices":[]}),
+        json!({"notes":"overwrite"}),
+    ] {
+        let mut bad = change.clone();
+        bad["edits"][1]
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert!(db.call(EDIT, bad).is_err());
+    }
+    assert_eq!(db.call(EDIT, change.clone()).unwrap()["revision"], 2);
+    assert_eq!(db.call(EDIT, change).unwrap_err().code(), "conflict");
+    let doc = db
+        .call("compactScript", json!({"id":"film","revision":2}))
+        .unwrap();
+    assert_eq!(doc["outline"], outline);
+    assert_eq!(doc["scenes"][0]["status"], "review");
+    assert_eq!(doc["scenes"][1]["status"], "final");
+    assert_eq!(doc["scenes"][2]["blocks"][0]["id"], "e1");
+    assert_eq!(doc["scenes"][2]["section"], "First");
+    assert_eq!(doc["storylines"][0]["beats"][0]["sceneId"], "e");
+}
+
+#[test]
+fn card_writes_recheck_membership_and_content_reservations_before_commit() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    db.enable_project_access().unwrap();
+    let users = accounts();
+    let [admin, writer, second, _, reader] = &users;
+    let grant = |version, permission| {
+        json!({"id":"film","version":version,"owner":"writer","members":[
+        {"username":"second","access":permission},{"username":"reader","access":"reviewer"}]})
+    };
+    db.managed_call(admin, &users, "updateProjectAccess", grant(0, "editor"))
+        .unwrap();
+    db.managed_call(
+        writer,
+        &users,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"a","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let mut edit = json!({"id":"film","revision":1,"edits":[{"id":"b","synopsis":"Board"},{"id":"a","title":"Collision"}]});
+    for input in [apply(1, order()), edit.clone()] {
+        assert_eq!(
+            db.managed_call(second, &users, EDIT, input)
+                .unwrap_err()
+                .code(),
+            "sceneReserved"
+        );
+    }
+    assert_eq!(
+        db.managed_call(second, &users, BOARD, board(1)).unwrap()["rows"][1]["scene"]["synopsis"],
+        ""
+    );
+    edit["edits"].as_array_mut().unwrap().pop();
+    edit["requestId"] = json!("3851326b-377b-49fb-8638-13b1533c2dfb");
+    db.managed_call(second, &users, EDIT, edit.clone()).unwrap();
+    db.managed_call(admin, &users, "updateProjectAccess", grant(1, "reviewer"))
+        .unwrap();
+    for user in [reader, second] {
+        for (action, payload) in [(BOARD, board(2)), (EDIT, edit.clone())] {
+            assert_eq!(
+                db.managed_call(user, &users, action, payload)
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "large mixed-language script"]
+fn card_board_above_full_limits_reorders_and_restores_without_losing_translation_tails() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":project()})).unwrap();
+    p.as_object_mut().unwrap().remove("outline");
+    let n = 10037;
+    for i in 4..n {
+        let mut s = scene(&format!("card{i}"));
+        s["blocks"] = json!([{"id":format!("voice{i}"),"kind":"dialogue","speaker":"","text":format!("Voice {i} / {:x} {}",i*7951,"岸辺, teatro, محطة. ".repeat(i%31)),"meta":{"translations":{"fr":{"text":format!("Essai {i}"),"status":"final"}}}}]);
+        p["scenes"].as_array_mut().unwrap().push(s);
+    }
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":p}),
+    )
+    .unwrap();
+    let after = db
+        .call(BOARD, json!({"id":"film","revision":2,"offset":9984}))
+        .unwrap();
+    assert_eq!(after["total"], n);
+    assert_eq!(after["rows"].as_array().unwrap().len(), 53);
+    assert!(after.get("catalog").is_none());
+    let mut order: Vec<_> = p["scenes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| leaf(s["id"].as_str().unwrap()))
+        .collect();
+    order.rotate_right(1);
+    let mut change = apply(2, json!(order));
+    change["name"] = json!("Last scene first");
+    change["shared"] = json!(false);
+    let plan = db.call("cardPlanSave", change).unwrap();
+    db.call(EDIT, apply(2, plan["order"].clone())).unwrap();
+    let update = json!({"id":"film","revision":3,"edits":[{"id":"card10036","synopsis":"Flashback"},{"id":"b","status":"draft"}]});
+    db.call(EDIT, update).unwrap();
+    let read = |db: &mut Store, revision, position| {
+        db.call(
+            "scriptScene",
+            json!({"id":"film","revision":revision,"sceneId":"card10036","position":position}),
+        )
+        .unwrap()["scene"]
+            .clone()
+    };
+    let mut expected = p["scenes"][10036].clone();
+    expected["synopsis"] = json!("Flashback");
+    assert_eq!(read(&mut db, 4, 0), expected);
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"film","revision":4,"fromRevision":2}),
+    )
+    .unwrap();
+    assert_eq!(read(&mut db, 5, 10036), p["scenes"][10036]);
+}

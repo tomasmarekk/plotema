@@ -132,7 +132,7 @@ fn place(
     Ok(tree)
 }
 
-fn arrange(mut project: Project, order: &[Item]) -> Result<Project> {
+fn arrange(mut project: Project, order: &[Item], paged: bool) -> Result<Project> {
     let implicit = project.outline.is_none();
     let tree = project
         .outline
@@ -165,12 +165,16 @@ fn arrange(mut project: Project, order: &[Item]) -> Result<Project> {
     if project.start_scene_id.is_none() && project.scenes[0].id != entry {
         project.start_scene_id = Some(entry);
     }
-    project.validate()?;
+    if paged {
+        project.validate_paged()?;
+    } else {
+        project.validate()?;
+    }
     Ok(project)
 }
 
-pub(crate) fn arranged(project: Project, order: Order) -> Result<Project> {
-    arrange(project, &order)
+pub(crate) fn arranged(project: Project, order: Order, paged: bool) -> Result<Project> {
+    arrange(project, &order, paged)
 }
 
 #[derive(Deserialize)]
@@ -212,18 +216,27 @@ impl Store {
             .remove("revision")
             .and_then(|v| v.as_i64())
             .ok_or(Invalid("Expected a project revision"))?;
-        let project = self.snapshot(&id, None, true)?;
+        let mut project = self.library_snapshot(&id, None)?;
+        let paged = project.scenes.is_empty();
+        if paged {
+            // The verification projection excludes translations. It can supply
+            // statistics and check a plan but must never go through Full save.
+            if project.revision != revision || action == "cardApply" {
+                return Err(Conflict);
+            }
+            project = self.inspect_head(&id, revision)?;
+        }
         if project.revision != revision {
             return Err(Conflict);
         }
         match action {
             "cardApply" => {
                 let Apply { order } = parse(payload)?;
-                self.write(arranged(project, order)?, Commit::Save, caller)
+                self.write(arranged(project, order, false)?, Commit::Save, caller)
             }
-            "cardPlanSave" => plans::save(&self.0, project, caller, parse(payload)?),
+            "cardPlanSave" => plans::save(&self.0, project, caller, parse(payload)?, paged),
             "cardStats" if fields.is_empty() => card_report::stats(&project),
-            "cardReport" => card_report::report(project, parse(payload)?),
+            "cardReport" => card_report::report(project, parse(payload)?, paged),
             _ => Err(Invalid("Invalid card request")),
         }
     }

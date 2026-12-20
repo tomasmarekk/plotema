@@ -1,0 +1,47 @@
+.script-cards.modal__dialog {
+  overflow: hidden;
+  padding: 0;
+  color: var(--foreground);
+  background: var(--paper);
+  font-size: 13px;
+}
+.script-cards-body,
+.script-cards-content,
+.script-cards-load {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.script-cards-body {
+  flex-direction: column;
+}
+.script-cards-load {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.script-cards-body > header,
+.script-cards-body > [role="alert"] {
+  flex: none;
+  padding: 8px 14px;
+  gap: 8px;
+  border-bottom: var(--hair);
+  background: var(--rail);
+}
+.script-cards-body > [role="alert"] {
+  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
+}
+.script-cards-body > header > small {
+  flex: none;
+  color: var(--secondary-text);
+}
+@media (max-width: 560px) {
+  .script-cards-body > header {
+    padding: 6px;
+    gap: 4px;
+  }
+  .script-cards-body > header > :is(svg, strong) {
+    display: none;
+  }
+}

@@ -148,6 +148,7 @@ pub(super) fn save(
     project: Project,
     caller: Caller<'_>,
     input: Save,
+    paged: bool,
 ) -> Result<Value> {
     let (owner, author) = caller.principal();
     let id = &project.id;
@@ -178,7 +179,7 @@ pub(super) fn save(
     if own >= 128 || (input.shared && shared >= 64) {
         return Err(Invalid("Too many scene card plans"));
     }
-    let checked = arrange(project, &input.order)?;
+    let checked = arrange(project, &input.order, paged)?;
     let data = serde_json::to_vec(&input.order).map_err(|_| Invalid("Invalid card order"))?;
     let compressed = compress_to_vec_zlib(&data, 3);
     if version == 1 {

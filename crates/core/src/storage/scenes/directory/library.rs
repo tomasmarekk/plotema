@@ -307,6 +307,7 @@ impl Store {
             "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
+            "saveScriptCards" => self.save_script_cards(payload, caller),
             "applyScriptCast" => self.cast_sheet(action, payload, caller),
             "castCopyApply" => self.cast_copy(action, payload, caller),
             "worldCopyApply" => self.world_copy(action, payload, caller),
@@ -370,6 +371,7 @@ impl Store {
                     | "applyScriptPaste"
                     | "saveScriptWorld"
                     | "applyScriptCast"
+                    | "saveScriptCards"
                     | "castCopyApply"
                     | "worldCopyApply"
                     | "saveScriptAsset"
@@ -401,6 +403,7 @@ impl Store {
                         | "applyScriptPaste"
                         | "saveScriptWorld"
                         | "applyScriptCast"
+                        | "saveScriptCards"
                 ) {
                     return Ok(
                         json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),

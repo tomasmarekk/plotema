@@ -37,7 +37,7 @@ enum Format {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Stats<'a> {
+pub(crate) struct Stats<'a> {
     id: &'a str,
     duration_ms: i64,
     estimated: bool,
@@ -45,7 +45,7 @@ struct Stats<'a> {
     lines: usize,
 }
 
-fn measure(scene: &Scene) -> Stats<'_> {
+pub(crate) fn measure(scene: &Scene) -> Stats<'_> {
     let clock = timeline(scene, None);
     Stats {
         id: &scene.id,
@@ -179,9 +179,9 @@ fn cards<'a>(project: &'a Project, options: &Options) -> Result<Vec<Card<'a>>> {
     Ok(result)
 }
 
-pub(super) fn report(project: Project, mut options: Options) -> Result<Value> {
+pub(super) fn report(project: Project, mut options: Options, paged: bool) -> Result<Value> {
     let project = match options.order.take() {
-        Some(order) => arranged(project, order)?,
+        Some(order) => arranged(project, order, paged)?,
         None => project,
     };
     let rows = cards(&project, &options)?;

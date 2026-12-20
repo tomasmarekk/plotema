@@ -13,6 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Columns3,
   FolderOpen,
   Globe2,
   FileCheck2,
@@ -140,6 +141,7 @@ const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
+const ScriptCards = lazy(() => import("./ScriptCards"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptWorld = lazy(() => import("./ScriptWorld"))
@@ -266,6 +268,7 @@ export default function ScriptBrowser({
   const [dialogueOpen, showDialogue] = useState(false)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
+  const [cards, showCards] = useState(false)
   const [worldOpen, showWorld] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
@@ -752,7 +755,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
+    cards || worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1035,6 +1038,11 @@ export default function ScriptBrowser({
                 <UsersRound size={15} />
                 <span>{t("characters")}</span>
               </Button>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards(true)}>
+                <Columns3 />
+              </Icon>
             )}
             {!issue && canBranch && (
               <Button
@@ -1882,6 +1890,33 @@ export default function ScriptBrowser({
                     focus: target?.anchor?.kind === "line" ? target.anchor.id : undefined,
                     choice: target?.anchor?.kind === "choice" ? target.anchor.id : undefined,
                   })
+                }}
+              />
+            </Suspense>
+          )}
+          {cards && canBranch && page && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptCards
+                id={id}
+                current={row.id}
+                username={user?.username}
+                revision={page.revision}
+                title={page.title}
+                unsentEdits={unsentEdits}
+                denied={() => {
+                  showCards(false)
+                  onAccess?.(null)
+                }}
+                saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
+                close={(reload, scene) => {
+                  showCards(false)
+                  if (scene) {
+                    depart()
+                    list(false)
+                    setThreadMode(false)
+                    revision.current = undefined
+                    visit({ ...start, locate: scene })
+                  } else if (reload) refreshDialogueReader()
                 }}
               />
             </Suspense>

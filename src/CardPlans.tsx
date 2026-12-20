@@ -297,8 +297,9 @@ export function CardTrial({
         dialog ||
         e.isComposing ||
         e.defaultPrevented ||
-        document.querySelector('[role="menu"],[role="listbox"]:not([hidden] *)') ||
-        document.querySelectorAll('[role="dialog"]').length > 1
+        !(e.target instanceof Element) ||
+        e.target.closest('[role="menu"],[role="listbox"],[aria-expanded="true"]') ||
+        !e.target.closest('[role="dialog"]')?.classList.contains("cb-trial")
       )
         return
       if (e.key === "Escape") {

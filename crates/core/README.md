@@ -167,7 +167,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `saveScenes` | Active project `id`, exact positive `revision`, nonempty `scenes` array of complete replacements with distinct existing IDs | `{id,revision,updatedAt}` after one atomic save. Project order stays fixed. Unknown or duplicate IDs fail the whole request. Stale revisions return a conflict. |
 | `cardStats` | Active project `id`, `revision` | Array of per-scene timing, word and dialogue counts |
 | `cardReport` | `id`, `revision`, report options and optional `order` and `sceneIds` | HTML treatment, printable cards or CSV as `{content,count}` |
-| `cardApply` | `id`, `revision`, complete `order` | Saved project in the new editorial order |
+| `cardApply` | Full project `id`, `revision`, complete `order` | Saved project in the new editorial order |
+| `scriptCards` | Paged project `id`, `revision`, zero-based `offset` | Card fields and measures for up to 256 scenes, plus the catalog on the first page |
+| `saveScriptCards` | Paged project `id`, `revision`, either an `order` or card edits, optional `requestId` | Saved revision as `{id,revision,updatedAt}` |
 | `bookmarkList` | `id` | The current editor's `{revision,version,folders,items}` |
 | `bookmarkSave` | `id`, `revision`, `version`, `folders`, `items` | Updated collection without a new script revision |
 | `collectionList` | `id` | Personal and shared [scene collection](#scene-collections) summaries |
@@ -390,6 +392,16 @@ All card commands require an active project and editor access. Save pending scri
 Include each scene exactly once. Groups retain their IDs, parents, sibling order relative to other groups, titles, summaries and kinds. A scene can move between groups or to the root. For a legacy script without an explicit outline, each consecutive run of the same nonempty trimmed `section` is a chapter. Its ID is `section-` followed by the zero-based index of the first scene in the run.
 
 `cardApply` checks the expected head and writes the new outline and depth-first scene order in one transaction. An unchanged order reuses the saved revision. A move updates each scene's legacy section label to its nearest parent title and preserves the original playback entry, pinning it explicitly if the first scene changed. Choices, audio, production numbers, omitted scenes and linked records stay with their stable IDs. Existing editions and recording packets remain as issued. A changed scene ordinal can flag an issued recording for comparison.
+
+### Paged scene cards
+
+Start with `scriptCards` at offset zero, then advance by the actual number of rows until reaching `total`. Keep the same project and revision. The first page carries the outline, starting scene, storylines, character and location labels and file metadata. Each row has `stats` and a `scene` for display. The cast includes speaking and listening characters. The preview includes at most three nonempty blocks of up to 420 characters each. Use `scriptScene` to open a full scene. Never save preview blocks or inferred credits as authored content.
+
+To apply a plan, send `saveScriptCards` the same placement request as `cardApply`. Use the usual `cardPlan*`, `cardStats` and `cardReport` commands in either storage mode. Plans remain associated with the same project when its storage changes.
+
+Send card edits separately as an `edits` list keyed by scene `id`. Each edit may specify `title`, `heading`, `synopsis`, `status`, `assetIds` or `storylineIds`. Additional file metadata goes in `assets`. For a new card, provide a new scene ID, `newLineId` for its blank action paragraph, a title and a complete `outline` containing every old and new scene exactly once. Optional `placements` bind loose beats to new cards by `storyId`, `beatId` and `sceneId`. Each placement must belong to one of the card's storylines.
+
+Use a new UUID `requestId` for each save. Retry an identical lost response with the same identifier and account. A competing revision, revoked access, an invalid reference or a conflicting scene reservation prevents the batch from replacing another editor's work.
 
 ### Saved arrangements
 

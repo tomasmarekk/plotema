@@ -123,6 +123,127 @@ test("assign scenes across filters and write only the selected scenes without re
   await expect(desk(page).locator(".ax-task")).toHaveCount(2)
 })
 
+test("a shared writing set survives growth, a blocked save and reservation handoff on the original project", async ({
+  page, browser, signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "admin")
+  const owner = <T>(action: string, payload: object) =>
+    request<T>(page, action, payload, users.admin.username)
+  const project = await owner<Project>("save", { project: manuscript() })
+  const { id } = project
+  const sceneId = project.scenes[0].id
+  const other = project.scenes[3].id
+  const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  try {
+    await signIn(peer, "editor")
+    const grant = (access: string, version: number) => owner("updateProjectAccess", {
+      id, version, owner: users.admin.username, members: [{ username: users.editor.username, access }],
+    })
+    await grant("editor", 1)
+    await owner("assignScenes", {
+      id, revision: 1, edit: {
+        scenes: [{ id: other, version: 0 }, { id: sceneId, version: 0 }],
+        writer: "@alex", brief: "Hold the shot.", deadline: "2034-03-26",
+      },
+    })
+    await assign(page, project, 0, { brief: "Wait for the second bell." }, 1, users.admin.username)
+    await owner("reviewCreate", {
+      id, requestId: crypto.randomUUID(), author: "Kit Allen", authorId: "kit",
+      anchor: { kind: "scene", sceneId, targetId: sceneId, revision: 1 },
+      body: "Leave time for the response.", priority: "normal",
+    })
+    const history = (revision: number) => request<{ entries: { brief: string; version: number }[] }>(
+      peer, "assignmentHistory", { id, revision, sceneId, version: 2, before: 2 },
+    )
+    const review = async () => (await request<{ threads: unknown[] }>(peer, "reviewList", { id, sceneId })).threads
+    const before = await review()
+    expect(before).toHaveLength(1)
+    const previous = await history(1)
+    expect(previous.entries[0]).toMatchObject({ version: 1, brief: "Hold the shot." })
+    await button(peer, "Refresh projects").click()
+    await button(peer, project.title).click()
+    await open(peer)
+    await button(desk(peer), "Assigned to me").click()
+    await expect(desk(peer).locator(".ax-task")).toHaveCount(2)
+    await button(desk(peer), "Write these scenes").click()
+    await expect(peer.locator(".flow-bar .flow-index")).toHaveText("1 / 2")
+    await peer.keyboard.press("Alt+PageDown")
+    await expect(peer.locator(".flow-bar .flow-index")).toHaveText("2 / 2")
+    await peer.reload()
+    let seed = 193
+    for (let i = 1; i <= 520; i++) {
+      const scene = makeScene("Jetty " + i)
+      scene.notes = Array.from({ length: 1500 }, () => {
+        seed = (48271 * seed) % 2147483647
+        return seed.toString(16).padStart(8, "0") + " 潮"
+      }).join("")
+      scene.blocks[0].text = "High water at " + i + " — 灯台 " + seed.toString(36)
+      project.scenes.push(scene)
+    }
+    expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+    await owner("expandScript", { id, revision: 1, project })
+    await grant("reviewer", 2)
+    await button(peer, "Writing inbox").click()
+    const ui = inbox(peer)
+    await expect(ui.locator(".ib-entry")).toHaveCount(0)
+    await grant("editor", 3)
+    await button(ui, "Refresh").click()
+    await expect(ui.locator(".ib-entry")).toHaveCount(2)
+    await ui.locator(".ib-entry").filter({ hasText: "The last passenger" }).click()
+    await expect(ui).toContainText("Wait for the second bell.")
+    await button(ui, "Open in script").click()
+    await expect(peer.locator(".read-chapter")).toContainText("The bell rings twice.")
+    await button(peer, "Scene assignments").click()
+    const schedule = desk(peer)
+    await schedule.getByRole("searchbox").fill("@alex")
+    await expect(schedule.locator(".ax-task")).toHaveCount(2)
+    const file = peer.waitForEvent("download")
+    await button(schedule, "Export schedule as CSV").click()
+    const csv = await readFile(await (await file).path(), "utf8")
+    expect(csv.trim().split(/\r?\n/)).toHaveLength(3)
+    expect(csv).toContain("The last passenger")
+    expect(csv).toContain("Low water")
+    expect(csv).not.toContain("Wait for the second bell.")
+    await button(schedule, "Write these scenes").click()
+    const panel = peer.getByRole("dialog", { name: "Edit scene", exact: true })
+    const bar = panel.locator(".sw-schedule")
+    await expect(bar).toContainText("1 / 2")
+    await expect(panel.locator(".sb-brief")).toContainText("Wait for the second bell.")
+    const line = panel.getByLabel("Action 1", { exact: true })
+    await line.fill("The bell falls silent. 雨が降る。")
+    const hold = await owner<{ current: { token: number } }>("updateSceneReservation", {
+      id, sceneId, edit: { kind: "reserve", revision: 2 },
+    })
+    const advance = async () => {
+      await button(bar, "Next scene").click()
+      await button(peer.getByRole("dialog", { name: "Unsaved changes" }), "Save changes").click()
+    }
+    await advance()
+    await expect(panel.getByRole("alert")).toContainText("Another writer has reserved")
+    await expect(line).toHaveValue("The bell falls silent. 雨が降る。")
+    await expect(bar).toContainText("1 / 2")
+    await owner("updateSceneReservation", { id, sceneId, edit: { kind: "release", token: hold.current.token } })
+    await advance()
+    await expect(bar).toContainText("2 / 2")
+    await expect(panel.locator(".sw-head")).toContainText("Low water")
+    await button(panel, "Back · Scene assignments").click()
+    await expect(schedule).toContainText("North Pier · #3")
+    await expect(schedule.locator(".ax-task")).toHaveCount(2)
+    expect(await review()).toEqual(before)
+    expect(await history(3)).toEqual(previous)
+    const read = (sceneId: string, position: number) =>
+      request<{ scene: Project["scenes"][number] }>(peer, "scriptScene", { id, revision: 3, sceneId, position })
+    expect((await read(sceneId, 0)).scene.blocks[0].text).toBe("The bell falls silent. 雨が降る。")
+    const last = project.scenes.length - 1
+    expect((await read(project.scenes[last].id, last)).scene).toEqual(project.scenes[last])
+    expect(await request(peer, "sceneBrief", { id, revision: 3, sceneId, knownVersion: 2 })).toEqual({ unchanged: true })
+    expect(await request(peer, "sceneBrief", { id, revision: 3, sceneId: other, knownVersion: 1 })).toEqual({ unchanged: true })
+  } finally {
+    await peer.close()
+  }
+})
+
 test("a concurrent edit requires a fresh review and preserves each colleague's untouched fields", async ({
   page,
   signIn,

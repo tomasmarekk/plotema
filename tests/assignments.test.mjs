@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { catalog } from "../src/writingTargets.ts"
+import { writingOrder, writingScene } from "../src/scheduleWritingModel.ts"
 import {
   assignments,
   calendarAgenda,
@@ -148,4 +149,42 @@ test("a calendar plan starts from a selected day, the visible month or today", (
   const { days, visible } = calendarAgenda(tasks, { mode: "day", focus: date }, date)
   assert.deepEqual(days.get(date), { count: 10000, overdue: 0 })
   assert.equal(visible.length, 10000)
+})
+
+test("writing sets use manuscript order without mutating deadline order or narrowing a selection", () => {
+  const late = { id: "c", title: "海", index: 1549, version: 3 }
+  const first = { id: "a", title: "A", index: 1, version: 0 }
+  const early = { id: "b", title: "L'aube", index: 419, version: 2 }
+  const rows = [late, first, early]
+  assert.deepEqual(writingOrder(rows, []), [first, early, late])
+  assert.deepEqual(rows, [late, first, early])
+  assert.deepEqual(writingOrder([late, early], [early, late]), [early, late])
+  const conflict = { code: "conflict" }
+  for (const altered of [
+    [],
+    [early],
+    [early, first],
+    [early, early],
+    [early, { ...late, index: late.index - 1 }],
+    [early, { ...late, version: 4 }],
+  ]) assert.throws(() => writingOrder(altered, [late, early]), conflict)
+  assert.throws(() => writingOrder([late, early], [early, early]), conflict)
+  assert.throws(() => writingOrder([early, { ...late, index: early.index }], []), conflict)
+  assert.throws(() => writingOrder([late, { ...late, index: 0 }], []), conflict)
+})
+
+test("writing set navigation reuses a selection only on the correct revision, scene and paragraph", () => {
+  const row = { id: "a", index: 27, title: "Rain", version: 3 }
+  const scene = { id: "a", blocks: [{ id: "block" }] }
+  const content = { scene, position: 27, revision: 15 }
+  const position = { sceneId: "a", blockId: "block", start: 5, end: 9, direction: "backward" }
+  assert.equal(writingScene(row, 15, content, position), position)
+  assert.equal(writingScene(row, 15, content, { ...position, blockId: "gone" }), undefined)
+  assert.equal(writingScene(row, 15, content, { ...position, sceneId: "b" }), undefined)
+  for (const changed of [
+    { ...content, revision: 16 },
+    { ...content, position: 26 },
+    { ...content, scene: { ...scene, id: "b" } },
+    { ...content, scene: { ...scene, omitted: true } },
+  ]) assert.throws(() => writingScene(row, 15, changed, position), { code: "conflict" })
 })

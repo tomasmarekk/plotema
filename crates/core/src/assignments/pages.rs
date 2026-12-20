@@ -6,7 +6,7 @@ use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{check_id, valid_id},
+    model::{PAGED_SCENES, check_id, valid_id},
     writing_targets::{date, measure},
 };
 use rusqlite::{OptionalExtension, params};
@@ -61,6 +61,7 @@ struct Calendar {
 enum Collect {
     Csv,
     Plan,
+    Write,
 }
 
 #[derive(Deserialize, Default)]
@@ -246,13 +247,19 @@ impl Store {
         }
         let mut targets = HashSet::new();
         if let Some(ids) = &view.ids {
+            // A checked writing set can span pages and filters. Read it by
+            // identity, without applying the final visible page's filters.
+            let writing = board.collect == Some(Collect::Write);
+            let limit = if writing { PAGED_SCENES } else { PAGE };
             if ids.is_empty()
-                || ids.len() > PAGE
-                || view.offset != 0
+                || ids.len() > limit
                 || !view.query.is_empty()
                 || view.filter != Filter::All
                 || view.locate.is_some()
-                || extended
+                || (!writing && (extended || view.offset != 0))
+                || board.calendar.is_some()
+                || board.writer.is_some()
+                || board.order != Order::Script
             {
                 return Err(Invalid("Invalid schedule selection"));
             }
@@ -381,7 +388,11 @@ impl Store {
             )?;
             let mut output = Vec::with_capacity(batch.len());
             for row in batch {
-                let mut value = json!(row);
+                let mut value = if board.collect == Some(Collect::Write) {
+                    json!({"id":row.id,"index":row.index,"version":row.version})
+                } else {
+                    json!(row)
+                };
                 if board.collect == Some(Collect::Plan) {
                     let fields = value.as_object_mut().ok_or(Corrupt)?;
                     fields.remove("words");
@@ -430,6 +441,7 @@ impl Store {
                     .then_with(|| a.key.cmp(&b.key))
             });
             response["board"] = json!({"days":days,"undated":undated,"team":team,
+                "snapshot":snapshot(&found),
                 "open":found.iter().filter(|r|r.open()).count()});
         }
         Ok(response)

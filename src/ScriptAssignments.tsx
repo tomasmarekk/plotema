@@ -2,6 +2,7 @@ import { Button, Modal, SearchField, Spinner } from "@heroui/react"
 import {
   ArrowDownWideNarrow,
   ArrowLeft,
+  BookOpen,
   CalendarCheck,
   CalendarOff,
   CalendarRange,
@@ -15,7 +16,16 @@ import {
   UsersRound,
   X,
 } from "lucide-react"
-import { type SetStateAction, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react"
+import {
+  type ReactNode,
+  type SetStateAction,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { call, download, type Failure } from "./api"
 import {
   changes,
@@ -34,6 +44,7 @@ import { DeadlineCalendar, DeadlineView } from "./DeadlineCalendar"
 import { DeadlinePlan } from "./DeadlinePlan"
 import {
   collectSchedule,
+  writingSet,
   type SchedulePage as Page,
   type ScheduleView as View,
   type ScheduleSummary,
@@ -45,6 +56,8 @@ import { Pager } from "./ScriptRoster"
 import { useToday } from "./TargetForm"
 import { Icon, Menu, SelectionMark } from "./ui"
 import type { UnsentEdits } from "./sceneDraft"
+import { ScheduleWriting } from "./ScheduleWriting"
+import type { WritingSet, WritingVisit } from "./scheduleWritingModel"
 import "./script-assignments.css"
 
 type Props = {
@@ -55,8 +68,10 @@ type Props = {
   selection?: string[]
   account?: string
   unsentEdits?: UnsentEdits
-  close: () => void
+  close: (revision: number) => void
   visit?: (scene: string) => void
+  writer?: (visit: WritingVisit) => ReactNode
+  denied?: () => void
 }
 type Plan = { rows: PlanRow[]; skipped: number; start: string }
 type Draft = { rows: Task[]; edit: Edit }
@@ -65,7 +80,7 @@ const draft = (rows: Task[]): Draft => ({ rows, edit: { ids: rows.map((row) => r
 
 export default function ScriptAssignments({
   id,
-  revision,
+  revision: initialRevision,
   title,
   current,
   selection,
@@ -73,8 +88,18 @@ export default function ScriptAssignments({
   unsentEdits,
   close,
   visit,
+  writer: renderWriter,
+  denied,
 }: Props) {
   const t = useT()
+  const [work, begin] = useState<WritingSet>()
+  const [workingRevision, advance] = useState<number>()
+  const revision = workingRevision ?? initialRevision
+  const loadWork = useRef<AbortController | undefined>(undefined)
+  const listRef = useRef<HTMLDivElement>(null)
+  const launch = useRef<HTMLButtonElement>(null)
+  const returnScroll = useRef<number | undefined>(undefined)
+  const refreshIds = useRef<string[]>([])
   const language = useContext(Language)
   const today = useToday()
   const formatter = useMemo(() => new Intl.DateTimeFormat(language, { dateStyle: "medium" }), [language])
@@ -113,32 +138,57 @@ export default function ScriptAssignments({
   const patch = useMemo(() => pending && changes(pending.rows, pending.edit.patch), [pending])
   const dirty = !!patch?.scenes.length
 
+  useEffect(() => () => loadWork.current?.abort(), [])
+  useLayoutEffect(() => {
+    if (work || !page || returnScroll.current === undefined) return
+    const top = returnScroll.current
+    returnScroll.current = undefined
+    if (listRef.current) listRef.current.scrollTop = top
+    launch.current?.focus({ preventScroll: true })
+  }, [work, page])
   useEffect(() => {
-    if (editing) return
+    if (editing || work) return
     const task = new AbortController()
     receive(undefined)
     warn(undefined)
     const timer = window.setTimeout(
       () => {
-        async function read() {
-          if (!single)
-            return call<Page>("sceneAssignments", { id, revision, view: { ...view, today } }, task.signal)
-          const ids = typeof single === "string" ? [single] : single
+        async function byId(ids: string[]) {
           const rows: Task[] = []
           for (let i = 0; i < ids.length; i += 40) {
             const batch = ids.slice(i, i + 40)
-            const page = await call<Page>("sceneAssignments", {
-              id, revision, view: { ids: batch, today },
-            }, task.signal)
-            if (page.rows.length !== batch.length || page.rows.some((row) => !batch.includes(row.id)))
+            const page = await call<Page>(
+              "sceneAssignments",
+              {
+                id,
+                revision,
+                view: { ids: batch, today },
+              },
+              task.signal,
+            )
+            if (
+              page.rows.length !== batch.length ||
+              new Set(page.rows.map((r) => r.id)).size !== batch.length ||
+              page.rows.some((row) => !batch.includes(row.id))
+            )
               throw { code: "conflict" }
             rows.push(...page.rows)
           }
-          return { rows }
+          return rows
+        }
+        async function read() {
+          if (single) return { rows: await byId(typeof single === "string" ? [single] : single) }
+          if (refreshIds.current.length) {
+            const rows = await byId(refreshIds.current)
+            if (task.signal.aborted) return
+            refreshIds.current = []
+            select(new Map(rows.map((r) => [r.id, r])))
+          }
+          return call<Page>("sceneAssignments", { id, revision, view: { ...view, today } }, task.signal)
         }
         void read()
           .then((result) => {
-            if (task.signal.aborted) return
+            if (task.signal.aborted || !result) return
             if (!("board" in result)) change(draft(result.rows))
             else {
               receive(result)
@@ -155,7 +205,7 @@ export default function ScriptAssignments({
       task.abort()
       window.clearTimeout(timer)
     }
-  }, [id, revision, view, today, single, editing])
+  }, [id, revision, view, today, single, editing, work])
 
   useLayoutEffect(() => {
     if (!dirty) return
@@ -185,7 +235,7 @@ export default function ScriptAssignments({
   }, [busy, dirty, id, revision, patch, unsentEdits])
 
   function finish() {
-    if (!editing || single) return close()
+    if (!editing || single) return close(revision)
     confirm(false)
     change(undefined)
     warn(undefined)
@@ -273,12 +323,42 @@ export default function ScriptAssignments({
     navigate({ board: { ...view.board, ...next } })
   }
 
-  async function handoff(action: "plan" | "csv") {
+  async function refresh() {
+    if (busy) return
+    if (single) return show({ ...view })
+    wait(true)
+    try {
+      const latest = await call<{ revision: number }>("scriptPage", { id })
+      advance(latest.revision)
+      refreshIds.current = [...selected.keys()]
+      receive(undefined)
+      show({ ...view, offset: page?.offset ?? view.offset, locate: undefined })
+    } catch (e) {
+      if ((e as Failure)?.code === "forbidden") denied?.()
+      warn(e)
+    } finally {
+      wait(false)
+    }
+  }
+
+  async function handoff(action: "plan" | "csv" | "write") {
     if (busy || !page) return
     wait(true)
     warn(undefined)
     try {
-      if (action === "csv") {
+      if (action === "write") {
+        const task = new AbortController()
+        loadWork.current = task
+        const rows = await writingSet(id, revision, today, view, page, chosen, task.signal)
+        if (task.signal.aborted) return
+        returnScroll.current = listRef.current?.scrollTop ?? 0
+        show({ ...view, offset: page.offset, locate: undefined })
+        receive(undefined)
+        const label = chosen.length
+          ? t("cbSelection")
+          : [writer || t(filters[view.filter]), view.query, period].filter(Boolean).join(" · ")
+        begin({ label, rows })
+      } else if (action === "csv") {
         const rows = chosen.length ? chosen : await collectSchedule("csv", id, revision, today, view)
         await download(
           [title, t("axSchedule"), "r" + revision].join(" - "),
@@ -296,8 +376,10 @@ export default function ScriptAssignments({
         })
       }
     } catch (e) {
-      warn(e)
+      if ((e as Failure)?.code === "forbidden") denied?.()
+      warn(action === "write" && conflict(e) ? { code: "saChanged" } : e)
     } finally {
+      loadWork.current = undefined
       wait(false)
     }
   }
@@ -335,6 +417,26 @@ export default function ScriptAssignments({
   const showWriter = (name?: string) => {
     adjust({ writer: name, workload: window.matchMedia("(min-width: 901px)").matches && workload })
   }
+  if (work && renderWriter)
+    return (
+      <ScheduleWriting
+        id={id}
+        set={work}
+        revision={revision}
+        render={renderWriter}
+        denied={denied}
+        finish={(version, stale) => {
+          advance(version)
+          // A narrow window can show either the workload rail or the schedule.
+          // Preserve the writer filter, but return to the actual scene rows.
+          if (workload && !window.matchMedia("(min-width: 901px)").matches)
+            show({ ...view, board: { ...view.board, workload: false } })
+          refreshIds.current = [...selected.keys()]
+          begin(undefined)
+          if (stale) report(0)
+        }}
+      />
+    )
   return (
     <Modal.Backdrop
       isOpen
@@ -369,7 +471,7 @@ export default function ScriptAssignments({
               </Icon>
             )}
             {!editing && (
-              <Icon label={t("saRefresh")} disabled={busy} run={() => show({ ...view })}>
+              <Icon label={t("saRefresh")} disabled={busy} run={() => void refresh()}>
                 <RefreshCw />
               </Icon>
             )}
@@ -381,7 +483,11 @@ export default function ScriptAssignments({
           </Modal.Header>
           {!!error && (
             <div className="ax-warning" role="alert">
-              {conflict(error) ? t("axStale") : failure(t, error)}
+              {(error as Failure)?.code === "saChanged"
+                ? t("saChanged")
+                : conflict(error)
+                  ? t("axStale")
+                  : failure(t, error)}
             </div>
           )}
           {pending ? (
@@ -584,7 +690,7 @@ export default function ScriptAssignments({
                         </div>
                       </div>
                     )}
-                    <div className="ax-rows" key={JSON.stringify(view)}>
+                    <div className="ax-rows" ref={listRef} key={JSON.stringify(view)}>
                       {!page && !error && (
                         <div className="ax-empty">
                           <Spinner aria-label={t("loading")} />
@@ -679,7 +785,15 @@ export default function ScriptAssignments({
                 <>
                   {chosen.length ? (
                     <>
-                      <Icon label={t("lkReset")} disabled={busy} run={() => select(new Map())}>
+                      <Icon
+                        label={t("lkReset")}
+                        disabled={busy}
+                        run={() => {
+                          refreshIds.current = []
+                          select(new Map())
+                          if (error) show({ ...view })
+                        }}
+                      >
                         <X />
                       </Icon>
                       <div className="ax-pair sa-selection">
@@ -713,6 +827,18 @@ export default function ScriptAssignments({
                         {t("scenes")} · {count(page.matches)}
                       </small>
                     )
+                  )}
+                  {renderWriter && (
+                    <Button
+                      ref={launch}
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={busy || !page || !(chosen.length || page.matches) || !!error}
+                      onPress={() => void handoff("write")}
+                    >
+                      <BookOpen />
+                      {t("axWork")}
+                    </Button>
                   )}
                   <Button
                     size="sm"

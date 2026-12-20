@@ -100,6 +100,7 @@ import { closeReference, openReference, tabKey, type ReferenceTab } from "./refe
 import { changeKind, editLine, fixedParagraph, type LineEdit, type Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import type { RouteFocus } from "./mapPage"
+import { ScheduleBar } from "./ScheduleWriting"
 import "./scene-writer.css"
 
 const SceneConnections = lazy(() => import("./SceneConnections"))
@@ -122,6 +123,7 @@ type Destination =
   | { match: Hit; revision: number }
   | { base: number; revision: number; changed: number }
 type Props = {
+  schedule?: import("./scheduleWritingModel").WritingStep
   inline?: boolean
   fromMap?: RouteFocus
   search?: { recent: Recent[]; history: (next: Recent[]) => void }
@@ -140,6 +142,8 @@ type Props = {
   initialTimeline?: WritingTimeline
   resume?: boolean
   close: (visit: {
+    scheduleIndex?: number
+    version: number
     receipt?: Receipt
     target: string
     refresh: boolean
@@ -165,6 +169,7 @@ export default function SceneWriter(props: Props) {
 }
 
 function SceneEditor({
+  schedule,
   inline,
   fromMap,
   references,
@@ -278,7 +283,8 @@ function SceneEditor({
   const [uncertain, unconfirmed] = useState<SentScene | undefined>(rejoined?.uncertain)
   const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
-  const [confirm, ask] = useState<"cut" | "exit" | "line">()
+  const [confirm, ask] = useState<"cut" | "exit" | "line" | "step">()
+  const [destinationIndex, advance] = useState<number>()
   const [lineTool, inspectLine] = useState<LineRequest | {
     kind: "find"
     replace: boolean
@@ -882,6 +888,7 @@ function SceneEditor({
     if (dirty) ask("line")
   }
   function cancelPrompt() {
+    advance(undefined)
     ask(undefined)
     inspectLine(undefined)
   }
@@ -1038,7 +1045,7 @@ function SceneEditor({
     }))
   }
 
-  async function exit(keep = false, destination?: Destination) {
+  async function exit(keep = false, destination?: Destination, scheduleIndex?: number) {
     if (closing) return
     if (journal) {
       leaving(true)
@@ -1067,8 +1074,25 @@ function SceneEditor({
         undo = rememberScene(undo, { id, revision, history, sources }, revision)
       undo = rememberOther(undo)
     }
-    close({ receipt: saved, target: active, refresh, position: place.current, undo, destination, visible: base.scene })
+    close({ receipt: saved, target: active, refresh, position: place.current, undo, destination,
+      visible: base.scene, version: revision, scheduleIndex })
   }
+  const stepLocked = locked || saving || !!uncertain || !!creating || choosing || !!picking ||
+    assigning || reserving || !!notice?.held
+  function moveInSet(index: number) {
+    if (!schedule || stepLocked || index === schedule.index || !schedule.rows[index]) return
+    if (dirty) {
+      advance(index)
+      ask("step")
+    } else void exit(false, undefined, index)
+  }
+  // Wait for the confirmed save, including any paragraph removal review.
+  // A conflict or typing that overtakes the save must keep this scene open.
+  useEffect(() => {
+    if (destinationIndex === undefined || confirm || saving || closing) return
+    advance(undefined)
+    if (!dirty && !stepLocked && !issue) void exit(false, undefined, destinationIndex)
+  }, [destinationIndex, confirm, saving, closing, dirty, stepLocked, issue])
   function dismiss() {
     if (
       saving ||
@@ -1097,6 +1121,13 @@ function SceneEditor({
       e.stopPropagation()
       e.preventDefault()
       dismiss()
+      return
+    }
+    if (schedule && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey &&
+        (e.key === "PageUp" || e.key === "PageDown")) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) moveInSet(schedule.index + (e.key === "PageUp" ? -1 : 1))
       return
     }
     toolbarKeys.handle(e)
@@ -1241,7 +1272,7 @@ function SceneEditor({
               focusOther(!!target.closest(".reference-pane[data-companion]"))
           }} onKeyDownCapture={hotkey} inert={locked}>
             <header className="row sw-head">
-              <Icon label={fromMap ? t("back") + " · " + t("map") : t("pgBrowse")} disabled={saving} run={dismiss}>
+              <Icon label={schedule ? t("back") + " · " + t("axTitle") : fromMap ? t("back") + " · " + t("map") : t("pgBrowse")} disabled={saving} run={dismiss}>
                 <ArrowLeft />
               </Icon>
               <span className="sw-number">{scene.productionNumber || position + 1}</span>
@@ -1317,6 +1348,7 @@ function SceneEditor({
                 <PanelRight size={17} />
               </Button>
             </header>
+            {schedule && <ScheduleBar step={schedule} move={moveInSet} disabled={stepLocked} />}
             <div className="sw-main">
               {routes && references && (
                 <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
@@ -1822,6 +1854,9 @@ function SceneEditor({
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
                         <>
+                          {confirm === "step" && destinationIndex !== undefined && (
+                            <strong dir="auto">{schedule?.rows[destinationIndex]?.title}</strong>
+                          )}
                           {confirm === "line" && (
                             <strong>
                               {lineTool?.kind === "find"
@@ -1840,9 +1875,9 @@ function SceneEditor({
                       {t("wcKeep")}
                     </Button>
                     <Button
-                      variant={confirm === "line" ? "primary" : "danger-soft"}
+                      variant={confirm === "line" || confirm === "step" ? "primary" : "danger-soft"}
                       isDisabled={closing || (confirm === "cut" && !placements) ||
-                        (confirm === "line" && !scene.title.trim())}
+                        ((confirm === "line" || confirm === "step") && !scene.title.trim())}
                       onPress={() => (confirm === "exit" ? void exit() : void submit(confirm === "cut"))}
                     >
                       {t(confirm === "exit" ? "recDrop" : "accessSave")}

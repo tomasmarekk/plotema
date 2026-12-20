@@ -84,6 +84,38 @@
   background: var(--sw-focus);
   color: var(--accent-line);
 }
+.sw-schedule {
+  flex: none;
+  padding: 4px 12px;
+  border-bottom: var(--hair);
+  background: var(--rail);
+  gap: 6px;
+}
+.sw-schedule > button:first-child {
+  min-width: 0;
+  justify-content: flex-start;
+}
+.sw-schedule > :not(:first-child, .spacer) {
+  flex: none;
+}
+.sw-schedule .flow-index,
+.sw-set-list small {
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sw-set-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.sw-set-list > button {
+  justify-content: flex-start;
+}
+.sw-set-list small {
+  min-width: 4ch;
+  text-align: end;
+}
 .sw-main {
   display: flex;
   flex: 1;

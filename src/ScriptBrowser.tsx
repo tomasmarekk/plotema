@@ -855,8 +855,10 @@ export default function ScriptBrowser({
     page && page.rows.length
       ? page.offset + 1 + "–" + (page.offset + page.rows.length) + " / " + page.matches
       : "0"
-  const writer = writing && manuscript && manuscriptPosition !== undefined && (
+  const renderWriter = (manuscript: Content, manuscriptPosition: number, task?: import("./scheduleWritingModel").WritingVisit) => (
     <SceneWriter
+      key={task?.content.scene.id}
+      schedule={task?.step}
       account={user?.username}
       denied={() => onAccess?.(null)}
       unsentEdits={unsentEdits}
@@ -868,14 +870,24 @@ export default function ScriptBrowser({
       rejoined={rejoined}
       inline={mapping?.draft?.inline}
       fromMap={mapping?.draft?.route}
-      focus={mapping?.draft ? mapping.draft.blockId : focus}
-      initialPlace={rejoined || mapping?.draft ? undefined : writingPlace}
+      focus={task ? undefined : mapping?.draft ? mapping.draft.blockId : focus}
+      initialPlace={task ? task.place : rejoined || mapping?.draft ? undefined : writingPlace}
       initialTimeline={undo}
       references={{ state: references, set: setReferences, scrolls: referenceScroll.current }}
       resume={resume}
-      close={({ receipt, target, refresh, position, undo, destination, visible }) => {
+      close={({ receipt, target, refresh, position, undo, destination, visible, scheduleIndex, version }) => {
         rememberUndo(undo)
         finishRejoin(undefined)
+        if (task) {
+          if (!destination) {
+            if (receipt) updated?.(manuscript.revision, receipt)
+            task.leave(version, position, scheduleIndex, visible)
+            return
+          }
+          assign(false)
+          revision.current = undefined
+          committed.current = undefined
+        }
         restoreCommand.current = !destination && !mapping?.draft
         write(false)
         if (mapping?.draft) {
@@ -942,6 +954,7 @@ export default function ScriptBrowser({
       }}
     />
   )
+  const writer = writing && manuscript && manuscriptPosition !== undefined && renderWriter(manuscript, manuscriptPosition)
   return (
     <Modal.Backdrop
       isOpen
@@ -1915,9 +1928,16 @@ export default function ScriptBrowser({
                 account={user?.username}
                 unsentEdits={unsentEdits}
                 current={row?.omitted ? undefined : row?.id}
-                close={() => assign(false)}
+                writer={(task) => renderWriter(task.content, task.step.rows[task.step.index].index, task)}
+                denied={() => onAccess?.(null)}
+                close={(version) => {
+                  assign(false)
+                  if (version !== page.revision) refreshDialogueReader()
+                }}
                 visit={(locate) => {
                   assign(false)
+                  revision.current = undefined
+                  committed.current = undefined
                   list(false)
                   setThreadMode(false)
                   depart()

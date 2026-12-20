@@ -1721,3 +1721,118 @@ fn paged_planner_schedules_beyond_the_full_scene_limit_and_measures_variable_tex
     assert_eq!(active["board"]["days"].as_object().unwrap().len(), 101);
     assert!(!active.to_string().contains("Take 10036"));
 }
+
+#[test]
+fn writing_sets_use_active_manuscript_positions_and_detect_assignment_only_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    paged_book(&mut db);
+    db.call(
+        "assignScenes",
+        change(
+            &[("s96", 0), ("s4", 0)],
+            json!({"writer":"Jo","brief":"Private notes","deadline":"2028-02-25"}),
+        ),
+    )
+    .unwrap();
+    let filtered =
+        json!({"writer":"JO","calendar":{"focus":"2028-02-25","mode":"day"},"order":"deadline"});
+    let board = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":filtered,"query":"Private notes"})),
+        )
+        .unwrap();
+    let mut writing = filtered.clone();
+    writing["collect"] = json!("write");
+    let read = page(json!({"board":writing,"query":"Private notes"}));
+    let before = db.call("sceneAssignments", read.clone()).unwrap();
+    assert_eq!(before["snapshot"], board["board"]["snapshot"]);
+    assert_eq!(
+        before["rows"],
+        json!([
+            {"id":"s4","index":3,"title":"Train 4","version":1},
+            {"id":"s96","index":95,"title":"Train 96","version":1}
+        ])
+    );
+    db.call(
+        "assignScenes",
+        change(&[("s96", 1)], json!({"urgent":true})),
+    )
+    .unwrap();
+    let after = db.call("sceneAssignments", read).unwrap();
+    assert_eq!(before["revision"], after["revision"]);
+    assert_ne!(before["snapshot"], after["snapshot"]);
+    let ids = (4..=96).rev().map(|n| format!("s{n}")).collect::<Vec<_>>();
+    let chosen = db
+        .call(
+            "sceneAssignments",
+            page(json!({"board":{"collect":"write"},"ids":ids})),
+        )
+        .unwrap();
+    assert_eq!(chosen["matches"], 93);
+    assert_eq!(chosen["rows"][0], before["rows"][0]);
+    assert_eq!(chosen["rows"][92]["version"], 2);
+    for bad in [
+        json!({"board":{"collect":"write"},"ids":["s4","s4"]}),
+        json!({"board":{"collect":"write"},"ids":["s96","two"]}),
+        json!({"board":{"collect":"write"},"ids":[]}),
+        json!({"board":{"collect":"write","order":"writer"},"ids":["s96"]}),
+        json!({"board":{"collect":"write"},"ids":["s96"],"filter":"open"}),
+        json!({"board":{"collect":"write","calendar":{"focus":"2028-02-25","mode":"day"}},"ids":["s96"]}),
+        json!({"board":{"collect":"write","writer":"Jo"},"ids":["s96"]}),
+        json!({"board":{"collect":"csv"},"ids":ids}),
+    ] {
+        assert!(
+            db.call("sceneAssignments", page(bad.clone())).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn cross_page_writing_sets_pin_hidden_assignments_and_exclude_unrelated_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"] = json!([]);
+    let count = 1282;
+    let mut input =
+        vec![json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string()];
+    let mut ids = vec![];
+    for i in 1..=count {
+        let id = format!("s{i}");
+        if i != 2 {
+            ids.push(id.clone());
+        }
+        input.push(json!({"id":id,"title":format!("Part {i}"),"status":"draft","heading":"","synopsis":"","notes":"Private","choices":[],"blocks":[]}).to_string());
+    }
+    db.import_paged(std::io::Cursor::new(input.join("\n")))
+        .unwrap();
+    let request = |offset, snapshot: Value| {
+        page(json!({"ids":ids,"offset":offset,"board":{"collect":"write","snapshot":snapshot}}))
+    };
+    let head = db
+        .call("sceneAssignments", request(0, Value::Null))
+        .unwrap();
+    assert_eq!(head["rows"].as_array().unwrap().len(), 1280);
+    assert_eq!(head["matches"], 1281);
+    let next = request(1280, head["snapshot"].clone());
+    db.call(
+        "assignScenes",
+        change(&[("s2", 0)], json!({"writer":"Other"})),
+    )
+    .unwrap();
+    let tail = db.call("sceneAssignments", next.clone()).unwrap();
+    assert_eq!(
+        tail["rows"],
+        json!([{"id":"s1282","index":1281,"title":"Part 1282","version":0}])
+    );
+    db.call(
+        "assignScenes",
+        change(&[("s1", 0)], json!({"brief":"Revised"})),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("sceneAssignments", next).unwrap_err().code(),
+        "conflict"
+    );
+}

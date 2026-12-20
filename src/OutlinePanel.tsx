@@ -202,7 +202,7 @@ function Details({
   return (
     <aside className="structure-info">
       <div className="row spread">
-        <h3>{group ? t(group.kind) : t("scene")}</h3>
+        <span className="structure-kind">{group ? t(group.kind) : t("scene")}</span>
         <div className="row">
           <Icon label={t("moveTo")} run={() => actions.edit({ mode: "moveTo", item: node })}>
             <Move />

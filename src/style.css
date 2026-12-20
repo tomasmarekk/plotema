@@ -4,6 +4,7 @@
 @import "@fontsource/courier-prime/400-italic.css";
 @import "@fontsource/courier-prime/700.css";
 @import "../theme.css";
+@source inline("sr-only");
 
 @font-face {
   font-family: "Public Sans";

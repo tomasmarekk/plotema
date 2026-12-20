@@ -296,7 +296,7 @@ export function Storyboard({
               </Menu>
             </div>
             <div className="sb-fields" key={panel.id}>
-              <h3 dir="auto">{shot.title || t("seShot") + " " + number(frame.s)}</h3>
+              <h2 dir="auto">{shot.title || t("seShot") + " " + number(frame.s)}</h2>
               <div className="sb-buttons row">
                 <Button size="sm" variant="tertiary" onPress={() => edit("append")} isDisabled={full}>
                   <Plus />
@@ -430,7 +430,7 @@ export function Storyboard({
       ) : (
         <div className="sb-empty" {...tabPanel(viewId, view)}>
           <Clapperboard size={34} />
-          <h3>{t("sbEmpty")}</h3>
+          <h2>{t("sbEmpty")}</h2>
           <p>{t("sbStart")}</p>
         </div>
       )}

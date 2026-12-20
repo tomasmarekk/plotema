@@ -279,6 +279,7 @@ export function Delivery({
         <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history, panelId }} />
       ) : (
         <div className="dl-body" {...tabPanel(panelId, page)}>
+          <h2 className="sr-only">{t(page === "runtimeBuild" ? "runtimeBuild" : "runtimeTest")}</h2>
           {page === "runtimeBuild" && (
             <aside className="dl-config">
               <section>

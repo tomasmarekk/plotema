@@ -299,8 +299,8 @@
 .sb-fields > * {
   flex: none;
 }
-.sb-fields h3,
-.sb-empty h3 {
+.sb-fields h2,
+.sb-empty h2 {
   margin: 0;
   font-size: 17px;
   font-weight: 600;

@@ -288,6 +288,8 @@ test("headings follow the workspace and action columns announce their purpose", 
   for (const name of ["Structure", "Knowledge", "Objectives", "Dialogue"]) {
     await bar(page).getByRole("tab", { name, exact: true }).click()
     await expect(primary).toHaveAccessibleName(name + " · The Last Signal")
+    await expect(primary).toHaveCSS("position", "absolute")
+    expect((await primary.boundingBox())!.width).toBeLessThanOrEqual(1)
     if (name === "Knowledge") {
       await expect(main.getByRole("heading", { name: "Known at the start", level: 3 })).toHaveCount(1)
     }

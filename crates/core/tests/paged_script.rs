@@ -1274,6 +1274,39 @@ fn script_map_pages_parallel_edges_and_loops_without_sending_the_script() {
     let mut expected = vec!["loop".to_owned(), "c".to_owned()];
     expected.extend((1..36).map(|n| format!("edge{n}")));
     assert_eq!(labels, expected);
+    for (scene, route, offset) in [
+        ("inn", "loop", 0),
+        ("inn", "edge15", 16),
+        ("pier", "edge15", 0),
+        ("inn", "edge35", 32),
+        ("pier", "edge35", 32),
+    ] {
+        let map = store
+            .call(
+                "scriptMap",
+                json!({"id":"harbor","revision":1,"sceneId":scene,"choiceId":route}),
+            )
+            .unwrap();
+        assert_eq!(map["offset"], offset);
+        let mut query = page(offset);
+        query["sceneId"] = json!(scene);
+        assert_eq!(map, store.call("scriptMap", query).unwrap());
+    }
+    for (scene, route) in [("pier", "loop"), ("inn", "gone")] {
+        assert!(matches!(
+            store.call(
+                "scriptMap",
+                json!({"id":"harbor","revision":1,"sceneId":scene,"choiceId":route}),
+            ),
+            Err(Error::NotFound)
+        ));
+    }
+    let mut ambiguous = page(16);
+    ambiguous["choiceId"] = json!("edge15");
+    assert!(matches!(
+        store.call("scriptMap", ambiguous),
+        Err(Error::Invalid(_))
+    ));
     for offset in [1, 48, usize::MAX] {
         assert!(store.call("scriptMap", page(offset)).is_err());
     }

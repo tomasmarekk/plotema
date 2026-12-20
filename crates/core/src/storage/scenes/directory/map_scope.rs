@@ -1,6 +1,10 @@
 //! Project and outline maps use the same verified branch previews as the
 //! direct map. Only one level and one page of actual routes leave the store.
-use super::{PAGE, paged};
+use super::{
+    PAGE,
+    map::{LINKS, route_page},
+    paged,
+};
 use crate::{
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
@@ -13,7 +17,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 const TILES: usize = 32;
-const ROUTES: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -278,15 +281,14 @@ impl Store {
                 }
             };
             let count = routes.len();
-            check_page(skip, count, ROUTES)?;
-            routes.sort_unstable_by_key(|r| (r.0, r.1));
+            check_page(skip, count, LINKS)?;
             let mut list = Vec::new();
-            for (from, _, to, choice) in routes.into_iter().skip(skip).take(ROUTES) {
+            for &(from, _, to, choice) in route_page(&mut routes, skip, |r| (r.0, r.1)) {
                 list.push(json!({"source":scene(from)?,"target":scene(to)?,
                     "id":choice.id,"label":choice.label}));
             }
             return Ok(
-                json!({"revision":revision,"total":count,"offset":skip,"pageSize":ROUTES,"routes":list}),
+                json!({"revision":revision,"total":count,"offset":skip,"pageSize":LINKS,"routes":list}),
             );
         }
         let mut ordered: Vec<_> = links.into_iter().collect();

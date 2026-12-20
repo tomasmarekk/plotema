@@ -12,7 +12,26 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const LINKS: usize = 16;
+pub(super) const LINKS: usize = 16;
+
+// Only the requested page needs to be sorted. Both map views use unique
+// source-position and menu-order keys, including parallel choices.
+pub(super) fn route_page<T, K: Ord>(
+    routes: &mut [T],
+    offset: usize,
+    key: impl Fn(&T) -> K,
+) -> &[T] {
+    if offset > 0 {
+        routes.select_nth_unstable_by_key(offset, &key);
+    }
+    let page = &mut routes[offset..];
+    let len = page.len().min(LINKS);
+    if page.len() > len {
+        page.select_nth_unstable_by_key(len, &key);
+    }
+    page[..len].sort_unstable_by_key(key);
+    &page[..len]
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -20,6 +39,7 @@ struct Request {
     id: String,
     revision: i64,
     scene_id: String,
+    choice_id: Option<String>,
     #[serde(default)]
     offset: usize,
     #[serde(default)]
@@ -32,11 +52,18 @@ impl Store {
             id,
             revision,
             scene_id,
-            offset,
+            choice_id,
+            mut offset,
             background,
         } = parse(payload)?;
         valid_id(&id)?;
         valid_id(&scene_id)?;
+        if let Some(key) = &choice_id {
+            valid_id(key)?;
+            if offset != 0 {
+                return Err(Invalid("Specify a choice or a connection page"));
+            }
+        }
         let head = self
             .load_head(&id, revision, Commit::Save)?
             .ok_or(NotFound)?;
@@ -60,16 +87,26 @@ impl Store {
             let at = position(source)?;
             incident.push(((at != center, at, order), source, choice));
         }
+        // The same route can be first at its source and thousands of
+        // places down at its destination. Resolve it at the verified head.
+        if let Some(id) = choice_id {
+            let at = incident
+                .iter()
+                .find(|row| row.2.id == id)
+                .ok_or(NotFound)?
+                .0;
+            let rank = incident.iter().filter(|row| row.0 < at).count();
+            offset = rank / LINKS * LINKS;
+        }
         let total = incident.len();
         if offset > 0 && (offset >= total || !offset.is_multiple_of(LINKS)) {
             return Err(Invalid("Invalid connection page"));
         }
-        incident.sort_unstable_by_key(|row| row.0);
         let mut nodes = BTreeMap::from([(center, scene_id.as_str())]);
         let mut edges = Vec::new();
         let mut names = BTreeMap::new();
         let mut used = HashSet::new();
-        for ((_, at, _), source, choice) in incident.into_iter().skip(offset).take(LINKS) {
+        for &((_, at, _), source, choice) in route_page(&mut incident, offset, |row| row.0) {
             nodes.insert(at, source);
             nodes.insert(position(&choice.target)?, &choice.target);
             edges.push(json!({"source":source,"choice":choice}));

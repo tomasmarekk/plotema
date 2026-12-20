@@ -639,21 +639,37 @@ test("compact light layout preserves text through a failed request, retry and sp
   expect(scene.blocks[1].text).toBe(expected)
   await page.setViewportSize({ width: 390, height: 700 })
   const tools = dialog.locator(".sw-tools")
+  const actions = [
+    "Paragraph type",
+    "Add paragraph",
+    "Write together",
+    "Search project",
+    "Move up",
+    "Move down",
+    "Delete",
+  ]
+  await expect(tools.getByRole("button")).toHaveCount(actions.length)
+  for (const [index, name] of actions.entries()) {
+    await expect(tools.getByRole("button").nth(index)).toHaveAccessibleName(name)
+  }
   await expect
     .poll(() =>
-      tools.evaluate((el) => {
+      tools.evaluate((el, count) => {
         const buttons = Array.from(el.querySelectorAll("button"))
         const centers = buttons.map((button) => {
           const { top, height } = button.getBoundingClientRect()
           return top + height / 2
         })
         return (
-          buttons.length === 6 &&
-          buttons.some((button) => button.getAttribute("aria-label") === "Write together") &&
+          buttons.length === count &&
+          buttons.every((button) => {
+            const rect = button.getBoundingClientRect()
+            return rect.width > 0 && rect.height > 0 && rect.left >= -1 && rect.right <= innerWidth + 1
+          }) &&
           el.scrollWidth <= el.clientWidth + 1 &&
           Math.max(...centers) - Math.min(...centers) < 1
         )
-      }),
+      }, actions.length),
     )
     .toBe(true)
   await button(dialog, "Scene details").click()

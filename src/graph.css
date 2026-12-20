@@ -125,6 +125,14 @@
 .graph-link-option button.graph-option {
   flex: 1;
 }
+/* Panning can move a node underneath any of the fixed controls. */
+.script-map > header,
+.graph-scope,
+.graph-tools,
+.graph-trace {
+  position: relative;
+  z-index: 1;
+}
 .graph-tools {
   display: flex;
   gap: 2px;
@@ -330,7 +338,7 @@
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--secondary-text);
   font-variant-numeric: tabular-nums;
 }
 .graph-node button.graph-choice,
@@ -473,7 +481,7 @@
   background: var(--background);
   border-radius: 4px;
   padding: 3px 7px;
-  color: var(--muted);
+  color: var(--secondary-text);
   font-size: 12px;
 }
 .graph-warning {
@@ -604,8 +612,12 @@
   stroke-width: 1.5;
 }
 @container (max-width: 910px) {
-  .graph-external span {
-    display: none;
+  .graph-external-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 @container (max-width: 750px) {

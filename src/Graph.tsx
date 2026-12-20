@@ -606,21 +606,7 @@ function ScopedGraph(props: Props) {
         {current && " / " + project.scenes.length}
       </span>
       {!!slice.links.length && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="graph-external"
-          onPress={() => inspect()}
-          aria-label={
-            t("mapExternal") + " · " + t("incoming") + " " + incoming + " · " + t("outgoing") + " " + outgoing
-          }
-        >
-          <span>{t("mapExternal")}</span>
-          <ArrowDownLeft />
-          {incoming}
-          <ArrowUpRight />
-          {outgoing}
-        </Button>
+        <ExternalLinks incoming={incoming} outgoing={outgoing} open={() => inspect()} />
       )}
     </div>
   )
@@ -894,6 +880,29 @@ function ScopedGraph(props: Props) {
         />
       )}
     </>
+  )
+}
+
+export function ExternalLinks({
+  incoming,
+  outgoing,
+  open,
+}: {
+  incoming: number
+  outgoing: number
+  open: () => void
+}) {
+  const t = useT()
+  return (
+    <Button size="sm" variant="ghost" className="graph-external" onPress={open}>
+      <span className="graph-external-title">{t("mapExternal")}</span>
+      <ArrowDownLeft />
+      <span className="sr-only">{t("incoming")} </span>
+      {incoming}
+      <ArrowUpRight />
+      <span className="sr-only">{t("outgoing")} </span>
+      {outgoing}
+    </Button>
   )
 }
 
@@ -1673,7 +1682,7 @@ export function SceneGraph({
                           onDoubleClick={() => open(s.id)}
                         >
                           <StatusIcon status={s.status} />
-                          <span className="graph-index">{sceneLabel(s, index + slice.offset)}</span>
+                          <span className="graph-index">{sceneLabel(s, index + slice.offset)} </span>
                           <span className="ellipsis" title={s.title}>
                             {s.title}
                           </span>
@@ -1796,7 +1805,7 @@ export function SceneGraph({
                       variant="ghost"
                       size="sm"
                       className="graph-more"
-                      aria-label={t("gmMore") + " · " + s.title + " · " + hidden}
+                      aria-label={t("gmMore") + " " + hidden + " · " + s.title}
                       onPress={() => {
                         if (external) inspect(s.id)
                         else if (page && !connecting) page.more(s.id)
@@ -1804,7 +1813,7 @@ export function SceneGraph({
                       }}
                     >
                       <Focus />
-                      <span className="ellipsis">{t("gmMore")}</span>
+                      <span className="ellipsis">{t("gmMore")} </span>
                       <small>{hidden}</small>
                     </Button>
                   )}
@@ -1965,7 +1974,7 @@ function GroupTile({
             <span className="ellipsis" title={scene.title}>
               {scene.title}
             </span>
-            <small>{subtitle}</small>
+            <small> {subtitle}</small>
           </span>
         </Button>
         {group && toggle && !!group.children.length && (
@@ -2002,7 +2011,10 @@ function GroupTile({
               (trace === c.id ? " traced" : "")
             }
             style={{ height: rowHeight(c) }}
-            aria-label={t("mapConnections") + " · " + scene.title + " → " + c.label + " · " + count}
+            aria-label={
+              t("mapConnections") + " · " + scene.title + " → " + c.label + " · " +
+              (prompt ? prompt + " " : "") + count
+            }
             onPress={() => edge(c)}
             onHoverStart={() => highlight(c.id)}
             onHoverEnd={() => highlight()}
@@ -2011,7 +2023,7 @@ function GroupTile({
             <span className="ellipsis" title={prompt ? prompt + " → " + c.label : c.label}>
               {prompt || c.label}
             </span>
-            <small>{count}</small>
+            <small> {count}</small>
           </Button>
         )
       })}

@@ -5125,7 +5125,7 @@ test.describe("paged group map", () => {
     await jump.fill("3")
     await jump.press("Enter")
     await expect(scope).toContainText("65–67 / 67")
-    await map.locator(".graph-external").click()
+    await button(map, "Cross-group links Incoming 0 Outgoing 1").click()
     const route = page.locator(".graph-link-option")
     await expect(route).toContainText("Mooring 64")
     await expect(route).toContainText("A borrowed signal")

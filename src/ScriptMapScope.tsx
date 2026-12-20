@@ -1,17 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  ArrowUp,
-  ChevronLeft,
-  ChevronRight,
-  FolderTree,
-  List,
-  PencilLine,
-} from "lucide-react"
+import { ArrowUpRight, ArrowUp, ChevronLeft, ChevronRight, FolderTree, List, PencilLine } from "lucide-react"
 import { call } from "./api"
-import { SceneGraph, type GroupPreview } from "./Graph"
+import { ExternalLinks, SceneGraph, type GroupPreview } from "./Graph"
 import { groupLayoutKey } from "./groupMap"
 import { useT } from "./i18n"
 import { graphLayoutKey, graphSlice } from "./layout"
@@ -226,29 +217,11 @@ export function ScriptMapScope({ id, revision, level, navigate, up, select, dire
       </span>
       <span className="spacer" />
       {data.incoming + data.outgoing > 0 && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="graph-external"
-          onPress={() => view({ kind: "outside" })}
-          aria-label={
-            t("mapExternal") +
-            " · " +
-            t("incoming") +
-            " " +
-            data.incoming +
-            " · " +
-            t("outgoing") +
-            " " +
-            data.outgoing
-          }
-        >
-          <span>{t("mapExternal")}</span>
-          <ArrowDownLeft />
-          {data.incoming}
-          <ArrowUpRight />
-          {data.outgoing}
-        </Button>
+        <ExternalLinks
+          incoming={data.incoming}
+          outgoing={data.outgoing}
+          open={() => view({ kind: "outside" })}
+        />
       )}
       {data.total > 0 && (
         <span className="graph-pages">

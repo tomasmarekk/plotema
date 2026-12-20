@@ -40,7 +40,6 @@ export function RecordingLines({
   const triggerId = useId()
   const [scene, scope] = useState<SceneRow>()
   const [choosing, choose] = useState(false)
-  const [lookupError, fail] = useState<unknown>()
   const sceneName = scene ? scene.position + 1 + " · " + scene.title : t("recAll")
   function filterScene(next?: SceneRow) {
     scope(next)
@@ -152,10 +151,7 @@ export function RecordingLines({
                 variant="secondary"
                 aria-label={t("bdFilter") + " · " + sceneName}
                 aria-haspopup="dialog"
-                onPress={() => {
-                  fail(undefined)
-                  choose(true)
-                }}
+                onPress={() => choose(true)}
               >
                 <span className="ellipsis" dir="auto">{sceneName}</span>
                 <ChevronDown size={14} />
@@ -259,24 +255,19 @@ export function RecordingLines({
           <Button variant="secondary" onPress={() => filterScene()}>
             {t("recAll")}
           </Button>
-          {lookupError ? (
-            <p role="alert">{failure(t, lookupError)}</p>
-          ) : (
-            <div className="pg-order">
-              <SceneLookup
-                key={revision}
-                {...(typeof source === "string" ? { id: source } : { scenes: source.scenes })}
-                revision={revision}
-                start={scene?.id}
-                selected={scene?.id}
-                skipOmitted
-                showCount
-                label={t("bdFilter")}
-                fail={fail}
-                pick={filterScene}
-              />
-            </div>
-          )}
+          <div className="pg-order">
+            <SceneLookup
+              key={revision}
+              {...(typeof source === "string" ? { id: source } : { scenes: source.scenes })}
+              revision={revision}
+              start={scene?.id}
+              selected={scene?.id}
+              skipOmitted
+              showCount
+              label={t("bdFilter")}
+              pick={filterScene}
+            />
+          </div>
         </Popup>
       )}
     </Popup>

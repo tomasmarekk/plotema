@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react"
-import { ListBox, SearchField, Spinner } from "@heroui/react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Button, ListBox, SearchField, Spinner } from "@heroui/react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Check } from "lucide-react"
 import { call } from "./api"
-import { useT } from "./i18n"
+import { failure, useT } from "./i18n"
 import { Icon } from "./ui"
 import type { Scene } from "./model"
 import "./script-controls.css"
@@ -75,10 +75,12 @@ export function SceneLookup({
   occupied?: ReadonlyMap<string, string>
   label?: string
   pick: (row: SceneRow) => void
-  fail: (error: unknown) => void
+  fail?: (error: unknown) => void
 }) {
   const t = useT()
   const [request, search] = useState<Search>({ query: "" })
+  const input = useRef<HTMLInputElement>(null)
+  const [problem, report] = useState<unknown>()
   const [remote, show] = useState<ScenePage>()
   const local = useMemo(
     () => scenes && localPage(scenes, revision, start, request),
@@ -105,7 +107,9 @@ export function SceneLookup({
             if (live) show(result)
           })
           .catch((error) => {
-            if (live) fail(error)
+            if (!live) return
+            if (fail) fail(error)
+            else report(error)
           })
       },
       query && !offset ? 160 : 0,
@@ -117,6 +121,9 @@ export function SceneLookup({
   }, [request, id, revision, start, fail])
 
   function find(query: string, offset?: number) {
+    // Keep focus inside the nested dialog when a paging or retry button disappears.
+    if (!fail && (offset !== undefined || problem)) input.current?.focus()
+    report(undefined)
     show(undefined)
     search({ query, offset })
   }
@@ -131,11 +138,18 @@ export function SceneLookup({
       >
         <SearchField.Group>
           <SearchField.SearchIcon />
-          <SearchField.Input maxLength={160} placeholder={t("spSearch")} />
+          <SearchField.Input ref={input} maxLength={160} placeholder={t("spSearch")} />
           <SearchField.ClearButton aria-label={t("clear")} />
         </SearchField.Group>
       </SearchField>
-      {page?.rows.length ? (
+      {problem ? (
+        <>
+          <p role="alert">{failure(t, problem)}</p>
+          <Button variant="secondary" onPress={() => find(request.query, request.offset)}>
+            {t("retry")}
+          </Button>
+        </>
+      ) : page?.rows.length ? (
         <ListBox
           className="pg-destinations"
           aria-label={label ?? t("pgTo")}

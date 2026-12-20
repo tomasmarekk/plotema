@@ -179,12 +179,27 @@ test("approve a cross-page selection while excluding a broken placeholder and un
   await button(desk.locator(".lz-list"), "Next page of matches").click()
   await expect(rows.first()).toContainText("Wait 41")
   await expect(desk.locator(".lz-actions")).toContainText("Selected · 1")
-  await rows.nth(1).getByRole("checkbox").press("Space")
-  await expect(rows.nth(1).getByRole("checkbox")).toBeChecked()
-  await expect(desk.locator(".lz-actions")).toContainText("Selected · 2")
-  await rows.nth(2).getByRole("checkbox").press("Space")
-  await expect(rows.nth(2).getByRole("checkbox")).toBeChecked()
-  await expect(desk.locator(".lz-actions")).toContainText("Selected · 3")
+  // Enter the grid before moving into a checkbox. Directly focusing a child
+  // on entry can race the grid restoring focus to its active row.
+  await rows.first().focus()
+  await page.keyboard.press("ArrowRight")
+  await expect(rows.first().locator("td").first()).toBeFocused()
+  for (const index of [1, 2]) {
+    const row = rows.nth(index)
+    const cell = row.locator("td").first()
+    const checkbox = row.getByRole("checkbox")
+    await page.keyboard.press("ArrowDown")
+    await expect(cell).toBeFocused()
+    await page.keyboard.press("Tab")
+    await expect(checkbox).toBeFocused()
+    await page.keyboard.press("Space")
+    await expect(checkbox).toBeChecked()
+    await expect(desk.locator(".lz-actions")).toContainText("Selected · " + (index + 1))
+    if (index === 1) {
+      await page.keyboard.press("Shift+Tab")
+      await expect(cell).toBeFocused()
+    }
+  }
   await button(desk, "Change status").click()
   const form = modal(page)
   await form.getByRole("button", { name: /Status/ }).click()

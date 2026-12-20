@@ -689,9 +689,18 @@
 .sw-card .graph-block-head {
   padding-left: 6px;
 }
-.sw-card .graph-script-tools button.tool {
+/* Allow for the map fitting a 356px card inside a narrow window. */
+.sw-card .graph-script-tools:first-child {
+  gap: 2px;
+  padding-inline: 6px;
+}
+.sw-card button.tool {
   width: 28px;
+  height: 28px;
   flex: none;
+}
+.sw-card .graph-block textarea.writing {
+  min-height: 28px;
 }
 .sw-card .sw-card-add {
   justify-content: center;

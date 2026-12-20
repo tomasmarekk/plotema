@@ -1505,6 +1505,37 @@ test("inline map writing keeps a draft through resize and guards Escape and disc
   expect((await read(page, 1)).scene.blocks[1].text).toBe("Is anyone still out there?")
 })
 
+test("inline map writing keeps the French save status and controls readable at 320 pixels", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await page.evaluate(() =>
+    localStorage.setItem("preferences", JSON.stringify({ language: "fr", theme: "light" })),
+  )
+  await page.setViewportSize({ width: 320, height: 620 })
+  await page.reload()
+  await button(page, "Salt Line").click()
+  await button(page, "Carte du récit").click()
+  const map = page.locator(".script-map")
+  await button(map, "Scénario · A borrowed signal").click()
+  await button(map, "Édition").press("Enter")
+  const card = map.locator(".sw-card")
+  await card.locator("#scene-write-radio").fill("Two lights.")
+  const status = card.getByText("Modifications non enregistrées", { exact: true })
+  await expect(status).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await expect(button(card, "Enregistrer")).toBeInViewport({ ratio: 0.99 })
+  const sizes = await card.locator("button, textarea").evaluateAll((controls) =>
+    controls.map((control) => {
+      const { width, height } = control.getBoundingClientRect()
+      return Math.min(width, height)
+    }),
+  )
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(24)
+  expect(await status.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+})
+
 test("inline map writing cancels a late open and rejects a stale card on retry", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await button(page, "Salt Line").click()

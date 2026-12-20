@@ -742,6 +742,69 @@ test("a concurrent change that filters out the next cue never opens a replacemen
   await expect(table.locator("[data-line-id=line-12]")).toContainText("Other writer")
 })
 
+test("remove translations across pages only after confirming the target language and final count", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table, id, project } = await start(page)
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  await button(table, "Filter").click()
+  const filter = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filter.getByRole("combobox", { name: "Target language", exact: true }).fill("pt-BR")
+  await page.getByRole("option", { name: "pt-BR", exact: true }).click()
+  await button(filter, "Show results").click()
+  await button(row(4), "Translation · pt-BR · Status · line-4 · In review").click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  const state = button(row(4), "Translation · pt-BR · Status · line-4 · Final")
+  const action = "Remove translations · pt-BR"
+  const modal = page.getByRole("dialog", { name: /^Remove translations · pt-BR · / })
+  const remove = button(modal, "Delete")
+  await state.click()
+  await page.getByRole("menuitem", { name: action }).click()
+  await expect(modal).toContainText("Final · 1")
+  await button(modal, "Cancel").click()
+  await expect(row(4)).toContainText("Estação 4")
+  await expect(table.locator("header")).toContainText("Revision 2")
+  await button(table, "Next page").click()
+  await row(46).getByRole("checkbox").press("Space")
+  await button(table, "Previous page").click()
+  await row(4).getByRole("checkbox").press("Space")
+  const selected = async () => {
+    await button(table, "Edit selection · 2").click()
+    await page.getByRole("menuitem", { name: action }).click()
+  }
+  await selected()
+  await expect(modal).toContainText("Lines · 2 / 2")
+  await expect(modal).toContainText("Final · 1")
+  await expect(modal).toContainText("Scenes · 2")
+  await remove.click()
+  await expect(table.locator("header")).toContainText("Revision 3")
+  await expect(row(4)).toContainText("Untranslated")
+  await expect(row(4).getByRole("checkbox")).toBeChecked()
+  await selected()
+  await expect(modal).toContainText("Lines · 0 / 2")
+  await expect(remove).toBeDisabled()
+  await button(modal, "Cancel").click()
+  for (const n of [4, 46]) {
+    const position = Math.floor(n / 12)
+    const source = project.scenes[position]
+    const { scene } = await call(page, "scriptScene", { id, revision: 3, position, sceneId: source.id })
+    const expected = structuredClone(source.blocks)
+    delete expected[n % 12].meta!.translations!["pt-BR"]
+    expect(scene.blocks).toEqual(expected)
+  }
+  await row(5).press("F2")
+  const edit = row(5).getByRole("textbox")
+  await expect(edit).toHaveValue("Estação 5")
+  await edit.fill("")
+  await button(row(5), "Remove translations").click()
+  await expect(modal).toContainText("Lines · 1 / 1")
+  await remove.click()
+  await expect(row(5)).toContainText("Untranslated")
+  await expect(table.locator("header")).toContainText("Revision 4")
+  await expect(button(table, "Edit selection · 2")).toBeVisible()
+})
+
 test("production menus update the chosen language, source, recording and assignee independently", async ({
   page, signIn,
 }) => {

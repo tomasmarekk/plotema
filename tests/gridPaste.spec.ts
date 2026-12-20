@@ -181,6 +181,37 @@ test("the key can follow an excluded reference and a text column", async ({ page
   expect((await head()).scenes[0].blocks).toEqual(expected)
 })
 
+test("remove translations from a mixed selection and undo the batch without changing source approval", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, saved } = await open(page, 45)
+  await button(grid(page), "Translation · Source").click()
+  await page.getByRole("menuitem", { name: "Français", exact: true }).click()
+  await mark(page, "line1")
+  await grid(page).locator(".pagination button").last().click()
+  await mark(page, "line44")
+  await expect(grid(page).getByRole("checkbox", { name: "Line ID · line41", exact: true })).not.toBeChecked()
+  const action = button(grid(page), "Remove translations · fr")
+  const modal = page.getByRole("dialog", { name: "Remove translations · fr · 2" })
+  await action.click()
+  await expect(modal).toContainText("Lines · 1 / 2")
+  await expect(modal).toContainText("Final · 1")
+  await button(modal, "Cancel").click()
+  await expect(grid(page).locator(".pg-bulk")).toContainText("· 2")
+  expect((await head()).scenes).toEqual(saved.scenes)
+  await action.click()
+  await button(modal, "Delete").click()
+  await expect(modal).toBeHidden()
+  await page.keyboard.press("Control+s")
+  const expected = structuredClone(saved.scenes)
+  delete expected[0].blocks[0].meta!.translations!.fr
+  await expect.poll(async () => (await head()).scenes).toEqual(expected)
+  await page.keyboard.press("Control+z")
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await head()).scenes).toEqual(saved.scenes)
+})
+
 test("ordered translations respect checked lines and blank cells even on the next grid page", async ({
   page,
   signIn,

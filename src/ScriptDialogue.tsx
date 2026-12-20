@@ -45,6 +45,7 @@ type Page = {
   csvMaxRows?: number
   resumePage?: boolean
   productionEdit?: boolean
+  removeTranslation?: boolean
   idBatch?: number
   previousEditable?: string | null
   nextEditable?: string | null
@@ -230,6 +231,10 @@ export default function ScriptDialogue({
   const error = current?.error || exportError
   const stale = (error as Failure)?.code === "conflict"
   const editable = page?.productionEdit && !editing && !busy && !stale
+  function removeTranslation(line: string) {
+    edit(undefined)
+    manage({ action: "removeTranslation", lineIds: [line] })
+  }
   function productionSaved(receipt: SavedRevision, target: string, translation = false) {
     // Revalidate the selection even when the new status hides the current row.
     session.current = {
@@ -301,6 +306,7 @@ export default function ScriptDialogue({
           revision={revision}
           row={row}
           locale={locale}
+          remove={locale && page?.removeTranslation && row.translation ? () => removeTranslation(row.id) : undefined}
           unsentEdits={unsentEdits}
           cancel={(error) => {
             if (error?.code === "forbidden") return denied()
@@ -538,7 +544,7 @@ export default function ScriptDialogue({
                 </Button>
               )}
             {!!selected.size && !unavailable.length && editable && (
-              <SelectionMenu selected={selected} locale={language} open={manage} />
+              <SelectionMenu selected={selected} locale={language} open={manage} removable={page?.removeTranslation} />
             )}
             {!!selected.size && !busy && !validation?.revisit && (
               <Button size="sm" variant="ghost" onPress={clearSelection}>
@@ -715,6 +721,7 @@ export default function ScriptDialogue({
                                   {cell(row, language)}
                                   {row.translationStatus === "missing" ? <small>{l("missing")}</small> : (
                                     <LineState type="translation" line={row.id} locale={language}
+                                      remove={canEdit && page?.removeTranslation ? () => removeTranslation(row.id) : undefined}
                                       value={row.translationStatus} set={row.translation.trim() ? update : undefined} />
                                   )}
                                 </div>
@@ -807,7 +814,8 @@ export default function ScriptDialogue({
               close={() => manage(undefined)}
               saved={(receipt) => {
                 const target = rows.find((row) => production.lineIds.includes(row.id))
-                productionSaved(receipt, target?.id ?? rows[0]?.id ?? production.lineIds[0], production.action === "translation")
+                const translated = production.action === "translation" || production.action === "removeTranslation"
+                productionSaved(receipt, target?.id ?? rows[0]?.id ?? production.lineIds[0], translated)
               }}
             />
           )}

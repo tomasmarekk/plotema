@@ -29,6 +29,7 @@ struct Request {
 enum Change {
     Status(Status),
     Translation { locale: String, status: Status },
+    RemoveTranslation(String),
     Voice(Voice),
     Assignee(String),
 }
@@ -41,13 +42,15 @@ struct Preview {
     omitted: usize,
     empty: usize,
     missing: usize,
+    approved: usize,
     placeholders: usize,
     limited: bool,
 }
 
 impl Change {
     fn update(&self, block: &mut Block, inherited: Status, preview: &mut Preview) -> bool {
-        if !matches!(self, Self::Assignee(_)) && !visible(&block.text) {
+        if !matches!(self, Self::Assignee(_) | Self::RemoveTranslation(_)) && !visible(&block.text)
+        {
             preview.empty += 1;
             return false;
         }
@@ -72,6 +75,26 @@ impl Change {
                 }
                 block.meta.get_or_insert_default().assignee =
                     (!name.is_empty()).then(|| name.to_owned());
+            }
+            Self::RemoveTranslation(locale) => {
+                // Already absent is a no-op, including in a mixed selection.
+                let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut())
+                else {
+                    return false;
+                };
+                let Some(tag) = targets
+                    .keys()
+                    .find(|tag| tag.eq_ignore_ascii_case(locale))
+                    .cloned()
+                else {
+                    return false;
+                };
+                if targets
+                    .remove(&tag)
+                    .is_some_and(|t| t.status == Status::Final)
+                {
+                    preview.approved += 1;
+                }
             }
             Self::Translation { locale, status } => {
                 let Some((_, target)) = block
@@ -122,7 +145,9 @@ impl Store {
             return Err(Invalid("Expected a saved revision and a line selection"));
         }
         match &change {
-            Change::Translation { locale, .. } => check_locale(locale)?,
+            Change::Translation { locale, .. } | Change::RemoveTranslation(locale) => {
+                check_locale(locale)?
+            }
             Change::Assignee(name) if name.len() > 512 => {
                 return Err(Invalid("Line metadata is too long"));
             }

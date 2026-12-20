@@ -2,7 +2,7 @@ import { Button, Label, Radio, RadioGroup, Spinner } from "@heroui/react"
 import { ChevronDown, ListChecks, UserRound, UserRoundPlus } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { call, commitScriptRevision, type Failure } from "./api"
-import { useDialogueItems } from "./DialogueCells"
+import { TranslationRemoval, useDialogueItems } from "./DialogueCells"
 import { failure, useGridLabels, useT } from "./i18n"
 import { uid, type Status, type Voice } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
@@ -12,10 +12,11 @@ import { Field, Menu, Popup, SelectionMark } from "./ui"
 export type DialogueChange =
   | { status: Status }
   | { translation: { locale: string; status: Status } }
+  | { removeTranslation: string }
   | { voice: Voice }
   | { assignee: string }
 
-type Action = "status" | "translation" | "voice" | "assignee"
+type Action = "status" | "translation" | "voice" | "assignee" | "removeTranslation"
 export type ProductionEdit = { action: Action; lineIds: string[]; name?: string }
 type Preview = {
   selected: number
@@ -24,6 +25,7 @@ type Preview = {
   omitted: number
   empty: number
   missing: number
+  approved: number
   placeholders: number
   limited: boolean
 }
@@ -42,12 +44,14 @@ function useActionLabels(locale?: string) {
     translation: [t("translation"), locale, t("status")].join(" · "),
     voice: t("voice"),
     assignee: t("assignee"),
+    removeTranslation: t("pdRemove") + " · " + locale,
   }
 }
 
-export function SelectionMenu({ selected, locale, open }: {
+export function SelectionMenu({ selected, locale, open, removable }: {
   selected: Set<string>
   locale?: string
+  removable?: boolean
   open: (edit: ProductionEdit) => void
 }) {
   const t = useT()
@@ -58,8 +62,8 @@ export function SelectionMenu({ selected, locale, open }: {
       label={label}
       style="pd-selection"
       items={Object.entries(labels)
-        .filter(([id]) => id !== "translation" || locale)
-        .map(([id, label]) => ({ id, label }))}
+        .filter(([id]) => id === "removeTranslation" ? locale && removable : id !== "translation" || locale)
+        .map(([id, label]) => ({ id, label, danger: id === "removeTranslation" }))}
       select={(action) => open({ action: action as Action, lineIds: [...selected] })}
     >
       <ListChecks />
@@ -69,12 +73,13 @@ export function SelectionMenu({ selected, locale, open }: {
   )
 }
 
-export function LineState({ type, value, line, locale, set }: {
+export function LineState({ type, value, line, locale, set, remove }: {
   type: "status" | "translation" | "voice"
   value: Status | Voice
   line: string
   locale?: string
   set?: (change: DialogueChange) => void
+  remove?: () => void
 }) {
   const labels = useActionLabels(locale)
   const { statusItems, voiceItems } = useDialogueItems()
@@ -92,8 +97,12 @@ export function LineState({ type, value, line, locale, set }: {
       style="pd-control"
       label={labels[type] + " · " + line}
       valueLabel={current.label}
-      items={items.map((item) => ({ ...item, disabled: item.id === value }))}
+      items={[
+        ...items.map((item) => ({ ...item, disabled: item.id === value })),
+        ...(remove ? [{ id: "remove", label: labels.removeTranslation, danger: true }] : []),
+      ]}
       select={(id) => {
+        if (id === "remove") return remove?.()
         if (type === "voice") set({ voice: id as Voice })
         else if (type === "translation" && locale) set({ translation: { locale, status: id as Status } })
         else if (type === "status") set({ status: id as Status })
@@ -140,6 +149,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
   const labels = useActionLabels(locale)
   const { statusItems, voiceItems } = useDialogueItems()
   const { action, lineIds } = edit
+  const removing = action === "removeTranslation"
   const [name, rename] = useState(edit.name ?? "")
   const [clear, unassign] = useState(false)
   const [choice, choose] = useState("")
@@ -147,6 +157,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
   const [saving, wait] = useState(false)
   const [result, receive] = useState<{ change: DialogueChange; preview?: Preview; error?: unknown }>()
   const change = useMemo<DialogueChange | undefined>(() => {
+    if (action === "removeTranslation") return locale ? { removeTranslation: locale } : undefined
     if (action === "assignee") {
       if (clear) return { assignee: "" }
       if (name.trim()) return { assignee: name.trim() }
@@ -197,7 +208,8 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
       title={label + " · " + (edit.name !== undefined ? lineIds[0] : lineIds.length)}
       close={close}
       disabled={blocked || saving || large || longName}
-      button={t("locApply")}
+      button={t(removing ? "delete" : "locApply")}
+      danger={removing}
       submit={async () => {
         if (!change || blocked) return
         wait(true)
@@ -211,7 +223,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
       }}
     >
       <div className="fields pd-options" inert={saving}>
-        {action === "assignee" ? (
+        {removing ? null : action === "assignee" ? (
           <>
             {!clear && <Field label={t("name")} focus value={name} change={rename} />}
             <SelectionMark caption checked={clear} set={unassign} label={t("pdUnassign")} />
@@ -240,7 +252,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
                 {stale ? t("latest") : t("retry")}
               </Button>
             </div>
-          ) : p ? (
+          ) : p && removing ? <TranslationRemoval {...p} /> : p ? (
             <div role="status" className="pd-preview">
               <span>{t("lines")} · {p.changed} / {p.selected}</span>
               <span>{t("scenes")} · {p.scenes}</span>

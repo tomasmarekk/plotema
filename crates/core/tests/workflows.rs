@@ -1079,6 +1079,66 @@ fn dialogue_production_edits_commit_once_and_keep_original_metadata_and_identity
 }
 
 #[test]
+fn dialogue_removes_one_language_across_scenes_and_can_restore_exact_wording() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = dialogue_book();
+    p["scenes"][1]["blocks"][1]["meta"]["translations"]["pt-BR"]["status"] = json!("final");
+    p["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"missing","kind":"dialogue","text":"No target yet.","speaker":"c"
+        }));
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut original = Vec::new();
+    db.export_paged("a", Some(1), &mut original).unwrap();
+    let mut request = json!({
+        "id":"a","revision":1,"lineIds":["first","missing","b3"],
+        "change":{"removeTranslation":"PT-br"}
+    });
+    let preview = db.call("previewScriptDialogue", request.clone()).unwrap();
+    assert_eq!(preview["selected"], 3);
+    assert_eq!(preview["changed"], 2);
+    assert_eq!(preview["scenes"], 2);
+    assert_eq!(preview["approved"], 1);
+    let apply = "applyScriptDialogue";
+    request["requestId"] = json!("3f6b14b4-feb9-4eba-b1fb-5fb20d261654");
+    let receipt = db.call(apply, request.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(db.call(apply, request.clone()).unwrap(), receipt);
+    request.as_object_mut().unwrap().remove("requestId");
+    assert_eq!(
+        db.call(apply, request.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    request["revision"] = json!(2);
+    assert_eq!(db.call(apply, request).unwrap()["revision"], 2);
+    let mut edited = Vec::new();
+    db.export_paged("a", Some(2), &mut edited).unwrap();
+    let scenes = edited
+        .split(|c| *c == b'\n')
+        .skip(1)
+        .filter(|s| !s.is_empty())
+        .map(|s| serde_json::from_slice::<Value>(s).unwrap())
+        .collect::<Vec<_>>();
+    for scene in p["scenes"].as_array_mut().unwrap() {
+        scene["blocks"][1]["meta"]["translations"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pt-BR");
+    }
+    assert_eq!(json!(scenes), p["scenes"]);
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"a","revision":2,"fromRevision":1}),
+    )
+    .unwrap();
+    let mut restored = Vec::new();
+    db.export_paged("a", Some(3), &mut restored).unwrap();
+    assert_eq!(restored, original);
+}
+
+#[test]
 fn dialogue_production_rejects_partial_or_unreviewable_changes() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = dialogue_book();
@@ -1117,9 +1177,11 @@ fn dialogue_production_rejects_partial_or_unreviewable_changes() {
         json!({"assignee":"x".repeat(513)}),
         json!({"status":"final","voice":"pickup"}),
         json!({"translation":{"locale":"","status":"draft"}}),
+        json!({"removeTranslation":""}),
     ] {
         invalid.push(json!({"id":"a","revision":1,"lineIds":["first"],"change":change}));
     }
+    invalid.push(json!({"id":"a","revision":1,"lineIds":["first","out"],"change":{"removeTranslation":"pt-BR"}}));
     for body in invalid {
         assert_eq!(
             db.call("applyScriptDialogue", body).unwrap_err().code(),

@@ -1133,6 +1133,28 @@
       "ja": "選択行を編集",
       "ko": "선택 항목 편집"
     },
+    "pdRemove": {
+      "en": "Remove translations",
+      "cs": "Odstranit překlady",
+      "de": "Übersetzungen entfernen",
+      "es": "Eliminar traducciones",
+      "fr": "Supprimer les traductions",
+      "pt-BR": "Remover traduções",
+      "zh-CN": "移除译文",
+      "ja": "翻訳を削除",
+      "ko": "번역 삭제"
+    },
+    "pdRemoveHint": {
+      "en": "Only translations in this language will be removed. The original lines and other languages will stay intact.",
+      "cs": "Odstraní se pouze překlady do tohoto jazyka. Původní repliky i ostatní jazyky zůstanou beze změny.",
+      "de": "Nur Übersetzungen in dieser Sprache werden entfernt. Originaltexte und andere Sprachen bleiben erhalten.",
+      "es": "Solo se eliminarán las traducciones a este idioma. Se conservarán el original y los demás idiomas.",
+      "fr": "Seules les traductions dans cette langue seront supprimées. Les répliques originales et les autres langues resteront intactes.",
+      "pt-BR": "Somente as traduções neste idioma serão removidas. As falas originais e os demais idiomas serão preservados.",
+      "zh-CN": "只会移除此语言的译文。原文及其他语言的译文将保留。",
+      "ja": "この言語の翻訳のみを削除します。原文と他の言語の翻訳はそのまま残ります。",
+      "ko": "이 언어의 번역만 삭제합니다. 원문과 다른 언어의 번역은 유지됩니다."
+    },
     "pdUnassign": {
       "en": "Remove assignment",
       "cs": "Zrušit přiřazení",

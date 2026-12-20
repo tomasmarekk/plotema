@@ -17,11 +17,12 @@ type Props = {
   previous?: string | null
   next?: string | null
   move: (target: string) => void
+  remove?: () => void
   saved: (receipt: SavedParagraph, target?: string) => void
 }
 
 export function ScriptDialogueEdit({
-  id, revision, row, locale, unsentEdits, cancel, saved, previous, next, move,
+  id, revision, row, locale, unsentEdits, cancel, saved, previous, next, move, remove,
 }: Props) {
   const t = useT()
   const labels = useGridLabels()
@@ -184,6 +185,9 @@ export function ScriptDialogueEdit({
               </Icon>
             )}
             <Button size="sm" variant="ghost" isDisabled={busy} onPress={leave}>{t("cancel")}</Button>
+            {remove && !text && !busy && !error && (
+              <Button size="sm" variant="danger-soft" onPress={remove}>{t("pdRemove")}</Button>
+            )}
             <Button
               size="sm"
               isDisabled={disabled}

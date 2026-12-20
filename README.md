@@ -1114,6 +1114,12 @@ For multiple lines, check the rows and choose **Edit selection**. Pick a field a
 
 If the preview reports omitted lines or missing translations, adjust the selection or resolve the issues first. If another editor reserves a scene or saves a new revision before you apply the change, review the latest state before trying again. A rejected batch leaves every line unchanged.
 
+#### Removing translations
+
+Choose the target language, check the lines and open **Edit selection → Remove translations**. For one line, open its translation status menu or clear the translation in the cell editor and choose **Remove translations**. In the full editor, use **Remove translations** on the selection toolbar.
+
+Check the language code and the number of final translations before choosing **Delete**. Already untranslated lines are unchanged. The source, recording state and other languages stay intact. A selection containing omitted scenes is blocked. In the full editor, **Undo** restores the whole batch. In a paged script, the batch is saved in one revision.
+
 ### From the full editor
 
 Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.

@@ -39,10 +39,11 @@ import {
   Mic,
   RotateCcw,
   Search,
+  Trash2,
   UserRound,
   X,
 } from "lucide-react"
-import { DialogueHints, DialogueId, useDialogueItems, VoiceIcon } from "./DialogueCells"
+import { DialogueHints, DialogueId, TranslationRemoval, useDialogueItems, VoiceIcon } from "./DialogueCells"
 import { call, download } from "./api"
 import {
   dialogueRows,
@@ -159,7 +160,7 @@ interface ProductionProps {
 }
 
 const pageSize = 40
-type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report"
+type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report" | "removeTranslation"
 type CellSelection = { ids: Set<string>; initial?: string }
 
 // Keep a draft in the active cell. Re-sorting or filtering on each keystroke
@@ -333,6 +334,23 @@ function DialogueTable({
   const loaded = ready && (!since || !!changed)
   const missing = checked.size - selectedRows.length
   const blocked = !loaded || !!missing
+  const removal = useMemo(() => {
+    if (panel !== "removeTranslation" || !locale) return
+    let approved = 0, changed = 0, omitted = 0
+    const scenes = new Set<string>()
+    for (const { block, scene } of selectedRows) {
+      if (scene.omitted) {
+        omitted++
+        continue
+      }
+      const target = translation(block, locale)
+      if (!target?.text) continue
+      changed++
+      if (target.status === "final") approved++
+      scenes.add(scene.id)
+    }
+    return { selected: checked.size, changed, approved, omitted, scenes: scenes.size }
+  }, [panel, locale, selectedRows, checked.size])
   // A checked line can disappear on edit or while the table is closed. A
   // partial or empty selection must never silently become all matching lines.
   const targets = checked.size ? selectedRows : rows
@@ -962,6 +980,11 @@ function DialogueTable({
               {t("voice")} <ChevronDown />
             </Menu>
           )}
+          {locale && (
+            <Icon label={t("pdRemove") + " · " + locale} disabled={busy || !!editing} run={() => present("removeTranslation")}>
+              <Trash2 />
+            </Icon>
+          )}
           {!!project.lineFields?.length && (
             <Button
               size="sm"
@@ -1036,12 +1059,14 @@ function DialogueTable({
                 id="mark"
                 aria-label={l("selectPage")}
               >
-                <SelectionMark
-                  label={l("selectPage")}
-                  checked={!!marked && marked === visible.length}
-                  partial={!!marked && marked < visible.length}
-                  set={(v) => toggle(visible, v)}
-                />
+                <span onFocus={keepCellFocus}>
+                  <SelectionMark
+                    label={l("selectPage")}
+                    checked={!!marked && marked === visible.length}
+                    partial={!!marked && marked < visible.length}
+                    set={(v) => toggle(visible, v)}
+                  />
+                </span>
               </Table.Column>
               {fields.map((key) => (
                 <Table.Column
@@ -1100,11 +1125,13 @@ function DialogueTable({
                   data-marked={checked.has(row.id)}
                 >
                   <Table.Cell className={"pg-mark" + sticky} style={{ left: 0 }}>
-                    <SelectionMark
-                      label={l("lineId") + " · " + row.id}
-                      checked={checked.has(row.id)}
-                      set={(v) => toggle([row], v)}
-                    />
+                    <span onFocus={keepCellFocus}>
+                      <SelectionMark
+                        label={l("lineId") + " · " + row.id}
+                        checked={checked.has(row.id)}
+                        set={(v) => toggle([row], v)}
+                      />
+                    </span>
                   </Table.Cell>
                   {fields.map((key) => (
                     <Table.Cell key={key} style={style(key)} className={colClass(key)}>
@@ -1241,6 +1268,21 @@ function DialogueTable({
           }}
           close={() => setCells(undefined)}
         />
+      )}
+      {removal && (
+        <Popup
+          title={[t("pdRemove"), locale, selection].join(" · ")}
+          close={close}
+          danger
+          button={t("delete")}
+          disabled={blocked || busy || !removal.changed || !!removal.omitted}
+          submit={() => {
+            bulk((block) => editText(block, "", locale))
+            close()
+          }}
+        >
+          {blocked ? <p role="alert">{t("pdUnavailable")}</p> : <TranslationRemoval {...removal} />}
+        </Popup>
       )}
       {assign !== undefined && (
         <Popup

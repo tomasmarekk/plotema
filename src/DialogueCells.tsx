@@ -7,6 +7,25 @@ import { Popup, StatusIcon } from "./ui"
 
 export const VoiceIcon = { pending: MicOff, recorded: Mic, pickup: RotateCcw }
 
+export function TranslationRemoval({ changed, selected, scenes, approved, omitted }: {
+  changed: number
+  selected: number
+  scenes: number
+  approved: number
+  omitted: number
+}) {
+  const t = useT()
+  return (
+    <div role="status" className="fields">
+      <p>{t("pdRemoveHint")}</p>
+      <strong>{t("lines")} · {changed} / {selected}</strong>
+      <span>{t("final")} · {approved}</span>
+      <span>{t("scenes")} · {scenes}</span>
+      {!!omitted && <p>{t("spOmitted")} · {omitted} · {t("pdBlocked")}</p>}
+    </div>
+  )
+}
+
 const statuses = ["draft", "review", "final"] as const
 const voices = ["pending", "recorded", "pickup"] as const
 

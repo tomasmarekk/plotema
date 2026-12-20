@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
-import { ArrowUpRight, CheckCheck, Download, Languages, ListFilter, Table2, X } from "lucide-react"
+import { ArrowUpRight, CheckCheck, Download, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
@@ -13,6 +13,8 @@ import {
   LineAssignee, LineState, ProductionEditor, SelectionMenu, saveProduction,
   type DialogueChange, type ProductionEdit,
 } from "./ScriptDialogueActions"
+import { maxReads, type RecordingSource } from "./recordingModel"
+import type { DialogueRecording } from "./ScriptRecording"
 import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
 import "./script-dialogue.css"
@@ -77,6 +79,7 @@ type Props = {
   session: RefObject<DialogueSession | undefined>
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
+  record: (selection: DialogueRecording) => void
   refresh: () => void
   close: () => void
   denied: () => void
@@ -107,7 +110,7 @@ function returnToLine(row: HTMLTableRowElement | null) {
 }
 
 export default function ScriptDialogue({
-  id, revision, title, scene, session, close, denied, open, unsentEdits, saved: publish, refresh,
+  id, revision, title, scene, session, close, denied, open, unsentEdits, saved: publish, refresh, record,
 }: Props) {
   const t = useT(),
     l = useGridLabels()
@@ -408,6 +411,34 @@ export default function ScriptDialogue({
       select(next)
     })
   }
+  function prepareRecording() {
+    if (!page || !size) return
+    if (size > maxReads) return fail({ code: "recLength" })
+    const { total } = page
+    return runTask(size, async (signal) => {
+      const ids = selected.size ? [...selected] : rows.length === total ? rows.map((r) => r.id) :
+        (await call<IdBatch>("scriptDialogue", { ...request, idsOnly: true, offset: 0 }, signal)).lineIds
+      if (signal.aborted) return
+      const wanted = new Set(ids)
+      if (wanted.size !== size || ids.length !== size) throw { code: "invalid" }
+      const locale = language ?? ""
+      const source = await call<RecordingSource>("recordingSource", { id, revision, lineIds: ids, locale }, signal)
+      if (signal.aborted) return
+      if (source.id !== id || source.revision !== revision) throw { code: "conflict" }
+      // The recording source includes preceding context. Never turn a cue
+      // into a read, and keep script order even for reverse selections.
+      const lines = source.scenes.flatMap((s) => s.blocks.filter((b) => wanted.delete(b.id)))
+      if (wanted.size) throw { code: "pdRecordingCut" }
+      if (lines.some((b) => !b.speaker)) throw { code: "psUnassigned" }
+      const speaker = filter?.bothWays ? "" : filter?.speaker?.id ?? ""
+      const here = rows.find((row) => !selected.size || selected.has(row.id))
+      session.current = {
+        id, revision, scope, selected, unavailable, resumePage,
+        anchor: here ? { id: here.id, translation: !!language } : anchor,
+      }
+      record({ source, seed: { ids: lines.map((b) => b.id), locale, speaker } })
+    })
+  }
   function exportCsv() {
     if (!page) return
     return runTask(size, async (signal, update) => {
@@ -513,6 +544,18 @@ export default function ScriptDialogue({
               <Button size="sm" variant="ghost" onPress={clearSelection}>
                 <X />
                 {t("findExclude")} · {selected.size}
+              </Button>
+            )}
+            {page?.idBatch && !busy && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={t("recOpen") + " · " + size}
+                isDisabled={!size || stale || restoring || !!unavailable.length}
+                onPress={() => void prepareRecording()}
+              >
+                <Mic />
+                {t("recOpen")}
               </Button>
             )}
             {saving ? <Spinner aria-label={t("loading")} /> : busy ? (

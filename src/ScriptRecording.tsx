@@ -6,7 +6,7 @@ import type { SceneContent } from "./draftJournal"
 import { failure, useGridLabels, useT } from "./i18n"
 import type { Voice } from "./model"
 import { Chapter } from "./ReadingChapter"
-import { blankDraft, type Draft, type RecordingSource } from "./recordingModel"
+import { blankDraft, type Draft, type RecordingSeed, type RecordingSource } from "./recordingModel"
 import { Recordings, type RecordingPlace } from "./Recordings"
 import { useRecordingQueue } from "./recordingQueue"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
@@ -15,7 +15,10 @@ import { Icon, Picker, Popup, SelectionMark, renderTab, tabPanel } from "./ui"
 import { Windowed } from "./Windowed"
 import "./script-recording.css"
 
+export type DialogueRecording = { source: RecordingSource; seed: RecordingSeed }
+
 type Props = {
+  dialogue?: DialogueRecording
   position: React.RefObject<RecordingPlace | undefined>
   id: string
   revision: number
@@ -37,11 +40,13 @@ type Filters = {
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
-export default function ScriptRecording({ position, id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
+export default function ScriptRecording({ position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
   const [place, inspect] = useState<Place>()
-  const [project, load] = useState<RecordingSource>({ id, revision: initialRevision, characters: [], scenes: [] })
+  const [project, load] = useState<RecordingSource>(() =>
+    dialogue?.source ?? { id, revision: initialRevision, characters: [], scenes: [] },
+  )
   const { revision } = project
   const [dirty, mark] = useState(false)
   const tags = useMemo(() => (current ? runtimeLocales({ scenes: [current.scene] }) : []), [current])
@@ -125,6 +130,7 @@ export default function ScriptRecording({ position, id, revision: initialRevisio
         <Modal.Dialog aria-label={t("recordings")} className="pg-studio">
           <Recordings
             position={position}
+            seed={dialogue?.seed}
             project={project}
             visible
             onDirty={mark}

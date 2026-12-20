@@ -1111,6 +1111,17 @@
       "ja": "選択した台詞の一部が結果に含まれなくなりました。フィルターを変更するか、該当する台詞の選択を解除してください。",
       "ko": "선택한 대사 중 일부가 결과에서 제외되었습니다. 필터를 변경하거나 해당 대사의 선택을 해제하세요."
     },
+    "pdRecordingCut": {
+      "en": "Exclude omitted lines before preparing a recording.",
+      "cs": "Před přípravou nahrávání vyřaďte vynechané repliky.",
+      "de": "Schließe ausgelassene Zeilen vor der Aufnahmeplanung aus.",
+      "es": "Excluye las líneas omitidas antes de preparar la grabación.",
+      "fr": "Excluez les répliques omises avant de préparer un enregistrement.",
+      "pt-BR": "Exclua as falas omitidas antes de preparar uma gravação.",
+      "zh-CN": "请先排除已省略的台词，再准备录音。",
+      "ja": "収録を準備する前に、省略されたセリフを選択から外してください。",
+      "ko": "녹음을 준비하기 전에 생략된 대사를 제외하세요."
+    },
     "pdEditSelection": {
       "en": "Edit selection",
       "cs": "Upravit výběr",

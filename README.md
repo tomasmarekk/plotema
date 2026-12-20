@@ -1100,6 +1100,12 @@ In either dialogue table, select a line ID to copy the full identifier, includin
 4. Check the selection after a save. If any checked lines are missing from the current results, export stays disabled. Choose **Remove from selection** to keep just the matching lines. If none remain, select other lines or use **Clear selection** to start again.
 5. Choose **CSV** to export the marked lines or all matching dialogue if nothing is marked. Check the count beside the button. The file uses stable line IDs and includes only the requested translation track. Choose **Cancel** while loading to discard the export. Choosing **CSV** again starts at the beginning. A revision change or loss of access between requests interrupts the export before any partial file is downloaded.
 
+#### Preparing a recording from the table
+
+Choose **Prepare recording** to start a session draft with the checked lines, or all matching lines when none are checked. You can prepare up to 2,000 lines at once. Exclude omitted scenes and give each line a speaker first. For a translated recording, choose the language under **Filter** and approve the translations before issuing the session.
+
+Lines enter the draft in script order even if you selected them in reverse. For multiple speakers, choose a character and use **Add matching lines**. Keep **Limit to selected lines** checked to stay within the original selection. Save the draft to continue later. Closing the recording workspace returns you to the dialogue table.
+
 #### Updating dialogue production
 
 Choose a status in the **Status** column to update the original line or mark its recording as **Pending**, **Recorded** or **Pickup**. With a target language selected, use the status below the translated text to review that language independently. **Final** requires a translation with matching placeholders. Choose **Assign** in the **Production** column to add a name. Select an existing name to change it or choose **Remove assignment**.

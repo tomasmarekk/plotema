@@ -231,7 +231,10 @@ export default function ScriptBrowser({
   const [assets, browseAssets] = useState(!!initialVisit?.openAssets && !!entry.paged && !readOnly)
   const [compacting, compact] = useState(false)
   const recordingLocation = useRef(initialVisit?.recording)
-  const [studio, setStudio] = useState(!!initialVisit?.openRecording && !!entry.paged && !readOnly)
+  const [studio, setStudio] = useState<boolean | import("./ScriptRecording").DialogueRecording>(
+    !!initialVisit?.openRecording && !!entry.paged && !readOnly,
+  )
+  const handoff = typeof studio === "object" ? studio : undefined
   const [taking, record] = useState(false)
   const [timing, timeScene] = useState<boolean | { panel: string }>(false)
   const [translating, translate] = useState(false)
@@ -739,7 +742,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
-    studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
+    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
     planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -1497,7 +1500,7 @@ export default function ScriptBrowser({
               </div>
             </div>
           )}
-          {dialogueOpen && canBranch && page && (
+          {dialogueOpen && !studio && canBranch && page && (
             <ScriptDialogue
               key={dialogueRevision ?? page.revision}
               id={id}
@@ -1505,6 +1508,7 @@ export default function ScriptBrowser({
               title={page.title}
               scene={current?.scene}
               session={dialogueSession}
+              record={setStudio}
               unsentEdits={unsentEdits}
               saved={(receipt) => {
                 updated?.(dialogueRevision ?? page.revision, receipt)
@@ -1670,18 +1674,20 @@ export default function ScriptBrowser({
               }}
             />
           )}
-          {studio && canBranch && page && (!row || current || !!issue) && (
+          {studio && canBranch && page && (handoff || !row || current || !!issue) && (
             <Suspense>
               <ScriptRecording
                 position={recordingLocation}
+                dialogue={handoff}
                 id={id}
-                revision={page.revision}
-                current={current}
-                speaker={dialogue?.speaker || place.lineFilter?.speaker?.id}
-                voice={place.lineFilter?.voice}
-                locale={language}
+                revision={handoff?.source.revision ?? page.revision}
+                current={handoff ? undefined : current}
+                speaker={handoff ? handoff.seed.speaker : dialogue?.speaker || place.lineFilter?.speaker?.id}
+                voice={handoff ? undefined : place.lineFilter?.voice}
+                locale={handoff ? handoff.seed.locale : language}
                 close={(changed) => {
                   setStudio(false)
+                  if (changed && handoff) return refreshDialogueReader()
                   if (changed) {
                     revision.current = undefined
                     committed.current = undefined

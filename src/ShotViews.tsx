@@ -5,7 +5,7 @@ import type { picturePool } from "./picturePool"
 import { type Asset, type Character, number } from "./model"
 import type { Frame, Track } from "./pictureTrack"
 import { useT } from "./i18n"
-import { Icon, SelectionMark } from "./ui"
+import { Icon, revealEntry, SelectionMark } from "./ui"
 import { formatClock } from "./timing"
 import type { cueRows } from "./TimingCues"
 
@@ -211,26 +211,6 @@ export const ShotTable = memo(function ShotTable({
   useLayoutEffect(() => {
     if (ref.current) ref.current.scrollTop = 0
   }, [page, grouped])
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const follow = () => {
-      const row = el.querySelector<HTMLElement>('[data-current="true"]')
-      if (!row) return
-      const header = el.querySelector("thead")?.clientHeight ?? 0
-      const top = row.getBoundingClientRect().top - el.getBoundingClientRect().top
-      if (top < header || row.clientHeight > el.clientHeight - header) el.scrollTop += top - header
-      else if (top + row.clientHeight > el.clientHeight)
-        el.scrollTop += top + row.clientHeight - el.clientHeight
-    }
-    const id = requestAnimationFrame(follow)
-    const observer = new ResizeObserver(follow)
-    observer.observe(el)
-    return () => {
-      cancelAnimationFrame(id)
-      observer.disconnect()
-    }
-  }, [frame, page, grouped])
   return (
     <div className="sb-table">
       <div className="sb-table-head row">
@@ -319,7 +299,7 @@ export const ShotTable = memo(function ShotTable({
                     data-current={frame === f}
                   >
                     <Table.Cell>
-                      <strong>
+                      <strong ref={frame === f ? revealEntry : undefined}>
                         {slate(f)}　{s.title}
                       </strong>
                     </Table.Cell>

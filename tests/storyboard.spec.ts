@@ -43,7 +43,10 @@ async function seek(page: Page, ms: number) {
 async function download(page: Page, modal: Locator) {
   const file = page.waitForEvent("download")
   await button(modal, "Export").click()
-  return readFile(await (await file).path(), "utf8")
+  const result = await readFile(await (await file).path(), "utf8")
+  // The download can complete before the dialog releases keyboard shortcuts.
+  await expect(page.locator('[role="dialog"]')).toHaveCount(0)
+  return result
 }
 async function subtitles(page: Page) {
   await button(page, "Export subtitles").click()
@@ -208,15 +211,17 @@ test("opening a long shot list follows the selection without covering the transp
       const box = node.closest(".table__scroll-container")!
       const rect = box.getBoundingClientRect()
       const actual = node.getBoundingClientRect()
-      return (
-        actual.top >= rect.top + (box.querySelector("thead")?.clientHeight ?? 0) - 1 &&
-        actual.bottom <= rect.bottom + 1
-      )
+      const header = box.querySelector("thead")!.getBoundingClientRect()
+      const top = rect.top + box.clientTop
+      return actual.top >= top + header.height - 1 && actual.bottom <= top + box.clientHeight + 1
     })
   await expect.poll(visible).toBe(true)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect.poll(visible).toBe(true)
   await seek(page, 73500)
   await expect(row).toContainText("Shot 74")
+  await expect.poll(visible).toBe(true)
+  await seek(page, 71000)
+  await expect(row).toContainText("Shot 72")
   await expect.poll(visible).toBe(true)
 })

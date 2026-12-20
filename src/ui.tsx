@@ -469,9 +469,13 @@ export function revealEntry(cell: HTMLElement | null) {
   const observer = new ResizeObserver(() => {
     const box = row.getBoundingClientRect()
     const view = area.getBoundingClientRect()
-    const top = view.top + (area.querySelector("thead")?.clientHeight ?? 0)
-    if (box.top < top) area.scrollTop += box.top - top
-    else if (box.bottom > view.bottom) area.scrollTop += box.bottom - view.bottom
+    // Row clientHeight excludes cell borders in WebKit. Compare painted edges
+    // and leave space for the sticky header and any horizontal scrollbar.
+    const start = view.top + area.clientTop
+    const top = start + (area.querySelector("thead")?.getBoundingClientRect().height ?? 0)
+    const bottom = start + area.clientHeight
+    if (box.top < top || box.height > bottom - top) area.scrollTop += Math.floor(box.top - top)
+    else if (box.bottom > bottom) area.scrollTop += Math.ceil(box.bottom - bottom)
   })
   observer.observe(area)
   observer.observe(row)

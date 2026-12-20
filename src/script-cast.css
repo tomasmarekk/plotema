@@ -300,6 +300,11 @@
     max-width: 32%;
     overflow-wrap: anywhere;
   }
+  .sk-top .sk-table-open {
+    min-width: 32px;
+    padding-inline: 7px;
+  }
+  .sk-top .sk-table-open span,
   .sk-top > svg {
     display: none;
   }

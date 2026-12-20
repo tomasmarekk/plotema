@@ -20,9 +20,10 @@ type Match = { form: number; start: number; end: number; replacement: string }
 export type NameField = Pick<
   Hit,
   "area" | "kind" | "id" | "field" | "sceneId" | "parentId" | "blockKind" | "locale"
-> & { text: string; matches: Match[] }
+> & { text: string; matches: Match[]; caption?: string; speakerId?: string }
 export type Scan = { fields: NameField[]; collisions: string[]; sharedForms: number[]; aliasAdded: boolean }
-export type Preview = Omit<Scan, "fields"> & { project: Project }
+export type Preview = Omit<Scan, "fields"> &
+  ({ project: Project } | { impact: { approvals: number; pickups: number; tagged: number } })
 export type Occurrence = Match & {
   ordinal: number
   field: NameField
@@ -113,6 +114,7 @@ export function nameIndex(project: Project, report: Scan) {
     ]),
   )
   function describe(f: NameField) {
+    if (f.caption) return [f.caption, f.speakerId && people.get(f.speakerId)].filter(Boolean).join(" · ")
     if (f.sceneId)
       return [scenes.get(f.sceneId), f.kind === "block" ? speakers.get(f.id) : undefined]
         .filter(Boolean)
@@ -208,6 +210,7 @@ export function impact(project: Project, preview: Preview, rows: Occurrence[], s
     if (!parts.has(field)) parts.set(field, [])
     parts.get(field)!.push(row)
   }
+  if ("impact" in preview) return { ...preview.impact, changes: [...parts.values()] }
   const tagged = new Set(
     project.breakdown?.map((b) => b.anchor.blockId).filter((id) => id && changedLines.has(id)),
   ).size

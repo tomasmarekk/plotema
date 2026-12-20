@@ -531,3 +531,344 @@ fn count_and_expansion_limits_apply_to_the_entire_scan_even_with_a_short_selecti
         "invalid"
     );
 }
+
+const PAGED_SCAN: &str = "scriptNameScan";
+const PAGED_PREVIEW: &str = "previewScriptName";
+const PAGED_APPLY: &str = "applyScriptName";
+
+fn at(revision: i64) -> Value {
+    let mut req = request();
+    req["revision"] = json!(revision);
+    req
+}
+
+#[test]
+fn selective_rename_matches_full_ordinals_production_effects_and_undo_across_storage_changes() {
+    let mut p = project("🎭 Sky and SKY");
+    p["characters"][0]["profile"] = json!({"goals":"Find Sky","actor":"Sky"});
+    p["characters"][1]["profile"] = json!({"aliases":"Sky, Ocean"});
+    p["scenes"][0]["blocks"][0]["emphasis"] = json!([{"start":3,"end":6,"bold":true}]);
+    p["scenes"][0]["blocks"][0]["meta"]["translations"] =
+        json!({"fr":{"text":"Sky","status":"final"},"es":{"text":"Cielo","status":"final"}});
+    p["scenes"][0]["choices"] = json!([{"id":"jump","label":"Sky","condition":"","effect":"","target":"s",
+        "translations":{"fr":{"text":"Sky","status":"final"}}}]);
+    p["scenes"].as_array_mut().unwrap().push(json!({"id":"other","title":"Elsewhere","heading":"","synopsis":"","notes":"","status":"final","choices":[],
+        "blocks":[{"id":"cue","kind":"dialogue","text":"Here.","speaker":"b","meta":{"listener":"a","voice":"recorded"}}]}));
+    p["objectives"] = json!([{"id":"goal","title":"Sky","notes":"","published":false,"characterId":"a","stages":[],
+        "translations":{"fr":{"text":"Sky","status":"final"}}}]);
+    p["elements"] = json!([{"id":"prop","name":"Ticket","category":"Props","owner":"","notes":"","status":"active"}]);
+    p["breakdown"] = json!([{"id":"tag","elementId":"prop","quantity":1,"notes":"","anchor":{"sceneId":"s","blockId":"line","start":3,"quote":"Sky"}}]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cast.db");
+    let mut db = Store::open(&path).unwrap();
+    let original = call(&mut db, "save", json!({"project":p}));
+    let full = call(&mut db, SCAN, request());
+    let picks = &[0, 3, 5, 6];
+    let expected = call(&mut db, APPLY, select(request(), picks));
+    call(
+        &mut db,
+        "restore",
+        json!({"id":"p","revision":2,"fromRevision":1}),
+    );
+    call(&mut db, "expandScript", json!({"id":"p","revision":3}));
+    let mut page = call(&mut db, PAGED_SCAN, at(4));
+    assert!(page["next"].is_null());
+    assert_eq!(page["fields"][0]["caption"], "#1 · Sky");
+    assert_eq!(page["fields"][0]["speakerId"], "a");
+    for field in page["fields"].as_array_mut().unwrap() {
+        field.as_object_mut().unwrap().remove("caption");
+        field.as_object_mut().unwrap().remove("speakerId");
+    }
+    for key in ["fields", "collisions", "sharedForms", "aliasAdded"] {
+        assert_eq!(page[key], full[key], "{key}");
+    }
+    for bad in [&[0, 2][..], &[4], &[7], &[8], &[1, 0]] {
+        assert_eq!(
+            db.call(PAGED_APPLY, select(at(4), bad)).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let mut req = select(at(4), picks);
+    let review = call(&mut db, PAGED_PREVIEW, req.clone());
+    assert_eq!(
+        review["impact"],
+        json!({"approvals":5,"pickups":1,"tagged":1})
+    );
+    assert!(review.get("project").is_none());
+    assert!(!review.to_string().contains("Cielo"));
+    req["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let receipt = call(&mut db, PAGED_APPLY, req.clone());
+    assert_eq!(receipt["character"], expected["characters"][0]);
+    assert_eq!(receipt["revision"], 5);
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(call(&mut db, PAGED_APPLY, req.clone()), receipt);
+    let mut changed = req.clone();
+    changed["ordinals"] = json!([]);
+    assert_eq!(
+        db.call(PAGED_APPLY, changed).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(db.call(PAGED_SCAN, at(4)).unwrap_err().code(), "conflict");
+    for line in ["line", "cue"] {
+        let history = call(
+            &mut db,
+            "lineHistory",
+            json!({"id":"p","revision":5,"lineId":line}),
+        );
+        let first = &history["entries"][0];
+        assert_eq!(first["revision"], 5);
+        let flags = first["changes"].as_array().unwrap();
+        assert!(flags.contains(&json!("context")));
+        if line == "cue" {
+            assert_eq!(flags.len(), 1);
+        } else {
+            assert!(flags.contains(&json!("production")) && flags.contains(&json!("translations")));
+        }
+    }
+    let result = call(&mut db, "compactScript", json!({"id":"p","revision":5}));
+    call(&mut db, "expandScript", json!({"id":"p","revision":6}));
+    call(
+        &mut db,
+        "restoreScriptRevision",
+        json!({"id":"p","revision":7,"fromRevision":4}),
+    );
+    assert_eq!(db.call(PAGED_APPLY, req).unwrap_err().code(), "conflict");
+    let restored = call(&mut db, "compactScript", json!({"id":"p","revision":8}));
+    for key in [
+        "characters",
+        "scenes",
+        "objectives",
+        "elements",
+        "breakdown",
+    ] {
+        assert_eq!(result[key], expected[key], "{key}");
+        assert_eq!(restored[key], original[key], "{key}");
+    }
+}
+
+#[test]
+fn pages_resume_inside_a_late_localized_scene_and_the_header_above_full_size() {
+    let mut db = saved(project("Hello."));
+    let mut p = head(&mut db);
+    let mut seed = 987;
+    for i in 1..=520 {
+        let notes = (0..1800)
+            .map(|_| {
+                seed = (seed * 48271_i64) % 2147483647;
+                format!("{seed:08x}夜")
+            })
+            .collect::<String>();
+        p["scenes"].as_array_mut().unwrap().push(
+            json!({"id":format!("s{i}"),"title":format!("Stop {i}"),"heading":"","synopsis":"",
+            "notes":notes,"status":"final","choices":[],"blocks":[]}),
+        );
+    }
+    let last = &mut p["scenes"][520];
+    last["omitted"] = json!(true);
+    last["productionNumber"] = json!("521");
+    last["blocks"]=json!((0..1027).map(|i|json!({"id":format!("b{i}"),"kind":"dialogue","text":format!("Sky arrives {i}."),"speaker":"b",
+        "meta":{"translations":{"fr":{"text":format!("Sky 🌒 {i}"),"status":"final"}}}})).collect::<Vec<_>>());
+    p["characters"].as_array_mut().unwrap().extend((0..1030).map(|i|json!({"id":format!("cast{i}"),"name":format!("Person {i}"),"description":"Sky","color":"#113355"})));
+    assert!(serde_json::to_vec(&p).unwrap().len() > 8 * 1024 * 1024);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":p}),
+    );
+    let mut req = at(2);
+    let mut ids = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = call(&mut db, PAGED_SCAN, req.clone());
+        let fields = page["fields"].as_array().unwrap();
+        assert!(fields.len() <= 1024);
+        assert!(page["bytes"].as_u64().unwrap() < 1024 * 1024);
+        for f in fields {
+            ids.push((f["id"].clone(), f["area"].clone()));
+        }
+        pages += 1;
+        if page["next"].is_null() {
+            break;
+        }
+        assert!(pages < 15);
+        req["cursor"] = page["next"].clone();
+    }
+    assert!(pages >= 7);
+    assert_eq!(ids.len(), 3084);
+    for i in 0..1027 {
+        assert_eq!(ids[2 * i], (json!(format!("b{i}")), json!("script")));
+        assert_eq!(
+            ids[2 * i + 1],
+            (json!(format!("b{i}")), json!("translations"))
+        );
+    }
+    for i in 0..1030 {
+        assert_eq!(ids[2054 + i].0, format!("cast{i}"));
+    }
+    assert_eq!(
+        db.call(PAGED_APPLY, select(req, &[0])).unwrap_err().code(),
+        "invalid"
+    );
+    let edit = select(at(2), &[2052, 3083]);
+    assert_eq!(
+        call(&mut db, PAGED_PREVIEW, edit.clone())["impact"]["approvals"],
+        2
+    );
+    call(&mut db, PAGED_APPLY, edit);
+    let scene = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"p","revision":3,"position":520,"sceneId":"s520"}),
+    );
+    let blocks = &scene["scene"]["blocks"];
+    assert_eq!(blocks[1025]["text"], "Sky arrives 1025.");
+    assert_eq!(blocks[1026]["text"], "Ocean arrives 1026.");
+    assert_eq!(
+        blocks[1026]["meta"]["translations"]["fr"],
+        json!({"text":"Sky 🌒 1026","status":"review"})
+    );
+    let last = call(
+        &mut db,
+        "scriptCharacters",
+        json!({"id":"p","revision":3,"view":{"kind":"profile","characterId":"cast1029"}}),
+    );
+    assert_eq!(last["character"]["description"], "Ocean");
+}
+
+#[test]
+fn paged_name_changes_recheck_rights_reservations_and_the_issued_script() {
+    let mut db = saved(project("Sky"));
+    let session = "67ff1222-92e7-4e31-bd8e-37b4c8ad2744";
+    let read = "d4d8e439-01cd-4a95-b3b2-ff17b046da30";
+    let issued = call(
+        &mut db,
+        "recordingIssue",
+        json!({"id":"p","revision":1,"sessionId":session,
+        "plan":{"alias":"Dialogue","role":"Voice","brief":"","locale":"","fps":24,"picture":"",
+        "reads":[{"readId":read,"lineId":"line","cueId":"","direction":"","listener":"Lake",
+        "variant":"","sync":"free","inTime":"","outTime":""}]}}),
+    );
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    db.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Writer", Role::Editor),
+        ("Reader", Role::Reviewer),
+        ("Limited", Role::Editor),
+        ("Outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut run = |who: usize, action: &str, payload: Value| {
+        db.managed_call(&accounts[who], &accounts, action, payload)
+    };
+    run(0,"updateProjectAccess",json!({"id":"p","owner":null,"version":0,"members":[
+        {"username":"Writer","access":"editor"},{"username":"Reader","access":"reviewer"},{"username":"Limited","access":"reviewer"}]})).unwrap();
+    let acl = run(0, "projectAccess", json!({"id":"p"})).unwrap();
+    let req = select(at(2), &[0]);
+    for who in 2..5 {
+        for action in [PAGED_SCAN, PAGED_PREVIEW, PAGED_APPLY] {
+            assert_eq!(
+                run(
+                    who,
+                    action,
+                    if action == PAGED_SCAN {
+                        at(2)
+                    } else {
+                        req.clone()
+                    }
+                )
+                .unwrap_err()
+                .code(),
+                "forbidden"
+            );
+        }
+    }
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"s","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    for action in [PAGED_PREVIEW, PAGED_APPLY] {
+        assert_eq!(
+            run(0, action, req.clone()).unwrap_err().code(),
+            "sceneReserved"
+        );
+    }
+    run(1, PAGED_APPLY, req).unwrap();
+    let inspect = json!({"id":"p","sessionId":session});
+    let rec = run(1, "recordingGet", inspect.clone()).unwrap();
+    assert_eq!(rec["packet"], issued["packet"]);
+    assert!(!rec["changes"][read].as_array().unwrap().is_empty());
+    run(
+        1,
+        "restoreScriptRevision",
+        json!({"id":"p","revision":3,"fromRevision":2}),
+    )
+    .unwrap();
+    let restored = run(1, "recordingGet", inspect).unwrap();
+    assert_eq!(restored["packet"], issued["packet"]);
+    assert_eq!(restored["changes"], issued["changes"]);
+    assert_eq!(run(0, "projectAccess", json!({"id":"p"})).unwrap(), acl);
+}
+
+#[test]
+fn paged_rename_rejects_late_limits_atomically_and_can_edit_prose_without_renaming() {
+    let mut p = project("Sky");
+    p["relationships"] = json!([{"id":"r","from":"a","to":"b","label":"Trust","description":"",
+        "turns":[{"id":"t","label":format!("{} Sky","A".repeat(236)),"description":""}]}]);
+    let mut db = saved(p);
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    for action in [PAGED_PREVIEW, PAGED_APPLY] {
+        assert_eq!(
+            db.call(action, select(at(2), &[0, 1])).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let mut req = select(at(2), &[0]);
+    req["name"] = json!("Sky");
+    let saved_profile = call(&mut db, PAGED_APPLY, req);
+    assert_eq!(saved_profile["revision"], 3);
+    assert_eq!(saved_profile["character"]["name"], "Sky");
+    let scene = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"p","revision":3,"position":0,"sceneId":"s"}),
+    );
+    assert_eq!(scene["scene"]["blocks"][0]["text"], "Ocean");
+
+    let mut p = project(&"Sky ".repeat(50_001));
+    p["scenes"][0]["synopsis"] = json!("Sky ".repeat(50_000));
+    let mut db = saved(p);
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    for action in [PAGED_PREVIEW, PAGED_APPLY] {
+        assert_eq!(
+            db.call(action, select(at(2), &[0]))
+                .unwrap_err()
+                .to_string(),
+            "Too many name matches"
+        );
+    }
+    let page = call(&mut db, PAGED_SCAN, at(2));
+    assert!(page["next"].is_array());
+    let mut resume = at(2);
+    resume["cursor"] = page["next"].clone();
+    assert_eq!(
+        db.call(PAGED_SCAN, resume).unwrap_err().to_string(),
+        "Too many name matches"
+    );
+    let mut label = select(at(2), &[]);
+    label["forms"] = json!([]);
+    assert_eq!(call(&mut db, PAGED_APPLY, label)["revision"], 3);
+    let history = call(
+        &mut db,
+        "lineHistory",
+        json!({"id":"p","revision":3,"lineId":"line"}),
+    );
+    assert_eq!(history["entries"][0]["changes"], json!(["context"]));
+}

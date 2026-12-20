@@ -677,7 +677,7 @@ Apply with `castMergeApply` or `applyScriptMerge`. Send the reviewed selection a
 
 ## Renaming a character
 
-All three commands require editor access to an active project and the exact saved revision. Send the following payload to `castNameScan`. All fields are required. The server reads the project from storage.
+Renaming requires editor access to an active project and the exact saved revision. Send the following payload to `castNameScan` for a Full project or `scriptNameScan` for a paged script. All fields are required. The server reads the project from storage.
 
 ```json
 {
@@ -693,9 +693,13 @@ All three commands require editor access to an active project and the exact save
 }
 ```
 
+For a paged script, append the returned `fields` in order. Pass each non-null `next` back as `cursor` alongside the original request, even on an empty page. Each call examines up to 128 scenes or part of the project metadata. A page keeps each matching field intact, adds its `caption` and optional `speakerId`, and reports its combined field size in `bytes`. The final page includes the alias and collision report. Discard incomplete results on cancellation or conflict.
+
 1. Read `collisions` (other characters whose names or aliases match the proposed name), `sharedForms` (zero-based spelling indices used by other characters) and `aliasAdded`. Collisions return character IDs and leave identities separate. Keeping the former name requires it to fit a single alias.
 2. Flatten `fields[].matches[]` in response order, numbering every occurrence from zero **before** filtering. Each field has `area`, `kind`, `id`, `field`, original `text` and optional `sceneId`, `parentId`, `blockKind` and `locale`. Each match gives a zero-based `form` index, UTF-16 range `[start, end)` and literal `replacement`. Translations and unchanged matches count toward numbering but cannot be selected.
 3. Add `ordinals` in strictly increasing order, for example `[0, 3]` for the first and fourth matches. Call `castNamePreview`, then send the identical payload to `castNameApply` after review. Each call recomputes matches. Rescan after changing any option or on `conflict`. Empty `forms` and `ordinals` allow a display-only rename. Keeping the current name allows wording-only edits. A no-op or invalid selection fails without saving.
+
+For paged review use `previewScriptName` without a cursor. Its `impact` reports reopened `approvals`, recording `pickups` and the number of `tagged` blocks with rewritten text. Send the reviewed payload with a new UUID `requestId` to `applyScriptName`. It returns the updated character sheet. Retrying an identical request as the same editor recovers the receipt while the revision is current. The write checks reservations on changed scenes and commits the profile and all selected wording together. Use `restoreScriptRevision` against that revision with the preceding `fromRevision` to undo.
 
 Up to 24 trimmed, single-line `from` and `to` pairs are allowed, each string 1–256 UTF-8 bytes. The display name accepts 1–1,024 bytes. Set `to` equal to `from` for reference only. Source spellings must be unique after NFC normalization and optional Unicode simple case folding. Whole words protect compound names and allow possessive suffixes. The earliest match wins, then the longest at that position. Replacements never trigger more matches. `adaptCase` preserves uniform upper or lower case.
 

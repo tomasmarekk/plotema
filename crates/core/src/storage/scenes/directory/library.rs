@@ -308,6 +308,7 @@ impl Store {
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
+            "applyScriptName" => self.edit_script_name(payload, caller, true),
             "applyScriptMerge" => self.merge_script_cast(payload, caller, true),
             "applyScriptCast" => self.cast_sheet(action, payload, caller),
             "castCopyApply" => self.cast_copy(action, payload, caller),
@@ -373,6 +374,7 @@ impl Store {
                     | "saveScriptWorld"
                     | "applyScriptCast"
                     | "applyScriptMerge"
+                    | "applyScriptName"
                     | "saveScriptCards"
                     | "castCopyApply"
                     | "worldCopyApply"
@@ -394,11 +396,16 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
-                if action == "applyScriptMerge" {
+                if matches!(action, "applyScriptMerge" | "applyScriptName") {
+                    let key = if action == "applyScriptMerge" {
+                        "keepId"
+                    } else {
+                        "characterId"
+                    };
                     let person = project
                         .characters
                         .iter()
-                        .position(|c| payload["keepId"] == c.id)
+                        .position(|c| payload[key] == c.id)
                         .ok_or(Corrupt)?;
                     return Ok(super::roster::sheet(&project, Some(person)));
                 }

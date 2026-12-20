@@ -1,4 +1,4 @@
-//! Cast consolidation changes both the header and individual lines. Keep
+//! Cast consolidation and selective renames change both the header and individual lines. Keep
 //! the original translations on disk and work on one complete scene at a
 //! time. Preview and commit use the same validated plan and size limits.
 use super::super::{INSERT, LOOKUP, encode_manifest, paged, put_group, read_scene};
@@ -9,7 +9,7 @@ use crate::{
     Result, Store,
     cast_merge::Request,
     line_history,
-    model::Scene,
+    model::{Project, Scene},
     parse,
     storage::Commit,
 };
@@ -27,6 +27,64 @@ struct Lines {
     cursor: Option<[usize; 2]>,
 }
 
+// A plan sees the header separately from scene content. Read a complete
+// localized record only when needed and retain just its new digest and
+// validation projection. The entire edit shares one save transaction.
+pub(crate) struct CastScenes<'a> {
+    store: &'a Store,
+    id: &'a str,
+    caller: Caller<'a>,
+    apply: bool,
+    scenes: &'a mut [Scene],
+    keys: Vec<Key>,
+    changed: Vec<(usize, Key)>,
+    size: usize,
+    source: usize,
+}
+
+impl CastScenes<'_> {
+    pub(crate) fn visit<T>(
+        &mut self,
+        plan: &mut T,
+        needs: impl Fn(&T, &Scene) -> bool,
+        mut edit: impl FnMut(&mut T, &mut Scene) -> Result<bool>,
+    ) -> Result<()> {
+        let db = &self.store.0;
+        let mut lookup = db.prepare_cached(LOOKUP)?;
+        let mut insert = db.prepare_cached(INSERT)?;
+        for (i, (scene, key)) in self.scenes.iter_mut().zip(&mut self.keys).enumerate() {
+            if !needs(plan, scene) {
+                continue;
+            }
+            let raw = read_scene(&mut lookup, self.id, key, paged::SCENE)?.ok_or(Corrupt)?;
+            let mut original: Scene = serde_json::from_slice(&raw).map_err(|_| Corrupt)?;
+            if !edit(plan, &mut original)? {
+                continue;
+            }
+            self.store
+                .check_scene_writer(self.id, &scene.id, self.caller)?;
+            let data = serde_json::to_vec(&original).map_err(|_| Corrupt)?;
+            if data.len() > paged::SCENE {
+                return Err(Invalid("A scene exceeds 4 MiB"));
+            }
+            self.size = self.size.checked_sub(raw.len()).ok_or(Corrupt)? + data.len();
+            self.source = self
+                .source
+                .checked_sub(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len())
+                .ok_or(Corrupt)?
+                + paged::without_translations(&mut original)?;
+            *scene = original;
+            if self.apply {
+                let digest = Sha256::digest(&data).into();
+                put_group(&mut lookup, &mut insert, self.id, &digest, &data)?;
+                self.changed.push((i, *key));
+                *key = digest;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Store {
     pub(crate) fn merge_script_cast(
         &self,
@@ -35,8 +93,41 @@ impl Store {
         apply: bool,
     ) -> Result<Value> {
         let request: Request = parse(payload)?;
-        let id = &request.id;
-        let revision = request.revision;
+        self.revise_script_cast(
+            &request.id,
+            request.revision,
+            &request.keep_id,
+            caller,
+            apply,
+            |previous, next, scenes| {
+                let mut plan = request.prepare(next, apply)?;
+                scenes.visit(
+                    &mut plan,
+                    |plan, scene| plan.touches(scene),
+                    |plan, scene| {
+                        plan.scene(scene);
+                        Ok(true)
+                    },
+                )?;
+                if apply {
+                    request.confirm(&plan)?;
+                    Ok(Value::Null)
+                } else {
+                    Ok(plan.paged_preview(previous, next))
+                }
+            },
+        )
+    }
+
+    pub(crate) fn revise_script_cast(
+        &self,
+        id: &str,
+        revision: i64,
+        character: &str,
+        caller: Caller<'_>,
+        apply: bool,
+        edit: impl FnOnce(&Project, &mut Project, &mut CastScenes<'_>) -> Result<Value>,
+    ) -> Result<Value> {
         let (head, directory, previous, metadata) = self.script_metadata(id, revision)?;
         let Directory::Shared { manifest, .. } = directory else {
             return Err(Corrupt);
@@ -44,50 +135,36 @@ impl Store {
         let db = &self.0;
         let checked = paged::verify(db, id, revision, &head.blob, |_| Ok(()))?;
         let mut next = checked.project;
-        let mut plan = request.prepare(&mut next, apply)?;
-        let mut size = checked.size.checked_sub(metadata.len()).ok_or(Corrupt)?;
-        let mut source = checked.source;
-        let mut lookup = db.prepare_cached(LOOKUP)?;
-        let mut insert = db.prepare_cached(INSERT)?;
-        let mut keys = Vec::with_capacity(next.scenes.len());
-        let mut changed = Vec::new();
-        for (i, (scene, key)) in next.scenes.iter_mut().zip(manifest.keys()).enumerate() {
-            if !plan.touches(scene) {
-                keys.push(*key);
-                continue;
-            }
-            self.check_scene_writer(id, &scene.id, caller)?;
-            let raw = read_scene(&mut lookup, id, key, paged::SCENE)?.ok_or(Corrupt)?;
-            // Replace the source projection only after authenticating the
-            // complete scene. Never serialize a translation-free substitute.
-            source = source
-                .checked_sub(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len())
-                .ok_or(Corrupt)?;
-            *scene = serde_json::from_slice(&raw).map_err(|_| Corrupt)?;
-            plan.scene(scene);
-            let data = serde_json::to_vec(scene).map_err(|_| Corrupt)?;
-            if data.len() > paged::SCENE {
-                return Err(Invalid("A scene exceeds 4 MiB"));
-            }
-            size = size.checked_sub(raw.len()).ok_or(Corrupt)? + data.len();
-            source += paged::without_translations(scene)?;
-            if apply {
-                let digest = Sha256::digest(&data).into();
-                put_group(&mut lookup, &mut insert, id, &digest, &data)?;
-                keys.push(digest);
-                changed.push((i, *key));
-            }
-        }
+        let mut projection = std::mem::take(&mut next.scenes);
+        let mut pages = CastScenes {
+            store: self,
+            id,
+            caller,
+            apply,
+            scenes: &mut projection,
+            keys: manifest.keys().copied().collect(),
+            changed: Vec::new(),
+            size: checked.size.checked_sub(metadata.len()).ok_or(Corrupt)?,
+            source: checked.source,
+        };
+        let mut view = edit(&previous, &mut next, &mut pages)?;
+        let CastScenes {
+            keys,
+            changed,
+            size,
+            source,
+            ..
+        } = pages;
+        next.scenes = projection;
         next.validate_paged()?;
         self.require_media(&next, caller)?;
         let scenes = std::mem::take(&mut next.scenes);
         let index = next
             .characters
             .iter()
-            .position(|c| c.id == request.keep_id)
+            .position(|c| c.id == character)
             .ok_or(Corrupt)?;
         if apply {
-            request.confirm(&plan)?;
             self.advance(&mut next)?;
         }
         let encoded = next.encoded()?;
@@ -99,8 +176,9 @@ impl Store {
         }
         let sheet = roster::sheet(&next, Some(index));
         if !apply {
-            let mut view = plan.paged_preview(&previous, &next);
-            view["paged"]["assets"] = sheet["assets"].clone();
+            if let Some(page) = view.get_mut("paged") {
+                page["assets"] = sheet["assets"].clone();
+            }
             return Ok(view);
         }
 
@@ -118,6 +196,27 @@ impl Store {
         write(db, TABLE, id, &blob, &entries)?;
         self.publish_head(&next, Commit::Save)?;
         self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
+
+        // A display-only rename still changes the speaker/listener shown in
+        // line history. Rewritten scenes get their combined event below.
+        if previous
+            .characters
+            .iter()
+            .any(|c| c.id == character && c.name != next.characters[index].name)
+        {
+            let untouched = scenes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| changed.binary_search_by_key(i, |(pos, _)| *pos).is_err());
+            let lines = untouched
+                .flat_map(|(_, s)| &s.blocks)
+                .filter(|b| {
+                    b.speaker == character
+                        || b.meta.as_ref().and_then(|m| m.listener.as_deref()) == Some(character)
+                })
+                .map(|b| b.id.as_str());
+            line_history::renamed(db, &next, lines)?;
+        }
 
         // Record changed context, voice state and locale approvals against
         // original IDs after inserting the revision that owns the events.

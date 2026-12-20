@@ -503,6 +503,21 @@ impl Store {
         self.read_member_at(id, manifest, position, 0)
     }
 
+    pub(crate) fn visit_name_page(
+        &self,
+        id: &str,
+        revision: i64,
+        page: impl FnOnce(Project, usize, &dyn Fn(usize) -> Result<Scene>) -> Result<Value>,
+    ) -> Result<Value> {
+        let (_, directory, header, _) = self.script_metadata(id, revision)?;
+        let Directory::Shared { manifest, .. } = &directory else {
+            return Err(Corrupt);
+        };
+        page(header, directory.count(), &|pos| {
+            self.read_member_at(id, manifest, pos, 0)
+        })
+    }
+
     // Provide the authenticated header once and stream original scenes in
     // manuscript order. Neither a search page nor a preview owns the script.
     pub(crate) fn script_wording_source(

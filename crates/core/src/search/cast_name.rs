@@ -1,5 +1,6 @@
 //! A cast name is a property of a stable identity. Mentions in prose, unlike
 //! references to that identity, require individual editorial decisions.
+mod paged;
 use super::{
     MAX_HITS,
     fields::{self, Field},
@@ -107,6 +108,12 @@ struct Identity {
     alias_added: bool,
     collisions: Vec<String>,
     shared_forms: Vec<usize>,
+}
+
+impl Identity {
+    fn report(&self) -> Value {
+        json!({"collisions":self.collisions,"sharedForms":self.shared_forms,"aliasAdded":self.alias_added})
+    }
 }
 
 fn rename(cast: &mut [Character], req: &Request) -> Result<Identity> {
@@ -303,22 +310,30 @@ impl Scan<'_> {
     }
 }
 
+impl<'a> Scan<'a> {
+    fn new(req: &'a Request) -> Result<Option<Self>> {
+        let selection = req.ordinals.as_deref().unwrap_or_default();
+        let Some(matcher) = req.matcher()? else {
+            if !selection.is_empty() {
+                return Err(Invalid("Unknown name match"));
+            }
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            request: req,
+            matcher,
+            selection,
+            seen: 0,
+            bytes: 0,
+            fields: Vec::new(),
+            changed: false,
+        }))
+    }
+}
+
 fn mentions(project: &mut Project, req: &Request) -> Result<(Vec<Value>, bool)> {
-    let selection = req.ordinals.as_deref().unwrap_or_default();
-    let Some(matcher) = req.matcher()? else {
-        if !selection.is_empty() {
-            return Err(Invalid("Unknown name match"));
-        }
+    let Some(mut scan) = Scan::new(req)? else {
         return Ok((Vec::new(), false));
-    };
-    let mut scan = Scan {
-        request: req,
-        matcher,
-        selection,
-        seen: 0,
-        bytes: 0,
-        fields: Vec::new(),
-        changed: false,
     };
     fields::visit(project, |f, text, marks| scan.visit(f, text, marks))?;
     if !scan.selection.is_empty() {
@@ -351,7 +366,7 @@ impl Store {
                 return self.write(project, Commit::Save, caller);
             }
         }
-        let mut response = json!({"collisions":identity.collisions,"sharedForms":identity.shared_forms,"aliasAdded":identity.alias_added});
+        let mut response = identity.report();
         response["fields"] = Value::Array(fields);
         if !scan {
             response["project"] = json!(project);

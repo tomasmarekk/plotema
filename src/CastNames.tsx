@@ -37,13 +37,39 @@ import {
 import type { Character, Project } from "./model"
 import "./cast-names.css"
 
+type Credits = Map<string, { lines: number; scenes: number }>
 type Props = {
   project: Project
   initial: string
-  apply: ApplyNames
-  undo: () => void
-  close: () => void
-  done: (id: string) => void
+} & (
+  | { paged?: undefined; apply: ApplyNames; undo: () => void; close: () => void; done: (id: string) => void }
+  | {
+      paged: { credits: Credits; apply: (revision: number, edits: Edits) => Promise<void> }
+      close: (reload?: boolean) => void
+    }
+)
+type Page = Scan & { next: number[] | null; scenes: number; bytes: number }
+
+async function readMentions(
+  request: Settings & { id: string; revision: number },
+  signal: AbortSignal,
+  progress: (value: string) => void,
+): Promise<Scan> {
+  const fields: Scan["fields"] = []
+  let cursor: number[] | undefined
+  let bytes = 0
+  for (;;) {
+    const page: Page = await call<Page>("scriptNameScan", { ...request, cursor }, signal)
+    signal.throwIfAborted()
+    // Never present a truncated selection as all matches. In particular,
+    // a common name in every language can span a large part of a 1 GiB script.
+    bytes += page.bytes
+    if (bytes > 64 * 1024 * 1024) throw new Error("Too many name matches")
+    fields.push(...page.fields)
+    if (!page.next) return { ...page, fields }
+    cursor = page.next
+    progress(cursor[0] + " / " + page.scenes)
+  }
 }
 type Selection = { options: Settings; scan: Scan; index: NameIndex }
 type Review = { options: Edits; preview: Preview }
@@ -51,11 +77,13 @@ type Review = { options: Edits; preview: Preview }
 function NameSetup({
   project,
   person,
+  credits,
   draft,
   edit,
 }: {
   project: Project
   person: Character
+  credits?: Credits
   draft: Settings
   edit: (draft: Settings) => void
 }) {
@@ -74,6 +102,7 @@ function NameSetup({
   }, [project.characters])
   const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
   const counts = useMemo(() => {
+    if (credits) return credits.get(person.id) ?? { lines: 0, scenes: 0 }
     let lines = 0,
       scenes = 0
     for (const s of project.scenes) {
@@ -88,7 +117,7 @@ function NameSetup({
       if (inScene) scenes++
     }
     return { lines, scenes }
-  }, [person, project.scenes])
+  }, [person, project.scenes, credits])
   const issue = nameIssue(draft)
   const choices = suggestions(person, draft.forms)
   const safe = !aliasSeparators.test(person.name)
@@ -269,7 +298,8 @@ function NameSetup({
   )
 }
 
-export default function CastNames({ project, initial, apply, undo, close, done }: Props) {
+export default function CastNames(props: Props) {
+  const { project, initial, close, paged } = props
   const t = useT()
   const [source] = useState(project)
   const [draft, edit] = useState(() =>
@@ -285,14 +315,18 @@ export default function CastNames({ project, initial, apply, undo, close, done }
   const [saved, finish] = useState<Project>()
   const [busy, working] = useState(false)
   const [error, warn] = useState("")
+  const [conflict, invalidate] = useState(false)
+  const [progress, report] = useState<string>()
+  const reading = useRef<AbortController | undefined>(undefined)
   const pending = useRef(false)
+  useLayoutEffect(() => () => reading.current?.abort(), [])
   const area = useRef<HTMLDivElement>(null)
-  const stale = project !== source && !saved
+  const stale = conflict || (project !== source && !saved)
   const changed = draft.name.trim() !== person.name
   const canScan = draft.forms.length > 0 && !nameIssue(draft)
   const title = t(saved ? "cnDone" : review ? "cnConfirm" : plan ? "cnMentions" : "cnTitle")
   const field = review?.options ?? plan?.options
-  const issue = stale ? t("findChanged") : error
+  const issue = stale ? t(paged ? "cmStale" : "findChanged") : error
   const envelope = { id: source.id, revision: source.revision }
   useLayoutEffect(() => {
     if (area.current) {
@@ -308,7 +342,9 @@ export default function CastNames({ project, initial, apply, undo, close, done }
     try {
       await task()
     } catch (e) {
+      if (reading.current?.signal.aborted) return
       const err = e as Failure
+      if (paged && err.code === "conflict") invalidate(true)
       warn(
         err.message?.includes("Too many name matches")
           ? t("cnNarrow")
@@ -319,6 +355,8 @@ export default function CastNames({ project, initial, apply, undo, close, done }
               : failure(t, err),
       )
     } finally {
+      reading.current = undefined
+      report(undefined)
       pending.current = false
       working(false)
     }
@@ -326,7 +364,14 @@ export default function CastNames({ project, initial, apply, undo, close, done }
   function scan() {
     const options = normalized(draft, person)
     void perform(async () => {
-      const data = await call<Scan>("castNameScan", { ...envelope, ...options })
+      const request = { ...envelope, ...options }
+      if (paged) {
+        reading.current = new AbortController()
+        report("")
+      }
+      const data = reading.current
+        ? await readMentions(request, reading.current.signal, report)
+        : await call<Scan>("castNameScan", request)
       select({ scan: data, index: nameIndex(source, data), options })
       // Ordinals only carry over within the same revision and search.
       const key = JSON.stringify(options)
@@ -343,14 +388,18 @@ export default function CastNames({ project, initial, apply, undo, close, done }
       ? editRequest(plan.options, picks)
       : editRequest(normalized(draft, person, true), new Set())
     void perform(async () => {
-      const data = await call<Preview>("castNamePreview", { ...envelope, ...options })
+      const data = await call<Preview>(paged ? "previewScriptName" : "castNamePreview", {
+        ...envelope,
+        ...options,
+      })
       show({ preview: data, options })
     })
   }
   function commit() {
     if (!review) return
     void perform(async () => {
-      finish(await apply(source.revision, review.options))
+      if (props.paged) await props.paged.apply(source.revision, review.options)
+      else finish(await props.apply(source.revision, review.options))
     })
   }
   function back() {
@@ -360,7 +409,8 @@ export default function CastNames({ project, initial, apply, undo, close, done }
   }
   function exit() {
     if (!pending.current) {
-      if (saved) done(person.id)
+      if (props.paged) props.close(stale)
+      else if (saved) props.done(person.id)
       else close()
     }
   }
@@ -423,6 +473,7 @@ export default function CastNames({ project, initial, apply, undo, close, done }
               <div inert={busy}>
                 <NameSetup
                   project={source}
+                  credits={paged?.credits}
                   person={person}
                   draft={draft}
                   edit={(next) => {
@@ -440,7 +491,18 @@ export default function CastNames({ project, initial, apply, undo, close, done }
             </div>
           )}
           <Modal.Footer>
-            {saved ? (
+            {progress !== undefined ? (
+              <>
+                <Button variant="ghost" onPress={() => reading.current?.abort()}>
+                  {t("cancel")}
+                </Button>
+                <span className="spacer" />
+                <Spinner size="sm" aria-label={t("loading")} />
+                <span role="status">
+                  {t("scenes")} {progress}
+                </span>
+              </>
+            ) : saved && !props.paged ? (
               <>
                 <span role="status" className="cn-complete">
                   <Check />
@@ -451,7 +513,7 @@ export default function CastNames({ project, initial, apply, undo, close, done }
                   variant="tertiary"
                   isDisabled={project !== saved}
                   onPress={() => {
-                    undo()
+                    props.undo()
                     close()
                   }}
                 >
@@ -462,13 +524,17 @@ export default function CastNames({ project, initial, apply, undo, close, done }
               </>
             ) : (
               <>
-                {plan || review ? (
+                {stale && paged ? (
+                  <Button variant="tertiary" isDisabled={busy} onPress={exit}>
+                    {t("latest")}
+                  </Button>
+                ) : plan || review ? (
                   <Button variant="tertiary" isDisabled={busy} onPress={back}>
                     <ArrowLeft />
                     {t("back")}
                   </Button>
                 ) : (
-                  <Button variant="ghost" isDisabled={busy} onPress={close}>
+                  <Button variant="ghost" isDisabled={busy} onPress={exit}>
                     {t("cancel")}
                   </Button>
                 )}

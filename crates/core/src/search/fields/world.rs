@@ -12,7 +12,9 @@ pub(super) fn visit(world: &mut World, names: &Index, visit: &mut Visitor<'_>) -
         .map(|t| (t.id.as_str(), t))
         .collect::<HashMap<_, _>>();
     for entry in &mut world.entries {
-        let template = templates[entry.template_id.as_str()];
+        let template = templates
+            .get(entry.template_id.as_str())
+            .ok_or(crate::Error::Corrupt)?;
         let row = Field::new("world", "entry", &entry.id, &entry.name).detail(&template.name);
         row.read(visit, "name", &entry.name)?;
         row.read(visit, "id", &entry.id)?;

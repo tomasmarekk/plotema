@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import { call, commitScriptRevision, type Failure } from "./api"
+import CastNames from "./CastNames"
+import type { Edits } from "./castNameModel"
+import type { CastPlan } from "./castMergeModel"
 import { CastMerge } from "./CastMerge"
 import { failure, useT } from "./i18n"
 import { uid, type Asset, type Project } from "./model"
@@ -8,6 +11,7 @@ import type { Roster } from "./ScriptRoster"
 import { readCast } from "./scriptCastData"
 
 type Props = {
+  operation: "merge" | "rename"
   book: Roster
   close: (reload?: boolean) => void
   done: (saved: Roster) => void
@@ -15,7 +19,7 @@ type Props = {
 type Counts = { scenes: number; lines: number }
 type Catalog = { project: Project; assets: Map<string, Asset>; credits: Map<string, Counts> }
 
-export default function ScriptCastMerge({ book, close, done }: Props) {
+export default function ScriptCastAction({ operation, book, close, done }: Props) {
   const t = useT()
   const [catalog, show] = useState<Catalog>()
   const [error, fail] = useState<unknown>()
@@ -29,7 +33,7 @@ export default function ScriptCastMerge({ book, close, done }: Props) {
     const { id, revision, title, updatedAt } = book
     async function read() {
       const { characters, assets } = await readCast(book, task.signal, progress)
-      // Consolidation also changes omitted scenes. Show those credits here
+      // Both operations include omitted scenes. Show those credits here
       // even though they are excluded from active production totals.
       const counts = await call<Record<string, Counts>>(
         "scriptCastCounts",
@@ -38,7 +42,16 @@ export default function ScriptCastMerge({ book, close, done }: Props) {
       )
       if (!task.signal.aborted)
         show({
-          project: { id, revision, title, updatedAt, paged: true, scenes: [], characters },
+          project: {
+            id,
+            revision,
+            title,
+            updatedAt,
+            paged: true,
+            scenes: [],
+            characters,
+            assets: Array.from(assets.values()),
+          },
           assets,
           credits: new Map(Object.entries(counts)),
         })
@@ -60,7 +73,7 @@ export default function ScriptCastMerge({ book, close, done }: Props) {
         <Modal.Container size="sm" placement="center">
           <Modal.Dialog>
             <Modal.Header>
-              <Modal.Heading>{t("cmMerge")}</Modal.Heading>
+              <Modal.Heading>{t(operation === "merge" ? "cmMerge" : "cnTitle")}</Modal.Heading>
             </Modal.Header>
             <Modal.Body>
               {error ? (
@@ -93,29 +106,43 @@ export default function ScriptCastMerge({ book, close, done }: Props) {
         </Modal.Container>
       </Modal.Backdrop>
     )
+  async function commit(revision: number, plan: CastPlan | Edits) {
+    const key = JSON.stringify(plan)
+    const merge = "keepId" in plan
+    if (pending.current?.key !== key) pending.current = { key, requestId: uid() }
+    const receipt = await commitScriptRevision<Roster>(merge ? "applyScriptMerge" : "applyScriptName", {
+      id: book.id,
+      revision,
+      ...plan,
+      requestId: pending.current.requestId,
+    })
+    if (
+      receipt.id !== book.id ||
+      receipt.revision !== revision + 1 ||
+      receipt.character?.id !== (merge ? plan.keepId : plan.characterId)
+    )
+      throw { code: "conflict" }
+    return receipt
+  }
+  if (operation === "rename")
+    return (
+      <CastNames
+        project={catalog.project}
+        initial={book.character!.id}
+        paged={{
+          credits: catalog.credits,
+          apply: async (revision, plan) => done(await commit(revision, plan)),
+        }}
+        close={close}
+      />
+    )
   return (
     <CastMerge<Roster>
       {...catalog}
       active={book.character!}
       scan={false}
       flush={async () => book}
-      apply={async (revision, plan) => {
-        const key = JSON.stringify(plan)
-        if (pending.current?.key !== key) pending.current = { key, requestId: uid() }
-        const receipt = await commitScriptRevision<Roster>("applyScriptMerge", {
-          id: book.id,
-          revision,
-          ...plan,
-          requestId: pending.current.requestId,
-        })
-        if (
-          receipt.id !== book.id ||
-          receipt.revision !== revision + 1 ||
-          receipt.character?.id !== plan.keepId
-        )
-          throw { code: "conflict" }
-        return receipt
-      }}
+      apply={commit}
       close={close}
       done={(_, saved) => done(saved)}
     />

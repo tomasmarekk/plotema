@@ -254,7 +254,10 @@ pub(super) fn visit(
             "world",
             "entry",
             &track.entry_id,
-            &index.entries[&track.entry_id],
+            index
+                .entries
+                .get(&track.entry_id)
+                .ok_or(crate::Error::Corrupt)?,
         )
         .detail(&track.title);
         row.read(&mut visitor, "title", &track.title)?;

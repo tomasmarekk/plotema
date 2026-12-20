@@ -93,7 +93,14 @@ pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> 
     for link in p.relationships.iter_mut().flatten() {
         let title = format!(
             "{} → {}",
-            names.characters[&link.from], names.characters[&link.to]
+            names
+                .characters
+                .get(&link.from)
+                .ok_or(crate::Error::Corrupt)?,
+            names
+                .characters
+                .get(&link.to)
+                .ok_or(crate::Error::Corrupt)?
         );
         let row = Field::new("relationships", "relationship", &link.id, &title);
         row.read(visit, "id", &link.id)?;

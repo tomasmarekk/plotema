@@ -10,6 +10,7 @@ import {
   Tabs,
   TextArea,
   TextField,
+  Tooltip,
 } from "@heroui/react"
 import {
   ArrowUpRight,
@@ -27,6 +28,7 @@ import {
   Save,
   Sheet,
   UserRound,
+  UserRoundPen,
   UsersRound,
   X,
 } from "lucide-react"
@@ -177,7 +179,7 @@ function AppearancesList({
   )
 }
 
-const ScriptCastMerge = lazy(() => import("./ScriptCastMerge"))
+const ScriptCastAction = lazy(() => import("./ScriptCastAction"))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
@@ -185,6 +187,7 @@ type Intent =
   | { kind: "table" }
   | { kind: "copy" }
   | { kind: "merge" }
+  | { kind: "rename" }
   | { kind: "close" }
   | { kind: "choose"; personId?: string }
   | { kind: "visit"; target: Target }
@@ -207,8 +210,8 @@ export default function ScriptCast({
   const [book, receive] = useState<Roster>()
   const [table, showTable] = useState(false)
   const [copying, copy] = useState(false)
-  const [merging, merge] = useState(false)
-  const [transfer, remember] = useState<CopyUndo<Roster> & { merged?: boolean }>()
+  const [operation, openAction] = useState<"merge" | "rename">()
+  const [transfer, remember] = useState<CopyUndo<Roster> & { operation?: "merge" | "rename" }>()
   const session = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const [draft, set] = useState<Character>()
   const [assets, link] = useState<Asset[]>([])
@@ -278,11 +281,11 @@ export default function ScriptCast({
     }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
-    if (next.kind === "table" || next.kind === "copy" || next.kind === "merge") {
+    if (next.kind === "table" || next.kind === "copy" || next.kind === "merge" || next.kind === "rename") {
       uploads.current.clear()
       link(book.assets)
       set(base)
-      if (next.kind === "merge") merge(true)
+      if (next.kind === "merge" || next.kind === "rename") openAction(next.kind)
       else if (next.kind === "copy") copy(true)
       else showTable(true)
       return
@@ -477,13 +480,32 @@ export default function ScriptCast({
       saved({ id, revision, updatedAt, character: base })
     },
   }
+  function action(kind: "copy" | "rename" | "merge" | "table", key: Key, Glyph: typeof Sheet) {
+    const label = t(key)
+    return (
+      <Tooltip delay={500}>
+        <Button
+          size="sm"
+          variant={kind === "table" ? "secondary" : "ghost"}
+          className={kind === "table" ? "sk-table-open" : "sk-copy"}
+          aria-label={label}
+          isDisabled={busy || stale}
+          onPress={() => request({ kind })}
+        >
+          <Glyph size={15} />
+          <span>{label}</span>
+        </Button>
+        <Tooltip.Content>{label}</Tooltip.Content>
+      </Tooltip>
+    )
+  }
   const title = t(assigning ? "newCharacter" : "characters")
 
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying || merging}
+      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -500,32 +522,16 @@ export default function ScriptCast({
             <Modal.Heading>{title}</Modal.Heading>
             <small className="ellipsis">{book?.title}</small>
             <span className="spacer" />
-            {!assigning && book && (
-              <Button size="sm" variant="ghost" className="sk-copy" aria-label={t("ccOpen")}
-                isDisabled={busy || stale} onPress={() => request({ kind: "copy" })}>
-                <CopyPlus size={15} />
-                <span>{t("ccOpen")}</span>
-              </Button>
-            )}
-            {current && book?.character && book.total > 1 && (
-              <Button size="sm" variant="ghost" className="sk-copy" aria-label={t("cmMerge")}
-                isDisabled={busy || stale} onPress={() => request({ kind: "merge" })}>
-                <Combine size={15} />
-                <span>{t("cmMerge")}</span>
-              </Button>
-            )}
-            {!assigning && draft?.id && (
-              <Button size="sm" variant="secondary" isDisabled={busy || stale} onPress={() => request({ kind: "table" })}>
-                <Sheet size={15} />
-                {t("cwTable")}
-              </Button>
-            )}
+            {!assigning && book && action("copy", "ccOpen", CopyPlus)}
+            {current && book?.character && action("rename", "cnTitle", UserRoundPen)}
+            {current && book?.character && book.total > 1 && action("merge", "cmMerge", Combine)}
+            {!assigning && draft?.id && action("table", "cwTable", Sheet)}
             <Icon label={t("close")} disabled={busy} run={() => request({ kind: "close" })}>
               <X />
             </Icon>
           </header>
           {transfer && book?.revision === transfer.previous.revision + 1 && (
-            <ScriptCopyNotice merged={transfer.merged} disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
+            <ScriptCopyNotice operation={transfer.operation} disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
           )}
           {book && draft ? (
             <div className="sk-content" inert={busy}>
@@ -866,17 +872,18 @@ export default function ScriptCast({
               )}
             </div>
           )}
-          {merging && book?.character && (
+          {operation && book?.character && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
-              <ScriptCastMerge
+              <ScriptCastAction
+                operation={operation}
                 book={book}
                 close={(reload) => {
-                  merge(false)
+                  openAction(undefined)
                   if (reload) close(true)
                 }}
                 done={(next) => {
-                  merge(false)
-                  remember({ previous: book, requestId: uid(), merged: true })
+                  openAction(undefined)
+                  remember({ previous: book, requestId: uid(), operation })
                   displayTransfer(next)
                 }}
               />

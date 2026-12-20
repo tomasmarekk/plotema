@@ -290,6 +290,7 @@ impl Store {
             | "saveScriptWorld"
             | "applyScriptCast"
             | "applyScriptMerge"
+            | "applyScriptName"
             | "saveScriptCards"
             | "saveScriptLinks"
             | "saveScriptArc"
@@ -411,6 +412,8 @@ impl Store {
             "saveScriptRelationship" => self.save_script_relationship(payload, caller),
             "scriptCharacters" => self.script_characters(payload),
             "scriptCastTable" => self.script_cast_table(payload),
+            "scriptNameScan" => self.script_name_scan(payload),
+            "previewScriptName" => self.edit_script_name(payload, caller, false),
             "previewScriptMerge" => self.merge_script_cast(payload, caller, false),
             "scriptMergeLines" => self.script_merge_lines(payload),
             "scriptCastCounts" => self.script_cast_counts(payload),
@@ -432,6 +435,7 @@ impl Store {
             | "saveScriptWorld"
             | "applyScriptCast"
             | "applyScriptMerge"
+            | "applyScriptName"
             | "saveScriptCards"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),

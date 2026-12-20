@@ -14,7 +14,7 @@ const AREAS: &[&str] = &["script", "scenes", "choices", "production", "translati
 
 // The field visitor can only demote a final approval or a recorded line.
 // Count these before and after the visit without cloning the original scene.
-fn approved(scene: &Scene) -> (usize, usize) {
+pub(super) fn approved(scene: &Scene) -> (usize, usize) {
     let mut recorded = 0;
     let mut approved = 0;
     for block in &scene.blocks {

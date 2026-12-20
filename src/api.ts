@@ -85,7 +85,7 @@ export function call<T>(action: string, payload: unknown = {}, signal?: AbortSig
 // Each supported revision action has a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "castCopyApply" | "worldCopyApply" | "saveScriptCards",
+  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards",
   payload: { id: string; revision: number; requestId: string } & (
     { fromRevision?: number; project?: import("./model").Project } |
     { query: import("./findModel").Query; selection: import("./findModel").Selection } |
@@ -94,6 +94,7 @@ export async function commitScriptRevision<T>(
     import("./ScriptWorld").WorldEdit |
     import("./castSheetModel").CastWrite |
     import("./castMergeModel").CastPlan |
+    import("./castNameModel").Edits |
     import("./scriptCardsModel").CardWrite |
     ({ paged: true } & (import("./castCopyModel").CopyPlan | import("./worldCopyModel").Plan)) |
     { paged: true; picks: import("./alternateModel").AlternatePick[] } |

@@ -463,3 +463,31 @@ test("a linked name alone has no text impact, while choice and journal approvals
   assert.equal(result.pickups, 0)
   assert.equal(result.changes.length, 3)
 })
+
+test("paged context identifies speakers and combines selected fields with the server impact", () => {
+  const page = { characters: project.characters, scenes: [] }
+  const header = {
+    caption: "Final crossing",
+    area: "storylines",
+    kind: "beat",
+    field: "description",
+    sceneId: undefined,
+  }
+  const row = line("last", "Leigh.", [["Leigh", "Lena"]], { caption: "#521 · Quay", speakerId: "lead" })
+  const translated = { ...row, area: "translations", locale: "fr" }
+  const goal = line("beat", "Leigh waits.", [["Leigh", "Lena"]], header)
+  const { rows } = nameIndex(page, scan([row, translated, goal]))
+  assert.deepEqual(
+    rows.map((r) => r.caption),
+    ["#521 · Quay · Noémie Vale", "#521 · Quay · Noémie Vale", "Final crossing"],
+  )
+  const matches = filterOccurrences(rows, { ...initialFilters, query: "Noémie" }, new Set())
+  const picks = chooseNames(new Set(), matches, true)
+  assert.deepEqual([...picks], [0])
+  picks.add(2)
+  const totals = { approvals: 4, pickups: 1, tagged: 1 }
+  assert.deepEqual(impact(page, { impact: totals }, rows, picks), {
+    ...totals,
+    changes: [[rows[0]], [rows[2]]],
+  })
+})

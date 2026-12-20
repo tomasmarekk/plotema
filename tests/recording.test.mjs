@@ -11,11 +11,56 @@ import {
   frameOffset,
   timeValid,
   pickups,
+  recordingBatch,
   recordingIndex,
   seedDraft,
   voiceUpdates,
   wording,
 } from "../src/recordingModel.ts"
+
+test("browse the open recording source without exposing omissions, other roles or unfinished translations", () => {
+  const project = example()
+  const scene = project.scenes[0]
+  const line = (id, text, voice, status, target = "") => ({
+    id,
+    text,
+    kind: "dialogue",
+    speaker: "eli",
+    meta: { voice, translations: { it: { status, text: target } } },
+  })
+  const start = "⚓".repeat(179) + "🎙"
+  const first = line("first", "ΑΚΤΟΣ", "recorded", "final", start + " Ancora")
+  project.scenes = [
+    { ...scene, blocks: [first, line("blank", "  \t\n", "pickup", "final", "Ancora")] },
+    { ...scene, omitted: true, blocks: [line("omit", "Here", "pickup", "final", "Ancora")] },
+    {
+      ...scene,
+      blocks: [
+        line("pending", "Café", undefined, "review", "Ancora"),
+        { ...line("other", "Here", "pickup", "final", "Ancora"), speaker: "mara" },
+        line("last", "Cafe\u0301", "pickup", "final", "Ancora"),
+      ],
+    },
+  ]
+  const index = recordingIndex(project)
+  const selection = { speaker: "eli", locale: "IT", offset: 0, limit: 1, query: "ancora" }
+  const browse = (options = {}) => recordingBatch(index, { ...selection, ...options })
+  assert.deepEqual(browse(), {
+    total: 2,
+    unapproved: 1,
+    lineIds: ["first"],
+    first: 0,
+    last: 0,
+    rows: [{ scene: 1, text: start + "…", voice: "recorded" }],
+  })
+  assert.equal(first.meta.translations.it.text, start + " Ancora")
+  assert.deepEqual(browse({ query: "Σ" }).lineIds, ["first"])
+  assert.deepEqual(browse({ offset: 1 }).lineIds, ["last"])
+  assert.deepEqual(browse({ query: "CAFÉ" }).rows, [{ scene: 3, text: "Ancora", voice: "pickup" }])
+  assert.equal(browse({ query: "CAFÉ" }).unapproved, 1)
+  assert.deepEqual(browse({ locale: "", voice: "pickup", query: "" }).lineIds, ["last"])
+  assert.deepEqual(browse({ locale: "", voice: "pending", query: "" }).lineIds, ["pending"])
+})
 
 test("scope a recording order to one speaker and never infer public names or private cues", () => {
   const project = example()

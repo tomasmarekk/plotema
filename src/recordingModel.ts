@@ -1,4 +1,4 @@
-import { uid, type Block, type Character, type Project, type Scene } from "./model.ts"
+import { uid, type Block, type Character, type Project, type Scene, type Voice } from "./model.ts"
 import { translation } from "./grid.ts"
 
 export const frameRates = [24, 25, 30, 48, 50, 60] as const
@@ -135,6 +135,65 @@ export function recordingIndex(project: RecordingSource) {
   return { blocks, bySpeaker, characters, clips, locales, incoming, revision: project.revision }
 }
 export type RecordingIndex = ReturnType<typeof recordingIndex>
+export type RecordingSelection = {
+  speaker?: string
+  locale: string
+  sceneId?: string
+  voice?: string
+  query: string
+  offset: number
+  limit: number
+}
+
+export type QueueLine = { scene: number; text: string; voice: Voice }
+
+export type RecordingBatch = {
+  total: number
+  lineIds: string[]
+  rows: QueueLine[]
+  first: number | null
+  last: number | null
+  unapproved: number
+}
+
+// Match the paged recording queue against the open document, including edits
+// that have not reached storage. Only the current page needs text previews.
+export function recordingBatch(
+  index: RecordingIndex,
+  { speaker, locale, sceneId, voice, query, offset, limit }: RecordingSelection,
+): RecordingBatch {
+  const batch: RecordingBatch = { total: 0, unapproved: 0, lineIds: [], rows: [], first: null, last: null }
+  // Rust folds each character independently, including a word-final capital sigma.
+  const fold = (text: string) => text.normalize("NFC").replaceAll("Σ", "σ").toLowerCase()
+  const needle = fold(query.trim())
+  for (const { id, scene, sceneIndex, block } of index.bySpeaker.get(speaker ?? "") ?? []) {
+    if (scene.omitted || (sceneId && scene.id !== sceneId) || !/[^\p{White_Space}\p{Cc}]/u.test(block.text))
+      continue
+    const status = block.meta?.voice ?? "pending"
+    if (voice && voice !== status) continue
+    const target = locale ? translation(block, locale) : undefined
+    if (needle && !fold(block.text).includes(needle) && !(target && fold(target.text).includes(needle)))
+      continue
+    if (locale && (target?.status !== "final" || !target.text.trim())) {
+      batch.unapproved++
+      continue
+    }
+    const position = batch.total++
+    if (position < offset || batch.rows.length >= limit) continue
+    batch.first ??= sceneIndex
+    batch.last = sceneIndex
+    const text = target?.text ?? block.text
+    const prefix = text.match(/^.{0,180}/su)![0]
+    batch.lineIds.push(id)
+    batch.rows.push({
+      scene: sceneIndex + 1,
+      text: prefix + (prefix.length < text.length ? "…" : ""),
+      voice: status,
+    })
+  }
+  return batch
+}
+
 export function wording(b: Block, locale: string) {
   if (!locale) return b.text.trim() ? b.text : ""
   if (b.kind !== "dialogue") return ""

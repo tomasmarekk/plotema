@@ -1,33 +1,18 @@
 import { useEffect, useMemo, useState } from "react"
 import { call, type Failure } from "./api"
-import type { Voice } from "./model"
-
-type Selection = {
-  speaker?: string
-  locale: string
-  sceneId?: string
-  voice?: string
-  query: string
-  offset: number
-  limit: number
-}
-
-export type QueueLine = { scene: number; text: string; voice: Voice }
-
-type Batch = {
-  total: number
-  lineIds: string[]
-  rows: QueueLine[]
-  first: number | null
-  last: number | null
-  unapproved: number
-}
+import {
+  recordingBatch,
+  type RecordingBatch,
+  type RecordingIndex,
+  type RecordingSelection,
+} from "./recordingModel"
 
 export function useRecordingQueue(
-  id: string,
+  source: string | RecordingIndex,
   revision: number,
-  { speaker, locale, sceneId, voice, query, offset, limit }: Selection,
+  { speaker, locale, sceneId, voice, query, offset, limit }: RecordingSelection,
 ) {
+  const id = typeof source === "string" ? source : undefined
   const request = useMemo(
     () => ({
       id,
@@ -36,12 +21,16 @@ export function useRecordingQueue(
     }),
     [id, revision, speaker, locale, sceneId, voice, query, offset, limit],
   )
-  const [result, show] = useState<{ request: typeof request; batch?: Batch; error?: Failure }>()
+  const local = useMemo(
+    () => (typeof source === "string" ? undefined : recordingBatch(source, request.selection)),
+    [source, request],
+  )
+  const [result, show] = useState<{ request: typeof request; batch?: RecordingBatch; error?: Failure }>()
   useEffect(() => {
-    if (!request.selection.speaker) return
+    if (!request.id || !request.selection.speaker) return
     let active = true
     const timer = setTimeout(() => {
-      void call<Batch>("recordingQueue", request).then(
+      void call<RecordingBatch>("recordingQueue", request).then(
         (batch) => {
           if (active) show({ request, batch })
         },
@@ -55,5 +44,6 @@ export function useRecordingQueue(
       clearTimeout(timer)
     }
   }, [request])
+  if (local) return { batch: local, error: undefined }
   return result?.request === request ? result : { batch: undefined, error: undefined }
 }

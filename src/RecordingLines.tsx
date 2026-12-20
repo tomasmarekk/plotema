@@ -2,15 +2,15 @@ import { useState } from "react"
 import { Checkbox, Label, SearchField, Spinner, Tabs } from "@heroui/react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { failure, useT } from "./i18n"
-import { maxReads } from "./recordingModel"
-import { useRecordingQueue, type QueueLine } from "./recordingQueue"
+import { maxReads, type QueueLine, type RecordingIndex } from "./recordingModel"
+import { useRecordingQueue } from "./recordingQueue"
 import { RecordingStatus } from "./ScriptLineFilters"
 import { Icon, Picker, Popup } from "./ui"
 
 const pageSize = 25
 
 type Props = {
-  id: string
+  source: string | RecordingIndex
   revision: number
   speaker: string
   name: string
@@ -22,7 +22,7 @@ type Props = {
 }
 
 export function RecordingLines({
-  id,
+  source,
   revision,
   speaker,
   name,
@@ -42,7 +42,7 @@ export function RecordingLines({
   // Keep the user's insertion order across pages. Only IDs go back into the
   // source request. The shortened previews are never used as script text.
   const [picks, select] = useState(() => new Map<string, QueueLine>())
-  const { batch, error } = useRecordingQueue(id, revision, {
+  const { batch, error } = useRecordingQueue(source, revision, {
     speaker,
     locale,
     query,

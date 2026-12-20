@@ -401,7 +401,7 @@ export function SessionBuilder({
             <LockKeyhole />
             {t("recSource")}
           </h2>
-          {paged && role && (
+          {!scopeIds && role && (
             <Button
               size="sm"
               variant="secondary"
@@ -761,9 +761,9 @@ export function SessionBuilder({
           </div>
         )}
       </aside>
-      {adding && paged && role && (
+      {adding && role && (
         <RecordingLines
-          id={paged.id}
+          source={paged?.id ?? index}
           revision={revision}
           speaker={speaker}
           name={role.name}
@@ -774,7 +774,7 @@ export function SessionBuilder({
           append={async (ids) => {
             const extra = ids.map(asRead)
             const next = { ...draft, plan: { ...plan, reads: [...reads, ...extra] } }
-            await paged.prepare(next)
+            if (paged) await paged.prepare(next)
             change(next)
             focus(extra[0].readId)
             search("")

@@ -620,7 +620,7 @@ pub(super) fn csv_row(out: &mut String, fields: &[&str]) -> Result<()> {
     check_size(out)
 }
 
-fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
+pub(crate) fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
     let parenthetical = scene.blocks[..index]
         .last()
         .filter(|b| b.kind == Kind::Parenthetical)
@@ -639,7 +639,7 @@ fn direction(scene: &Scene, index: usize, meta: &LineMeta) -> String {
     .join(" · ")
 }
 
-fn translation<'a>(meta: &'a LineMeta, locale: &str) -> Option<&'a Translation> {
+pub(crate) fn translation<'a>(meta: &'a LineMeta, locale: &str) -> Option<&'a Translation> {
     meta.translations
         .as_ref()?
         .iter()

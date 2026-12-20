@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
 import type { SavedView } from "../src/dialogueView"
 import { test, button, users } from "./accountServer"
 
@@ -642,4 +642,301 @@ test("dialogue IDs stay selectable when automatic clipboard access is denied", a
   await expect(field).toHaveCount(0)
   await expect(row.getByRole("checkbox")).not.toBeChecked()
   await expect(grid.locator(".dialogue-hints")).toBeVisible()
+})
+
+function productionScript() {
+  const script = makeProject("The Last Signal", "First call")
+  script.characters = [{ id: "ida", name: "Ida Lee", color: "#117799", description: "Internal biography" }]
+  script.lineFields = [
+    { id: "priority", name: "Priority", kind: "number" },
+    {
+      id: "stage",
+      name: "Studio",
+      kind: "list",
+      options: [
+        { id: "east", name: "East" },
+        { id: "west", name: "West" },
+      ],
+    },
+    { id: "read", name: "Delivered", kind: "switch" },
+  ]
+  script.scenes = Array.from({ length: 96 }, (_, i) => {
+    const scene = makeScene("Landing " + (i + 1))
+    scene.id = "landing" + (i + 1)
+    scene.notes = "Do not include in production tables."
+    const b = makeBlock("dialogue", "Tide " + (i + 1) + " · 今日", "ida")
+    b.id = "cue" + (i + 1)
+    b.meta = {
+      status: "review",
+      assignee: "Internal editor",
+      values: {
+        priority: i + 1,
+        stage: i % 2 ? "east" : "west",
+        read: i % 3 === 0,
+      },
+    }
+    scene.blocks = [b]
+    return scene
+  })
+  return script
+}
+
+function productionSettings() {
+  return {
+    query: "",
+    speaker: "",
+    status: "review",
+    locale: "",
+    voice: "",
+    columns: ["id", "speaker", "text", "field/priority", "field/stage", "field/read", "status"].map(
+      (id, i) => ({
+        id,
+        pinned: i === 0,
+        width: id === "text" ? 344 : i === 0 ? 108 : 152,
+      }),
+    ),
+    groups: [{ rules: [{ column: "field/priority", op: "gte", value: "5" }] }],
+    sorts: [{ column: "field/priority", direction: "descending" }],
+  }
+}
+async function viewShot(page: Page, name: string) {
+  if (!process.env.PLOTEMA_PAGE_SHOTS) return
+  await page.mouse.move(1, 1)
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({
+    path: process.env.PLOTEMA_PAGE_SHOTS + "/" + name + ".png",
+    animations: "disabled",
+  })
+}
+
+test("a shared production view survives growth with private layouts, sorted paste and a cross-page report", async ({
+  page,
+  signIn,
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(90000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await signIn(page, "editor")
+  const project = await call(page, "save", { project: productionScript() })
+  const { id } = project
+  const settings = productionSettings()
+  await call(page, "viewSave", {
+    id,
+    viewId: "shift",
+    name: "Session order",
+    version: 0,
+    settings,
+    shared: true,
+  })
+  await call(page, "viewSave", { id, viewId: "own", name: "My notes", version: 0, settings, shared: false })
+  const full = await enter(page)
+  await button(full, "Views · All dialogue").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Session order" }).click()
+  await expect(full.locator("[data-line-id]").first()).toHaveAttribute("data-line-id", "cue96")
+  await expect(button(full, "Export results · CSV · 92")).toBeEnabled()
+  await button(full, "Arrange columns").click()
+  await modal(page).getByLabel("Width (px) · Priority").fill("169")
+  await confirm(page)
+  await button(full, "Views · Session order").click()
+  await button(modal(page), "Update view").click()
+  await confirm(page)
+  const library = await call<SavedView[]>(page, "viewList", { id })
+  expect(library.find((v) => v.viewId === "shift")?.version).toBe(2)
+  await page.reload()
+  let seed = 193
+  for (let n = 0; n < 520; n++) {
+    const scene = makeScene("Additional scene " + n)
+    scene.notes = Array.from({ length: 1500 }, () => {
+      seed = (48271 * seed) % 2147483647
+      return seed.toString(16).padStart(8, "0") + " 潮"
+    }).join("")
+    project.scenes.push(scene)
+  }
+  expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+  await call(page, "expandScript", { id, revision: 1, project })
+  const peer = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  try {
+    peer.on("pageerror", (e) => errors.push(e.message))
+    await signIn(peer, "admin")
+    const requests: string[] = []
+    peer.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) requests.push(req.postDataJSON().action)
+    })
+    await button(peer, project.title).click()
+    await button(peer.locator(".pg-head"), "Dialogue").click()
+    const table = peer.getByRole("dialog", { name: "Dialogue", exact: true })
+    const form = modal(peer)
+    await button(table, "Views · All dialogue").click()
+    await expect(form.locator(".dv-row")).toHaveCount(2)
+    await expect(form).not.toContainText("My notes")
+    await form.locator(".dv-row").filter({ hasText: "Session order" }).click()
+    const rows = table.locator("[data-line-id]")
+    const row = (n: number) => table.locator('[data-line-id="cue' + n + '"]')
+    await expect(rows.first()).toHaveAttribute("data-line-id", "cue96")
+    await expect(rows).toHaveCount(40)
+    await expect(row(96)).toContainText("East")
+    await expect(row(96).locator('[data-column="field/priority"]')).toHaveText("96")
+    const numberHeader = table.locator('th[data-column="field/priority"]')
+    await expect(numberHeader).toHaveCSS("width", "169px")
+    await expect(numberHeader).toHaveCSS("text-align", /^(end|right)$/)
+    await button(table, "Views · Session order").click()
+    await expect(button(form, "Update view")).toHaveCount(0)
+    await expect(button(form, "Delete view")).toHaveCount(0)
+    await button(form, "Close").click()
+    await row(96).getByRole("checkbox").press("Space")
+    await button(table, "Next page").click()
+    await row(54).getByRole("checkbox").press("Space")
+    await expect(button(table, "Export selection · CSV · 2")).toBeEnabled()
+    await viewShot(peer, "production-" + browserName)
+    await button(table, "Custom CSV").click()
+    await button(form, "Clear").click()
+    for (const name of ["ID", "Priority", "Studio"])
+      await form.getByRole("checkbox", { name, exact: true }).press("Space")
+    const expected = '"ID","Priority","Studio"\r\n"cue96","96","East"\r\n"cue54","54","East"\r\n'
+    await expect(form.locator(".dv-preview pre")).toContainText("cue54")
+    const file = peer.waitForEvent("download")
+    await button(form, "Export").click()
+    const csv = await readFile(await (await file).path(), "utf8")
+    expect(csv).toBe("\uFEFF" + expected.replace('"ID"', '"id"'))
+    await button(table, "Paste rows").click()
+    await choose(peer, form.locator(".select__trigger").first(), "Use selected rows in grid order")
+    await form.getByRole("textbox", { name: "Cells from a spreadsheet" }).fill("Studio A\nStudio B")
+    await button(form, "Compare changes").click()
+    await expect(form.locator(".gp-row code")).toHaveText(["cue96", "cue54"])
+    await button(form, "Apply selected edits").click()
+    await expect(row(54)).toContainText("Studio B")
+    await expect(row(54).getByRole("checkbox")).toBeChecked()
+    await expect(table.locator("header")).toContainText("Revision 3")
+    await button(table, "Previous page").click()
+    await expect(row(96)).toContainText("Studio A")
+    await expect(row(95)).toContainText("Tide 95")
+    await expect(row(96).getByRole("checkbox")).toBeChecked()
+    await button(table, "Close").click()
+    await button(peer.locator(".pg-head"), "Dialogue").click()
+    await expect(row(96).getByRole("checkbox")).toBeChecked()
+    expect(requests).not.toContain("get")
+    expect(requests).not.toContain("openProject")
+    expect(await call<SavedView[]>(page, "viewList", { id })).toEqual(library)
+    expect(errors).toEqual([])
+  } finally {
+    await peer.close()
+  }
+})
+
+test("paged authors can save a layout, filter across pages, recover a stale view and keep their selection", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(75000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await signIn(page, "editor")
+  const project = productionScript()
+  const { id } = project
+  await call(page, "createPagedScript", { project })
+  const settings = {
+    ...productionSettings(),
+    sorts: [],
+    groups: [],
+    columns: [{ id: "field/retired", width: 130, pinned: true }],
+  }
+  await call(page, "viewSave", {
+    id,
+    viewId: "retired",
+    version: 0,
+    name: "Old stage",
+    shared: false,
+    settings,
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  const grid = page.getByRole("dialog", { name: "Dialogue", exact: true })
+  const form = modal(page)
+  const rows = grid.locator("[data-line-id]")
+  const row = (n: number) => grid.locator('[data-line-id="cue' + n + '"]')
+  await button(grid, "Views · All dialogue").click()
+  await form.locator(".dv-row").filter({ hasText: "Old stage" }).click()
+  await expect(grid.getByRole("alert")).toContainText("unavailable data")
+  await expect(rows).toHaveCount(0)
+  await expect(button(grid, "Custom CSV")).toBeDisabled()
+  await button(grid, "Arrange columns").click()
+  for (const name of ["Text", "Priority", "Studio"]) await button(form, name).click()
+  await button(form, "Pin column · Priority").click()
+  await button(form, "Save").click()
+  await expect(rows).toHaveCount(40)
+  await button(grid, "Advanced filters").click()
+  await button(form, "Add condition").click()
+  const triggers = form.locator(".dv-rule .select__trigger")
+  await choose(page, triggers.nth(0), "Priority")
+  await choose(page, triggers.nth(1), "At least")
+  await form.locator(".dv-rule input.input").fill("7")
+  await button(form, "Save").click()
+  await expect(rows.first()).toHaveAttribute("data-line-id", "cue7")
+  await button(grid, "Sort").click()
+  await button(form, "Add sort").click()
+  await choose(page, form.locator(".select__trigger").first(), "Priority")
+  await choose(page, form.locator(".select__trigger").nth(1), "Descending")
+  await button(form, "Save").click()
+  await expect(rows.first()).toHaveAttribute("data-line-id", "cue96")
+  await expect(button(grid, "Export results · CSV · 90")).toBeEnabled()
+  await button(grid, "Save as new view").click()
+  await form.getByLabel("Name", { exact: true }).fill("Final calls")
+  await button(form, "Save").click()
+  await expect(button(grid, "Views · Final calls")).toBeEnabled()
+  const list = await call<SavedView[]>(page, "viewList", { id })
+  const saved = list.find((v) => v.name === "Final calls")!
+  expect(saved).toMatchObject({
+    shared: false,
+    settings: { sorts: [{ column: "field/priority", direction: "descending" }] },
+  })
+  expect(saved.settings.columns[0].pinned).toBe(true)
+  await button(grid, "Next page").click()
+  await row(55).getByRole("checkbox").press("Space")
+  await row(55).getByText("Tide 55 · 今日").click()
+  const editor = row(55).getByRole("textbox")
+  await editor.fill("Last light.")
+  await editor.press("Enter")
+  await expect(row(55)).toContainText("Last light.")
+  await expect(row(55).getByRole("checkbox")).toBeChecked()
+  await expect(row(55)).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 780 })
+  await expect(grid.locator(".pd-views")).toBeVisible()
+  expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await grid.locator(".pd-scroll").evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  const sticky = row(55).locator('[data-column="field/priority"]')
+  await expect(sticky).toBeInViewport()
+  await expect(sticky).toHaveCSS("position", "sticky")
+  await viewShot(page, "narrow-production-" + browserName)
+  await grid.getByRole("searchbox").fill("East")
+  await expect(button(grid, "Custom CSV")).toBeDisabled()
+  await expect(row(96)).toBeVisible()
+  await expect(row(55)).toHaveCount(0)
+  await expect(button(grid, "Paste rows")).toBeDisabled()
+  await grid.getByRole("searchbox").clear()
+  await expect(button(grid, "Export selection · CSV · 1")).toBeEnabled()
+  await page.setViewportSize({ width: 1280, height: 840 })
+  await call(page, "viewSave", {
+    id,
+    viewId: saved.viewId,
+    name: "Updated elsewhere",
+    shared: false,
+    version: 1,
+    settings: saved.settings,
+  })
+  await button(grid, "Views · Final calls").click()
+  await button(form, "Update view").click()
+  await button(form, "Save").click()
+  await expect(form.getByRole("alert")).toContainText("The saved view changed")
+  await button(form, "Cancel").click()
+  await button(grid, "Reset view").click()
+  await expect(button(grid, "Views · All dialogue")).toBeEnabled()
+  await button(grid, "Next page").click()
+  await expect(row(55).getByRole("checkbox")).toBeChecked()
+  expect(errors).toEqual([])
 })

@@ -536,3 +536,273 @@ fn restoring_an_option_reordered_by_the_other_writer_restores_its_original_usage
     );
     assert_eq!(values(&mut merged)["venue"], "a");
 }
+
+fn production_request(revision: i64) -> Value {
+    json!({"id":"p","revision":revision,"omitted":true,"production":{
+        "collation":"en-US","onLabel":"On","offLabel":"Off",
+        "settings":{"query":"","locale":"","speaker":"","voice":"","status":"",
+            "columns":[{"id":"id","width":120,"pinned":true},{"id":"field/venue","width":220,"pinned":false}],
+            "groups":[],"sorts":[{"column":"field/seconds","direction":"descending"}]}}})
+}
+
+#[test]
+fn shared_dialogue_view_keeps_global_order_and_typed_reports_after_growth() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut lines = vec![];
+    for i in 1..=94 {
+        let mut scene = p["scenes"][0].clone();
+        scene["id"] = json!(format!("sc{i}"));
+        scene["title"] = json!(format!("Pier {i}"));
+        scene["notes"] = json!("Private director notes");
+        let text = format!("Shot {i} 海");
+        let b = json!({"id":format!("line{i}"),"kind":"dialogue","text":text,"speaker":"actor",
+            "meta":{"values":{"seconds":i,"venue":if i%2==0 {"a"} else {"b"},"done":i%3==0,
+                "slate":format!("Slate {i}")}}});
+        scene["blocks"] = json!([b]);
+        lines.push(scene);
+    }
+    p["scenes"] = json!(lines);
+    let p = save(&mut db, &p);
+    let mut req = production_request(2);
+    req["production"]["settings"]["groups"] = json!([
+       {"rules":[{"column":"field/seconds","op":"gte","value":"5"},{"column":"speaker","op":"is","value":"actor"}]},
+       {"rules":[{"column":"scene","op":"is","value":"sc2"}]}
+    ]);
+    let saved = call(
+        &mut db,
+        "viewSave",
+        json!({"id":"p","viewId":"stages","version":0,"shared":true,
+        "name":"Recording stages","settings":req["production"]["settings"]}),
+    );
+    let full = call(
+        &mut db,
+        "lineReport",
+        json!({"project":p,"lineIds":["line94","line12","line2"],
+        "columns":["id","field/seconds","field/venue","field/done","text"]}),
+    );
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":p}),
+    );
+    assert_eq!(call(&mut db, "viewList", json!({"id":"p"})), json!([saved]));
+    let cat = call(
+        &mut db,
+        "scriptDialogue",
+        json!({"id":"p","revision":2,"omitted":true,"catalog":true}),
+    );
+    assert_eq!(cat["scenes"].as_array().unwrap().len(), 94);
+    assert_eq!(cat["characters"], json!([{"id":"actor","name":"Rain"}]));
+    assert_eq!(cat["lineFields"], p["lineFields"]);
+    assert!(!cat.to_string().contains("Private director notes"));
+    let first = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(first["total"], 91);
+    assert_eq!(first["rows"][0]["id"], "line94");
+    assert_eq!(first["rows"][0]["values"]["done"], false);
+    assert_eq!(first["nextEditable"], "line54");
+    req["offset"] = json!(40);
+    let next = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(next["previousEditable"], "line55");
+    assert_eq!(next["rows"][0]["id"], "line54");
+    req["offset"] = json!(0);
+    req["resume"] =
+        json!({"anchor":"line2","lineIds":["line94","line1","line2"],"includePage":true});
+    let last = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(last["offset"], 80);
+    assert_eq!(last["unavailable"], json!(["line1"]));
+    assert_eq!(last["page"]["rows"][10]["id"], "line2");
+    req.as_object_mut().unwrap().remove("resume");
+    req["pasteScope"] = json!(["line2", "line12", "line94"]);
+    let selected = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(selected["lineIds"], json!(["line94", "line12", "line2"]));
+    req.as_object_mut().unwrap().remove("pasteScope");
+    req["csv"] = json!({"bytes":0,"maxRows":2,"lineIds":["line2","line12","line94"],
+        "columns":["id","field/seconds","field/venue","field/done","text"]});
+    let a = call(&mut db, "scriptDialogue", req.clone());
+    req["offset"] = json!(2);
+    req["csv"]["bytes"] = a["bytes"].clone();
+    let b = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(
+        full,
+        format!(
+            "{}{}",
+            a["text"].as_str().unwrap(),
+            b["text"].as_str().unwrap()
+        )
+    );
+    req["csv"]["columns"] = json!(["id", "id"]);
+    assert_eq!(
+        db.call("scriptDialogue", req).unwrap_err().code(),
+        "invalid"
+    );
+    let mut req = production_request(2);
+    req["production"]["settings"]["sorts"] =
+        json!([{"column":"field/slate","direction":"ascending"}]);
+    req["idsOnly"] = json!(true);
+    let sorted = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(sorted["lineIds"][1], "line2");
+    assert_eq!(sorted["lineIds"][9], "line10");
+    req["query"] = json!("West");
+    req["production"]["settings"]["query"] = json!("West");
+    let list = call(&mut db, "scriptDialogue", req);
+    assert_eq!(list["total"], 47);
+    assert_eq!(list["lineIds"][1], "line3");
+}
+
+#[test]
+fn production_filters_check_option_identity_empty_values_and_checkpoint_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    block(&mut p)["meta"] = json!({"translations":{"pt-BR":{"text":"Olhe.","status":"review"}},"values":{"seconds":0,"done":false,"venue":"a"}});
+    let mut p = save(&mut db, &p);
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id":"new","kind":"action","speaker":"","text":"Cables move."}),
+    );
+    p["scenes"][0]["blocks"][2]["meta"] = json!({"assignee":"Taylor"});
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":p}),
+    );
+    let mut req = production_request(2);
+    req["production"]["settings"]["since"] = json!(1);
+    let delta = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(delta["total"], 1);
+    assert_eq!(delta["rows"][0]["id"], "second");
+    req["production"]["settings"]["since"] = json!(2);
+    assert_eq!(call(&mut db, "scriptDialogue", req.clone())["total"], 0);
+    req["production"]["settings"]
+        .as_object_mut()
+        .unwrap()
+        .remove("since");
+    req["production"]["settings"]["groups"] = json!([{"rules":[
+        {"column":"field/seconds","op":"is","value":"0"},{"column":"field/done","op":"is","value":"false"},
+        {"column":"field/venue","op":"is","value":"a"}]}]);
+    req["production"]["settings"]["locale"] = json!("pt-br");
+    req["production"]["settings"]["status"] = json!("review");
+    req["lineFilter"] = json!({"locale":"pt-br"});
+    let one = call(&mut db, "scriptDialogue", req.clone());
+    assert_eq!(one["total"], 1);
+    assert_eq!(one["rows"][0]["translation"], "Olhe.");
+    for rule in [
+        json!({"column":"field/gone","op":"is","value":"x"}),
+        json!({"column":"field/venue","op":"is","value":"East"}),
+        json!({"column":"field/done","op":"gt","value":"1"}),
+        json!({"column":"field/seconds","op":"gte","value":"NaN"}),
+        json!({"column":"scene","op":"is","value":"removed"}),
+    ] {
+        let mut bad = req.clone();
+        bad["production"]["settings"]["groups"][0]["rules"] = json!([rule]);
+        assert_eq!(
+            db.call("scriptDialogue", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    req["production"]["settings"]["status"] = json!("missing");
+    req["production"]["settings"]["groups"] =
+        json!([{"rules":[{"column":"field/seconds","op":"empty","value":""}]}]);
+    assert_eq!(
+        call(&mut db, "scriptDialogue", req.clone())["rows"][0]["id"],
+        "second"
+    );
+    req["revision"] = json!(1);
+    assert_eq!(
+        db.call("scriptDialogue", req).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn production_order_and_resume_span_id_batches_with_variable_dialogue() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"] = json!([]);
+    let count = 1041_usize;
+    let mut stream =
+        json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string();
+    let mut order = Vec::new();
+    for scene in 0..count {
+        let blocks: Vec<_> = (0..100)
+            .map(|index| {
+                let n = 100 * scene + index;
+                let seconds = (n * 97 + scene * 13) % 409;
+                let studio = if n % 3 == 0 { "a" } else { "b" };
+                // The first key repeats across scenes. Equal pairs must
+                // retain manuscript order even at an ID batch boundary.
+                if seconds > 12 {
+                    order.push((std::cmp::Reverse(seconds), studio, n));
+                }
+                let mut seed = n as u64 + 73;
+                let mut text = format!("Cue {n}: ");
+                let words = if n % 991 == 0 {
+                    2048
+                } else {
+                    1 + (n * 73 + scene) % 45
+                };
+                for _ in 0..words {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    text.push_str(
+                        [
+                            "quay ",
+                            "雪",
+                            "جسر ",
+                            "e\u{301}cho ",
+                            "🎧 ",
+                            "‘No.’ ",
+                            "¿sí? ",
+                            "— ",
+                        ][(seed >> 61) as usize],
+                    );
+                }
+                json!({"id":format!("cue{n}"),"kind":"dialogue","text":text,"speaker":"actor",
+                  "meta":{"values":{"seconds":seconds,"venue":studio}}})
+            })
+            .collect();
+        stream.push('\n');
+        stream.push_str(
+            &json!({"id":format!("room{scene}"),"title":format!("Stage {scene}"),
+            "status":"draft","heading":"","synopsis":"","notes":"","choices":[],"blocks":blocks})
+            .to_string(),
+        );
+    }
+    db.import_paged(std::io::Cursor::new(stream)).unwrap();
+    order.sort_unstable();
+    assert!(order.len() > 100_000);
+    let catalog = call(
+        &mut db,
+        "scriptDialogue",
+        json!({"id":"p","revision":1,"omitted":true,"catalog":true,"offset":640}),
+    );
+    assert_eq!(catalog["total"], count);
+    assert_eq!(catalog["scenes"].as_array().unwrap().len(), count - 640);
+    assert_eq!(catalog["scenes"][0]["id"], "room640");
+    assert!(catalog.get("characters").is_none());
+    let mut req = production_request(1);
+    req["production"]["settings"]["groups"] =
+        json!([{"rules":[{"column":"field/seconds","op":"gt","value":"12"}]}]);
+    req["production"]["settings"]["sorts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"column":"field/venue","direction":"ascending"}));
+    req["idsOnly"] = json!(true);
+    for (i, part) in order.chunks(32_000).enumerate() {
+        req["offset"] = json!(i * 32_000);
+        let batch = call(&mut db, "scriptDialogue", req.clone());
+        assert_eq!(batch["total"], order.len());
+        let ids = batch["lineIds"].as_array().unwrap();
+        assert_eq!(ids.len(), part.len());
+        for (id, (_, _, n)) in ids.iter().zip(part) {
+            assert_eq!(id, &format!("cue{n}"));
+        }
+    }
+    req.as_object_mut().unwrap().remove("idsOnly");
+    let at = order.len() - 61;
+    let anchor = format!("cue{}", order[at].2);
+    req["resume"] = json!({"anchor":anchor,"lineIds":[anchor,"cue0"],"includePage":true});
+    let result = call(&mut db, "scriptDialogue", req);
+    assert_eq!(result["unavailable"], json!(["cue0"]));
+    assert_eq!(result["offset"], at / 40 * 40);
+    assert_eq!(result["page"]["rows"][at % 40]["id"], anchor);
+}

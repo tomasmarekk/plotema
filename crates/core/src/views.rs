@@ -64,46 +64,46 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Column {
-    id: String,
-    width: u16,
-    pinned: bool,
+pub(crate) struct Column {
+    pub(crate) id: String,
+    pub(crate) width: u16,
+    pub(crate) pinned: bool,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Sort {
-    column: String,
-    direction: String,
+pub(crate) struct Sort {
+    pub(crate) column: String,
+    pub(crate) direction: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Rule {
-    column: String,
-    op: String,
-    value: String,
+pub(crate) struct Rule {
+    pub(crate) column: String,
+    pub(crate) op: String,
+    pub(crate) value: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Group {
-    rules: Vec<Rule>,
+pub(crate) struct Group {
+    pub(crate) rules: Vec<Rule>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Settings {
-    locale: String,
-    query: String,
-    speaker: String,
-    status: String,
-    voice: String,
-    columns: Vec<Column>,
-    sorts: Vec<Sort>,
-    groups: Vec<Group>,
+pub(crate) struct Settings {
+    pub(crate) locale: String,
+    pub(crate) query: String,
+    pub(crate) speaker: String,
+    pub(crate) status: String,
+    pub(crate) voice: String,
+    pub(crate) columns: Vec<Column>,
+    pub(crate) sorts: Vec<Sort>,
+    pub(crate) groups: Vec<Group>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    since: Option<i64>,
+    pub(crate) since: Option<i64>,
 }
 
 fn text(value: &str, max: usize) -> bool {
@@ -114,6 +114,10 @@ fn text(value: &str, max: usize) -> bool {
 }
 
 fn validate(input: &Value, head: i64) -> Result<()> {
+    checked_settings(input, head).map(|_| ())
+}
+
+pub(crate) fn checked_settings(input: &Value, head: i64) -> Result<Settings> {
     let s = Settings::deserialize(input).map_err(|_| Invalid("Invalid view settings"))?;
     if !s.locale.is_empty() {
         check_locale(&s.locale)?;
@@ -180,7 +184,7 @@ fn validate(input: &Value, head: i64) -> Result<()> {
     if &json!(s) != input {
         return Err(Invalid("Expected named view settings"));
     }
-    Ok(())
+    Ok(s)
 }
 
 #[derive(Deserialize, Serialize)]

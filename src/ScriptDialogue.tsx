@@ -17,6 +17,10 @@ import { maxReads, type RecordingSource } from "./recordingModel"
 import type { DialogueRecording } from "./ScriptRecording"
 import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
+import { useProductionView, ViewBar, ViewPanel } from "./ScriptDialogueViews"
+import { editColumn, productionColumns } from "./productionViewModel"
+import type { ViewState } from "./dialogueView"
+import type { LineColumn } from "./grid"
 import "./script-dialogue.css"
 
 const GridPaste = lazy(() => import("./GridPaste"))
@@ -39,6 +43,7 @@ type Row = {
   translationStatus: Status | "missing"
   tags: string
   assignee: string
+  values?: Record<string, import("./model").LineValue>
 }
 type Page = {
   rows: Row[]
@@ -48,6 +53,7 @@ type Page = {
   csvMaxRows?: number
   resumePage?: boolean
   productionEdit?: boolean
+  productionViews?: boolean
   pasteRows?: boolean
   removeTranslation?: boolean
   idBatch?: number
@@ -56,7 +62,7 @@ type Page = {
 }
 type IdBatch = { offset: number; total: number; lineIds: string[] }
 type Part = { text: string; count: number; total: number; bytes: number }
-type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
+type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number; view?: ViewState }
 type Resume = { offset: number; total: number; unavailable: string[]; page?: Page }
 type Cell = { id: string; locale?: string }
 type Validation = {
@@ -145,18 +151,33 @@ export default function ScriptDialogue({
   const [progress, report] = useState<{ done: number; total: number }>()
   const [exportError, fail] = useState<unknown>()
   const task = useRef<AbortController | undefined>(undefined)
-  const { query, omitted, offset, filter } = scope
-  const language = filter?.locale
-  const label = useLineLabel(filter)
+  const { query, omitted, offset, filter, view } = scope
+  const tools = useProductionView(id, revision, scope, denied)
+  const language = view ? view.settings.locale || undefined : filter?.locale
+  const simpleLabel = useLineLabel(filter)
+  const label = view ? tools.label : simpleLabel
+  const [width, measure] = useState(window.innerWidth)
+  useEffect(() => {
+    const resize = () => measure(window.innerWidth)
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [])
+  const layout = useMemo(() => view && productionColumns(view.settings, width), [view, width])
   const request = useMemo(
     () => ({
       id,
       revision,
       query: query.trim(),
       omitted,
-      lineFilter: lineRequest(filter),
+      lineFilter: lineRequest(view ? { locale: language } : filter),
+      production: view && {
+        settings: view.settings,
+        collation: new Intl.Collator().resolvedOptions().locale,
+        onLabel: t("onValue"),
+        offLabel: t("offValue"),
+      },
     }),
-    [id, revision, query, omitted, filter],
+    [id, revision, query, omitted, filter, view, language, t],
   )
   const [result, receive] = useState<{
     request: typeof request
@@ -165,7 +186,8 @@ export default function ScriptDialogue({
     error?: unknown
   }>()
   const current = result?.request === request && result.offset === offset ? result : undefined
-  const page = restoring ? undefined : current?.data
+  const invalidView = !!view && !!tools.defs && !tools.valid
+  const page = restoring || (view && !tools.valid) ? undefined : current?.data
   const resumePage = result?.data?.resumePage ?? validation?.includePage ?? saved?.resumePage
   // Only keep the page control for a request with identical filters and revision.
   const navigation = page ?? (!current && result?.request === request ? result.data : undefined)
@@ -179,7 +201,7 @@ export default function ScriptDialogue({
   }, [session, id, revision, scope, selected, unavailable, anchor, restoring, resumePage])
   useEffect(() => () => task.current?.abort(), [])
   useEffect(() => {
-    if (page) return
+    if (page || (view && !tools.valid)) return
     const controller = new AbortController()
     const { signal } = controller
     async function read() {
@@ -226,14 +248,14 @@ export default function ScriptDialogue({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [request, offset, attempt, validation, page])
+  }, [request, offset, attempt, validation, page, view, tools.valid])
 
   const busy = saving || progress !== undefined
   const rows = page?.rows ?? []
   const marked = rows.filter((row) => selected.has(row.id)).length
   const size = selected.size || page?.total || 0
   const csvLabel = "CSV · " + size
-  const error = current?.error || exportError
+  const error = (view && tools.error) || current?.error || exportError
   const stale = (error as Failure)?.code === "conflict"
   const editable = page?.productionEdit && !editing && !busy && !stale
   function removeTranslation(line: string) {
@@ -283,7 +305,9 @@ export default function ScriptDialogue({
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !row.omitted) {
       visit(row)
     } else if (event.key === "F2" && !row.omitted && !stale) {
-      edit({ id: row.id, locale: language })
+      const column = view && editColumn(view.settings, language)
+      if (view && !column) return
+      edit({ id: row.id, locale: view && column !== "translation" ? undefined : language })
     } else return
     event.preventDefault()
     event.stopPropagation()
@@ -347,6 +371,40 @@ export default function ScriptDialogue({
       </Button>
     )
   }
+  function viewCell(column: LineColumn, row: Row, returning: boolean) {
+    const canEdit = editable && !row.omitted
+    const update = canEdit && row.text.trim() ? (change: DialogueChange) => void setState(row, change) : undefined
+    if (column === "id") return <div className="pd-line"><DialogueId id={row.id} disabled={!!editing}/></div>
+    if (column === "scene") return <>
+      <small>{sceneLabel(row, row.position)}{row.omitted && " · " + t("spOmitted")}</small>
+      <bdi>{row.scene}</bdi>
+    </>
+    if (column === "text" || column === "translation") {
+      const target = column === "translation"
+      return <div className="pd-line" data-return-cell={returning && !!anchor?.translation === target}>
+        <div>{cell(row, target ? language : undefined)}</div>
+        {target && language && !row.omitted && (
+          <Icon label={t("pgTranslate") + " · " + row.id} disabled={!!editing} run={() => visit(row, language)}>
+            <Languages />
+          </Icon>
+        )}
+      </div>
+    }
+    if (column === "status" && language) return row.translationStatus === "missing" ? l("missing") : (
+      <LineState type="translation" line={row.id} locale={language} value={row.translationStatus} set={update}
+        remove={canEdit && page?.removeTranslation ? () => removeTranslation(row.id) : undefined}/>
+    )
+    if (column === "voice" || column === "status")
+      return <LineState type={column} line={row.id} value={row[column]} set={update}/>
+    if (column === "assignee" && canEdit)
+      return <LineAssignee line={row.id} name={row.assignee} open={manage}/>
+    if (column === "speaker" || column === "listener" || column === "direction" || column === "tags" || column === "assignee")
+      return <bdi>{row[column] || "—"}</bdi>
+    const field = tools.defs?.get(column)
+    const key = column.slice(6)
+    const raw = row.values && Object.hasOwn(row.values, key) ? row.values[key] : undefined
+    return <bdi data-kind={field?.field?.kind}>{raw === undefined ? "—" : (field?.options?.get(String(raw)) ?? String(raw))}</bdi>
+  }
   function visit(row: Row, locale?: string) {
     session.current = {
       id,
@@ -371,8 +429,17 @@ export default function ScriptDialogue({
     if (values.offset === undefined && selected.size)
       validate({ selected, includePage: resumePage, revisit: false })
     setAnchor(undefined)
-    setScope({ ...scope, offset: 0, ...values })
+    const next = { ...scope, offset: 0, ...values }
+    if (next.view && values.query !== undefined && next.view.settings.query !== values.query)
+      next.view = { ...next.view, settings: { ...next.view.settings, query: values.query } }
+    setScope(next)
     fail(undefined)
+  }
+  function switchView(view?: ViewState) {
+    tools.close()
+    // Dropping a filter or fixing a stale view must not drop checked IDs.
+    if (!selected.size) validate(undefined)
+    change({ view, query: view?.settings.query ?? "", filter: undefined })
   }
   async function runTask(total: number, work: (signal: AbortSignal, update: (done: number) => void) => Promise<void>) {
     if (!page || !total || unavailable.length || restoring || task.current || stale || editing || saving) return
@@ -460,7 +527,7 @@ export default function ScriptDialogue({
       const lines = source.scenes.flatMap((s) => s.blocks.filter((b) => wanted.delete(b.id)))
       if (wanted.size) throw { code: "pdRecordingCut" }
       if (lines.some((b) => !b.speaker)) throw { code: "psUnassigned" }
-      const speaker = filter?.bothWays ? "" : filter?.speaker?.id ?? ""
+      const speaker = view?.settings.speaker ?? (filter?.bothWays ? "" : filter?.speaker?.id ?? "")
       const here = rows.find((row) => !selected.size || selected.has(row.id))
       session.current = {
         id, revision, scope, selected, unavailable, resumePage,
@@ -469,11 +536,21 @@ export default function ScriptDialogue({
       record({ source, seed: { ids: lines.map((b) => b.id), locale, speaker } })
     })
   }
-  function exportCsv() {
+  function reportSelection() {
+    return selected.size && selected.size !== page?.total ? [...selected] : undefined
+  }
+  async function previewCsv(columns: LineColumn[], signal: AbortSignal) {
+    const part = await call<Part>("scriptDialogue", {
+      ...request, offset: 0, csv: { bytes: 0, maxRows: 4, columns, lineIds: reportSelection() },
+    }, signal)
+    if (part.total !== size || part.count !== Math.min(size, 4)) throw { code: "invalid" }
+    return part.text
+  }
+  function exportCsv(columns?: LineColumn[]) {
     if (!page) return
     return runTask(size, async (signal, update) => {
       // The exact revision and filters already identify a fully checked view.
-      const lineIds = selected.size && selected.size !== page.total ? [...selected] : undefined
+      const lineIds = reportSelection()
       const parts = csvParts()
       // Leave the field out when the server only supports the original 512-row protocol.
       const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
@@ -482,7 +559,7 @@ export default function ScriptDialogue({
       while (count < size) {
         const part = await call<Part>(
           "scriptDialogue",
-          { ...request, offset: count, csv: { bytes, lineIds, maxRows } },
+          { ...request, offset: count, csv: { bytes, lineIds, maxRows, columns } },
           signal,
         )
         if (signal.aborted) return
@@ -502,7 +579,7 @@ export default function ScriptDialogue({
         count += part.count
         update(count)
       }
-      await parts.save([title, language].filter(Boolean).join(" - "))
+      await parts.save([title, columns && t("dvReport"), language].filter(Boolean).join(" - "))
     })
   }
 
@@ -510,9 +587,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || !!tools.panel}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production && !paste) close()
+        if (!v && !editing && !busy && !production && !paste && !tools.panel) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -529,6 +606,11 @@ export default function ScriptDialogue({
               <X />
             </Icon>
           </header>
+          {(view || result?.data?.productionViews || tools.panel) && (
+            <ViewBar tools={tools} active={!!view} reset={() => switchView()} disabled={busy || !!editing}
+              report={!!page && !!size && !stale && !unavailable.length}/>
+          )}
+          {tools.panel && <ViewPanel tools={tools} apply={switchView} count={size} preview={previewCsv} report={exportCsv}/>}
           <div className="pd-tools row wrap" inert={!!editing}>
             <SearchField
               aria-label={language ? t("pgSearchPair") : t("search")}
@@ -538,7 +620,7 @@ export default function ScriptDialogue({
             >
               <SearchField.Group>
                 <SearchField.SearchIcon />
-                <SearchField.Input maxLength={160} placeholder={language ? t("pgSearchPair") : t("search")} />
+                <SearchField.Input maxLength={view ? 256 : 160} placeholder={language ? t("pgSearchPair") : t("search")} />
                 <SearchField.ClearButton aria-label={t("clear")} />
               </SearchField.Group>
             </SearchField>
@@ -546,7 +628,7 @@ export default function ScriptDialogue({
               size="sm"
               variant={label ? "secondary" : "ghost"}
               isDisabled={busy || validation?.revisit}
-              onPress={() => showFilters(true)}
+              onPress={() => view ? tools.present("filters") : showFilters(true)}
             >
               <ListFilter />
               <span className="ellipsis">{[t("filter"), label].filter(Boolean).join(" · ")}</span>
@@ -651,8 +733,10 @@ export default function ScriptDialogue({
               }}
             />
           )}
+          {invalidView && <div role="alert" className="row pd-error">{t("dvStale")}</div>}
           {!!error && (
             <div role="alert" className="row pd-error">
+              {!!tools.error && !stale && <Button size="sm" variant="secondary" onPress={tools.retry}>{t("retry")}</Button>}
               {stale ? t("pgChanged") : (error as Failure)?.code === "gpLimit" ? t("gpLimit") : failure(t, error)}
               {stale && <Button size="sm" variant="secondary" onPress={refresh}>{t("latest")}</Button>}
               {!stale && !!current?.error && (
@@ -671,12 +755,13 @@ export default function ScriptDialogue({
           )}
           {!rows.length ? (
             <div className="pd-empty" role="status">
-              {page ? t("noResults") : !error && <Spinner aria-label={t("loading")} />}
+              {page ? t("noResults") : !error && !invalidView && <Spinner aria-label={t("loading")} />}
             </div>
           ) : (
-            <Table variant="secondary" className="pd-table">
+            <Table variant="secondary" className={layout ? "pd-table pd-custom" : "pd-table"}>
               <Table.ScrollContainer className="pd-scroll" inert={busy} onKeyDownCapture={shortcuts}>
-                <Table.Content key={offset} keyboardNavigationBehavior="arrow" aria-label={t("dialogue")}>
+                <Table.Content key={offset} keyboardNavigationBehavior="arrow" aria-label={t("dialogue")}
+                  style={layout ? { width: layout.total, minWidth: layout.total } : undefined}>
                   <Table.Header>
                     <Table.Column id="select" aria-label={l("selectPage")}>
                       <span inert={!!editing}>
@@ -688,16 +773,29 @@ export default function ScriptDialogue({
                         />
                       </span>
                     </Table.Column>
-                    <Table.Column id="scene">{t("scene")}</Table.Column>
-                    <Table.Column id="speaker">{t("speakerLabel")}</Table.Column>
-                    <Table.Column id="source" isRowHeader>
-                      {l("source")}
-                    </Table.Column>
-                    {language ? (
-                      <Table.Column id="translation">{languages[language] ?? language}</Table.Column>
-                    ) : null}
-                    <Table.Column id="status">{t("status")}</Table.Column>
-                    <Table.Column id="more">{page?.productionEdit ? t("production") : t("direction")}</Table.Column>
+                    {layout ? <>
+                      {layout.columns.map(({ id, width, left, sticky }, i) => {
+                        const sort = view!.settings.sorts.findIndex((s) => s.column === id)
+                        return <Table.Column id={id} key={id} isRowHeader={i === 0} data-column={id}
+                          data-kind={tools.defs?.get(id)?.field?.kind} data-sticky={sticky}
+                          style={{ width, left: sticky ? left : undefined }}>
+                          {tools.defs?.get(id)?.name}
+                          {sort >= 0 && <span className="pd-sort">{view!.settings.sorts[sort].direction === "ascending" ? "↑" : "↓"}{sort + 1}</span>}
+                        </Table.Column>
+                      })}
+                      <Table.Column id="open" aria-label={l("open")} style={{ width: 42 }}><ArrowUpRight size={14}/></Table.Column>
+                    </> : <>
+                      <Table.Column id="scene">{t("scene")}</Table.Column>
+                      <Table.Column id="speaker">{t("speakerLabel")}</Table.Column>
+                      <Table.Column id="source" isRowHeader>
+                        {l("source")}
+                      </Table.Column>
+                      {language ? (
+                        <Table.Column id="translation">{languages[language] ?? language}</Table.Column>
+                      ) : null}
+                      <Table.Column id="status">{t("status")}</Table.Column>
+                      <Table.Column id="more">{page?.productionEdit ? t("production") : t("direction")}</Table.Column>
+                    </>}
                   </Table.Header>
                   <Table.Body>
                     {rows.map((row) => {
@@ -728,76 +826,92 @@ export default function ScriptDialogue({
                               />
                             </span>
                           </Table.Cell>
-                          <Table.Cell>
-                            <small>
-                              {number}
-                              {row.omitted && " · " + t("spOmitted")}
-                            </small>
-                            <bdi>{row.scene}</bdi>
-                          </Table.Cell>
-                          <Table.Cell>
-                            <strong>
-                              <bdi>{row.speaker || t("psNone")}</bdi>
-                            </strong>
-                            {row.listener && (
-                              <small>
-                                → <bdi>{row.listener}</bdi>
-                              </small>
-                            )}
-                          </Table.Cell>
-                          <Table.Cell>
-                            <div className="pd-line" data-return-cell={returning && !anchor?.translation}>
-                              <div>
-                                {cell(row)}
-                                <DialogueId id={row.id} disabled={!!editing} />
-                              </div>
-                              {!row.omitted && (
+                          {layout ? <>
+                            {layout.columns.map(({ id, left, sticky }) => (
+                              <Table.Cell key={id} data-column={id} data-sticky={sticky}
+                                style={{ left: sticky ? left : undefined }}>
+                                {viewCell(id, row, returning)}
+                              </Table.Cell>
+                            ))}
+                            <Table.Cell>
+                              {row.omitted ? <small>{t("spOmitted")}</small> : (
                                 <Icon label={l("open") + " · " + key} disabled={!!editing} run={() => visit(row)}>
                                   <ArrowUpRight />
                                 </Icon>
                               )}
-                            </div>
-                          </Table.Cell>
-                          {language ? (
+                            </Table.Cell>
+                          </> : <>
                             <Table.Cell>
-                              <div className="pd-line" data-return-cell={returning && anchor?.translation}>
+                              <small>
+                                {number}
+                                {row.omitted && " · " + t("spOmitted")}
+                              </small>
+                              <bdi>{row.scene}</bdi>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <strong>
+                                <bdi>{row.speaker || t("psNone")}</bdi>
+                              </strong>
+                              {row.listener && (
+                                <small>
+                                  → <bdi>{row.listener}</bdi>
+                                </small>
+                              )}
+                            </Table.Cell>
+                            <Table.Cell>
+                              <div className="pd-line" data-return-cell={returning && !anchor?.translation}>
                                 <div>
-                                  {cell(row, language)}
-                                  {row.translationStatus === "missing" ? <small>{l("missing")}</small> : (
-                                    <LineState type="translation" line={row.id} locale={language}
-                                      remove={canEdit && page?.removeTranslation ? () => removeTranslation(row.id) : undefined}
-                                      value={row.translationStatus} set={row.translation.trim() ? update : undefined} />
-                                  )}
+                                  {cell(row)}
+                                  <DialogueId id={row.id} disabled={!!editing} />
                                 </div>
                                 {!row.omitted && (
-                                  <Icon
-                                    label={t("pgTranslate") + " · " + key}
-                                    disabled={!!editing}
-                                    run={() => visit(row, language)}
-                                  >
-                                    <Languages />
+                                  <Icon label={l("open") + " · " + key} disabled={!!editing} run={() => visit(row)}>
+                                    <ArrowUpRight />
                                   </Icon>
                                 )}
                               </div>
                             </Table.Cell>
-                          ) : null}
-                          <Table.Cell>
-                            <LineState type="status" line={row.id} value={row.status} set={update} />
-                            <LineState type="voice" line={row.id} value={row.voice} set={update} />
-                          </Table.Cell>
-                          <Table.Cell>
-                            <bdi>{row.direction}</bdi>
-                            {canEdit ? (
-                              <LineAssignee line={row.id} name={row.assignee} open={manage} />
-                            ) : row.assignee && (
-                              <small>{t("assignee")} · {row.assignee}</small>
-                            )}
-                            {!!row.tags && (
-                              <small>
-                                {t("tags")} · {row.tags}
-                              </small>
-                            )}
-                          </Table.Cell>
+                            {language ? (
+                              <Table.Cell>
+                                <div className="pd-line" data-return-cell={returning && anchor?.translation}>
+                                  <div>
+                                    {cell(row, language)}
+                                    {row.translationStatus === "missing" ? <small>{l("missing")}</small> : (
+                                      <LineState type="translation" line={row.id} locale={language}
+                                        remove={canEdit && page?.removeTranslation ? () => removeTranslation(row.id) : undefined}
+                                        value={row.translationStatus} set={row.translation.trim() ? update : undefined} />
+                                    )}
+                                  </div>
+                                  {!row.omitted && (
+                                    <Icon
+                                      label={t("pgTranslate") + " · " + key}
+                                      disabled={!!editing}
+                                      run={() => visit(row, language)}
+                                    >
+                                      <Languages />
+                                    </Icon>
+                                  )}
+                                </div>
+                              </Table.Cell>
+                            ) : null}
+                            <Table.Cell>
+                              <LineState type="status" line={row.id} value={row.status} set={update} />
+                              <LineState type="voice" line={row.id} value={row.voice} set={update} />
+                            </Table.Cell>
+                            <Table.Cell>
+                              <bdi>{row.direction}</bdi>
+                              {canEdit ? (
+                                <LineAssignee line={row.id} name={row.assignee} open={manage} />
+                              ) : row.assignee && (
+                                <small>{t("assignee")} · {row.assignee}</small>
+                              )}
+                              {!!row.tags && (
+                                <small>
+                                  {t("tags")} · {row.tags}
+                                </small>
+                              )}
+                            </Table.Cell>
+                          </>}
                         </Table.Row>
                       )
                     })}
@@ -810,7 +924,9 @@ export default function ScriptDialogue({
             <span role="status">
               {l("selected")} · {selected.size}
             </span>
-            {!!rows.length && !busy && !editing && <DialogueHints />}
+            {!!rows.length && !busy && !editing && (
+              <DialogueHints editable={!view || !!editColumn(view.settings, language)} />
+            )}
             <span className="spacer" />
             {navigation && !busy && (
               <PageJump
@@ -852,7 +968,7 @@ export default function ScriptDialogue({
                 project={{ id, revision, title }}
                 scope={{ ids: paste.lineIds, selected: !!selected.size, locale: language ?? "" }}
                 paged={{
-                  view: { query: request.query, omitted, lineFilter: request.lineFilter },
+                  view: { query: request.query, omitted, lineFilter: request.lineFilter, production: request.production },
                   total: paste.total,
                   omitted: paste.omitted,
                   unsentEdits,

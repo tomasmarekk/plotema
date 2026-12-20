@@ -24,6 +24,7 @@ mod metadata;
 mod paragraph;
 pub(in crate::storage) mod paragraph_links;
 mod playback;
+mod production_view;
 mod reading;
 pub(crate) mod receipts;
 mod recording;

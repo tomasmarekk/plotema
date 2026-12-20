@@ -4,7 +4,7 @@ import { Globe2 } from "lucide-react"
 import { call, download } from "./api"
 import { useGridLabels, useT, failure, languages } from "./i18n"
 import { type Project } from "./model"
-import type { DialogueRow } from "./grid"
+import type { DialogueRow, LineColumn } from "./grid"
 import { freshView, type ViewState, type ViewSettings, type Catalog } from "./dialogueView"
 import { Popup, SelectionMark } from "./ui"
 import { TableViews } from "./TableViews"
@@ -58,6 +58,55 @@ type ReportProps = {
 }
 export function LineReport({ project, rows, settings, defs, close }: ReportProps) {
   const t = useT()
+  const load = (columns: LineColumn[], preview: boolean, signal?: AbortSignal) =>
+    call<string>(
+      "lineReport",
+      {
+        project,
+        columns,
+        locale: settings.locale || undefined,
+        lineIds: (preview ? rows.slice(0, 4) : rows).map((r) => r.id),
+      },
+      signal,
+    )
+  return (
+    <ReportColumns
+      count={rows.length}
+      settings={settings}
+      defs={defs}
+      close={close}
+      preview={(columns, signal) => load(columns, true, signal)}
+      submit={async (columns) => {
+        const csv = await load(columns, false)
+        if (
+          await download(
+            [project.title, t("dvReport"), settings.locale].filter(Boolean).join(" - "),
+            "csv",
+            csv,
+          )
+        )
+          close()
+      }}
+    />
+  )
+}
+
+export function ReportColumns({
+  count,
+  settings,
+  defs,
+  close,
+  preview: load,
+  submit,
+}: {
+  count: number
+  settings: ViewSettings
+  defs: Catalog
+  close: () => void
+  preview: (columns: LineColumn[], signal: AbortSignal) => Promise<string>
+  submit: (columns: LineColumn[]) => Promise<void>
+}) {
+  const t = useT()
   const [chosen, pick] = useState(() => new Set(settings.columns.map((c) => c.id)))
   const columns = useMemo(
     () => settings.columns.filter((c) => chosen.has(c.id)).map((c) => c.id),
@@ -67,38 +116,30 @@ export function LineReport({ project, rows, settings, defs, close }: ReportProps
     new Set(columns.map((id) => (defs.get(id)?.field?.name ?? id).trim().toLowerCase())).size !==
     columns.length
   const [preview, set] = useState<{ data?: string; error?: unknown; columns: typeof columns }>()
-  const args = { project, columns, locale: settings.locale || undefined }
   useEffect(() => {
     if (duplicate || !columns.length) return
-    let active = true
+    const task = new AbortController()
     const timer = setTimeout(() => {
-      call<string>("lineReport", { ...args, lineIds: rows.slice(0, 4).map((r) => r.id) })
+      load(columns, task.signal)
         .then((data) => {
-          if (active) set({ data, columns })
+          if (!task.signal.aborted) set({ data, columns })
         })
         .catch((e) => {
-          if (active) set({ error: e, columns })
+          if (!task.signal.aborted) set({ error: e, columns })
         })
     }, 150)
     return () => {
-      active = false
+      task.abort()
       clearTimeout(timer)
     }
-  }, [project, columns, rows, duplicate, settings.locale])
-  async function submit() {
-    const csv = await call<string>("lineReport", { ...args, lineIds: rows.map((r) => r.id) })
-    if (
-      await download([project.title, t("dvReport"), settings.locale].filter(Boolean).join(" - "), "csv", csv)
-    )
-      close()
-  }
+  }, [load, columns, duplicate])
   const current = preview?.columns === columns ? preview : undefined
   return (
     <Popup
       wide
-      title={t("dvReport") + " · " + rows.length + " " + t("lines")}
+      title={t("dvReport") + " · " + count + " " + t("lines")}
       close={close}
-      submit={submit}
+      submit={() => submit(columns)}
       button={t("export")}
       disabled={!current?.data || duplicate || !columns.length}
     >
@@ -139,7 +180,7 @@ export function LineReport({ project, rows, settings, defs, close }: ReportProps
           })}
         </div>
         <strong>
-          {t("dvPreview")} · {Math.min(4, rows.length)} / {rows.length}
+          {t("dvPreview")} · {Math.min(4, count)} / {count}
         </strong>
         <div className="dv-preview">
           {duplicate ? (

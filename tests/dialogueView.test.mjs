@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
 import { dialogueRows } from "../src/grid.ts"
+import { editColumn, gridSettings, productionColumns } from "../src/productionViewModel.ts"
 import {
   catalog,
   changeLanguage,
@@ -207,4 +208,46 @@ test("a paragraph can clear retained dialogue metadata without becoming a bulk d
   const updated = saveLineValues(p, ids, clear, "paragraph")
   assert.equal(updated.scenes[0].blocks[0].meta.values.voice, undefined)
   assert.equal(updated.scenes[0].blocks[0].meta.values.order, 0)
+})
+
+test("promoting a reader filter retains both directions and incomplete translations", () => {
+  const view = gridSettings("festival", {
+    locale: "fr", speaker: { id: "a" }, listener: { id: "b" }, bothWays: true,
+    voice: "pickup", translation: "unfinished",
+  })
+  const p = {
+    scenes: [{ id: "s", title: "Day 1", status: "draft", blocks: [
+      ["a", "b", "review"], ["b", "a"], ["b", "a", "final"], ["c", "a"], ["a", "b", "draft", "recorded"],
+    ].map(([speaker, listener, status, voice = "pickup"], i) => ({
+      id: String(i), speaker, kind: "dialogue", text: "Festival " + i,
+      meta: { listener, voice, translations: status ? { fr: { text: "Fête", status } } : {} },
+    })) }],
+    characters: ["a", "b", "c"].map((id) => ({ id, name: id })),
+  }
+  const defs = catalog(p, "fr", t, { source: "Source", target: "French", missing: "Missing" })
+  assert.equal(validSettings(view, defs), true)
+  assert.deepEqual(viewRows(dialogueRows(p), view, defs).map((r) => r.id), ["0", "1"])
+  assert.equal(editColumn(view, "fr"), "translation")
+  assert.equal(view.speaker, "")
+  assert.equal(view.groups.length, 2)
+  assert.equal(view.columns.filter((c) => c.id === "translation").length, 1)
+})
+
+test("reflow keeps stored pins and widths intact and never edits a hidden column", () => {
+  const view = freshView()
+  view.columns = [
+    { id: "voice", pinned: false, width: 130 },
+    { id: "speaker", pinned: true, width: 120 },
+    { id: "scene", pinned: true, width: 200 },
+  ]
+  assert.equal(editColumn(view), undefined)
+  const narrow = productionColumns(view, 390)
+  assert.equal(narrow.total, 534)
+  assert.deepEqual(narrow.columns.map((c) => [c.id, c.left, c.sticky]), [
+    ["speaker", 42, true], ["scene", 162, false], ["voice", 362, false],
+  ])
+  assert.equal(productionColumns(view, 1400).columns[1].sticky, true)
+  assert.equal(view.columns[0].id, "voice")
+  view.columns.push(defaultColumn("text"))
+  assert.equal(editColumn(view,"de"), "text")
 })

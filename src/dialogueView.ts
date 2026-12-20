@@ -92,7 +92,7 @@ export function changeLanguage(settings: ViewSettings, locale: string): ViewSett
 }
 
 export function catalog(
-  project: Project,
+  project: import("./productionViewModel").ProductionCatalog,
   locale: string,
   t: Translate,
   labels: { source: string; missing: string; target: string },

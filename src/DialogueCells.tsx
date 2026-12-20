@@ -47,11 +47,16 @@ export function useDialogueItems() {
   return { statusItems, voiceItems }
 }
 
-export function DialogueHints() {
+export function DialogueHints({ editable = true }: { editable?: boolean }) {
   const l = useGridLabels()
   return (
     <span className="dialogue-hints">
-      <Kbd variant="light">F2</Kbd> {l("editHint")} <Kbd variant="light">{accelerator("↵")}</Kbd> {l("open")}
+      {editable && (
+        <>
+          <Kbd variant="light">F2</Kbd> {l("editHint")}{" "}
+        </>
+      )}
+      <Kbd variant="light">{accelerator("↵")}</Kbd> {l("open")}
     </span>
   )
 }

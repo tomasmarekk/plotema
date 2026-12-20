@@ -35,6 +35,7 @@ type Range = {
 type Report = { rows: Entry[]; unchanged: number; blanks: number }
 export type ApplyGridPaste = (revision: number, request: Range & { picks: string[] }) => Promise<Project>
 export type PasteView = {
+  production?: import("./productionViewModel").ProductionQuery
   query: string
   omitted: boolean
   lineFilter?: ReturnType<typeof import("./ScriptLineFilters").lineRequest>

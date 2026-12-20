@@ -1,5 +1,6 @@
 //! A revision-bound dialogue sheet. Scan the reader's verified text projection,
 // then decode only scenes contributing to the requested page or CSV part.
+use super::super::production_view;
 use super::{Directory, Filter, PAGE, fold};
 use crate::{
     Error::{Conflict, Corrupt, Invalid},
@@ -28,6 +29,9 @@ struct Request {
     #[serde(default)]
     ids_only: bool,
     paste_scope: Option<Vec<String>>,
+    production: Option<production_view::Request>,
+    #[serde(default)]
+    catalog: bool,
     csv: Option<Output>,
     resume: Option<Resume>,
 }
@@ -54,6 +58,7 @@ const PART_BYTES: usize = 1024 * 1024;
 struct Output {
     bytes: usize,
     max_rows: Option<usize>,
+    columns: Option<Vec<String>>,
     line_ids: Option<Vec<String>>,
 }
 
@@ -78,11 +83,26 @@ impl Store {
             ids_only,
             paste_scope,
             csv,
+            production,
+            catalog,
             resume,
         } = parse(payload)?;
         valid_id(&id)?;
         line_filter.validate()?;
-        if query.chars().count() > 160
+        if query.chars().count() > if production.is_some() { 256 } else { 160 }
+            || (catalog
+                && (csv.is_some()
+                    || paste_scope.is_some()
+                    || ids_only
+                    || resume.is_some()
+                    || production.is_some()
+                    || !query.is_empty()))
+            || (production.is_some()
+                && (line_filter.speaker.is_some()
+                    || line_filter.listener.is_some()
+                    || line_filter.voice.is_some()
+                    || line_filter.translation.is_some()
+                    || line_filter.both_ways))
             || offset >= PAGED_LINES
             || (csv.is_some() && resume.is_some())
             || ids_only && (csv.is_some() || resume.is_some() || !offset.is_multiple_of(ID_BATCH))
@@ -140,17 +160,66 @@ impl Store {
             return Err(Invalid("Expected a paged script"));
         }
         let project = self.read_header(&id, revision, &directory)?;
+        if catalog {
+            return production_view::catalog(self, &directory, &project, offset);
+        }
         let names = interchange::cast(&project);
         let locale = line_filter.locale.as_deref();
         let needle = fold(&query.trim().nfc().collect::<String>());
         let mut index = self.1.text.borrow_mut();
-        index.prepare(
-            self,
-            manifest,
-            &id,
-            revision,
-            locale.map(str::to_ascii_lowercase),
-        )?;
+        let order = production
+            .map(|view| view.ordered(self, &directory, &project, omitted, &query, locale))
+            .transpose()?;
+        let mut passages = Vec::new();
+        if order.is_none() {
+            index.prepare(
+                self,
+                manifest,
+                &id,
+                revision,
+                locale.map(str::to_ascii_lowercase),
+            )?;
+
+            for (position, key) in manifest.keys().enumerate() {
+                let [scene] = index.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
+                    return Err(Corrupt);
+                };
+                if !scene.omitted || omitted {
+                    passages.push((position, scene))
+                }
+            }
+        }
+        let plain = passages.iter().flat_map(|&(position, scene)| {
+            let filter = &line_filter;
+            let search = &needle;
+            scene
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(move |(i, line)| {
+                    let target = line.target.as_deref();
+                    (line.kind == Kind::Dialogue
+                        && filter.matches(Some(line), target)
+                        && (line.folded.contains(search)
+                            || target.is_some_and(|t| t.folded.contains(search))))
+                    .then_some((
+                        position,
+                        i,
+                        scene.id.as_str(),
+                        line.id.as_ref(),
+                        scene.omitted,
+                    ))
+                })
+        });
+        let custom = order.iter().flat_map(|rows| rows.iter()).map(|hit| {
+            (
+                hit.position,
+                hit.block,
+                hit.scene.as_ref(),
+                hit.id.as_ref(),
+                hit.omitted,
+            )
+        });
         let mut total: usize = 0;
         let mut anchor = None;
         let mut count = 0;
@@ -162,118 +231,110 @@ impl Store {
         let mut fallback = Window::default();
         let mut last_editable = None;
         let mut ids: Vec<&str> = Vec::new();
+        let report = csv
+            .as_ref()
+            .and_then(|part| part.columns.as_ref())
+            .map(|cols| crate::report::Projection::new(&project, cols, locale))
+            .transpose()?;
         let mut text = if csv.is_some() && offset == 0 {
-            interchange::csv_header(locale)?
+            if let Some(report) = &report {
+                report.header.clone()
+            } else {
+                interchange::csv_header(locale)?
+            }
         } else {
             String::new()
         };
-        for (position, key) in manifest.keys().enumerate() {
-            let [scene] = index.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
-                return Err(Corrupt);
-            };
-            if scene.omitted && !omitted {
-                continue;
-            }
-            let mut loaded = None;
-            for (i, line) in scene.blocks.iter().enumerate() {
-                let target = line.target.as_deref();
-                if line.kind != Kind::Dialogue
-                    || !line_filter.matches(Some(line), target)
-                    || (!line.folded.contains(&needle)
-                        && !target.is_some_and(|t| t.folded.contains(&needle)))
-                {
-                    continue;
-                }
-                // Select exactly the same stream as the sheet. No scene text,
-                // cast notes or translation payloads need to leave this scan.
-                if ids_only {
-                    if total >= offset && ids.len() < ID_BATCH {
-                        ids.push(line.id.as_ref());
-                    }
-                    total += 1;
-                    continue;
-                }
-                // Resume counts the entire filtered view. Only CSV narrows
-                // the stream to checked IDs. Neither path trusts old offsets.
-                let checked = selected
-                    .as_mut()
-                    .is_none_or(|keys| keys.remove(line.id.as_ref()));
-                // Resolve checked rows in grid order, even when the user selected
-                // pages backwards. An unrestricted keyed paste needs counts only.
-                if paste_scope.is_some() {
-                    if checked {
-                        total += 1;
-                        if scene.omitted {
-                            cut += 1;
-                        } else if selected.is_some() {
-                            ids.push(line.id.as_ref());
-                        }
-                    }
-                    continue;
-                }
-                if csv.is_none() {
-                    let hit = (position, i, scene.id.as_str(), line.id.as_ref());
-                    if let Some(view) = &resume {
-                        if view.include_page && anchor.is_none() && total.is_multiple_of(PAGE) {
-                            if total == offset + PAGE {
-                                std::mem::swap(&mut page, &mut fallback);
-                            }
-                            page.rows.clear();
-                            page.previous = last_editable;
-                            page.next = None;
-                        }
-                        if view.anchor.as_deref() == Some(line.id.as_ref()) {
-                            anchor = Some(total);
-                        }
-                    } else if total == offset {
-                        page.previous = last_editable;
-                    }
-                    if !scene.omitted {
-                        last_editable = Some(hit.3);
-                        if page.rows.len() == PAGE && page.next.is_none() {
-                            page.next = last_editable;
-                        }
-                        if !fallback.rows.is_empty() && fallback.next.is_none() {
-                            fallback.next = last_editable;
-                        }
-                    }
-                    if page.rows.len() < PAGE
-                        && resume
-                            .as_ref()
-                            .map_or(total >= offset, |view| view.include_page)
-                    {
-                        page.rows.push(hit);
-                    }
-                    total += 1;
-                    continue;
-                }
-                if !checked {
-                    continue;
+        let mut loaded = None;
+        let mut loaded_position = None;
+        for (position, i, scene_id, line_id, cut_scene) in plain.chain(custom) {
+            // Select exactly the same stream as the sheet. No scene text,
+            // cast notes or translation payloads need to leave this scan.
+            if ids_only {
+                if total >= offset && ids.len() < ID_BATCH {
+                    ids.push(line_id);
                 }
                 total += 1;
-                // Keep counting after the page fills. A selection containing
-                // even one filtered or stale ID must fail as a single unit.
-                if total <= offset || count >= limit || text.len() >= PART_BYTES {
-                    continue;
-                }
-                if loaded.is_none() {
-                    loaded = Some(self.read_member_at(&id, manifest, position, 0)?);
-                }
-                let source = loaded.as_ref().ok_or(Corrupt)?;
-                if source.id != scene.id
-                    || source
-                        .blocks
-                        .get(i)
-                        .is_none_or(|b| b.id != line.id.as_ref())
-                {
-                    return Err(Corrupt);
-                }
-                DialogueRow::new(source, i, &names, locale).write_csv(&mut text)?;
-                if bytes + text.len() > MAX_EXPORT {
-                    return Err(Invalid("Export exceeds 64 MiB"));
-                }
-                count += 1;
+                continue;
             }
+            // Resume counts the entire filtered view. Only CSV narrows
+            // the stream to checked IDs. Neither path trusts old offsets.
+            let checked = selected.as_mut().is_none_or(|keys| keys.remove(line_id));
+            // Resolve checked rows in grid order, even when the user selected
+            // pages backwards. An unrestricted keyed paste needs counts only.
+            if paste_scope.is_some() {
+                if checked {
+                    total += 1;
+                    if cut_scene {
+                        cut += 1;
+                    } else if selected.is_some() {
+                        ids.push(line_id);
+                    }
+                }
+                continue;
+            }
+            if csv.is_none() {
+                let hit = (position, i, scene_id, line_id);
+                if let Some(view) = &resume {
+                    if view.include_page && anchor.is_none() && total.is_multiple_of(PAGE) {
+                        if total == offset + PAGE {
+                            std::mem::swap(&mut page, &mut fallback);
+                        }
+                        page.rows.clear();
+                        page.previous = last_editable;
+                        page.next = None;
+                    }
+                    if view.anchor.as_deref() == Some(line_id) {
+                        anchor = Some(total);
+                    }
+                } else if total == offset {
+                    page.previous = last_editable;
+                }
+                if !cut_scene {
+                    last_editable = Some(hit.3);
+                    if page.rows.len() == PAGE && page.next.is_none() {
+                        page.next = last_editable;
+                    }
+                    if !fallback.rows.is_empty() && fallback.next.is_none() {
+                        fallback.next = last_editable;
+                    }
+                }
+                if page.rows.len() < PAGE
+                    && resume
+                        .as_ref()
+                        .map_or(total >= offset, |view| view.include_page)
+                {
+                    page.rows.push(hit);
+                }
+                total += 1;
+                continue;
+            }
+            if !checked {
+                continue;
+            }
+            total += 1;
+            // Keep counting after the page fills. A selection containing
+            // even one filtered or stale ID must fail as a single unit.
+            if total <= offset || count >= limit || text.len() >= PART_BYTES {
+                continue;
+            }
+            if loaded_position != Some(position) {
+                loaded_position = Some(position);
+                loaded = Some(self.read_member_at(&id, manifest, position, 0)?);
+            }
+            let source = loaded.as_ref().ok_or(Corrupt)?;
+            if source.id != scene_id || source.blocks.get(i).is_none_or(|b| b.id != line_id) {
+                return Err(Corrupt);
+            }
+            if let Some(report) = &report {
+                report.write(&mut text, source, &source.blocks[i], &names)?;
+            } else {
+                DialogueRow::new(source, i, &names, locale).write_csv(&mut text)?;
+            }
+            if bytes + text.len() > MAX_EXPORT {
+                return Err(Invalid("Export exceeds 64 MiB"));
+            }
+            count += 1;
         }
         if paste_scope.is_some() {
             return Ok(json!({"lineIds":ids,"total":total,"omitted":cut}));
@@ -325,12 +386,20 @@ impl Store {
                 value["position"] = json!(position);
                 value["productionNumber"] = json!(source.production_number);
                 value["omitted"] = json!(source.omitted);
+                if order.is_some() {
+                    let meta = source.blocks[i].meta.as_ref();
+                    value["values"] = json!(meta.and_then(|m| m.values.as_ref()));
+                    value["direction"] = json!(
+                        meta.and_then(|m| m.direction.as_deref())
+                            .unwrap_or_default()
+                    );
+                }
                 rows.push(value);
             }
         }
         let data = json!({
             "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
-            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,"removeTranslation":true,"pasteRows":true,"idBatch":ID_BATCH,
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,"productionViews":true,"removeTranslation":true,"pasteRows":true,"idBatch":ID_BATCH,
             "previousEditable":page.previous,"nextEditable":page.next
         });
         if resume.is_some() {

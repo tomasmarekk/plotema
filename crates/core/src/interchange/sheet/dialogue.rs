@@ -52,6 +52,7 @@ struct View {
     query: String,
     omitted: bool,
     line_filter: Option<Value>,
+    production: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -434,7 +435,7 @@ impl Store {
         }
         let checked = self.script_dialogue(json!({
             "id":req.id, "revision":req.revision, "query":view.query, "omitted":view.omitted,
-            "lineFilter":filter, "pasteScope":scope
+            "lineFilter":filter,"production":view.production, "pasteScope":scope
         }))?;
         let ids = checked["lineIds"].as_array().ok_or(Invalid(BAD))?;
         if ids.len() != scope.len()

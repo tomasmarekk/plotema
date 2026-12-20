@@ -280,7 +280,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
 | `storyboardReport` | `project`, `sceneIds`, `format`, `notes`, `bySetup`, optional `sceneNumber` | Panel count and CSV or printable HTML |
-| `scriptDialogue` | `id`, `revision`, `omitted`, optional `offset`, `query`, `lineFilter`, `resume`, `csv` | Paged dialogue rows, restored location and selection, or part of a translation CSV |
+| `scriptDialogue` | `id`, `revision`, `omitted`, optional `offset`, `query`, `lineFilter`, `resume`, `csv`, `catalog`, `production` | Paged dialogue rows, production view metadata, restored location and selection, or part of a CSV report |
 | `scriptStoryboard` | `id`, `revision`, optional `draft`, `output` and `cursor` | Board totals or a page of a project report |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
@@ -1237,6 +1237,10 @@ Equal-length routes use author order. A proven `blocked` state keeps its witness
 ### Paged dialogue
 
 Call `scriptDialogue` with the current saved revision and editor access to an active paged project. Set `omitted` to true to include omitted scenes. The order follows the script. Only dialogue blocks qualify. A literal `query` of up to 160 characters searches source text and the requested translation using canonical normalization and lowercase matching. Use the same `lineFilter` fields as `scriptPage` for speaker, listener, both directions, voice, locale and translation status. Omit `kind` or set it to `dialogue`. The table retains dialogue IDs for empty source lines.
+
+If the grid advertises `productionViews`, request `catalog: true` separately to read scene IDs and titles in batches of 640. Start at offset zero for the character names and production field definitions. Advance by the number of scenes received until you reach `total`. Keep the same revision throughout.
+
+For a saved or temporary layout, supply `production` with the dialogue view's `settings`, a BCP 47 `collation` locale and display strings `onLabel` and `offLabel` for switch values. Match `query` to the view's search (up to 256 characters) and `lineFilter.locale` to its language. Put all other filters and sorts in `settings`. The server validates references and orders the entire filtered result before paging. Use the same view for resume, IDs, paste and CSV. To produce a custom report, send the ordered column IDs in `csv.columns`. Omitting `columns` keeps the standard translation CSV format.
 
 Read `rows`, `offset`, `pageSize` and `total` from the response. Grid offsets start at zero and must be multiples of 40. Each row has a stable line `id`, `sceneId`, zero-based scene `position`, optional `productionNumber`, omission state, speaker and listener IDs and names, source text, direction, status, voice, assignee, tags and section. Translation fields apply only when requesting a locale.
 

@@ -312,6 +312,21 @@
   font-size: 13px;
   line-height: 1.5;
 }
+@container (max-width: 1540px) {
+  .pd-tools:has(.pd-selection) {
+    gap: 6px;
+    & .pd-command {
+      min-width: 32px;
+      padding-inline: 8px;
+    }
+    & .pd-command > span {
+      display: none;
+    }
+    & .search-field {
+      width: min(226px, 100%);
+    }
+  }
+}
 @container (max-width: 1200px) {
   .pd-tools {
     gap: 6px;
@@ -343,6 +358,84 @@
     flex: 1 1 176px;
   }
   .pd-tools .spacer {
+    display: none;
+  }
+}
+
+.pd-views {
+  flex: none;
+  gap: 5px;
+  padding: 6px 16px;
+  background: var(--rail);
+  border-bottom: var(--hair);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.pd-views .button {
+  flex: none;
+  gap: 7px;
+  font-size: 13px;
+}
+.pd-views svg {
+  width: 15px;
+  height: 15px;
+}
+.pd-views .pd-current {
+  max-width: min(250px, 42vw);
+}
+.pd-current i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-line);
+}
+.pd-custom .table__cell[data-sticky="true"] {
+  position: sticky;
+  z-index: 1;
+  background: var(--paper);
+  border-inline-end: var(--hair);
+}
+.pd-custom .table__column[data-sticky="true"] {
+  z-index: 3;
+  border-inline-end: var(--hair);
+}
+.pd-custom .table__column[data-kind="number"] {
+  text-align: end;
+}
+.pd-custom bdi[data-kind="number"] {
+  display: block;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.pd-custom td[data-column] bdi {
+  white-space: pre-wrap;
+}
+.pd-custom .pd-sort {
+  color: var(--accent-line);
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: 5px;
+}
+.pd-custom tr[data-checked="true"] td[data-sticky="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+.pd-custom .table__cell:last-child {
+  padding-inline: 5px;
+}
+.pd-custom .pd-editor .row {
+  flex-wrap: wrap;
+}
+@container (max-width: 900px) {
+  .pd-views {
+    padding: 5px 9px;
+    gap: 3px;
+  }
+  .pd-views > .button:not(.pd-current) {
+    min-width: 30px;
+    padding-inline: 7px;
+  }
+  .pd-views > .button:not(.pd-current) > span,
+  .pd-views > .spacer {
     display: none;
   }
 }

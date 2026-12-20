@@ -57,7 +57,7 @@ import { ScriptThreads, type ThreadLocation } from "./ScriptThreads"
 import { reviewFilterFor, threadSearchFor } from "./reviewPlace"
 import { unsentText } from "./useReviews"
 import { SceneUpdates } from "./SceneUpdates"
-import { ScriptRewrite, type SavedParagraph } from "./ScriptRewrite"
+import { ScriptRewrite, type SavedParagraph, type SavedRevision } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
 import {
   ScriptLineFilters,
@@ -118,7 +118,7 @@ type Props = {
   onAccess?: AccessCheck
   unsent?: { current: string }
   unsentEdits?: import("./sceneDraft").UnsentEdits
-  updated?: (previous: number, saved: SavedParagraph) => void
+  updated?: (previous: number, saved: SavedRevision) => void
   close: () => void
   open: (project: Project, sceneId: string, access: Access, visit?: WritingVisit) => void
 }

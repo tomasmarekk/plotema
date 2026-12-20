@@ -6,6 +6,7 @@ mod boards;
 mod characters;
 mod choices;
 mod cues;
+mod dialogue_edit;
 mod edit;
 mod follow;
 mod library;

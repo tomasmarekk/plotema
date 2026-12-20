@@ -10,13 +10,14 @@ import { keys } from "./shortcuts"
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 
 type Content = { revision: number; scene: Scene; speakers: Record<string, string> }
-export type SavedParagraph = {
+export type SavedRevision = {
   id: string
   revision: number
   updatedAt: number
-  scene: Scene
+  scene?: Scene
   reconciledFrom?: number
 }
+export type SavedParagraph = SavedRevision & { scene: Scene }
 
 // React Aria filters aria-keyshortcuts from Button props. Expose the
 // shortcuts on the actual button without changing its accessible name.

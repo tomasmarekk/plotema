@@ -1111,6 +1111,72 @@
       "ja": "選択した台詞の一部が結果に含まれなくなりました。フィルターを変更するか、該当する台詞の選択を解除してください。",
       "ko": "선택한 대사 중 일부가 결과에서 제외되었습니다. 필터를 변경하거나 해당 대사의 선택을 해제하세요."
     },
+    "pdEditSelection": {
+      "en": "Edit selection",
+      "cs": "Upravit výběr",
+      "de": "Auswahl bearbeiten",
+      "es": "Editar selección",
+      "fr": "Modifier la sélection",
+      "pt-BR": "Editar seleção",
+      "zh-CN": "编辑所选行",
+      "ja": "選択行を編集",
+      "ko": "선택 항목 편집"
+    },
+    "pdUnassign": {
+      "en": "Remove assignment",
+      "cs": "Zrušit přiřazení",
+      "de": "Zuweisung entfernen",
+      "es": "Quitar asignación",
+      "fr": "Retirer l’attribution",
+      "pt-BR": "Remover atribuição",
+      "zh-CN": "取消分配",
+      "ja": "担当者を解除",
+      "ko": "담당자 해제"
+    },
+    "pdLimit": {
+      "en": "This change is too large to save in one revision. Select fewer lines.",
+      "cs": "Změna je pro jednu revizi příliš velká. Vyberte méně replik.",
+      "de": "Diese Änderung ist für eine Revision zu groß. Wähle weniger Zeilen aus.",
+      "es": "El cambio es demasiado grande para una revisión. Selecciona menos líneas.",
+      "fr": "Cette modification est trop volumineuse pour une seule révision. Sélectionnez moins de répliques.",
+      "pt-BR": "Esta alteração é grande demais para uma única revisão. Selecione menos falas.",
+      "zh-CN": "单次修订无法保存这么多更改。请减少所选行数。",
+      "ja": "1 回の改訂で保存できるサイズを超えています。選択する行を減らしてください。",
+      "ko": "한 번에 저장할 수 있는 변경 크기를 초과했습니다. 선택한 대사 수를 줄이세요."
+    },
+    "pdNameLimit": {
+      "en": "The name exceeds 512 bytes. Enter a shorter name.",
+      "cs": "Jméno přesahuje 512 bajtů. Zadejte kratší jméno.",
+      "de": "Der Name überschreitet 512 Byte. Gib einen kürzeren Namen ein.",
+      "es": "El nombre supera los 512 bytes. Escribe uno más corto.",
+      "fr": "Le nom dépasse 512 octets. Saisissez un nom plus court.",
+      "pt-BR": "O nome excede 512 bytes. Digite um nome mais curto.",
+      "zh-CN": "名称超过 512 字节。请输入更短的名称。",
+      "ja": "名前が 512 バイトを超えています。短くしてください。",
+      "ko": "이름이 512바이트를 초과합니다. 더 짧은 이름을 입력하세요."
+    },
+    "pdVariables": {
+      "en": "Placeholder mismatch",
+      "cs": "Neshoda zástupných výrazů",
+      "de": "Abweichende Platzhalter",
+      "es": "Los marcadores no coinciden",
+      "fr": "Incohérence des variables",
+      "pt-BR": "Marcadores incompatíveis",
+      "zh-CN": "占位符不匹配",
+      "ja": "プレースホルダーの不一致",
+      "ko": "자리표시자 불일치"
+    },
+    "pdBlocked": {
+      "en": "Resolve these issues or adjust the selection before applying changes.",
+      "cs": "Před uložením vyřešte tyto problémy nebo změňte výběr.",
+      "de": "Behebe diese Probleme oder passe die Auswahl an, bevor du die Änderungen übernimmst.",
+      "es": "Resuelve estos problemas o ajusta la selección antes de aplicar los cambios.",
+      "fr": "Corrigez ces problèmes ou ajustez la sélection avant d’appliquer les modifications.",
+      "pt-BR": "Resolva esses problemas ou ajuste a seleção antes de aplicar as alterações.",
+      "zh-CN": "请先解决这些问题或调整所选内容，再应用更改。",
+      "ja": "問題を解決するか選択範囲を調整してから、変更を適用してください。",
+      "ko": "문제를 해결하거나 선택 항목을 조정한 후 변경 사항을 적용하세요."
+    },
     "pgChanged": {
       "en": "The script changed while you were reading. Load the latest revision to continue.",
       "cs": "Během čtení se scénář změnil. Pro pokračování načtěte nejnovější revizi.",

@@ -287,7 +287,7 @@ impl Store {
         }
         let data = json!({
             "offset":start,"pageSize":PAGE,"total":total,"rows":rows,
-            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,
+            "csvMaxRows":MAX_CSV_ROWS,"resumePage":true,"productionEdit":true,
             "previousEditable":page.previous,"nextEditable":page.next
         });
         if resume.is_some() {

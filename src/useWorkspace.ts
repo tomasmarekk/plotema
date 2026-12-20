@@ -353,7 +353,10 @@ export function useWorkspace(
   // A library correction can target the project open behind the reader.
   // Only install it on its exact clean base. A newer local draft or a gap
   // in the revision history must go through the ordinary comparison flow.
-  function receiveParagraph(previous: number, receipt: import("./ScriptRewrite").SavedParagraph) {
+  function receiveParagraph(previous: number, receipt: import("./ScriptRewrite").SavedRevision) {
+    // Multi-scene receipts cannot be replayed as a single local scene.
+    const scene = receipt.scene
+    if (!scene) return
     const head = current.current.project
     if (
       head.id !== receipt.id ||
@@ -364,7 +367,7 @@ export function useWorkspace(
       applying.current
     )
       return
-    const index = head.scenes.findIndex((s) => s.id === receipt.scene.id)
+    const index = head.scenes.findIndex((s) => s.id === scene.id)
     if (index < 0) return
     const next = {
       ...head,
@@ -372,7 +375,7 @@ export function useWorkspace(
       updatedAt: receipt.updatedAt,
       scenes: head.scenes.slice(),
     }
-    next.scenes[index] = receipt.scene
+    next.scenes[index] = scene
     past.current = [...past.current.slice(-79), head]
     last.current.key = ""
     future.current = []

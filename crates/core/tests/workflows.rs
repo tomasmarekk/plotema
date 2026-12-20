@@ -1004,6 +1004,177 @@ fn dialogue_page_neighbors_follow_the_filter_across_entire_omitted_pages() {
     assert_eq!(active["nextEditable"], "take-124");
 }
 
+fn dialogue_book() -> Value {
+    let mut p = production();
+    let mut first = p["scenes"][1]["blocks"][1].clone();
+    first["id"] = json!("first");
+    first["meta"].as_object_mut().unwrap().remove("status");
+    first["meta"].as_object_mut().unwrap().remove("voice");
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().push(first);
+    p
+}
+
+#[test]
+fn dialogue_production_edits_commit_once_and_keep_original_metadata_and_identity() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = dialogue_book();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let edit = |revision, change: Value| json!({"id":"a","revision":revision,"lineIds":["b3","first"],"change":change});
+    let apply = "applyScriptDialogue";
+    let preview = "previewScriptDialogue";
+    let noop = json!({"id":"a","revision":1,"lineIds":["first"],"change":{"voice":"pending"}});
+    assert_eq!(db.call(apply, noop).unwrap()["revision"], 1);
+    let status = edit(1, json!({"status":"final"}));
+    let counts = db.call(preview, status.clone()).unwrap();
+    assert_eq!(counts["selected"], 2);
+    assert_eq!(counts["changed"], 1);
+    assert_eq!(counts["scenes"], 1);
+    let mut request = status.clone();
+    request["requestId"] = json!("1e69fe7b-cf58-40b1-ba18-1b9b9659b74e");
+    let receipt = db.call(apply, request.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(db.call(apply, request.clone()).unwrap(), receipt);
+    let mut changed = request.clone();
+    changed["change"] = json!({"status":"draft"});
+    for (action, body) in [(apply, changed), (preview, status.clone()), (apply, status)] {
+        assert_eq!(db.call(action, body).unwrap_err().code(), "conflict");
+    }
+    let voice = edit(2, json!({"voice":"recorded"}));
+    let counts = db.call(preview, voice.clone()).unwrap();
+    assert_eq!(counts["changed"], 2);
+    assert_eq!(counts["scenes"], 2);
+    assert_eq!(db.call(apply, voice).unwrap()["revision"], 3);
+    assert_eq!(db.call(apply, request).unwrap_err().code(), "conflict");
+    db.call(
+        apply,
+        edit(
+            3,
+            json!({"translation":{"locale":"PT-br","status":"final"}}),
+        ),
+    )
+    .unwrap();
+    db.call(apply, edit(4, json!({"assignee":"  Sky  "})))
+        .unwrap();
+    db.call(
+        apply,
+        json!({"id":"a","revision":5,"lineIds":["b3"],"change":{"assignee":""}}),
+    )
+    .unwrap();
+    let full = db
+        .call("compactScript", json!({"id":"a","revision":6}))
+        .unwrap();
+    for scene in p["scenes"].as_array_mut().unwrap() {
+        let meta = &mut scene["blocks"][1]["meta"];
+        meta["status"] = json!("final");
+        meta["voice"] = json!("recorded");
+        meta["translations"]["pt-BR"]["status"] = json!("final");
+        meta["assignee"] = json!("Sky");
+    }
+    p["scenes"][1]["blocks"][1]["meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("assignee");
+    assert_eq!(full["id"], "a");
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn dialogue_production_rejects_partial_or_unreviewable_changes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = dialogue_book();
+    let mut cut = p["scenes"][1].clone();
+    cut["id"] = json!("cut");
+    cut["omitted"] = json!(true);
+    cut["productionNumber"] = json!("2D");
+    cut["blocks"] = json!([{"id":"out","kind":"dialogue","text":"Cut","speaker":"c"}]);
+    p["scenes"].as_array_mut().unwrap().push(cut);
+    p["scenes"][1]["blocks"][1]["text"] = json!("Wait for {player}.");
+    for (id, text) in [("empty", "  "), ("missing", "Wait here.")] {
+        p["scenes"][1]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":id,"kind":"dialogue","speaker":"c","text":text}));
+    }
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let request = |ids: Value| json!({"id":"a","revision":1,"lineIds":ids,"change":{"translation":{"locale":"pt-BR","status":"final"}}});
+    let all = request(json!(["first", "out", "empty", "missing", "b3"]));
+    let preview = db.call("previewScriptDialogue", all.clone()).unwrap();
+    for field in [
+        "changed",
+        "scenes",
+        "omitted",
+        "empty",
+        "missing",
+        "placeholders",
+    ] {
+        assert_eq!(preview[field], 1, "{field}");
+    }
+    let mut invalid = vec![all];
+    for line in ["out", "b3", "empty", "missing", "first", "unknown", "b1"] {
+        invalid.push(request(json!(["first", line])));
+    }
+    for change in [
+        json!({"assignee":"x".repeat(513)}),
+        json!({"status":"final","voice":"pickup"}),
+        json!({"translation":{"locale":"","status":"draft"}}),
+    ] {
+        invalid.push(json!({"id":"a","revision":1,"lineIds":["first"],"change":change}));
+    }
+    for body in invalid {
+        assert_eq!(
+            db.call("applyScriptDialogue", body).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let full = db
+        .call("compactScript", json!({"id":"a","revision":1}))
+        .unwrap();
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn dialogue_production_checks_access_and_reservations_again_after_preview() {
+    use plotema_core::{Account, Role};
+    let people = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, body: Value| {
+        db.managed_call(&people[who], &people, action, body)
+    };
+    run(0, "createPagedScript", json!({"project":dialogue_book()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"a","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let edit = json!({"id":"a","revision":1,"lineIds":["first","b3"],"change":{"assignee":"Sky"}});
+    assert_eq!(
+        run(1, "previewScriptDialogue", edit.clone()).unwrap()["changed"],
+        2
+    );
+    run(
+        0,
+        "updateSceneReservation",
+        json!({"id":"a","sceneId":"s2","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    for action in ["previewScriptDialogue", "applyScriptDialogue"] {
+        assert_eq!(
+            run(1, action, edit.clone()).unwrap_err().code(),
+            "sceneReserved"
+        );
+    }
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for action in ["previewScriptDialogue", "applyScriptDialogue"] {
+        assert_eq!(
+            run(1, action, edit.clone()).unwrap_err().code(),
+            "forbidden"
+        );
+    }
+    assert_eq!(run(0, "applyScriptDialogue", edit).unwrap()["revision"], 2);
+}
+
 #[test]
 fn dialogue_resume_includes_only_the_resolved_page_and_checks_the_whole_selection() {
     let mut db = Store::open(":memory:").unwrap();

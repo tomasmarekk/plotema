@@ -224,6 +224,7 @@
 !crates/core/src/storage/scenes/directory/choices.rs
 !crates/core/src/storage/scenes/directory/cues.rs
 !crates/core/src/storage/scenes/directory/edit.rs
+!crates/core/src/storage/scenes/directory/dialogue_edit.rs
 !crates/core/src/storage/scenes/directory/follow.rs
 !crates/core/src/storage/scenes/directory/library.rs
 !crates/core/src/storage/scenes/directory/map.rs
@@ -701,6 +702,7 @@
 !src/ScriptCapture.tsx
 !src/ScriptCast.tsx
 !src/ScriptDialogue.tsx
+!src/ScriptDialogueActions.tsx
 !src/ScriptDialogueEdit.tsx
 !src/script-dialogue.css
 !tests/scriptDialogue.spec.ts

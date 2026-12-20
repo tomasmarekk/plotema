@@ -154,15 +154,69 @@
   font-size: 11.5px;
   line-height: 1.6;
 }
-.pd-table .pd-state {
+.pd-table .pd-state,
+.pd-options .pd-state {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 6px;
+}
+.pd-table .pd-state {
+  min-height: 26px;
+  font-size: 12px;
+}
+.pd-table .pd-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  max-width: calc(100% + 8px);
+  height: auto;
+  min-height: 26px;
+  padding: 2px 4px;
+  margin-inline: -4px;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+}
+.pd-table .pd-control > svg {
+  color: var(--pd-muted);
+  width: 13px;
+  height: 13px;
+}
+.pd-table .pd-assignee,
+.pd-table .pd-state[data-voice] {
+  color: var(--pd-muted);
+}
+.pd-table .pd-assignee bdi {
+  min-width: 0;
+}
+.pd-tools .pd-selection {
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+.pd-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding-top: 12px;
+  border-top: var(--hair);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pd-preview p {
+  width: 100%;
+  margin: 0;
+}
+.pd-preview p:last-child {
+  font-weight: 600;
 }
 .pd-state[data-voice="recorded"] svg {
   color: color-mix(in srgb, var(--success) 80%, var(--foreground));
 }
-.pd-table small[data-voice="pickup"],
+.pd-table .pd-state[data-voice="pickup"],
 .pd-table [data-cut="true"] td:nth-child(2) small {
   color: color-mix(in srgb, var(--warning) 40%, var(--foreground));
 }

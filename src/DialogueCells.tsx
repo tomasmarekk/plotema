@@ -3,9 +3,30 @@ import { Check, Mic, MicOff, RotateCcw } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useGridLabels, useT } from "./i18n"
 import { accelerator } from "./shortcuts"
-import { Popup } from "./ui"
+import { Popup, StatusIcon } from "./ui"
 
 export const VoiceIcon = { pending: MicOff, recorded: Mic, pickup: RotateCcw }
+
+const statuses = ["draft", "review", "final"] as const
+const voices = ["pending", "recorded", "pickup"] as const
+
+export function useDialogueItems() {
+  const t = useT()
+  const statusItems = statuses.map((id) => ({
+    id,
+    label: t(id),
+    icon: (
+      <span aria-hidden>
+        <StatusIcon status={id} />
+      </span>
+    ),
+  }))
+  const voiceItems = voices.map((id) => {
+    const Glyph = VoiceIcon[id]
+    return { id, label: t(id), icon: <Glyph size={14} /> }
+  })
+  return { statusItems, voiceItems }
+}
 
 export function DialogueHints() {
   const l = useGridLabels()

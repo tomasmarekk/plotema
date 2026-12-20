@@ -42,7 +42,7 @@ import {
   UserRound,
   X,
 } from "lucide-react"
-import { DialogueHints, DialogueId, VoiceIcon } from "./DialogueCells"
+import { DialogueHints, DialogueId, useDialogueItems, VoiceIcon } from "./DialogueCells"
 import { call, download } from "./api"
 import {
   dialogueRows,
@@ -159,8 +159,6 @@ interface ProductionProps {
 }
 
 const pageSize = 40
-const statuses = ["draft", "review", "final"] as const
-const voices = ["pending", "recorded", "pickup"] as const
 type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report"
 type CellSelection = { ids: Set<string>; initial?: string }
 
@@ -541,19 +539,7 @@ function DialogueTable({
     groups.reduce((n, g) => n + g.rules.length, 0) +
     [filter.query, filter.speaker, filter.voice, filter.status, since].filter(Boolean).length
   const data = { settings: filter, defs, close }
-  const statusItems = statuses.map((id) => ({
-    id,
-    label: t(id),
-    icon: (
-      <span aria-hidden>
-        <StatusIcon status={id} />
-      </span>
-    ),
-  }))
-  const voiceItems = voices.map((id) => {
-    const Glyph = VoiceIcon[id]
-    return { id, label: t(id), icon: <Glyph size={14} /> }
-  })
+  const { statusItems, voiceItems } = useDialogueItems()
   const all = { id: "*", label: t("all") }
   const speakers = [...defs.get("speaker")!.options!].map(([id, label]) => ({ id, label }))
   function cell(row: DialogueRow, key: LineColumn) {

@@ -417,12 +417,15 @@ test("paged dialogue can recheck filters on a server that returns validation and
       reads.push("validation")
     } else {
       delete json.resumePage
+      delete json.productionEdit
       reads.push("rows")
     }
     await route.fulfill({ response, json })
   })
   const { table } = await start(page)
+  await expect(table.locator(".pd-control")).toHaveCount(0)
   await table.locator('[data-line-id="line-2"]').getByRole("checkbox").press("Space")
+  await expect(button(table, "Edit selection · 1")).toHaveCount(0)
   await table.getByRole("searchbox").fill("Car 41")
   await expect(table.locator('[data-line-id="line-41"]')).toBeVisible()
   await expect(table.getByRole("alert")).toContainText("None of the selected lines")
@@ -735,4 +738,121 @@ test("a concurrent change that filters out the next cue never opens a replacemen
   await expect(table.locator("textarea")).toHaveCount(0)
   await table.getByRole("searchbox").fill("")
   await expect(table.locator("[data-line-id=line-12]")).toContainText("Other writer")
+})
+
+test("production menus update the chosen language, source, recording and assignee independently", async ({
+  page, signIn,
+}) => {
+  await page.setViewportSize({ width: 880, height: 650 })
+  await signIn(page, "editor")
+  const { table, id, project } = await start(page)
+  await button(table, "Filter").click()
+  const filter = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filter.getByRole("combobox", { name: "Target language", exact: true }).fill("pt-BR")
+  await page.getByRole("option", { name: "pt-BR", exact: true }).click()
+  await button(filter, "Show results").click()
+  const row = table.locator("[data-line-id=line-4]")
+  const change = async (label: string, value: string) => {
+    await button(row, label).click()
+    await page.getByRole("menuitem", { name: value, exact: true }).click()
+    await expect(row).toBeFocused()
+  }
+  await change("Translation · pt-BR · Status · line-4 · In review", "Final")
+  await expect(button(row, "Translation · pt-BR · Status · line-4 · Final")).toBeVisible()
+  await change("Source · Status · line-4 · In review", "Draft")
+  await change("Recording · line-4 · Pickup", "Recorded")
+  await button(row, "Assigned to · line-4 · None").click()
+  const form = page.getByRole("dialog", { name: "Assigned to · line-4" })
+  const apply = button(form, "Apply changes")
+  await expect(apply).toBeDisabled()
+  await form.getByRole("textbox").fill("Morgan")
+  await apply.click()
+  await expect(button(row, "Assigned to · line-4 · Morgan")).toBeVisible()
+  await expect(table.locator("header")).toContainText("Revision 5")
+  const original = project.scenes[0]
+  const { scene } = await call(page, "scriptScene", { id, revision: 5, sceneId: original.id, position: 0 })
+  expect(scene.blocks[4].meta).toMatchObject({
+    assignee: "Morgan", voice: "recorded", status: "draft",
+    translations: { "pt-BR": { text: "Estação 4", status: "final" }, ja: { status: "draft" } },
+  })
+  expect(scene.blocks[4].text).toBe(original.blocks[4].text)
+  expect(scene.blocks[5]).toEqual(original.blocks[5])
+  await button(row, "Assigned to · line-4 · Morgan").click()
+  await form.getByRole("checkbox", { name: "Remove assignment" }).press("Space")
+  await apply.click()
+  await expect(button(row, "Assigned to · line-4 · None")).toBeVisible()
+})
+
+test("production selection previews all pages, retries one lost reply and keeps checks on return", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table } = await start(page)
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  await row(2).getByRole("checkbox").press("Space")
+  await button(table, "Next page").click()
+  await row(46).getByRole("checkbox").press("Space")
+  await button(table, "Edit selection · 2").click()
+  await page.getByRole("menuitem", { name: "Recording", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Recording · 2", exact: true })
+  await form.getByRole("radio", { name: "Pickup" }).press("Space")
+  await expect(form.getByRole("status")).toContainText("Lines · 0 / 2")
+  await expect(button(form, "Apply changes")).toBeDisabled()
+  await form.getByRole("radio", { name: "Recorded" }).press("Space")
+  await expect(form.getByRole("status")).toContainText("Lines · 2 / 2")
+  await expect(form.getByRole("status")).toContainText("Scenes · 2")
+  const writes: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "applyScriptDialogue") return route.continue()
+    expect(payload.lineIds).toEqual(["line-2", "line-46"])
+    writes.push(payload.requestId)
+    if (writes.length === 1) {
+      expect((await route.fetch()).ok()).toBe(true)
+      return route.abort("failed")
+    }
+    await route.continue()
+  })
+  await button(form, "Apply changes").click()
+  await expect(table.locator("header")).toContainText("Revision 2")
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+  await expect(row(46).getByRole("checkbox")).toBeChecked()
+  await expect(button(row(46), "Recording · line-46 · Recorded")).toBeVisible()
+  await button(table, "Previous page").click()
+  await expect(row(2).getByRole("checkbox")).toBeChecked()
+  await expect(button(row(2), "Recording · line-2 · Recorded")).toBeVisible()
+  await expect(button(row(4), "Recording · line-4 · Pickup")).toBeVisible()
+})
+
+test("production changes block an omitted selection and cannot overwrite a later revision", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table, id } = await start(page, 47, false, "line-0", [1])
+  const row = (n: number) => table.locator("[data-line-id=line-" + n + "]")
+  await row(0).getByRole("checkbox").press("Space")
+  await row(12).getByRole("checkbox").press("Space")
+  await expect(row(12).locator(".pd-control")).toHaveCount(0)
+  const review = async (count: number) => {
+    await button(table, "Edit selection · " + count).click()
+    await page.getByRole("menuitem", { name: "Source · Status" }).click()
+    const form = page.getByRole("dialog", { name: "Source · Status · " + count })
+    await form.getByRole("radio", { name: "Final" }).press("Space")
+    return form
+  }
+  const blocked = await review(2)
+  await expect(blocked.getByRole("status")).toContainText("Omitted · 1")
+  await expect(button(blocked, "Apply changes")).toBeDisabled()
+  await button(blocked, "Cancel").click()
+  await row(12).getByRole("checkbox").press("Space")
+  const valid = await review(1)
+  await expect(button(valid, "Apply changes")).toBeEnabled()
+  await call(page, "applyScriptDialogue", { id, revision: 1, lineIds: ["line-0"], change: { assignee: "Jules" } })
+  await button(valid, "Apply changes").click()
+  await expect(valid.getByRole("alert")).toContainText("The script changed")
+  await button(valid, "Load latest").click()
+  await expect(button(row(0), "Assigned to · line-0 · Jules")).toBeVisible()
+  await expect(button(row(0), "Source · Status · line-0 · In review")).toBeVisible()
+  await expect(row(0).getByRole("checkbox")).toBeChecked()
 })

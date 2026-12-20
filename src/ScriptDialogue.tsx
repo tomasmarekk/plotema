@@ -4,12 +4,16 @@ import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
-import { Icon, PageJump, SelectionMark, StatusIcon } from "./ui"
-import { DialogueHints, DialogueId, VoiceIcon } from "./DialogueCells"
+import { Icon, PageJump, SelectionMark } from "./ui"
+import { DialogueHints, DialogueId } from "./DialogueCells"
 import { ScriptLineFilters, lineRequest, useLineLabel, type LineFilter } from "./ScriptLineFilters"
 import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
 import { ScriptDialogueEdit } from "./ScriptDialogueEdit"
-import type { SavedParagraph } from "./ScriptRewrite"
+import {
+  LineAssignee, LineState, ProductionEditor, SelectionMenu, saveProduction,
+  type DialogueChange, type ProductionEdit,
+} from "./ScriptDialogueActions"
+import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
 import "./script-dialogue.css"
 
@@ -38,6 +42,7 @@ type Page = {
   pageSize: number
   csvMaxRows?: number
   resumePage?: boolean
+  productionEdit?: boolean
   previousEditable?: string | null
   nextEditable?: string | null
 }
@@ -69,7 +74,7 @@ type Props = {
   scene?: Scene
   session: RefObject<DialogueSession | undefined>
   unsentEdits?: UnsentEdits
-  saved: (receipt: SavedParagraph) => void
+  saved: (receipt: SavedRevision) => void
   refresh: () => void
   close: () => void
   denied: () => void
@@ -122,6 +127,8 @@ export default function ScriptDialogue({
   )
   const restoring = !!validation
   const [editing, edit] = useState<Cell>()
+  const [production, manage] = useState<ProductionEdit>()
+  const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
   const [progress, report] = useState<number>()
@@ -210,13 +217,36 @@ export default function ScriptDialogue({
     }
   }, [request, offset, attempt, validation, page])
 
-  const busy = progress !== undefined
+  const busy = saving || progress !== undefined
   const rows = page?.rows ?? []
   const marked = rows.filter((row) => selected.has(row.id)).length
   const size = selected.size || page?.total || 0
   const csvLabel = "CSV · " + size
   const error = current?.error || exportError
   const stale = (error as Failure)?.code === "conflict"
+  const editable = page?.productionEdit && !editing && !busy && !stale
+  function productionSaved(receipt: SavedRevision, target: string, translation = false) {
+    // Revalidate the selection even when the new status hides the current row.
+    session.current = {
+      id, revision, scope, selected, unavailable, resumePage, anchor: { id: target, translation },
+    }
+    publish(receipt)
+  }
+  async function setState(row: Row, change: DialogueChange) {
+    if (!editable || row.omitted || production) return
+    wait(true)
+    fail(undefined)
+    try {
+      const receipt = await saveProduction(id, revision, [row.id], change)
+      if (receipt.revision === revision) return wait(false)
+      productionSaved(receipt, row.id, "translation" in change)
+    } catch (reason) {
+      wait(false)
+      const code = (reason as Failure)?.code
+      if (code === "forbidden") return denied()
+      fail(code === "invalid" && "translation" in change ? { code: "locBad" } : reason)
+    }
+  }
   function toggle(lines: Row[], checked: boolean) {
     const next = new Set(selected)
     for (const row of lines) {
@@ -381,9 +411,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production}
       onOpenChange={(v) => {
-        if (!v && !editing) close()
+        if (!v && !editing && !busy && !production) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -431,13 +461,16 @@ export default function ScriptDialogue({
               />
             )}
             <span className="spacer" />
+            {!!selected.size && !unavailable.length && editable && (
+              <SelectionMenu selected={selected} locale={language} open={manage} />
+            )}
             {!!selected.size && !busy && !validation?.revisit && (
               <Button size="sm" variant="ghost" onPress={clearSelection}>
                 <X />
                 {t("findExclude")} · {selected.size}
               </Button>
             )}
-            {busy ? (
+            {saving ? <Spinner aria-label={t("loading")} /> : busy ? (
               <>
                 <span role="status">
                   {progress} / {size}
@@ -483,6 +516,7 @@ export default function ScriptDialogue({
           {!!error && (
             <div role="alert" className="row pd-error">
               {stale ? t("pgChanged") : failure(t, error)}
+              {stale && <Button size="sm" variant="secondary" onPress={refresh}>{t("latest")}</Button>}
               {!stale && !!current?.error && (
                 <Button
                   size="sm"
@@ -530,7 +564,8 @@ export default function ScriptDialogue({
                   <Table.Body>
                     {rows.map((row) => {
                       const number = sceneLabel(row, row.position)
-                      const VoiceMark = VoiceIcon[row.voice]
+                      const canEdit = editable && !row.omitted
+                      const update = canEdit && row.text.trim() ? (change: DialogueChange) => void setState(row, change) : undefined
                       const returning = row.id === anchor?.id
                       const key = number + " · " + (row.speaker || t("psNone")) + " · " + row.id
                       return (
@@ -590,11 +625,10 @@ export default function ScriptDialogue({
                               <div className="pd-line" data-return-cell={returning && anchor?.translation}>
                                 <div>
                                   {cell(row, language)}
-                                  <small>
-                                    {row.translationStatus === "missing"
-                                      ? l("missing")
-                                      : t(row.translationStatus)}
-                                  </small>
+                                  {row.translationStatus === "missing" ? <small>{l("missing")}</small> : (
+                                    <LineState type="translation" line={row.id} locale={language}
+                                      value={row.translationStatus} set={row.translation.trim() ? update : undefined} />
+                                  )}
                                 </div>
                                 {!row.omitted && (
                                   <Icon
@@ -609,21 +643,15 @@ export default function ScriptDialogue({
                             </Table.Cell>
                           ) : null}
                           <Table.Cell>
-                            <span className="pd-state">
-                              <span aria-hidden><StatusIcon status={row.status} /></span>
-                              {t(row.status)}
-                            </span>
-                            <small className="pd-state" data-voice={row.voice}>
-                              <VoiceMark size={14} aria-hidden />
-                              {t(row.voice)}
-                            </small>
+                            <LineState type="status" line={row.id} value={row.status} set={update} />
+                            <LineState type="voice" line={row.id} value={row.voice} set={update} />
                           </Table.Cell>
                           <Table.Cell>
                             <bdi>{row.direction}</bdi>
-                            {!!row.assignee && (
-                              <small>
-                                {t("assignee")} · {row.assignee}
-                              </small>
+                            {canEdit ? (
+                              <LineAssignee line={row.id} name={row.assignee} open={manage} />
+                            ) : row.assignee && (
+                              <small>{t("assignee")} · {row.assignee}</small>
                             )}
                             {!!row.tags && (
                               <small>
@@ -679,6 +707,22 @@ export default function ScriptDialogue({
               </Pagination.Content>
             </Pagination>
           </footer>
+          {production && (
+            <ProductionEditor
+              id={id}
+              revision={revision}
+              edit={production}
+              locale={language}
+              unsentEdits={unsentEdits}
+              denied={denied}
+              refresh={() => { manage(undefined); refresh() }}
+              close={() => manage(undefined)}
+              saved={(receipt) => {
+                const target = rows.find((row) => production.lineIds.includes(row.id))
+                productionSaved(receipt, target?.id ?? rows[0]?.id ?? production.lineIds[0], production.action === "translation")
+              }}
+            />
+          )}
           {filtering && (
             <ScriptLineFilters
               dialogueOnly

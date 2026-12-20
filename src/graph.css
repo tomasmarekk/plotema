@@ -522,6 +522,10 @@
   color: var(--muted);
   border-bottom: var(--edge);
 }
+.graph-script-tools button.button--tertiary,
+.graph-block-head {
+  color: var(--secondary-text);
+}
 .graph-script-tools button,
 .graph-block-head button.graph-speaker {
   height: 28px;
@@ -566,7 +570,6 @@
   border-top: var(--edge);
 }
 .graph-block-head {
-  color: var(--muted);
   font-size: 11.5px;
 }
 .graph-block-head > span:first-child {

@@ -384,5 +384,5 @@ test("a small screen can plan a silent role, delete a location and use the cast 
   const picker = modal(page, "Change speaker")
   await expect(picker.getByRole("menuitem").first()).toContainText("June")
   await picker.getByRole("menuitem", { name: "Oren" }).click()
-  await expect(button(page, "Choose speaker 1")).toHaveText("Oren")
+  await expect(button(page, "Choose speaker 1 · Oren")).toHaveText("Oren")
 })

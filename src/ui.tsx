@@ -71,12 +71,14 @@ export function LookupInput({ onInput, ...props }: ComponentProps<typeof Input>)
 }
 
 export function Icon({
+  ref,
   label,
   children,
   run,
   disabled = false,
   className = "",
 }: {
+  ref?: ComponentProps<typeof Button>["ref"]
   label: string
   children: ReactNode
   run: () => void
@@ -86,6 +88,7 @@ export function Icon({
   return (
     <Tooltip delay={500}>
       <Button
+        ref={ref}
         size="sm"
         isIconOnly
         variant="ghost"
@@ -109,6 +112,7 @@ export function StatusIcon({ status }: { status: Status }) {
 export type Item = { id: string; label: string; icon?: ReactNode; shortcut?: string; danger?: boolean; disabled?: boolean }
 export function Menu({
   items,
+  valueLabel,
   children,
   label,
   select,
@@ -118,6 +122,7 @@ export function Menu({
   popoverClassName,
 }: {
   items: Item[]
+  valueLabel?: string
   children: ReactNode
   label: string
   select: (id: string) => void
@@ -128,6 +133,8 @@ export function Menu({
 }) {
   const [expanded, show] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
+  // Include the visible selection so voice controls can address it by name.
+  const trigger = valueLabel && valueLabel !== label ? label + " · " + valueLabel : label
   useLayoutEffect(() => {
     if (!expanded) return
     // A tooltip can consume Escape in document capture before the focused
@@ -144,12 +151,12 @@ export function Menu({
   }, [expanded])
   return (
     <Dropdown isOpen={expanded} onOpenChange={show}>
-      <Button aria-label={label} size="sm" variant="ghost" className={style} onFocus={onFocus}>
+      <Button aria-label={trigger} size="sm" variant="ghost" className={style} onFocus={onFocus}>
         {children}
       </Button>
       <Dropdown.Popover placement={placement} className={popoverClassName}>
         <Dropdown.Menu
-          aria-label={label}
+          aria-label={trigger}
           onAction={(id) => select(String(id))}
           ref={menu}
         >

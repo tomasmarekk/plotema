@@ -228,6 +228,7 @@ export function Properties({
                     <div className="row cast-speaker-open">
                       <Menu
                         label={t("speakerLabel")}
+                        valueLabel={speaker(block.speaker)}
                         style="prop-select"
                         items={[{ id: "+", label: t("newCharacter") }, ...characters]}
                         select={(v) =>
@@ -255,6 +256,7 @@ export function Properties({
                     <span>{t("listener")}</span>
                     <Menu
                       label={t("listener")}
+                      valueLabel={speaker(meta.listener)}
                       style="prop-select"
                       items={[{ id: "+", label: t("none") }, ...characters]}
                       select={(v) => patch({ listener: v === "+" ? "" : v })}
@@ -269,6 +271,7 @@ export function Properties({
                 <span>{t("status")}</span>
                 <Menu
                   label={t("status")}
+                  valueLabel={t(status)}
                   style="prop-select"
                   items={["draft", "review", "final"].map((id) => ({
                     id,
@@ -288,6 +291,7 @@ export function Properties({
                   <Menu
                     label={t("voice")}
                     style={"prop-select " + voice}
+                    valueLabel={t(voice)}
                     items={["pending", "recorded", "pickup"].map((id) => ({ id, label: t(id as Voice) }))}
                     select={(id) => patch({ voice: id as Voice })}
                   >

@@ -790,9 +790,8 @@ export function Script({
                   id={"cue-" + blocks[cue].id}
                   size="sm"
                   variant="ghost"
-                  aria-label={t("speaker") + " " + (cue + 1)}
+                  aria-label={t("speaker") + " " + (cue + 1) + (name ? " · " + name : "")}
                   className={continuation ? "speech-more" : "speaker"}
-                  aria-description={name}
                   aria-haspopup="dialog"
                   aria-expanded={cueIndex === cue}
                   onPress={(e) => {
@@ -1175,6 +1174,7 @@ export function Inspector({
           <Menu
             label={t("status")}
             style="status-btn"
+            valueLabel={t(scene.status)}
             select={(id) => update({ status: id as Status })}
             items={status.map((id) => ({ id, label: t(id), icon: <StatusIcon status={id} /> }))}
           >
@@ -1309,6 +1309,7 @@ export function Inspector({
             <Menu
               style="tool"
               label={t("atFloor")}
+              valueLabel={currentFloor?.name ?? t("atMain")}
               items={[
                 { id: "*", label: t("atMain"), icon: !currentFloor && <Check /> },
                 ...floors.map((floor) => ({

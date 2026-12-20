@@ -32,6 +32,9 @@
 .sw-head {
   min-height: 55px;
 }
+.sw-head .kbd {
+  color: var(--secondary-text);
+}
 .sw-head strong {
   font-size: 14px;
   font-weight: 600;

@@ -236,8 +236,9 @@ test("media links attach a file to multiple records, preserve a portrait and fil
   p.characters[0].profile = { ...p.characters[0].profile, portrait: "portrait" }
   const { saved, info, list, read } = await showLibrary(page, p)
   await expect(button(info, "Replace references")).toHaveCount(0)
-  await button(list, "Filter assets").click()
+  await button(list, "Filter assets · All").click()
   await page.getByRole("menuitem", { name: "Unused", exact: true }).click()
+  await expect(button(list, "Filter assets · Unused")).toBeVisible()
   await expect(list.locator(".ar-file")).toHaveCount(1)
   await button(info, "Attach to records").click()
   const root = page.getByRole("dialog", { name: "Attach to records" })

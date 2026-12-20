@@ -309,6 +309,7 @@ export function CardWall({ project, data, rows, stats, value, update, visit, mov
         <Menu
           label={t("cbFace")}
           style="cb-view"
+          valueLabel={t(face)}
           items={[
             ...faces.map((id) => ({ id, label: t(id), icon: face === id ? <Check /> : undefined })),
             { id: "art", label: t("cbPictures"), icon: images ? <Check /> : <Image /> },

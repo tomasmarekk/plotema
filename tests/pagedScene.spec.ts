@@ -64,6 +64,8 @@ const script = [
   .join("\n")
 
 test.use({ pagedScript: script, managed: true, trace: "off", video: "off", screenshot: "off" })
+const saveKey = (page: Page) =>
+  page.evaluate(() => (/^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) ? "Meta+S" : "Control+S"))
 const writer = (page: Page) => page.getByRole("dialog", { name: "Edit scene", exact: true })
 async function open(page: Page) {
   await button(page, "Salt Line").click()
@@ -140,6 +142,39 @@ test("write, recast by alias, reorder and reopen a paged scene", async ({ page, 
   await button(page, "Salt Line").click()
   await button(page, "Take the ferry").click()
   await expect(page.locator(".read-chapter")).toContainText("A bell rings.")
+})
+
+test("the scene writer names the current paragraph type and keeps the dialogue controls usable on a phone", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "admin")
+  await open(page)
+  const editor = writer(page)
+  const toolbar = editor.getByRole("toolbar", { name: "Script toolbar" })
+  const speech = editor.getByLabel("Dialogue 2", { exact: true })
+  await speech.focus()
+  await expect(button(toolbar, "Paragraph type · Dialogue")).toBeVisible()
+  await button(toolbar, "Paragraph type · Dialogue").press("Enter")
+  const menu = page.getByRole("menu", { name: "Paragraph type · Dialogue", exact: true })
+  await expect(menu).toBeVisible()
+  await menu.getByRole("menuitem", { name: "Action", exact: true }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(button(toolbar, "Paragraph type · Action")).toBeVisible()
+  await editor.getByLabel("Action 2", { exact: true }).press("Control+z")
+  await expect(button(toolbar, "Paragraph type · Dialogue")).toBeVisible()
+  await expect(speech).toHaveValue("Is anyone still out there?")
+  await expect(button(editor, "Save")).toHaveAttribute("aria-keyshortcuts", await saveKey(page))
+  await expect(button(editor, "Daniel · Lines 1")).toHaveText(/Daniel\s*· Lines 1/)
+  await expect(button(editor, "In your scene · 0")).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 620 })
+  await page.evaluate(() => document.fonts.ready)
+  for (const control of [button(editor, "Daniel"), speech]) {
+    await expect(control).toBeVisible()
+    const size = await control.boundingBox()
+    expect(size!.height).toBeGreaterThanOrEqual(24)
+  }
+  expect((await read(page, 1)).scene.blocks[1].speaker).toBe("dan")
 })
 
 test("typing through a delayed save and cancelling a removal both preserve the draft", async ({
@@ -610,9 +645,9 @@ test("compact light layout preserves text through a failed request, retry and sp
   await text.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 8))
   await text.press("Alt+F10")
   const bar = dialog.getByRole("toolbar", { name: "Script toolbar" })
-  await expect(button(bar, "Paragraph type")).toBeFocused()
+  await expect(button(bar, "Paragraph type · Action")).toBeFocused()
   await page.keyboard.press("ArrowRight")
-  await expect(button(bar, "Paragraph type")).not.toBeFocused()
+  await expect(button(bar, "Paragraph type · Action")).not.toBeFocused()
   await page.keyboard.press("Escape")
   await expect(text).toBeFocused()
   await page.keyboard.press("Enter")
@@ -640,7 +675,7 @@ test("compact light layout preserves text through a failed request, retry and sp
   await page.setViewportSize({ width: 390, height: 700 })
   const tools = dialog.locator(".sw-tools")
   const actions = [
-    "Paragraph type",
+    "Paragraph type · Dialogue",
     "Add paragraph",
     "Write together",
     "Direct connections",
@@ -1450,6 +1485,7 @@ test("inline map writing recasts a line and keeps unsaved changes and undo throu
   await lookup.press("Enter")
   await expect(button(card, "Choose speaker 2 · Mara")).toContainText("Mara")
   await line.fill("I can see the shore.")
+  await expect(button(card, "Save")).toHaveAttribute("aria-keyshortcuts", await saveKey(page))
   await line.press("Control+s")
   await expect(card.getByText("Revision 2", { exact: true })).toBeVisible()
   const { scene } = await read(page, 2)
@@ -4827,8 +4863,8 @@ test("paged presence is opt-in, publishes no draft and leaves with the inspector
     const view = writer(page)
     const editor = writer(peer)
     const share = editor.getByRole("checkbox", { name: "Share my current scene" })
-    await button(view, "In your scene").click()
-    await button(editor, "In your scene").click()
+    await view.getByRole("button", { name: /^In your scene(?: · \d+)?$/ }).click()
+    await editor.getByRole("button", { name: /^In your scene(?: · \d+)?$/ }).click()
     await expect(share).not.toBeChecked()
     const draft = "Do not publish these notes."
     const line = editor.getByLabel("Action 1", { exact: true })
@@ -4850,7 +4886,7 @@ test("paged presence is opt-in, publishes no draft and leaves with the inspector
     await expect(view.locator(".sa-nearby")).toContainText("No other editors")
     expect(updates.at(-1)).toMatchObject({ scene: null })
     await button(editor, "Scene details").click()
-    await button(editor, "In your scene").click()
+    await editor.getByRole("button", { name: /^In your scene(?: · \d+)?$/ }).click()
     await expect(share).not.toBeChecked()
     await expect(line).toHaveValue(draft)
     const { scene } = await read(page, 1)
@@ -4879,7 +4915,7 @@ test("shared paged cursors follow wrapping, hide draft offsets and never move a 
     const view = writer(page)
     const editor = writer(peer)
     for (const pane of [view, editor]) {
-      await button(pane, "In your scene").click()
+      await pane.getByRole("button", { name: /^In your scene(?: · \d+)?$/ }).click()
       await pane.getByText("Share my current scene", { exact: true }).click()
       await expect(pane.getByRole("checkbox", { name: "Share my cursor" })).not.toBeChecked()
     }
@@ -4977,7 +5013,7 @@ test.describe("paged cursors across virtual rows", () => {
       const draft = "An earlier, unsent line."
       await start.fill(draft)
       await expect(end).toHaveCount(0)
-      await button(editor, "In your scene").click()
+      await editor.getByRole("button", { name: /^In your scene(?: · \d+)?$/ }).click()
       await api(page, "sceneActivity", {
         id: "salt", update: {
           scene: "quay", tab: "other", sequence: 1,
@@ -5461,7 +5497,7 @@ test("Escape returns from a toolbar tooltip to the selected passage", async ({ p
   await input.focus()
   await input.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(3, 10, "backward"))
   await input.press("Alt+F10")
-  await expect(button(toolbar, "Paragraph type")).toBeFocused()
+  await expect(button(toolbar, "Paragraph type · Action")).toBeFocused()
   await page.keyboard.press("End")
   await expect(toolbar.getByRole("button").last()).toBeFocused()
   await expect(page.getByRole("tooltip")).toBeVisible()

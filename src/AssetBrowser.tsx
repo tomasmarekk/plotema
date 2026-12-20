@@ -158,6 +158,7 @@ export function KindFilter<T extends string>({
     <Menu
       label={label}
       style="ar-kind"
+      valueLabel={t(items[value])}
       select={(v) => set(v as T)}
       items={(Object.keys(items) as T[]).map((id) => ({
         id,

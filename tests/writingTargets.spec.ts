@@ -47,7 +47,7 @@ async function searchScope(input: Locator, query: string) {
   await expect(input).toHaveValue(query)
 }
 async function open(page: Page) {
-  await button(page.locator("footer"), "Writing targets").click()
+  await page.locator("footer").getByRole("button", { name: /^Writing targets · ≈\d+ words$/ }).click()
   await expect(desk(page).locator(".wt-measures")).toBeVisible()
 }
 async function save(page: Page, title: string) {

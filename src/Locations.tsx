@@ -417,6 +417,7 @@ function Board({
                 ) : (
                   <Menu
                     style="at-floor-menu"
+                    valueLabel={floor?.name ?? main}
                     label={t("atFloor")}
                     items={[{ id: ":", label: main }, ...floors.map((f) => ({ id: f.id, label: f.name }))]}
                     select={(id) => level(id === ":" ? "" : id)}

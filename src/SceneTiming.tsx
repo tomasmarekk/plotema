@@ -486,6 +486,7 @@ function Playback({
           <Menu
             label={t("tmSpeed")}
             style="tc-speed"
+            valueLabel={speed + "×"}
             items={[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => ({ id: String(n), label: n + "×" }))}
             select={(v) => rate(Number(v))}
           >

@@ -255,6 +255,7 @@ export function ObjectiveDesk({ focus, select, editChoice, launch, flush, run }:
           <Menu
             items={filters.map((id) => ({ id, label: t(id) }))}
             label={t("filter")}
+            valueLabel={t(filter)}
             select={(id) => {
               filterBy(id as Key)
               limit("objAllStages")

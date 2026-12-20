@@ -332,6 +332,7 @@ export function World({ initial, remember }: { initial: string; remember: (id: s
               <span className="spacer" />
               <Menu
                 style="world-filter"
+                valueLabel={t(filter)}
                 label={t("filter")}
                 select={(id) => {
                   setMarks(new Set())

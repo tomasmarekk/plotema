@@ -24,7 +24,7 @@ test("navigate the toolbar from a text selection and return to the same characte
   const input = line(page)
   await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 15, "backward"))
   await input.press("Alt+F10")
-  const type = button(bar(page), "Paragraph type")
+  const type = button(bar(page), "Paragraph type · Dialogue")
   await expect(type).toBeFocused()
   await page.keyboard.press("ArrowRight")
   await expect(button(bar(page), "Bold")).toBeFocused()

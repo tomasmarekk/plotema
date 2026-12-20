@@ -214,6 +214,7 @@ export function WorldInspector({ entry, template, incoming, show, hide, panel, t
       <div className="row world-panel-status">
         <Menu
           style="world-status"
+          valueLabel={t(entry.status)}
           label={t("status")}
           select={(id) => status(id as Status)}
           items={statuses.map((id) => ({ id, label: t(id), icon: <StatusIcon status={id} /> }))}

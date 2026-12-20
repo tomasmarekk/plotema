@@ -102,7 +102,7 @@ test("the scene inspector guards a placed pin and moves only that scene between 
   await expect(inspector).toContainText("Lantern gallery")
   const move = page.getByRole("dialog", { name: "Move to · Stairwell", exact: true })
   const changeFloor = async () => {
-    await button(inspector, "Floor").click()
+    await button(inspector, "Floor · Lantern gallery").click()
     await expect(item(page, "West berth")).toHaveCount(0)
     await item(page, "Stairwell").click()
     await expect(move).toContainText("Changing floors clears the current pin.")
@@ -134,7 +134,7 @@ test("the scene inspector guards a placed pin and moves only that scene between 
   expect(transferred.scenes[0].pin).toBeUndefined()
   expect(transferred.scenes[0].floorId).toBeUndefined()
   expect(transferred.mapMarks).toEqual(saved.mapMarks)
-  await button(inspector, "Floor").click()
+  await button(inspector, "Floor · Main floor").click()
   await expect(item(page, "Lantern gallery")).toHaveCount(0)
   await item(page, "West berth").click()
   await expect(inspector).toContainText("West berth")

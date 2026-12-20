@@ -328,6 +328,7 @@ export function Variables({ project, change, go, edit, response, selected, selec
         <span className="spacer" />
         <Menu
           style="variable-filter"
+          valueLabel={t(filter)}
           label={t("filter")}
           select={(key) => {
             setFilter(key as Key)

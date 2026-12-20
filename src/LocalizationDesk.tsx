@@ -320,6 +320,7 @@ export default function LocalizationDesk({
         <Menu
           label={t("locLanguage")}
           style="lz-language"
+          valueLabel={language(locale)}
           items={[
             ...Array.from(choices.values())
               .slice(0, 40)
@@ -379,6 +380,7 @@ export default function LocalizationDesk({
         <WorldSearch label={t("locSearch")} value={criteria.query} update={(query) => narrow({ query })} />
         <Menu
           label={t("locFilter")}
+          valueLabel={t(typeOptions[criteria.kind])}
           items={Object.entries(typeOptions).map(([id, k]) => ({ id, label: t(k) }))}
           select={(kind) => narrow({ kind: kind as Criteria["kind"] })}
         >
@@ -388,6 +390,7 @@ export default function LocalizationDesk({
         </Menu>
         <Menu
           label={t("status")}
+          valueLabel={criteria.state !== "all" ? t(states[criteria.state]) : undefined}
           items={Object.entries(states).map(([id, k]) => ({ id, label: t(k) }))}
           select={(state) => narrow({ state: state as Criteria["state"] })}
         >

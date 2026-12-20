@@ -228,6 +228,7 @@ export function ScriptToolbar({
         </Icon>
         <Menu
           label={t("block")}
+          valueLabel={t(kind)}
           style={"type-btn" + (narrow ? " st-narrow" : "")}
           items={paragraphKinds.map((id, i) => {
             const Glyph = symbols[id]

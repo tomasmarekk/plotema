@@ -426,6 +426,11 @@ textarea.slug,
   color: var(--foreground);
   text-transform: uppercase;
 }
+/* Short single-line dialogue and its cue are separate keyboard and touch targets. */
+.screenplay .paragraph button.speaker,
+.screenplay .paragraph textarea.writing {
+  min-height: max(24px, 1lh);
+}
 .paragraph {
   margin-top: 1.15em;
   position: relative;

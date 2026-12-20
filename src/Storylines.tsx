@@ -1024,6 +1024,7 @@ export function Storylines({
           <div className="arc-focus">
             <Menu
               style="arc-selector"
+              valueLabel={active.story.title}
               label={t("arcOne")}
               items={board.tracks.map(({ story }) => ({
                 id: story.id,

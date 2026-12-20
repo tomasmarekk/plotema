@@ -2649,8 +2649,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label={t("wgtTitle")}
-                  aria-description={"≈" + words + " " + t("words")}
+                  aria-label={t("wgtTitle") + " · ≈" + words + " " + t("words")}
                   onPress={() => doAction("wgtTitle")}
                 >
                   <TargetIcon />≈{words} {t("words")}

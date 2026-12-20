@@ -74,7 +74,7 @@ import {
   travel,
   type Difference,
 } from "./sceneDraft"
-import { findShortcut, keys } from "./shortcuts"
+import { findShortcut, keys, saveShortcut } from "./shortcuts"
 import type { Hit, Recent } from "./findModel"
 import { afterSceneSave, rememberScene, reopenHistory, sceneHistory, type WritingTimeline } from "./writingHistory"
 import { caretOffset, scriptPlaceKey, useWritingPosition, type ScriptPlace } from "./scriptPlace"
@@ -1159,6 +1159,7 @@ function SceneEditor({
               {saving ? t("saving") : dirty ? t("unsaved") : t("revision") + " " + revision}
             </span>
             <Icon
+              ref={saveShortcut}
               label={t("save")}
               disabled={saving || !dirty || !scene.title.trim()}
               run={() => void submit(false, true)}
@@ -1272,18 +1273,17 @@ function SceneEditor({
                 <Button
                   size="sm"
                   className="sw-save"
+                  ref={saveShortcut}
                   aria-label={t("save")}
                   isDisabled={saving || !!uncertain || !dirty || !scene.title.trim()}
                   onPress={() => void submit(false, true)}
                 >
                   {saving ? <Spinner size="sm" /> : <Save size={15} />}
                   <span className="sw-save-label">{t("save")}</span>
-                  <Kbd variant="light" aria-hidden="true">
-                    {keys.save}
-                  </Kbd>
                 </Button>
                 <Tooltip.Content>{t("save")}</Tooltip.Content>
               </Tooltip>
+              <Kbd variant="light" aria-hidden="true">{keys.save}</Kbd>
               {references && (
                 <Button variant="ghost" size="sm" isIconOnly
                   aria-label={t("refToggle")} aria-pressed={split} isDisabled={reserving}
@@ -1340,6 +1340,7 @@ function SceneEditor({
                   {line && (
                     <Menu
                       label={t("block")}
+                      valueLabel={t(line.kind)}
                       items={paragraphKinds.map((id) => {
                         const Symbol = symbols[id]
                         return {
@@ -1642,7 +1643,7 @@ function SceneEditor({
                                 <i style={{ background: person?.color }} />
                                 <span className="ellipsis">{name}</span>
                                 <span className="spacer" />
-                                {lines.length}
+                                <span> · {t("lines")} {lines.length}</span>
                               </Button>
                               {references && (
                                 <Icon label={t("refAlongside") + " · " + name}

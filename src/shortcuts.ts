@@ -10,6 +10,7 @@ function primaryShortcut(key: string) {
   }
 }
 
+export const saveShortcut = primaryShortcut("S")
 export const searchShortcut = primaryShortcut("K")
 export const navigationShortcut = primaryShortcut("G")
 

@@ -251,7 +251,7 @@ export function ScenePeers({
   return (
     <Disclosure className="sa-nearby" isExpanded={expanded} onExpandedChange={expand}>
       <Disclosure.Heading>
-        <Disclosure.Trigger aria-label={t("saHere")}>
+        <Disclosure.Trigger>
           {session.offline ? <WifiOff size={14} /> : <Users size={14} />}
           <span className="ellipsis">
             {t("saHere")}

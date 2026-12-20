@@ -18,6 +18,27 @@
   gap: 12px;
   font-variant-numeric: tabular-nums;
 }
+.pd-sheet .pd-error {
+  color: var(--foreground);
+  border-bottom: var(--hair);
+  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
+}
+.pd-sheet .pd-error.alert {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--warning) 8%, var(--paper));
+}
+.pd-error .alert__description {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.pd-error .alert__content {
+  height: auto;
+}
 .pd-sheet > header,
 .pd-sheet > footer {
   background: var(--rail);
@@ -152,6 +173,9 @@
 .pd-table .table__row[data-checked="true"] td {
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
 }
+.pd-table .table__row[data-returned="true"] td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
 .pd-table small {
   display: block;
   font-size: 11.5px;
@@ -181,6 +205,18 @@
   color: var(--pd-muted);
 }
 @media (max-width: 760px) {
+  .pd-sheet .pd-error.alert {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .pd-error.alert button {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+    height: auto;
+    min-height: 32px;
+    white-space: normal;
+  }
   .pd-sheet > header,
   .pd-sheet > footer,
   .pd-tools {

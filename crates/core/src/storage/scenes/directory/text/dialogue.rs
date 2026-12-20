@@ -26,6 +26,14 @@ struct Request {
     line_filter: Filter,
     omitted: bool,
     csv: Option<Output>,
+    resume: Option<Resume>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Resume {
+    anchor: Option<String>,
+    line_ids: Vec<String>,
 }
 
 // Older clients expect 512 rows. Let new clients fill more of the byte
@@ -51,11 +59,13 @@ impl Store {
             line_filter,
             omitted,
             csv,
+            resume,
         } = parse(payload)?;
         valid_id(&id)?;
         line_filter.validate()?;
         if query.chars().count() > 160
             || offset >= PAGED_LINES
+            || (csv.is_some() && resume.is_some())
             || line_filter.choices_only
             || line_filter.kind.is_some_and(|k| k != Kind::Dialogue)
             || (csv.is_none() && !offset.is_multiple_of(PAGE))
@@ -73,9 +83,16 @@ impl Store {
         if !(1..=MAX_CSV_ROWS).contains(&limit) {
             return Err(Invalid("Invalid dialogue part size"));
         }
+        if let Some(anchor) = resume.as_ref().and_then(|r| r.anchor.as_deref()) {
+            valid_id(anchor)?;
+        }
         let mut selected = None;
-        if let Some(ids) = csv.as_ref().and_then(|v| v.line_ids.as_ref()) {
-            if ids.is_empty() || ids.len() > PAGED_LINES {
+        if let Some(ids) = csv
+            .as_ref()
+            .and_then(|v| v.line_ids.as_ref())
+            .or_else(|| resume.as_ref().map(|r| &r.line_ids))
+        {
+            if (csv.is_some() && ids.is_empty()) || ids.len() > PAGED_LINES {
                 return Err(Invalid("Invalid dialogue selection"));
             }
             let mut unique = HashSet::with_capacity(ids.len());
@@ -111,6 +128,7 @@ impl Store {
             locale.map(str::to_ascii_lowercase),
         )?;
         let mut total = 0;
+        let mut anchor = None;
         let mut count = 0;
         let mut rows = Vec::new();
         let mut text = if csv.is_some() && offset == 0 {
@@ -132,10 +150,22 @@ impl Store {
                     || !line_filter.matches(Some(line), target)
                     || (!line.folded.contains(&needle)
                         && !target.is_some_and(|t| t.folded.contains(&needle)))
-                    || selected
-                        .as_mut()
-                        .is_some_and(|keys| !keys.remove(line.id.as_ref()))
                 {
+                    continue;
+                }
+                // Resume counts the entire filtered view. Only CSV narrows
+                // the stream to checked IDs. Neither path trusts old offsets.
+                let checked = selected
+                    .as_mut()
+                    .is_none_or(|keys| keys.remove(line.id.as_ref()));
+                if let Some(view) = &resume {
+                    if view.anchor.as_deref() == Some(line.id.as_ref()) {
+                        anchor = Some(total);
+                    }
+                    total += 1;
+                    continue;
+                }
+                if !checked {
                     continue;
                 }
                 total += 1;
@@ -171,6 +201,18 @@ impl Store {
                 }
                 count += 1;
             }
+        }
+        if let Some(view) = resume.as_ref() {
+            let missing = selected.ok_or(Corrupt)?;
+            let unavailable: Vec<_> = view
+                .line_ids
+                .iter()
+                .filter(|id| missing.contains(id.as_str()))
+                .collect();
+            let position = anchor.unwrap_or(offset.min(total.saturating_sub(1)));
+            return Ok(json!({
+                "offset":position / PAGE * PAGE,"total":total,"unavailable":unavailable
+            }));
         }
         if selected.is_some_and(|ids| !ids.is_empty()) || offset > 0 && offset >= total {
             return Err(Invalid("Dialogue selection is outside this view"));

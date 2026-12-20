@@ -902,6 +902,63 @@ fn dialogue_csv_continues_across_pages_without_skips_or_duplicate_headers() {
 }
 
 #[test]
+fn dialogue_resume_follows_a_line_and_reports_unavailable_checks_in_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = production();
+    p["scenes"][1]["blocks"] = json!((0..82).map(|i|{
+        json!({"id":format!("car-{i}"),"kind":"dialogue","speaker":"c","text":format!("Train {i}")})
+    }).collect::<Vec<_>>());
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":false,"offset":80,"query":"train",
+        "resume":{"anchor":"car-80","lineIds":["car-2","car-80","car-81"]}});
+    let current = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(current, json!({"offset":80,"total":82,"unavailable":[]}));
+    db.call(
+        "saveParagraph",
+        json!({"id":"a","revision":1,"sceneId":"s2","position":1,
+        "lineId":"car-2","text":"Station"}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptDialogue", req.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    req["revision"] = json!(2);
+    req["resume"]["lineIds"] = json!(["gone", "car-2", "car-80", "car-81", "b1"]);
+    assert_eq!(
+        db.call("scriptDialogue", req.clone()).unwrap(),
+        json!({"offset":40,"total":81,"unavailable":["gone","car-2","b1"]})
+    );
+    req["resume"]["anchor"] = json!("car-2");
+    req["offset"] = json!(160);
+    assert_eq!(
+        db.call("scriptDialogue", req.clone()).unwrap()["offset"],
+        80
+    );
+    req["query"] = json!("no such line");
+    assert_eq!(
+        db.call("scriptDialogue", req.clone()).unwrap(),
+        json!({"offset":0,"total":0,"unavailable":req["resume"]["lineIds"]})
+    );
+    for extra in [
+        json!({"resume":{"lineIds":["car-2","car-2"]}}),
+        json!({"resume":{"anchor":"invalid key","lineIds":[]}}),
+        json!({"resume":{"lineIds":[""]}}),
+        json!({"offset":0,"csv":{"bytes":0}}),
+        json!({"offset":1}),
+    ] {
+        let mut bad = req.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(
+            db.call("scriptDialogue", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
 fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
     use plotema_core::{Account, Role};
     let accounts = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
@@ -917,6 +974,17 @@ fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
     call(owner, "createPagedScript", json!({"project":production()})).unwrap();
     for (version, access) in [(1, "editor"), (2, "reviewer")] {
         call(owner,"updateProjectAccess",json!({"id":"a","version":version,"owner":"owner","members":[{"username":"writer","access":access}]})).unwrap();
+        let resume = call(
+            writer,
+            "scriptDialogue",
+            json!({"id":"a","revision":1,"omitted":false,
+            "resume":{"lineIds":["b3"]}}),
+        );
+        if access == "editor" {
+            assert_eq!(resume.unwrap()["unavailable"], json!([]));
+        } else {
+            assert_eq!(resume.unwrap_err().code(), "forbidden");
+        }
         for csv in [
             Value::Null,
             json!({"bytes":0}),

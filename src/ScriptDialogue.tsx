@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
-import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
+import { Alert, Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
 import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide-react"
 import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
@@ -29,7 +29,15 @@ type Row = {
 type Page = { rows: Row[]; total: number; offset: number; pageSize: number; csvMaxRows?: number }
 type Part = { text: string; count: number; total: number; bytes: number }
 type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
-export type DialogueSession = { id: string; revision: number; scope: Scope; selected: Set<string> }
+type Resume = { offset: number; total: number; unavailable: string[] }
+export type DialogueSession = {
+  id: string
+  revision: number
+  scope: Scope
+  selected: Set<string>
+  unavailable: string[]
+  anchor?: { id: string; translation: boolean }
+}
 type Props = {
   id: string
   revision: number
@@ -41,24 +49,45 @@ type Props = {
   open: (sceneId: string, lineId: string, locale?: string) => void
 }
 
+// The table collection can mount its rows after the page effect. Restore
+// focus only once the actual row exists and the scroll area has a size.
+function returnToLine(row: HTMLTableRowElement | null) {
+  if (!row) return
+  const scroll = row.closest(".pd-scroll")
+  const reveal = () => {
+    if (document.activeElement !== row) return
+    const text = row.querySelector('[data-return-cell="true"] bdi') ?? row
+    const tall = scroll && text.getBoundingClientRect().height + 36 > scroll.clientHeight
+    text.scrollIntoView({ block: tall ? "start" : "center", inline: "center" })
+  }
+  const observer = new ResizeObserver(reveal)
+  const frame = requestAnimationFrame(() => {
+    row.focus({ preventScroll: true })
+    reveal()
+    if (scroll) observer.observe(scroll)
+  })
+  return () => {
+    cancelAnimationFrame(frame)
+    observer.disconnect()
+  }
+}
+
 export default function ScriptDialogue({ id, revision, title, scene, session, close, denied, open }: Props) {
   const t = useT(),
     l = useGridLabels()
-  const [scope, setScope] = useState<Scope>(() => {
-    const saved = session.current
-    if (saved?.id !== id) return { query: "", omitted: true, offset: 0 }
-    return saved.revision === revision ? saved.scope : { ...saved.scope, offset: 0 }
-  })
-  const [selected, select] = useState(() => {
-    const saved = session.current
-    return saved?.id === id && saved.revision === revision ? saved.selected : new Set<string>()
-  })
+  const [saved] = useState(() => (session.current?.id === id ? session.current : undefined))
+  const [scope, setScope] = useState<Scope>(saved?.scope ?? { query: "", omitted: true, offset: 0 })
+  const [selected, select] = useState(() => saved?.selected ?? new Set<string>())
+  const [unavailable, setUnavailable] = useState<string[]>(saved?.unavailable ?? [])
+  const [anchor, setAnchor] = useState(saved?.anchor)
+  const [restoring, setRestoring] = useState(
+    !!saved && saved.revision !== revision && !!(anchor || saved.scope.offset || saved.selected.size),
+  )
   const [filtering, showFilters] = useState(false)
   const [attempt, retry] = useState(0)
   const [progress, report] = useState<number>()
   const [exportError, fail] = useState<unknown>()
   const task = useRef<AbortController | undefined>(undefined)
-  const viewport = useRef<HTMLDivElement>(null)
   const { query, omitted, offset, filter } = scope
   const language = filter?.locale
   const label = useLineLabel(filter)
@@ -82,32 +111,46 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
   const page = current?.data
   const deny = useEffectEvent(denied)
   useEffect(() => {
-    session.current = { id, revision, scope, selected }
-  }, [session, id, revision, scope, selected])
+    // Closing during validation must leave the previous revision intact.
+    if (!restoring) session.current = { id, revision, scope, selected, unavailable, anchor }
+  }, [session, id, revision, scope, selected, unavailable, anchor, restoring])
   useEffect(() => () => task.current?.abort(), [])
   useEffect(() => {
-    let live = true
-    const timer = setTimeout(
-      () => {
-        call<Page>("scriptDialogue", { ...request, offset })
-          .then((data) => {
-            if (!live) return
-            receive({ request, offset, data })
-            if (viewport.current) viewport.current.scrollTop = 0
-          })
-          .catch((error) => {
-            if (!live) return
-            if ((error as Failure)?.code === "forbidden") deny()
-            else receive({ request, offset, error })
-          })
-      },
-      request.query ? 160 : 0,
-    )
+    const controller = new AbortController()
+    const { signal } = controller
+    async function read() {
+      try {
+        if (restoring && saved) {
+          const ids = [...saved.selected]
+          const missing: string[] = []
+          let next = offset
+          // Even 128-byte IDs fit the 16 MiB request limit in these groups.
+          for (let i = 0; i < Math.max(1, ids.length); i += 100_000) {
+            const resume = { anchor: saved.anchor?.id, lineIds: ids.slice(i, i + 100_000) }
+            const result = await call<Resume>("scriptDialogue", { ...request, offset, resume }, signal)
+            if (signal.aborted) return
+            next = result.offset
+            for (const id of result.unavailable) missing.push(id)
+          }
+          setUnavailable(missing)
+          setScope((scope) => ({ ...scope, offset: next }))
+          setRestoring(false)
+          return
+        }
+        const data = await call<Page>("scriptDialogue", { ...request, offset }, signal)
+        if (!signal.aborted) receive({ request, offset, data })
+      } catch (error) {
+        if (signal.aborted) return
+        if ((error as Failure)?.code === "forbidden") deny()
+        else receive({ request, offset, error })
+      }
+    }
+    const timer = setTimeout(() => void read(), request.query && !restoring ? 160 : 0)
     return () => {
-      live = false
+      controller.abort()
       clearTimeout(timer)
     }
-  }, [request, offset, attempt])
+  }, [request, offset, attempt, restoring, saved])
 
   const busy = progress !== undefined
   const rows = page?.rows ?? []
@@ -135,19 +178,35 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
     if (event.key === " ") {
       if (!event.repeat) toggle([row], !selected.has(row.id))
     } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !row.omitted) {
-      open(row.sceneId, row.id)
+      visit(row)
     } else if (event.key === "F2" && !row.omitted) {
-      open(row.sceneId, row.id, language)
+      visit(row, language)
     } else return
     event.preventDefault()
     event.stopPropagation()
   }
+  function visit(row: Row, locale?: string) {
+    session.current = {
+      id,
+      revision,
+      scope,
+      selected,
+      unavailable,
+      anchor: { id: row.id, translation: !!locale },
+    }
+    open(row.sceneId, row.id, locale)
+  }
+  function clearSelection() {
+    select(new Set())
+    setUnavailable([])
+  }
   function change(values: Partial<Scope>) {
+    setAnchor(undefined)
     setScope({ ...scope, offset: 0, ...values })
     fail(undefined)
   }
   async function exportCsv() {
-    if (!page || !size || task.current) return
+    if (!page || !size || unavailable.length || restoring || task.current) return
     const job = new AbortController()
     task.current = job
     const lineIds = selected.size ? [...selected] : undefined
@@ -222,7 +281,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             <SearchField
               aria-label={language ? t("pgSearchPair") : t("search")}
               value={query}
-              isDisabled={busy || !!selected.size}
+              isDisabled={busy || restoring || !!selected.size}
               onChange={(v) => change({ query: v })}
             >
               <SearchField.Group>
@@ -234,13 +293,13 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             <Button
               size="sm"
               variant={label ? "secondary" : "ghost"}
-              isDisabled={busy || !!selected.size}
+              isDisabled={busy || restoring || !!selected.size}
               onPress={() => showFilters(true)}
             >
               <ListFilter />
               <span className="ellipsis">{[t("filter"), label].filter(Boolean).join(" · ")}</span>
             </Button>
-            {!busy && !selected.size && (
+            {!busy && !restoring && !selected.size && (
               <SelectionMark
                 caption
                 label={t("cbOmitted")}
@@ -249,8 +308,8 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               />
             )}
             <span className="spacer" />
-            {!!selected.size && !busy && (
-              <Button size="sm" variant="ghost" onPress={() => select(new Set())}>
+            {!!selected.size && !busy && !restoring && (
+              <Button size="sm" variant="ghost" onPress={clearSelection}>
                 <X />
                 {t("findExclude")} · {selected.size}
               </Button>
@@ -276,7 +335,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               <Button
                 size="sm"
                 variant="secondary"
-                isDisabled={!page || !size || stale}
+                isDisabled={!page || !size || stale || restoring || !!unavailable.length}
                 aria-label={(selected.size ? l("exportSelected") : l("exportAll")) + " · " + csvLabel}
                 onPress={() => void exportCsv()}
               >
@@ -285,6 +344,30 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
               </Button>
             )}
           </div>
+          {!!unavailable.length && !restoring && (
+            <Alert className="pd-error" status="warning" role="alert">
+              <Alert.Indicator aria-hidden="true" />
+              <Alert.Content>
+                <Alert.Description>
+                  {t(selected.size === unavailable.length ? "pdNoneAvailable" : "pdUnavailable")}
+                </Alert.Description>
+              </Alert.Content>
+              {unavailable.length < selected.size && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => {
+                    const next = new Set(selected)
+                    for (const key of unavailable) next.delete(key)
+                    select(next)
+                    setUnavailable([])
+                  }}
+                >
+                  {t("cmRemove")} · {unavailable.length}
+                </Button>
+              )}
+            </Alert>
+          )}
           {!!error && (
             <div role="alert" className="row pd-error">
               {stale ? t("pgChanged") : failure(t, error)}
@@ -308,12 +391,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
             </div>
           ) : (
             <Table variant="secondary" className="pd-table">
-              <Table.ScrollContainer
-                ref={viewport}
-                className="pd-scroll"
-                inert={busy}
-                onKeyDownCapture={shortcuts}
-              >
+              <Table.ScrollContainer className="pd-scroll" inert={busy} onKeyDownCapture={shortcuts}>
                 <Table.Content key={offset} keyboardNavigationBehavior="arrow" aria-label={t("dialogue")}>
                   <Table.Header>
                     <Table.Column id="select" aria-label={l("selectPage")}>
@@ -338,14 +416,17 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                   <Table.Body>
                     {rows.map((row) => {
                       const number = sceneLabel(row, row.position)
+                      const returning = row.id === anchor?.id
                       const key = number + " · " + (row.speaker || t("psNone")) + " · " + row.id
                       return (
                         <Table.Row
                           key={row.id}
                           id={row.id}
                           textValue={row.text || row.id}
+                          ref={returning ? returnToLine : undefined}
                           data-line-id={row.id}
                           data-checked={selected.has(row.id)}
+                          data-returned={returning}
                           data-cut={row.omitted}
                         >
                           <Table.Cell>
@@ -377,13 +458,13 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                             )}
                           </Table.Cell>
                           <Table.Cell>
-                            <div className="pd-line">
+                            <div className="pd-line" data-return-cell={returning && !anchor?.translation}>
                               <div>
                                 <bdi dir="auto">{row.text}</bdi>
                                 <small>{row.id}</small>
                               </div>
                               {!row.omitted && (
-                                <Icon label={l("open") + " · " + key} run={() => open(row.sceneId, row.id)}>
+                                <Icon label={l("open") + " · " + key} run={() => visit(row)}>
                                   <ArrowUpRight />
                                 </Icon>
                               )}
@@ -391,7 +472,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                           </Table.Cell>
                           {language ? (
                             <Table.Cell>
-                              <div className="pd-line">
+                              <div className="pd-line" data-return-cell={returning && anchor?.translation}>
                                 <div>
                                   <bdi dir="auto">{row.translation}</bdi>
                                   <small>
@@ -403,7 +484,7 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
                                 {!row.omitted && (
                                   <Icon
                                     label={t("pgTranslate") + " · " + key}
-                                    run={() => open(row.sceneId, row.id, language)}
+                                    run={() => visit(row, language)}
                                   >
                                     <Languages />
                                   </Icon>

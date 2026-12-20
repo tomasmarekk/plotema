@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect, useLayoutEffect, useContext } from "react"
+import { useState, useRef, useMemo, useEffect, useEffectEvent, useLayoutEffect, useContext } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { Button, Modal, Spinner, Tooltip } from "@heroui/react"
 import {
@@ -25,16 +25,20 @@ import { composePlans, browserMeasure, planHtml, type Sheet, type Paper } from "
 import { PlanOptions } from "./PlanOptions"
 import "./locationPlans.css"
 
-type Props = { flush: () => Promise<Project>; close: () => void; locationId: string; floorId: string }
-export function LocationPlans({ flush, close, locationId, floorId }: Props) {
+type Props = { flush: (reload?: boolean) => Promise<Project>; paged?: boolean; close: () => void; locationId: string; floorId: string }
+export function LocationPlans({ flush, paged, close, locationId, floorId }: Props) {
   const t = useT(),
     [catalog, set] = useState<Catalog>(),
     [error, warn] = useState<unknown>(),
     [attempt, retry] = useState(0)
+  const prepare = useEffectEvent(async () => {
+    if (paged) return flush(attempt > 0)
+    const p = await flush()
+    return attempt ? call<Project>("get", { id: p.id }) : p
+  })
   useEffect(() => {
     let alive = true
-    flush()
-      .then((p) => (attempt ? call<Project>("get", { id: p.id }) : p))
+    prepare()
       .then((p) => listPlans(p, locationId))
       .then((c) => {
         if (alive) set(c)
@@ -45,7 +49,7 @@ export function LocationPlans({ flush, close, locationId, floorId }: Props) {
     return () => {
       alive = false
     }
-  }, [flush, attempt, locationId])
+  }, [attempt, locationId])
   const reload = () => {
     set(undefined)
     warn(undefined)
@@ -112,6 +116,16 @@ function Desk({
   const selection = useMemo(() => planSelection(catalog, scope), [scope, catalog])
   const { request, rows, total, problem } = selection
   const printArea = useRef<HTMLDivElement>(null)
+  const exportButton = useRef<HTMLElement | null>(null)
+  // Disabling the export controls can move keyboard focus to the document
+  // body. Restore the initiating button when the verified download ends.
+  useLayoutEffect(() => {
+    if (busy) return
+    const trigger = exportButton.current
+    exportButton.current = null
+    if (trigger?.isConnected && document.activeElement === document.body && !document.querySelector(".session-lock"))
+      trigger.focus({ preventScroll: true })
+  }, [busy])
   const active = useRef(false),
     locked = useRef(false)
   useEffect(() => {
@@ -218,6 +232,17 @@ function Desk({
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (document.querySelector(".session-lock")) return
+      // An export button can keep its tooltip open after a download.
+      // Route Escape back to the map without dismissing the parent editor.
+      if (
+        e.key === "Escape" && !e.isComposing && !locked.current &&
+        e.target instanceof Element && e.target.closest(".lp-desk .lp-download")
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+        return
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p" && printable) {
         e.preventDefault()
@@ -279,7 +304,10 @@ function Desk({
                   isDisabled={!ready}
                   variant={format === "html" ? "primary" : format === "svg" ? "tertiary" : "ghost"}
                   aria-label={label}
-                  onPress={() => void send(format)}
+                  onPress={(event) => {
+                    if (event.target instanceof HTMLElement) exportButton.current = event.target
+                    void send(format)
+                  }}
                 >
                   {busy === format ? <Spinner size="sm" /> : <Symbol size={15} />}
                   <span>{label}</span>

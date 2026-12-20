@@ -149,6 +149,7 @@ export function connections(scenes: Scene[], locationId: string, floorId: string
       if (!local(source) && !local(target)) return []
       const outside = !local(source) || !local(target)
       const conditional = !!(
+        ("conditional" in choice && choice.conditional) ||
         choice.condition ||
         choice.logic?.tests.length ||
         choice.once ||

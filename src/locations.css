@@ -325,6 +325,13 @@
 .location-plane .button:focus-visible {
   z-index: 6;
 }
+.location-board .location-plane .location-pin.button:not(.tool) {
+  min-width: 28px;
+  width: max-content;
+  padding-inline: 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
 .location-board .location-pin {
   color: white;
   background: #202e40;

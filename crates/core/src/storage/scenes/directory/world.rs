@@ -22,6 +22,8 @@ struct Read {
     revision: i64,
     #[serde(default)]
     offset: usize,
+    #[serde(default)]
+    atlas: bool,
 }
 
 #[derive(Deserialize)]
@@ -42,10 +44,11 @@ struct Edit {
     remove_templates: Vec<String>,
     remove_entries: Vec<String>,
     assets: Vec<Asset>,
+    atlas: Option<super::atlas::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
-fn patch<T>(
+pub(super) fn patch<T>(
     rows: &mut Vec<T>,
     updates: Vec<T>,
     remove: &[String],
@@ -153,20 +156,26 @@ impl Store {
             id,
             revision,
             offset,
+            atlas,
         } = parse(payload)?;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let total = directory.count();
         const BATCH: usize = PAGE * 64;
-        if !offset.is_multiple_of(BATCH) || (offset != 0 && offset >= total) {
+        if (!atlas && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
             return Err(Invalid("Invalid world catalog offset"));
         }
-        let mut rows = Vec::new();
-        for n in offset / PAGE..(offset + BATCH).min(total).div_ceil(PAGE) {
-            for scene in directory.page(&self.0, &id, n)? {
-                let position = offset + rows.len() + 1;
-                rows.push(json!({"kind":"scene","target":scene.id,"name":scene.title,"detail":format!("{position:02}")}));
+        let rows = if atlas {
+            self.atlas_rows(&id, &directory, offset)?
+        } else {
+            let mut rows = Vec::new();
+            for n in offset / PAGE..(offset + BATCH).min(total).div_ceil(PAGE) {
+                for scene in directory.page(&self.0, &id, n)? {
+                    let position = offset + rows.len() + 1;
+                    rows.push(json!({"kind":"scene","target":scene.id,"name":scene.title,"detail":format!("{position:02}")}));
+                }
             }
-        }
+            rows
+        };
         let mut result =
             json!({"id":id,"revision":revision,"offset":offset,"total":total,"rows":rows});
         if offset == 0 {
@@ -175,7 +184,10 @@ impl Store {
             let mut catalog = world
                 .targets(&project)
                 .into_iter()
-                .filter(|((kind, _), _)| *kind != Target::Entry)
+                .filter(|((kind, _), _)| {
+                    *kind != Target::Entry
+                        && (!atlas || !matches!(kind, Target::Character | Target::Location))
+                })
                 .collect::<Vec<_>>();
             catalog.sort_by_key(|((kind, id), name)| (*name, *kind as u8, *id));
             let targets = catalog
@@ -198,6 +210,19 @@ impl Store {
                 "references": references(&project),
                 "updatedAt": project.updated_at
             });
+            if atlas {
+                let characters: Vec<_> = project
+                    .characters
+                    .iter()
+                    .map(|c| json!({"id":c.id,"name":c.name,"color":c.color}))
+                    .collect();
+                result["catalog"]["atlas"] = json!({
+                    "characters": characters,
+                    "locations": project.locations.as_deref().unwrap_or_default(),
+                    "floors": project.floors.as_deref().unwrap_or_default(),
+                    "mapMarks": project.map_marks.as_deref().unwrap_or_default()
+                });
+            }
         }
         Ok(result)
     }
@@ -219,51 +244,24 @@ impl Store {
     }
 
     pub(crate) fn save_script_world(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
-        let Edit {
-            id,
-            revision,
-            templates,
-            entries,
-            remove_templates,
-            remove_entries,
-            assets,
-        } = parse(payload)?;
+        let mut edit: Edit = parse(payload)?;
+        let id = edit.id.clone();
+        let revision = edit.revision;
+        if let Some(atlas) = edit.atlas.take() {
+            return self.revise_scene_headers(id, revision, caller, |mut p, touched| {
+                atlas.apply(&mut p, touched)?;
+                edit.apply(&mut p)?;
+                Ok(p)
+            });
+        }
         let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
-        detach(&mut next, &remove_entries)?;
-        let world = next.world.get_or_insert_default();
-        patch(
-            &mut world.templates,
-            templates,
-            &remove_templates,
-            |template| &template.id,
-        )?;
-        patch(&mut world.entries, entries, &remove_entries, |entry| {
-            &entry.id
-        })?;
-        if !assets.is_empty() {
-            let linked: HashSet<_> = world
-                .entries
-                .iter()
-                .flat_map(|entry| &entry.asset_ids)
-                .collect();
-            if assets.iter().any(|a| !linked.contains(&a.id)) {
-                return Err(Invalid("New world media must be attached"));
-            }
-            let library = next.assets.get_or_insert_default();
-            library.extend(assets);
-            let mut files = HashSet::new();
-            for asset in library {
-                check_id(&mut files, &asset.id)?;
-                asset.validate()?;
-            }
-        }
+        edit.apply(&mut next)?;
         {
             let verified = self.verified_paged(&id, revision, &head)?;
-            next.world
-                .as_ref()
-                .ok_or(NotFound)?
-                .validate_links(&next, Some(&verified.positions))?;
+            if let Some(world) = &next.world {
+                world.validate_links(&next, Some(&verified.positions))?;
+            }
         }
         let saved = self.publish_metadata_change(
             MetadataChange {
@@ -277,5 +275,64 @@ impl Store {
             None,
         )?;
         Ok(json!({"id":id,"revision":saved.revision,"updatedAt":saved.updated_at}))
+    }
+}
+
+impl Edit {
+    fn apply(self, next: &mut Project) -> Result<()> {
+        let Edit {
+            templates,
+            entries,
+            remove_templates,
+            remove_entries,
+            assets,
+            ..
+        } = self;
+        detach(next, &remove_entries)?;
+        if !templates.is_empty()
+            || !entries.is_empty()
+            || !remove_templates.is_empty()
+            || !remove_entries.is_empty()
+        {
+            let world = next.world.get_or_insert_default();
+            patch(
+                &mut world.templates,
+                templates,
+                &remove_templates,
+                |template| &template.id,
+            )?;
+            patch(&mut world.entries, entries, &remove_entries, |entry| {
+                &entry.id
+            })?;
+        }
+        if !assets.is_empty() {
+            let mut linked: HashSet<_> = next
+                .world
+                .iter()
+                .flat_map(|w| &w.entries)
+                .flat_map(|entry| &entry.asset_ids)
+                .collect();
+            for place in next.locations.iter().flatten() {
+                linked.extend(place.map_id.iter());
+                linked.extend(place.asset_ids.iter().flatten());
+            }
+            linked.extend(
+                next.floors
+                    .iter()
+                    .flatten()
+                    .filter_map(|f| f.asset_id.as_ref()),
+            );
+            if assets.iter().any(|a| !linked.contains(&a.id)) {
+                return Err(Invalid("New world media must be attached"));
+            }
+            let library = next.assets.get_or_insert_default();
+            library.extend(assets);
+            let mut files = HashSet::new();
+            for asset in library {
+                check_id(&mut files, &asset.id)?;
+                asset.validate()?;
+            }
+        }
+        Ok(())
     }
 }

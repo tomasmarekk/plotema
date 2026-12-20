@@ -274,7 +274,7 @@ export function WorldReferences({
   id: string
   compact?: boolean
 }) {
-  const { project, open, chronology, objectives } = useWorld()
+  const { project, open, chronology, objectives } = useWorldRecords()
   const t = useT()
   const [active, show] = useState(false)
   const [dialog, set] = useState<"new" | Incoming>()
@@ -343,7 +343,7 @@ export function WorldReferences({
   )
   return (
     <>
-      {linked && (
+      {linked && objectives && (
         <Button
           variant="ghost"
           size="sm"
@@ -356,7 +356,7 @@ export function WorldReferences({
           {linked.count}
         </Button>
       )}
-      {link && (
+      {link && chronology && (
         <Button
           variant="ghost"
           size="sm"

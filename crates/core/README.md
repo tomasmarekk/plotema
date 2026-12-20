@@ -1038,6 +1038,14 @@ To suggest scene links, call `scriptWorldMentions` with `id`, `revision`, `offse
 
 Use `scriptWorldCsv` with `id`, `revision` and ordered entry `ids` for the same spreadsheet from the saved revision. Save local edits before exporting.
 
+### Paged location plans
+
+Request `scriptWorld` with `atlas: true`, the current project ID, revision and a zero-based offset. The initial catalog also includes locations, floors, marks and the cast directory under `atlas`. Each page contains up to 256 scene summaries. Advance by the actual row count. The summaries carry placement, production numbers, synopsis, cast including listeners and choice destinations with availability flags. They omit dialogue, production notes, translations and rule bodies.
+
+Use the same `saveScriptWorld` command and request ID for one atomic edit. Add an `atlas` object with arrays for `locations`, `floors`, `marks`, `removeLocations`, `removeFloors`, `removeMarks` and `placements`. Include only changed records and explicit removal IDs. When reordering, include all surviving floor IDs once in `floorOrder`. Each placement replaces the location, floor and pin of one scene by ID. An ID alone detaches that scene. Moving a marker to the main map removes its floor ID. Supply the updated world links, marks and placements when deleting a location. The server clears affected chronology, objective and continuity references and checks scene permissions and media before publishing.
+
+Use `atlasHandoff` on the saved revision in either editor. Choose floors, marks and scenes explicitly. A selected scene keeps its original production number or manuscript position. If the project changes, review the new selection before exporting.
+
 ### World spreadsheet
 
 `worldCsv` returns entries in project order. Pass an `ids` array to select rows in a specified order. Duplicate and unknown IDs reject the request. An empty selection or a project with no entries produces only the base header.

@@ -39,7 +39,7 @@ import { Icon, Popup, Menu, WritingArea } from "./ui"
 import { AssetPicker } from "./Assets"
 import { NameDialog } from "./dialogs"
 import { useVisibleRecord } from "./useNavigation"
-import { WorldReferences, useWorld } from "./WorldLinks"
+import { WorldReferences, useWorldRecords } from "./WorldLinks"
 import { worldTargets, worldKindKeys } from "./worldModel"
 import { removeLocation, setSceneLocation } from "./floorModel"
 import { Windowed } from "./Windowed"
@@ -61,7 +61,7 @@ import { LocationPlans } from "./LocationPlans"
 import "./locations.css"
 
 type Props = {
-  flush: () => Promise<Project>
+  flush: (reload?: boolean) => Promise<Project>
   project: Project
   change: (p: Project, key?: string) => void
   selected: string
@@ -103,7 +103,7 @@ function Board({
   location,
 }: Props & { location?: Location }) {
   const t = useT(),
-    { open, library } = useWorld()
+    { open, library } = useWorldRecords()
   const { locations = [], scenes } = project
   const [dialog, set] = useState<Dialog>()
   const [query, filter] = useState(""),
@@ -159,7 +159,7 @@ function Board({
         draft &&
         (e.ctrlKey || e.metaKey) &&
         ["z", "y"].includes(e.key.toLowerCase()) &&
-        !document.querySelector('[role="dialog"]')
+        !document.querySelector('[role="dialog"]:not(.script-browser, .script-world)')
       ) {
         if (e.key.toLowerCase() === "z" && !e.shiftKey && draft.points.length && !draft.mark) {
           plot({ ...draft, points: draft.points.slice(0, -1), at: Math.max(0, draft.points.length - 2) })
@@ -171,7 +171,7 @@ function Board({
       if (
         e.key !== "Escape" ||
         document.querySelector(
-          '[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *, .workspace *)',
+          '[role="dialog"]:not(.script-browser, .script-world), [role="menu"], [role="listbox"]:not([hidden] *, .workspace *, .script-browser *)',
         )
       )
         return
@@ -672,7 +672,7 @@ function Board({
             </aside>
           )}
           {dialog === "plans" && (
-            <LocationPlans flush={flush} close={close} locationId={location.id} floorId={floorId} />
+            <LocationPlans flush={flush} paged={project.paged} close={close} locationId={location.id} floorId={floorId} />
           )}
           {dialog === "attach" && (
             <Popup title={t("attach") + " · " + (floor?.name ?? location.name)} close={close}>

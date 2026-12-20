@@ -17,6 +17,7 @@ import {
   FolderOpen,
   FolderTree,
   Globe2,
+  MapPin,
   FileCheck2,
   Images,
   History as Clock,
@@ -272,7 +273,11 @@ export default function ScriptBrowser({
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
-  const [worldOpen, showWorld] = useState(false)
+  const [worldOpen, showWorld] = useState<{
+    initial: "world" | "locations"
+    targetId?: string
+    floorId?: string
+  } | false>(false)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -767,7 +772,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!cards || worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
+    !!cards || !!worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1032,7 +1037,7 @@ export default function ScriptBrowser({
                 variant="ghost"
                 aria-label={t("world")}
                 isDisabled={busy || !page}
-                onPress={() => showWorld(true)}
+                onPress={() => showWorld({ initial: "world" })}
               >
                 <Globe2 size={15} />
                 <span>{t("world")}</span>
@@ -1050,6 +1055,11 @@ export default function ScriptBrowser({
                 <UsersRound size={15} />
                 <span>{t("characters")}</span>
               </Button>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("locations")} disabled={busy || !page} run={() => showWorld({ initial: "locations" })}>
+                <MapPin />
+              </Icon>
             )}
             {!issue && canBranch && (
               <Icon label={t("structure")} disabled={busy || !row || !page} run={() => showCards("structure")}>
@@ -1657,7 +1667,7 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
-          {assets && canBranch && page && (
+          {assets && !worldOpen && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptAssets position={assetLocation} id={id} title={page.title} revision={page.revision} unsentEdits={unsentEdits}
                 saved={(next) => {
@@ -1668,7 +1678,21 @@ export default function ScriptBrowser({
                   setPage({ ...page, revision: next })
                 }}
                 close={() => browseAssets(false)}
-                navigate={({ ref }) => {
+                navigate={({ ref, context, primary }) => {
+                  // Return to this file and usage filter when the author
+                  // closes the board, unless they jump to a manuscript scene.
+                  if (ref.kind === "floor" && context) {
+                    showWorld({ initial: "locations", targetId: context, floorId: ref.id })
+                    return
+                  }
+                  if (ref.kind === "location") {
+                    showWorld({ initial: "locations", targetId: ref.id, floorId: primary === "arMap" ? "" : undefined })
+                    return
+                  }
+                  if (ref.kind === "entry") {
+                    showWorld({ initial: "world", targetId: ref.id })
+                    return
+                  }
                   browseAssets(false)
                   if (ref.kind === "character") {
                     if (!current) visit({ ...start })
@@ -1960,6 +1984,9 @@ export default function ScriptBrowser({
           {worldOpen && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptWorld
+                {...worldOpen}
+                fromAssets={assets}
+                sceneId={row?.id ?? ""}
                 id={id}
                 username={user?.username}
                 revision={page.revision}
@@ -1967,12 +1994,14 @@ export default function ScriptBrowser({
                 unsentEdits={unsentEdits}
                 denied={() => {
                   showWorld(false)
+                  browseAssets(false)
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
                 close={(reload, scene, focus, choice) => {
                   showWorld(false)
                   if (scene) {
+                    browseAssets(false)
                     depart()
                     list(false)
                     setThreadMode(false)

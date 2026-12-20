@@ -280,7 +280,6 @@ impl Save {
             }
             project.outline = Some(tree);
         }
-        project.validate_paged()?;
         Ok(project)
     }
 }
@@ -336,8 +335,20 @@ impl Store {
 
     pub(crate) fn save_script_cards(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
         let input: Save = parse(payload)?;
-        let id = input.id.clone();
-        let revision = input.revision;
+        self.revise_scene_headers(input.id.clone(), input.revision, caller, |p, touched| {
+            input.prepare(p, touched)
+        })
+    }
+
+    // Card and atlas edits share one authenticated revision. Only patch
+    // approved scene fields on original records, including translations.
+    pub(super) fn revise_scene_headers(
+        &self,
+        id: String,
+        revision: i64,
+        caller: Caller<'_>,
+        prepare: impl FnOnce(Project, &mut HashSet<String>) -> Result<Project>,
+    ) -> Result<Value> {
         let (head, directory, previous, metadata) = self.script_metadata(&id, revision)?;
         let Directory::Shared { manifest, .. } = directory else {
             return Err(Corrupt);
@@ -352,7 +363,8 @@ impl Store {
             .map(|(scene, key)| (scene.id.clone(), (*key, scene.section.clone())))
             .collect();
         let mut touched = HashSet::new();
-        let mut next = input.prepare(checked.project, &mut touched)?;
+        let mut next = prepare(checked.project, &mut touched)?;
+        next.validate_paged()?;
         self.require_media(&next, caller)?;
         let scenes = std::mem::take(&mut next.scenes);
         let mut changed = next.encoded()? != metadata;
@@ -391,6 +403,9 @@ impl Store {
                 if scene.choices.is_empty() {
                     scene.choices = card.choices;
                 }
+                scene.location_id = card.location_id;
+                scene.floor_id = card.floor_id;
+                scene.pin = card.pin;
                 scene.status = card.status;
                 scene.asset_ids = card.asset_ids;
                 scene.storyline_ids = card.storyline_ids;
@@ -426,7 +441,7 @@ impl Store {
                 || size + encoded.len() > paged::TOTAL
                 || source > paged::SOURCE
             {
-                return Err(Invalid("Scene cards exceed the paged script limits"));
+                return Err(Invalid("Scene changes exceed the paged script limits"));
             }
             let mut body = paged::start_manifest(&encoded, keys.len())?;
             for key in keys {

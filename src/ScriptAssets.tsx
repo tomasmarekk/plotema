@@ -101,7 +101,8 @@ function Usage({
             <UsageRow
               key={refKey(row.ref)}
               row={row}
-              open={["scene", "cue", "character", "panel"].includes(row.ref.kind) ? () => navigate(row) : undefined}
+              open={["scene", "cue", "character", "panel", "location", "entry"].includes(row.ref.kind) ||
+                (row.ref.kind === "floor" && row.context) ? () => navigate(row) : undefined}
             />
           )) : <small>{t(selection.query ? "noResults" : "varUnused")}</small>}
       </div>

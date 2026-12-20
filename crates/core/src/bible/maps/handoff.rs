@@ -2,7 +2,7 @@
 //! local to this packet. Never serialize whole source records or their IDs.
 use super::Mark;
 use crate::{
-    Error::{Conflict, CorruptMedia, Invalid, MissingAsset},
+    Error::{CorruptMedia, Invalid, MissingAsset},
     Result, Store,
     bible::Location,
     model::{Project, Scene},
@@ -45,6 +45,7 @@ fn select<'a>(
     project: &'a Project,
     location: &'a Location,
     request: &Request,
+    positions: &[usize],
 ) -> Result<Vec<Sheet<'a>>> {
     let floors: HashMap<_, _> = project
         .floors
@@ -87,7 +88,9 @@ fn select<'a>(
             && let Some(&slot) = slots.get(scene.floor_id.as_deref().unwrap_or_default())
             && scenes.remove(&scene.id)
         {
-            sheets[slot].scenes.push((index, scene));
+            sheets[slot]
+                .scenes
+                .push((positions.get(index).copied().unwrap_or(index), scene));
         }
     }
     for mark in project.map_marks.iter().flatten() {
@@ -222,17 +225,15 @@ impl Store {
             return Err(Invalid("Atlas handoff exceeds 2000 items"));
         }
         let request: Request = parse(payload)?;
-        let project = self.snapshot(&request.id, None, true)?;
-        if project.revision != request.revision {
-            return Err(Conflict);
-        }
+        let (project, positions) =
+            self.atlas_source(&request.id, request.revision, &request.scene_ids)?;
         let location = project
             .locations
             .iter()
             .flatten()
             .find(|l| l.id == request.location_id)
             .ok_or(Invalid("Unknown location"))?;
-        let sheets = select(&project, location, &request)?;
+        let sheets = select(&project, location, &request, &positions)?;
         let mut plan = project_sheets(&project, location, &request, &sheets)?;
         if request.artwork {
             let assets: HashMap<_, _> = project

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { Globe2, Redo2, Save, Undo2, X } from "lucide-react"
+import { ArrowLeft, Globe2, MapPin, Redo2, Save, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { uid, type Asset, type Project, type World as Catalog } from "./model"
+import { uid, type Project } from "./model"
 import type { Target } from "./navigation"
 import { recordTitle, referenceNames, type Details, type SavedReference } from "./referenceModel"
 import { ReferenceDetails } from "./ReferenceDetails"
@@ -14,26 +14,16 @@ import { World } from "./World"
 import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
 import type { Receipt } from "./worldCopyModel"
 import { WorldContext, type WorldReferences } from "./WorldLinks"
-import type { Target as LinkTarget } from "./worldModel"
+import { readWorld, worldPatch, type WorldPage } from "./scriptAtlasModel"
 
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 
-type Page = {
-  id: string
-  revision: number
-  total: number
-  offset: number
-  rows: LinkTarget[]
-  catalog?: {
-    world: Catalog
-    targets: LinkTarget[]
-    assets: Asset[]
-    protected: string[]
-    references: Record<string, WorldReferences>
-    updatedAt: number
-  }
-}
-type Props = {
+const Locations = lazy(() => import("./Locations").then((m) => ({ default: m.Locations })))
+
+type View = { initial: "world" | "locations"; targetId?: string; sceneId: string; floorId?: string }
+type Departure = { scene?: string; block?: string; choice?: string; view?: View }
+type Props = View & {
+  fromAssets?: boolean
   id: string
   title: string
   revision: number
@@ -43,32 +33,7 @@ type Props = {
   close: (reload: boolean, scene?: string, block?: string, choice?: string) => void
   denied: () => void
 }
-export type WorldEdit = Catalog & { removeTemplates: string[]; removeEntries: string[]; assets: Asset[] }
-
-function delta<T extends { id: string }>(original: T[], next: T[]) {
-  const prior = new Map(original.map((item) => [item.id, item]))
-  const changed = next.filter((item) => {
-    const before = prior.get(item.id)
-    prior.delete(item.id)
-    return before !== item
-  })
-  return { changed, removed: [...prior.keys()] }
-}
-
-function patch(base: Project, next: Project): WorldEdit {
-  const templates = delta(base.world!.templates, next.world!.templates)
-  const entries = delta(base.world!.entries, next.world!.entries)
-  const used = new Set(entries.changed.flatMap((e) => e.assetIds))
-  const existing = new Set(base.assets?.map((asset) => asset.id))
-  const assets = (next.assets ?? []).filter((asset) => !existing.has(asset.id) && used.has(asset.id))
-  return {
-    entries: entries.changed,
-    templates: templates.changed,
-    removeEntries: entries.removed,
-    removeTemplates: templates.removed,
-    assets,
-  }
-}
+export type WorldEdit = ReturnType<typeof worldPatch>
 
 function Related({
   id,
@@ -122,7 +87,34 @@ function Related({
   )
 }
 
-export default function ScriptWorld({ id, title, revision, username, saved, denied, close, unsentEdits }: Props) {
+export default function ScriptWorld(props: Props) {
+  const [view, switchTo] = useState<View & { revision: number }>({
+    initial: props.initial,
+    targetId: props.targetId,
+    floorId: props.floorId,
+    sceneId: props.sceneId,
+    revision: props.revision,
+  })
+  return (
+    <Editor
+      key={view.initial}
+      {...props}
+      {...view}
+      targetId={view.targetId}
+      floorId={view.floorId}
+      switchTo={(next, revision) => switchTo({ ...next, revision })}
+      close={(changed, ...target) => props.close(changed || view.revision !== props.revision, ...target)}
+    />
+  )
+}
+
+function Editor({
+  id, title, revision, username, saved, denied, close, unsentEdits,
+  initial, targetId, floorId, fromAssets, sceneId, switchTo,
+}: Props & { switchTo: (view: View, revision: number) => void }) {
+  const atlas = initial === "locations"
+  const [selected, choose] = useState(sceneId)
+  const [place, showPlace] = useState(targetId ?? "")
   const t = useT()
   const [base, setBase] = useState<Project>()
   const [draft, setDraft] = useState<Project>()
@@ -134,9 +126,9 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
   const [after, redoStack] = useState<Project[]>([])
   const [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
-  const [leaving, confirm] = useState<{ scene?: string; block?: string; choice?: string }>()
+  const [leaving, confirm] = useState<Departure>()
   const [related, inspect] = useState<Target>()
-  const [jump, select] = useState({ id: "", key: 0 })
+  const [jump, select] = useState({ id: targetId ?? "", key: 0 })
   const [recovery, copy] = useState(false)
   const [library, showLibrary] = useState(false)
   const [transfer, remember] = useState<CopyUndo<Project>>()
@@ -157,61 +149,37 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
       else if (code === "conflict") fail(error)
     },
   }), [dependencies, dirty, denied])
+  async function load(version: number, signal?: AbortSignal) {
+    const { project, dependencies } = await readWorld(
+      id, title, version, atlas,
+      (offset) => {
+        signal?.throwIfAborted()
+        return call<WorldPage>("scriptWorld", { id, revision: version, offset, ...(atlas && { atlas }) }, signal)
+      },
+      (text) => { if (!signal?.aborted) update(text) },
+    )
+    signal?.throwIfAborted()
+    index(dependencies)
+    setBase(project)
+    setDraft(project)
+    if (atlas && !targetId && version === revision) {
+      showPlace(project.scenes.find((s) => s.id === sceneId)?.locationId ?? "")
+    }
+    return project
+  }
   useEffect(() => {
     const task = new AbortController()
     const { signal } = task
-    async function read() {
-      const scenes: LinkTarget[] = []
-      let first: Page["catalog"]
-      let total: number | undefined
-      do {
-        const part = await call<Page>("scriptWorld", { id, revision, offset: scenes.length }, signal)
-        if (signal.aborted) return
-        total ??= part.total
-        if (!scenes.length) first = part.catalog
-        if (
-          !first ||
-          part.id !== id ||
-          part.revision !== revision ||
-          part.offset !== scenes.length ||
-          part.total !== total ||
-          !Number.isSafeInteger(total) ||
-          scenes.length + part.rows.length > total ||
-          (!part.rows.length && total !== 0)
-        )
-          throw { code: "invalid" }
-        scenes.push(...part.rows)
-        update(scenes.length + " / " + total)
-      } while (scenes.length < total)
-      const loaded = {
-        id,
-        title,
-        revision,
-        paged: true,
-        updatedAt: first.updatedAt,
-        world: first.world,
-        assets: first.assets,
-        scenes: [],
-        characters: [],
-        worldCatalog: [...first.targets, ...scenes],
-      }
-      index({
-        protected: new Set(first.protected),
-        references: new Map(Object.entries(first.references)),
-      })
-      setBase(loaded)
-      setDraft(loaded)
-    }
-    void read().catch((error) => {
+    void load(revision, signal).catch((error) => {
       if (signal.aborted) return
       if ((error as Failure)?.code === "forbidden") denied()
       else fail(error)
     })
     return () => task.abort()
-  }, [id, revision, title, attempt])
+  }, [id, revision, title, atlas, attempt])
 
   function exportDraft() {
-    return JSON.stringify({ id, revision: base!.revision, ...patch(base!, draft!) }, null, 2)
+    return JSON.stringify({ id, revision: base!.revision, ...worldPatch(base!, draft!, atlas) }, null, 2)
   }
   useLayoutEffect(() => {
     if (!dirty) return
@@ -255,7 +223,7 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
     fail(undefined)
     try {
       if (request.current?.draft !== draft) request.current = { draft, requestId: uid() }
-      const edit = patch(base, draft)
+      const edit = worldPatch(base, draft, atlas)
       const receipt = await commitScriptRevision<SavedRevision>("saveScriptWorld", {
         id,
         revision: base.revision,
@@ -278,10 +246,37 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
         remember(undefined)
         saved(receipt)
       }
-      return true
+      return next
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") return denied()
       fail(e)
+    } finally {
+      saving.current = false
+      wait(false)
+    }
+  }
+  async function flush(reload = false): Promise<Project> {
+    if (!base || !draft || stale || saving.current) throw { code: "conflict" }
+    if (dirty) {
+      const result = await save()
+      if (!result) throw { code: "storage" }
+      return result
+    }
+    if (!reload) return base
+    saving.current = true
+    wait(true)
+    try {
+      const latest = await call<{ revision: number }>("scriptPage", { id })
+      if (latest.revision === base.revision) return base
+      const project = await load(latest.revision)
+      remember(undefined)
+      last.current = undefined
+      undoStack([])
+      redoStack([])
+      return project
+    } catch (e) {
+      paged.scanFailed(e)
+      throw e
     } finally {
       saving.current = false
       wait(false)
@@ -304,6 +299,13 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
   function copied({ project, entryIds, locationIds }: Receipt) {
     showLibrary(false)
     remember({ previous: base!, requestId: uid() })
+    // A transfer receipt contains the new library but no scene bodies.
+    // Keep the existing map projection and cast across a library import.
+    if (atlas) {
+      displayTransfer({ ...project, scenes: base!.scenes, characters: base!.characters })
+      if (locationIds.length) showPlace(locationIds[0])
+      return
+    }
     displayTransfer(project, entryIds[0])
     if (!entryIds.length && locationIds.length) {
       inspect({ kind: "location", targetId: locationIds[0] })
@@ -324,15 +326,23 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
       saving.current = false
     }
   }
-  function leave(scene?: string, block?: string, choice?: string) {
+  function depart(to: Departure, version = base?.revision ?? revision) {
+    if (to.view) switchTo(to.view, version)
+    else close(changed || version !== revision, to.scene, to.block, to.choice)
+  }
+  function leave(to: Departure = {}) {
     if (saving.current) return
-    if (dirty) confirm({ scene, block, choice })
-    else close(changed, scene, block, choice)
+    if (dirty) confirm(to)
+    else depart(to)
   }
   function visit(target: Target, block?: string, choice?: string) {
     inspect(undefined)
-    if (target.kind === "entry") select({ id: target.targetId, key: jump.key + 1 })
-    else if (target.kind === "scene") leave(target.targetId, block, choice)
+    const { kind, targetId } = target
+    if (kind === "entry" && !atlas) select({ id: targetId, key: jump.key + 1 })
+    else if (kind === "location" && atlas) showPlace(targetId)
+    else if (kind === "entry" || kind === "location") {
+      leave({ view: { initial: atlas ? "world" : "locations", targetId, sceneId: selected } })
+    } else if (kind === "scene") leave({ scene: targetId, block, choice })
     else inspect(target)
   }
   return (
@@ -345,7 +355,7 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
       }}
     >
       <Modal.Container size="full" placement="center">
-        <Modal.Dialog className="script-world" aria-label={t("world")}>
+        <Modal.Dialog className="script-world" aria-label={t(initial)}>
           <div
             className="script-world-body"
             onKeyDown={(e) => {
@@ -369,8 +379,22 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
             }}
           >
             <header className="row">
-              <Globe2 size={16} />
-              <strong>{t("world")}</strong>
+              {fromAssets && (
+                <Icon label={t("back") + " · " + t("assets")} disabled={busy} run={() => leave()}>
+                  <ArrowLeft />
+                </Icon>
+              )}
+              {atlas ? <MapPin size={16} /> : <Globe2 size={16} />}
+              <strong>{t(initial)}</strong>
+              <Button
+                variant="ghost"
+                size="sm"
+                isDisabled={busy || !draft || stale}
+                onPress={() => leave({ view: { initial: atlas ? "world" : "locations", sceneId: selected } })}
+              >
+                {atlas ? <Globe2 size={15} /> : <MapPin size={15} />}
+                {t(atlas ? "world" : "locations")}
+              </Button>
               <span className="ellipsis">{title}</span>
               <span className="spacer" />
               <small role="status">
@@ -386,9 +410,11 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
                 {busy ? <Spinner size="sm" /> : <Save />}
                 {t("save")}
               </Button>
-              <Icon label={t("close")} disabled={busy} run={() => leave()}>
-                <X />
-              </Icon>
+              {!fromAssets && (
+                <Icon label={t("close")} disabled={busy} run={() => leave()}>
+                  <X />
+                </Icon>
+              )}
             </header>
             {transfer && base?.revision === transfer.previous.revision + 1 && (
               <ScriptCopyNotice world disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
@@ -432,11 +458,32 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
                     paged,
                   }}
                 >
-                  <World
-                    key={jump.key}
-                    initial={jump.id}
-                    remember={(id) => select((old) => ({ ...old, id }))}
-                  />
+                  {atlas ? (
+                    <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                      <Locations
+                        project={draft}
+                        change={change}
+                        flush={flush}
+                        selected={place}
+                        jump={targetId && floorId !== undefined ? {
+                          kind: "location",
+                          id: targetId,
+                          field: floorId ? "floorName" : "mapId",
+                          parentId: floorId || undefined,
+                        } : undefined}
+                        select={showPlace}
+                        sceneId={selected}
+                        choose={choose}
+                        go={(scene) => leave({ scene })}
+                      />
+                    </Suspense>
+                  ) : (
+                    <World
+                      key={jump.key}
+                      initial={jump.id}
+                      remember={(id) => select((old) => ({ ...old, id }))}
+                    />
+                  )}
                 </WorldContext.Provider>
               </div>
             ) : (
@@ -453,19 +500,20 @@ export default function ScriptWorld({ id, title, revision, username, saved, deni
                 danger
                 close={() => confirm(undefined)}
                 button={t("takeReset")}
-                leading={leaving.scene && !stale && (
+                leading={(leaving.scene || leaving.view) && !stale && (
                   <Button
                     type="button"
                     onPress={async () => {
                       confirm(undefined)
-                      if (await save()) close(true, leaving.scene, leaving.block, leaving.choice)
+                      const result = await save()
+                      if (result) depart(leaving, result.revision)
                     }}
                   >
                     <Save />
                     {t("save")}
                   </Button>
                 )}
-                submit={() => close(changed, leaving.scene, leaving.block, leaving.choice)}
+                submit={() => depart(leaving)}
               >
                 <p>{title}</p>
               </Popup>

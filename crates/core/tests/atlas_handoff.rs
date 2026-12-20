@@ -467,3 +467,249 @@ fn edge_limit_is_applied_after_selection_and_deduplication() {
     let edges = db.call(ACTION, r).unwrap();
     assert_eq!(edges["choices"].as_array().unwrap().len(), 5000);
 }
+
+fn atlas_edit(revision: i64) -> Value {
+    json!({"id":"story","revision":revision,"entries":[],"templates":[],"assets":[],
+    "removeEntries":[],"removeTemplates":[],
+    "atlas":{"locations":[],"removeLocations":[],"floors":[],"removeFloors":[],
+    "marks":[],"removeMarks":[],"placements":[]}})
+}
+
+#[test]
+fn plans_and_pins_keep_manuscript_numbers_and_translations_across_storage_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut p = project();
+    p["scenes"][1]["blocks"][0]["meta"] =
+        json!({"translations":{"fr":{"text":"Au grenier","status":"draft"}}});
+    p["scenes"][1]["choices"][0]["translations"] =
+        json!({"de":{"text":"Zurück","status":"review"}});
+    p["scenes"][1]["blocks"][0]["speaker"] = json!("off-list");
+    let saved = save(&mut db, p);
+    let mut expected = db.call(ACTION, request()).unwrap();
+    let mut draft = saved.clone();
+    for i in 0..600 {
+        let mut row = scene(&format!("extra{i}"), &format!("Landing {i}"));
+        row["notes"] = json!(format!("Recording log {i} 夜 / dawn 🌕 ").repeat(480));
+        draft["scenes"].as_array_mut().unwrap().push(row);
+    }
+    assert!(serde_json::to_vec(&draft).unwrap().len() > 8 * 1024 * 1024);
+    db.call(
+        "expandScript",
+        json!({"id":"story","revision":1,"project":draft}),
+    )
+    .unwrap();
+    let mut req = request();
+    req["revision"] = json!(2);
+    expected["revision"] = json!(2);
+    assert_eq!(db.call(ACTION, req.clone()).unwrap(), expected);
+    let read = json!({"id":"story","revision":2,"atlas":true});
+    let view = db.call("scriptWorld", read.clone()).unwrap();
+    assert_eq!(view["total"], 606);
+    assert_eq!(view["rows"].as_array().unwrap().len(), 256);
+    assert_eq!(view["rows"][1]["castIds"], json!(["off-list"]));
+    assert_eq!(view["rows"][1]["choices"][0]["conditional"], true);
+    for hidden in [
+        "Private action",
+        "Recording log",
+        "Private details",
+        "privateFlag",
+        "Au grenier",
+        "Zurück",
+    ] {
+        assert!(!view.to_string().contains(hidden), "{hidden}");
+    }
+    let tail = db
+        .call(
+            "scriptWorld",
+            json!({"id":"story","revision":2,"atlas":true,"offset":512}),
+        )
+        .unwrap();
+    assert_eq!(tail["rows"][93]["id"], "extra599");
+    assert!(tail.get("catalog").is_none());
+
+    let image = upload(&mut db, 0);
+    let mut edit = atlas_edit(2);
+    edit["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    edit["assets"] = json!([image]);
+    edit["atlas"]["floors"] =
+        json!([{"id":"upper","name":"Landing","assetId":"secret-img","locationId":"north-point"}]);
+    edit["atlas"]["floorOrder"] = json!(["upper", "tower", "empty", "garage"]);
+    edit["atlas"]["placements"] = json!([
+        {"id":"second","locationId":"north-point","floorId":"upper","pin":{"x":0.2,"y":0.8}},
+        {"id":"extra599","locationId":"north-point","floorId":"upper","pin":{"x":0.61,"y":0.43}}
+    ]);
+    let mut pin = mark("final", "scene", "extra599");
+    pin["floorId"] = json!("upper");
+    edit["atlas"]["marks"] = json!([pin]);
+    let receipt = db.call("saveScriptWorld", edit.clone()).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(db.call("saveScriptWorld", edit).unwrap(), receipt);
+    assert_eq!(db.call("scriptWorld", read).unwrap_err().code(), "conflict");
+    reject(&mut db, req.clone(), "conflict");
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    req["revision"] = json!(3);
+    req["markIds"] = json!(["final"]);
+    req["floorIds"] = json!(["upper"]);
+    req["sceneIds"] = json!(["extra599", "second"]);
+    let packet = db.call(ACTION, req).unwrap();
+    let plan = &packet["floors"][0];
+    assert_eq!(plan["artwork"]["hash"], image["hash"]);
+    assert_eq!(plan["scenes"][0]["number"], "#007B");
+    assert_eq!(plan["scenes"][1]["number"], "606");
+    assert_eq!(plan["scenes"][1]["pin"]["x"], 0.61);
+    assert_eq!(plan["marks"][0]["link"]["name"], "Landing 599");
+    let original = &draft["scenes"][1];
+    let actual = db
+        .call(
+            "scriptScene",
+            json!({"id":"story","revision":3,"position":1,"sceneId":"second"}),
+        )
+        .unwrap();
+    assert_eq!(actual["scene"]["blocks"], original["blocks"]);
+    assert_eq!(actual["scene"]["choices"], original["choices"]);
+    let notes: Vec<_> = draft["scenes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(6)
+        .take(350)
+        .map(|s| json!({"id":s["id"],"before":s["notes"],"after":""}))
+        .collect();
+    db.call(
+        "saveScriptCards",
+        json!({"id":"story","revision":3,"notes":notes}),
+    )
+    .unwrap();
+    let full = db
+        .call("compactScript", json!({"id":"story","revision":4}))
+        .unwrap();
+    assert_eq!(full["id"], saved["id"]);
+    assert_eq!(full["floors"][0]["name"], "Landing");
+    assert_eq!(full["scenes"][1]["blocks"], original["blocks"]);
+    assert_eq!(full["scenes"][1]["choices"], original["choices"]);
+    assert_eq!(full["scenes"][605]["pin"]["x"], 0.61);
+    assert_eq!(full["assets"][0], image);
+    assert_eq!(full["revision"], 5);
+}
+
+#[test]
+fn paged_atlas_rejects_partial_or_ambiguous_edits_and_preserves_every_previous_link() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["world"]["entries"][0]["links"] =
+        json!([{"kind":"location","target":"remote","label":"Visit"}]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let view = json!({"id":"story","revision":1,"atlas":true});
+    let original = db.call("scriptWorld", view.clone()).unwrap();
+    for (field, bad) in [
+        ("removeFloors", json!(["tower"])),
+        ("removeLocations", json!(["remote"])),
+        ("removeMarks", json!(["missing"])),
+        ("floorOrder", json!(["tower", "tower", "empty"])),
+        (
+            "placements",
+            json!([{"id":"exit","locationId":"north-point","floorId":"garage"}]),
+        ),
+        ("placements", json!([{"id":"exit"},{"id":"exit"}])),
+        (
+            "placements",
+            json!([{"id":"exit","locationId":"remote","pin":{"x":2,"y":1}}]),
+        ),
+        ("placements", json!([{"id":"first","pin":{"x":0,"y":1}}])),
+        ("placements", json!([{"id":"first","blocks":[]}])),
+        ("placements", json!([{"id":"missing"}])),
+        (
+            "floors",
+            json!([{"id":"new","name":"Deck","locationId":"north-point"}]),
+        ),
+        ("marks", json!([mark("missing-link", "scene", "missing")])),
+    ] {
+        let mut edit = atlas_edit(1);
+        edit["atlas"]["locations"] = json!([{"id":"extra","name":"New place","description":""}]);
+        edit["atlas"][field] = bad;
+        assert!(db.call("saveScriptWorld", edit).is_err(), "{field}");
+        assert_eq!(db.call("scriptWorld", view.clone()).unwrap(), original);
+    }
+    let mut edit = atlas_edit(1);
+    edit["atlas"]["removeLocations"] = json!(["remote"]);
+    edit["atlas"]["removeFloors"] = json!(["garage"]);
+    edit["atlas"]["removeMarks"] = json!(["remote-mark"]);
+    edit["atlas"]["placements"] = json!([{"id":"away"}]);
+    let mut other = p["mapMarks"][6].clone();
+    other.as_object_mut().unwrap().remove("link");
+    edit["atlas"]["marks"] = json!([other]);
+    edit["entries"] = json!([project()["world"]["entries"][0]]);
+    db.call("saveScriptWorld", edit).unwrap();
+    let result = db
+        .call("compactScript", json!({"id":"story","revision":2}))
+        .unwrap();
+    assert_eq!(result["locations"].as_array().unwrap().len(), 1);
+    assert!(result["scenes"][4].get("locationId").is_none());
+    assert_eq!(result["world"]["entries"][0]["links"], json!([]));
+    assert_eq!(result["mapMarks"].as_array().unwrap().len(), 7);
+    assert_eq!(result["scenes"][1], p["scenes"][1]);
+}
+
+#[test]
+fn atlas_rechecks_role_and_reservations_before_moving_a_scene_or_exporting() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    db.enable_project_access().unwrap();
+    let users = [
+        ("admin", Role::Admin),
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, owner, writer] = &users;
+    let grant = |version, access| json!({"id":"story","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    db.managed_call(admin, &users, "updateProjectAccess", grant(0, "editor"))
+        .unwrap();
+    db.managed_call(
+        owner,
+        &users,
+        "updateSceneReservation",
+        json!({"id":"story","sceneId":"second","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let read = json!({"id":"story","revision":1,"atlas":true});
+    let mut update = atlas_edit(1);
+    update["atlas"]["placements"] = json!([{"id":"first"},{"id":"second","locationId":"remote"}]);
+    let before = db
+        .managed_call(writer, &users, "scriptWorld", read.clone())
+        .unwrap();
+    assert_eq!(
+        db.managed_call(writer, &users, "saveScriptWorld", update.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(
+        db.managed_call(owner, &users, "scriptWorld", read.clone())
+            .unwrap(),
+        before
+    );
+    db.managed_call(writer, &users, ACTION, request()).unwrap();
+    db.managed_call(admin, &users, "updateProjectAccess", grant(1, "reviewer"))
+        .unwrap();
+    for (action, payload) in [
+        ("scriptWorld", read),
+        ("saveScriptWorld", update),
+        (ACTION, request()),
+    ] {
+        assert_eq!(
+            db.managed_call(writer, &users, action, payload)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}

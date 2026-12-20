@@ -176,6 +176,13 @@ impl Project {
         images: &HashSet<&str>,
     ) -> Result<()> {
         let mut ids = HashSet::new();
+        if self.floors.as_ref().is_some_and(|f| f.len() > 2000)
+            || self.map_marks.as_ref().is_some_and(|m| {
+                m.len() > 20_000 || m.iter().map(|m| m.points.len()).sum::<usize>() > 100_000
+            })
+        {
+            return Err(Invalid("Map collection exceeds the project limits"));
+        }
         let mut owners = HashMap::new();
         let mut names = HashMap::<&str, HashSet<String>>::new();
         for floor in self.floors.iter().flatten() {

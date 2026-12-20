@@ -2,6 +2,7 @@
 //! never a source of revisions or authorization. Positions locate a group in
 //! the authenticated manifest. A scene ID must also match inside that group.
 mod arcs;
+mod atlas;
 mod boards;
 mod cards;
 mod cast_table;

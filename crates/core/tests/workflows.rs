@@ -852,6 +852,31 @@ fn dialogue_csv_continues_across_pages_without_skips_or_duplicate_headers() {
         full.as_str().unwrap()
     );
     assert_eq!(second["bytes"], full.as_str().unwrap().len());
+
+    let mut bulk = req.clone();
+    bulk["offset"] = json!(0);
+    assert_eq!(page["csvMaxRows"], 8192);
+    bulk["csv"] = json!({"bytes":0,"maxRows":page["csvMaxRows"]});
+    let part = db.call("scriptDialogue", bulk.clone()).unwrap();
+    assert_eq!(part["count"], 553);
+    assert_eq!(part["text"], full);
+    assert_eq!(part["bytes"], second["bytes"]);
+    bulk["csv"]["maxRows"] = json!(1);
+    let one = db.call("scriptDialogue", bulk.clone()).unwrap();
+    assert_eq!(one["count"], 1);
+    assert!(
+        full.as_str()
+            .unwrap()
+            .starts_with(one["text"].as_str().unwrap())
+    );
+    for limit in [json!(0), json!(8193), json!(-1), json!(1.5)] {
+        bulk["csv"]["maxRows"] = limit;
+        assert_eq!(
+            db.call("scriptDialogue", bulk.clone()).unwrap_err().code(),
+            "invalid"
+        );
+    }
+
     let mut stale = req.clone();
     stale["revision"] = json!(0);
     assert_eq!(
@@ -896,6 +921,7 @@ fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
             Value::Null,
             json!({"bytes":0}),
             json!({"bytes":0,"lineIds":["b3"]}),
+            json!({"bytes":0,"maxRows":8192}),
         ] {
             let result = call(
                 writer,

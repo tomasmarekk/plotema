@@ -15,7 +15,7 @@ async function call(page: Page, action: string, payload: object) {
   return res.json()
 }
 
-async function start(page: Page, count = 47) {
+async function start(page: Page, count = 47, longLines = false) {
   const project = makeProject("Night train", "Station")
   project.characters = [
     { id: "c", name: "Robin", description: "Unpublished biography", color: "#aaccee" },
@@ -28,6 +28,7 @@ async function start(page: Page, count = 47) {
     s.blocks = Array.from({ length: Math.min(count - i * 12, 12) }, (_, j) => {
       const n = i * 12 + j
       const line = makeBlock("dialogue", "Car " + n + " · " + "🚉".repeat((n % 8) + 1), n % 2 ? "s" : "c")
+      if (longLines && n >= 40) line.text += " " + "\u96e8".repeat(360 + (n % 80))
       line.id = "line-" + n
       line.meta = {
         listener: n % 2 ? "c" : "s",
@@ -118,7 +119,7 @@ test("dialogue searches the chosen language and opens the exact translation on a
 
 test("an intervening revision discards the entire partial dialogue export", async ({ page, signIn }) => {
   await signIn(page, "editor")
-  const { id, table, project } = await start(page, 535)
+  const { id, table, project } = await start(page, 920, true)
   const files: string[] = []
   page.on("download", (file) => files.push(file.suggestedFilename()))
   let changed = false
@@ -126,8 +127,10 @@ test("an intervening revision discards the entire partial dialogue export", asyn
     const { action, payload } = route.request().postDataJSON()
     if (action === "scriptDialogue" && payload.csv && payload.offset > 0 && !changed) {
       changed = true
-      expect(payload.offset).toBe(512)
-      expect(payload.csv.bytes).toBeGreaterThan(512)
+      expect(payload.csv.maxRows).toBe(8192)
+      expect(payload.offset).toBeGreaterThan(512)
+      expect(payload.offset).toBeLessThan(920)
+      expect(payload.csv.bytes).toBeGreaterThanOrEqual(1024 * 1024)
       await call(page, "saveScriptTiming", {
         id,
         revision: 1,
@@ -138,11 +141,59 @@ test("an intervening revision discards the entire partial dialogue export", asyn
     }
     await route.continue()
   })
-  await button(table, "Export results · CSV · 535").click()
+  await button(table, "Export results · CSV · 920").click()
   await expect(table.getByRole("alert")).toContainText("The script changed")
-  await expect(button(table, "Export results · CSV · 535")).toBeDisabled()
+  await expect(button(table, "Export results · CSV · 920")).toBeDisabled()
   expect(changed).toBeTruthy()
   expect(files).toEqual([])
+})
+
+test("cancel a partial export and retry from the header against a 512-row server", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const offsets: number[] = []
+  const files: string[] = []
+  page.on("download", (file) => files.push(file.suggestedFilename()))
+  let release!: () => void
+  const pause = new Promise<void>((resolve) => (release = resolve))
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "scriptDialogue") return route.continue()
+    if (!payload.csv) {
+      const response = await route.fetch()
+      const json = await response.json()
+      delete json.csvMaxRows
+      return route.fulfill({ response, json })
+    }
+    expect(payload.csv.maxRows).toBeUndefined()
+    offsets.push(payload.offset)
+    if (offsets.length === 2) await pause
+    return route.continue()
+  })
+  const { table } = await start(page, 535)
+  const save = button(table, "Export results · CSV · 535")
+  try {
+    await save.click()
+    await expect.poll(() => offsets).toEqual([0, 512])
+    await expect(table.getByText("512 / 535", { exact: true })).toBeVisible()
+    await button(table, "Cancel").click()
+    await expect(save).toBeEnabled()
+  } finally {
+    release()
+  }
+  const file = page.waitForEvent("download")
+  await save.click()
+  const csv = await readFile(await (await file).path(), "utf8")
+  expect(offsets).toEqual([0, 512, 0, 512])
+  expect(files).toHaveLength(1)
+  expect(csv.charCodeAt(0)).toBe(0xfeff)
+  expect(csv.split("\r\n").filter(Boolean)).toHaveLength(536)
+  expect([...csv.matchAll(/"line-(\d+)"/g)].map((m) => Number(m[1]))).toEqual(
+    Array.from({ length: 535 }, (_, i) => i),
+  )
+  await expect(table.getByRole("alert")).toHaveCount(0)
 })
 
 test("jump to the last dialogue page and change the export selection with the mouse", async ({

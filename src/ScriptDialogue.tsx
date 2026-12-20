@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table } from "@heroui/react"
 import { ArrowUpRight, Download, Languages, ListFilter, Table2, X } from "lucide-react"
-import { call, download, type Failure } from "./api"
+import { call, csvParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, type Scene, type Status, type Voice } from "./model"
 import { Icon, PageJump, SelectionMark } from "./ui"
@@ -26,7 +26,7 @@ type Row = {
   tags: string
   assignee: string
 }
-type Page = { rows: Row[]; total: number; offset: number; pageSize: number }
+type Page = { rows: Row[]; total: number; offset: number; pageSize: number; csvMaxRows?: number }
 type Part = { text: string; count: number; total: number; bytes: number }
 type Scope = { query: string; filter?: LineFilter; omitted: boolean; offset: number }
 export type DialogueSession = { id: string; revision: number; scope: Scope; selected: Set<string> }
@@ -151,37 +151,38 @@ export default function ScriptDialogue({ id, revision, title, scene, session, cl
     const job = new AbortController()
     task.current = job
     const lineIds = selected.size ? [...selected] : undefined
-    const parts: string[] = []
-    const encoder = new TextEncoder()
+    const parts = csvParts()
+    // Leave the field out when the server only supports the original 512-row protocol.
+    const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
     let count = 0,
       bytes = 0
     report(0)
     fail(undefined)
     try {
       while (count < size) {
-        const part = await call<Part>("scriptDialogue", {
-          ...request,
-          offset: count,
-          csv: { bytes, lineIds },
-        })
+        const part = await call<Part>(
+          "scriptDialogue",
+          { ...request, offset: count, csv: { bytes, lineIds, maxRows } },
+          job.signal,
+        )
         if (job.signal.aborted) return
         if (
           part.total !== size ||
           !Number.isSafeInteger(part.count) ||
           part.count <= 0 ||
+          part.count > (maxRows ?? 512) ||
           count + part.count > size ||
           !part.text ||
           typeof part.text !== "string" ||
-          part.bytes !== bytes + encoder.encode(part.text).length ||
           part.bytes > 64 * 1024 * 1024
         )
           throw { code: "invalid" }
-        parts.push(part.text)
+        if (part.bytes !== bytes + parts.append(part.text)) throw { code: "invalid" }
         bytes = part.bytes
         count += part.count
         report(count)
       }
-      await download([title, language].filter(Boolean).join(" - "), "csv", parts.join(""))
+      await parts.save([title, language].filter(Boolean).join(" - "))
     } catch (reason) {
       if (job.signal.aborted) return
       if ((reason as Failure)?.code === "forbidden") denied()

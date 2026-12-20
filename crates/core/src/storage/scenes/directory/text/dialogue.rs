@@ -28,10 +28,16 @@ struct Request {
     csv: Option<Output>,
 }
 
+// Older clients expect 512 rows. Let new clients fill more of the byte
+// budget with short cues while keeping work per reader request bounded.
+const MAX_CSV_ROWS: usize = 8192;
+const PART_BYTES: usize = 1024 * 1024;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Output {
     bytes: usize,
+    max_rows: Option<usize>,
     line_ids: Option<Vec<String>>,
 }
 
@@ -59,6 +65,13 @@ impl Store {
         let bytes = csv.as_ref().map_or(0, |v| v.bytes);
         if bytes > MAX_EXPORT || csv.is_some() && (bytes == 0) != (offset == 0) {
             return Err(Invalid("Invalid dialogue export position"));
+        }
+        let limit = match &csv {
+            Some(part) => part.max_rows.unwrap_or(512),
+            None => PAGE,
+        };
+        if !(1..=MAX_CSV_ROWS).contains(&limit) {
+            return Err(Invalid("Invalid dialogue part size"));
         }
         let mut selected = None;
         if let Some(ids) = csv.as_ref().and_then(|v| v.line_ids.as_ref()) {
@@ -128,10 +141,7 @@ impl Store {
                 total += 1;
                 // Keep counting after the page fills. A selection containing
                 // even one filtered or stale ID must fail as a single unit.
-                if total <= offset
-                    || count >= if csv.is_some() { 512 } else { PAGE }
-                    || text.len() >= 1024 * 1024
-                {
+                if total <= offset || count >= limit || text.len() >= PART_BYTES {
                     continue;
                 }
                 if loaded.is_none() {
@@ -168,6 +178,8 @@ impl Store {
         if csv.is_some() {
             return Ok(json!({"text":text,"bytes":bytes+text.len(),"count":count,"total":total}));
         }
-        Ok(json!({"offset":offset,"pageSize":PAGE,"total":total,"rows":rows}))
+        Ok(json!({
+            "offset":offset,"pageSize":PAGE,"total":total,"rows":rows,"csvMaxRows":MAX_CSV_ROWS
+        }))
     }
 }

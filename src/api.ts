@@ -18,7 +18,12 @@ export function bindSession(session: Session) {
 }
 export type Failure = { code: string; message: string }
 
-async function request<T>(path: string, data?: unknown, retryRejected = false): Promise<T> {
+async function request<T>(
+  path: string,
+  data?: unknown,
+  retryRejected = false,
+  signal?: AbortSignal,
+): Promise<T> {
   const username = actor
   // Freeze the original body. An editor can keep typing while a save is pending.
   const options: RequestInit =
@@ -30,7 +35,7 @@ async function request<T>(path: string, data?: unknown, retryRejected = false): 
           body: JSON.stringify(data),
         }
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch("/api/" + path, options)
+    const response = await fetch("/api/" + path, { ...options, signal })
     const value = await response.json()
     if (response.ok) return value
     // A generic 503, network failure or lost response could follow a commit.
@@ -56,7 +61,7 @@ export const session = (): Promise<Session> =>
 export const login = (password: string, username?: string) =>
   request<Session>("login", { password, username })
 export const logout = () => request<Session>("logout", { username: actor })
-export function call<T>(action: string, payload: unknown = {}): Promise<T> {
+export function call<T>(action: string, payload: unknown = {}, signal?: AbortSignal): Promise<T> {
   const path = action === "storyTestImportPreview" || action === "storyTestImport" ? "test-import" : "call"
   return desktop
     ? invoke<T>("call", { action, payload })
@@ -73,6 +78,7 @@ export function call<T>(action: string, payload: unknown = {}): Promise<T> {
           action === "saveScriptArc" ||
           action === "saveScriptRelationship" ||
           action === "saveScriptStoryline",
+        signal,
       )
 }
 
@@ -122,6 +128,29 @@ export function prepareScriptEdit(id: string, revision: number) {
   void call("prepareScriptEdit", { id, revision }).catch(() => {})
 }
 
+function downloadName(title: string, format: string) {
+  return (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
+}
+
+// Keep verified UTF-8 parts in the browser. The desktop save dialog takes
+// one string, so only that path needs to join the whole export.
+export function csvParts() {
+  const parts: (string | Uint8Array<ArrayBuffer>)[] = []
+  const encoder = new TextEncoder()
+  return {
+    append(text: string) {
+      const bytes = encoder.encode(text)
+      parts.push(desktop ? text : bytes)
+      return bytes.byteLength
+    },
+    save(title: string) {
+      return desktop
+        ? download(title, "csv", parts.join(""))
+        : downloadBlob(downloadName(title, "csv"), new Blob(parts, { type: "application/octet-stream" }))
+    },
+  }
+}
+
 export async function download(
   title: string,
   format:
@@ -143,9 +172,8 @@ export async function download(
     | "docx",
   content: string,
 ) {
-  const filename = (title.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120) || "Plotema") + "." + format
+  const filename = downloadName(title, format)
   if (desktop) return invoke<boolean>("download", { filename, content })
-  const link = document.createElement("a")
   const binary = {
     pdf: "application/pdf",
     wav: "audio/wav",
@@ -169,6 +197,11 @@ export async function download(
             : "application/octet-stream",
     })
   }
+  return downloadBlob(filename, blob)
+}
+
+function downloadBlob(filename: string, blob: Blob) {
+  const link = document.createElement("a")
   link.href = URL.createObjectURL(blob)
   link.download = filename
   link.click()

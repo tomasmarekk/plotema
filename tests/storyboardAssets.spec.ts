@@ -1097,3 +1097,85 @@ test("a renamed file outside its filter stays inspectable across both switches",
   await expect(stage).toContainText("Board 1.png")
   expect((await read()).assets?.[43]).toEqual({ ...project.assets[43], name: "Harbor.png" })
 })
+
+test("clear a media filter and reveal the inspected file on its own page in either editor", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await image(page, "drawing", 53)
+  project.assets = Array.from({ length: 448 }, (_, i) => ({
+    ...file, id: "ink" + i, name: (i === 4 || i === 446 ? "Approved " : "Version ") + i + ".png",
+  }))
+  const { info, list, read } = await showLibrary(page, project)
+  const search = list.getByRole("textbox")
+  const stage = page.locator(".media-stage")
+  const notice = list.getByRole("status").filter({ hasText: "Selected outside results" })
+  const chosen = list.locator('.ar-file[aria-pressed="true"]')
+  const reveal = async () => {
+    await expect(notice).toContainText("Harbor.png")
+    await button(list, "Clear filters").press("Enter")
+    await expect(search).toHaveValue("")
+    await expect(notice).toHaveCount(0)
+    await expect(chosen).toContainText("Harbor.png")
+    await expect(chosen).toBeFocused()
+    await expect(chosen).toBeInViewport({ ratio: 0.95 })
+    await expect(stage).toContainText("Harbor.png")
+  }
+  await search.fill("Approved")
+  await list.getByRole("button", { name: /Approved 446\.png/ }).click()
+  await button(info, "More actions").click()
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click()
+  const rename = page.getByRole("dialog", { name: "Rename", exact: true })
+  await rename.getByRole("textbox").fill("Harbor.png")
+  await button(rename, "Save").click()
+  await expect(list.locator(".ar-file")).toHaveText([/Approved 4\.png/])
+  await reveal()
+  await search.fill("No such file")
+  await expect(list.locator(".ar-file")).toHaveCount(0)
+  await expect(notice).toContainText("Harbor.png")
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await read()).revision).toBe(2)
+  const expand = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await expect(page.locator(".pg-media-dialog")).toBeVisible()
+  await expect(search).toHaveValue("No such file")
+  await expect(stage).toContainText("Harbor.png")
+  const lookups: string[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    if (action === "scriptAssets" && !payload.assetId) lookups.push(payload.locateId)
+  })
+  await reveal()
+  expect(lookups).toEqual(["ink446"])
+  await expect(page.locator(".pg-media-bar")).toContainText("Revision 3")
+})
+
+test("distinguish an empty asset library from an empty search in both editors", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { list } = await showLibrary(page, makeProject("Night shift", "Harbor"))
+  const clear = button(list, "Clear filters")
+  async function check() {
+    await expect(list.locator(".ar-filter")).toContainText("0 / 0")
+    await expect(list).not.toContainText("No matches")
+    await expect(clear).toHaveCount(0)
+    await list.getByRole("textbox").fill("Harbor")
+    await expect(list).toContainText("No matches")
+    await clear.click()
+    await expect(list.getByRole("textbox")).toHaveValue("")
+    await expect(list.locator(".ar-filter")).toContainText("0 / 0")
+    await expect(list).not.toContainText("No matches")
+  }
+  await check()
+  const expand = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: expand }).click()
+  await button(page.getByRole("dialog", { name: expand }), expand).click()
+  await expect(page.locator(".pg-media-dialog")).toBeVisible()
+  await check()
+  await expect(list).toContainText("PNG, JPEG, WebP")
+})

@@ -136,6 +136,29 @@
 .ar-filter small {
   white-space: nowrap;
 }
+.ar-outside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: var(--surface-secondary);
+}
+.ar-outside [role="status"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  font-size: 13px;
+}
+.ar-outside small {
+  color: var(--secondary-text);
+}
+.ar-outside .button {
+  justify-self: start;
+  max-width: 100%;
+}
 .ar-list {
   display: flex;
   flex-direction: column;

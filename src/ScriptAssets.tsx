@@ -5,7 +5,7 @@ import { call, commitScriptRevision } from "./api"
 import { prepareScriptAssets } from "./media"
 import { uid } from "./model"
 import { failure, useT } from "./i18n"
-import { AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
+import { AssetOutside, AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
 import { mediaSize, refKey, usageOffset, type AssetFilter, type AssetLocation, type MediaUse, type UsagePage } from "./assetIndex"
 import { AssetLinks } from "./AssetLinks"
 import type { LinkMode, SavedLinks } from "./PagedLinks"
@@ -258,6 +258,7 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
   const [detail, showDetail] = useState(!!resume?.detail)
   const workbench = useRef<HTMLElement>(null)
   const moveFocus = useRef(false)
+  const reveal = useRef("")
   function switchPane(open: boolean) {
     moveFocus.current = true
     showDetail(open)
@@ -303,6 +304,8 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
   const resolving = lookup && !outside.page
   const inspected = outside.page?.rows.find((row) => row.id === active)
   const asset = listed ?? retained ?? inspected ?? (resolving ? undefined : page?.rows[0])
+  const hidden = page && !listed && (retained ?? inspected)
+  const filtered = !!selection.query || selection.filter !== "all"
   const current = usage && usage.assetId === asset?.id ? usage : undefined
   const uses = current ?? (asset?.matchedUse && asset.usage > 1
     ? { assetId: asset.id, query: request.query, offset: 0 }
@@ -374,6 +377,7 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
     commitLinks({ ...change, revision: result.revision }, change.source, !change.redo)
   }
   const update = (patch: Partial<typeof selection>) => {
+    reveal.current = ""
     select({ ...selection, offset: 0, ...patch })
     pick("")
     setUsage(undefined)
@@ -412,17 +416,23 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
                     set={(filter) => update({ filter })} label={t("arFilter")} />
                   <small>{page && page.matches + " / " + page.total}</small>
                 </div>
+                {hidden && (
+                  <AssetOutside name={hidden.name} reveal={() => {
+                    reveal.current = hidden.id
+                    select({ ...start, filter: "all", locateId: hidden.id })
+                  }} />
+                )}
                 <div className="ar-list" key={JSON.stringify(selection)}>
                   {error ? <p role="alert">{failure(t, error)}</p> : !page ? <Spinner size="sm" aria-label={t("loading")} /> :
                     page.matches ? (
-                      <AssetResults paged matches={page.rows} selected={asset?.id} select={(a) => {
+                      <AssetResults paged reveal={reveal} matches={page.rows} selected={asset?.id} select={(a) => {
                         pick(a.id)
                         switchPane(true)
                       }} />
                     ) : (
                       <div className="ar-none">
-                        <small>{t("noResults")}</small>
-                        {(selection.query || selection.filter !== "all") && (
+                        <small>{t(filtered ? "noResults" : "fileTypes")}</small>
+                        {!hidden && filtered && (
                           <Button size="sm" variant="tertiary" onPress={() => update({ ...start, filter: "all" })}>
                             {t("ctClear")}
                           </Button>

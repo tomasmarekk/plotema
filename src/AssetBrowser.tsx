@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { Button, Input, Slider, Spinner } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
@@ -178,6 +178,21 @@ export const assetFilters: Record<AssetFilter, Key> = {
   unused: "varUnused",
   ...linkKinds,
 }
+export function AssetOutside({ name, reveal }: { name: string; reveal: () => void }) {
+  const t = useT()
+  return (
+    <div className="ar-outside">
+      <div role="status">
+        <small>{t("erHidden")}</small>
+        <strong className="ellipsis" dir="auto" title={name}>{name}</strong>
+      </div>
+      <Button size="sm" variant="tertiary" onPress={reveal}>
+        {t("ctClear")}
+      </Button>
+    </div>
+  )
+}
+
 export function AssetList({
   assets,
   select,
@@ -200,8 +215,11 @@ export function AssetList({
   const t = useT()
   const [query, search] = useState(resume?.query ?? "")
   const [filter, set] = useState<AssetFilter>(resume?.filter ?? "all")
+  const reveal = useRef("")
   const matches = filterAssets(assets, index, filter, query)
   const outsideFilter = !!selected && !matches.some((asset) => asset.id === selected)
+  const hidden = outsideFilter && assets.find((asset) => asset.id === selected)
+  const filtered = !!query || filter !== "all"
   useLayoutEffect(() => {
     if (position) position.current = { focus: selected ?? "", filter, query, detail: !!selected, outsideFilter, usage }
   }, [position, selected, filter, query, outsideFilter, usage])
@@ -225,12 +243,20 @@ export function AssetList({
           </small>
         </div>
       )}
+      {hidden && (
+        <AssetOutside name={hidden.name} reveal={() => {
+          reveal.current = hidden.id
+          search("")
+          set("all")
+        }} />
+      )}
       <div className="ar-list" key={filter + "/" + query}>
-        <AssetResults matches={matches} select={(a) => select(a, query)} selected={selected} index={index} query={query} />
-        {!matches.length && (
+        <AssetResults matches={matches} select={(a) => select(a, query)} selected={selected}
+          index={index} query={query} reveal={reveal} />
+        {!matches.length && (!index || filtered) && (
           <div className="ar-none">
             <small>{t("noResults")}</small>
-            {(!!query || filter !== "all") && (
+            {!hidden && filtered && (
               <Button size="sm" variant="tertiary" onPress={() => update("", "all")}>
                 {t("ctClear")}
               </Button>
@@ -281,6 +307,7 @@ export function AssetResults<T extends Asset | ListedAsset>({
   index,
   query = "",
   paged = false,
+  reveal,
 }: {
   matches: T[]
   select: (asset: T) => void
@@ -288,9 +315,18 @@ export function AssetResults<T extends Asset | ListedAsset>({
   index?: AssetIndex
   query?: string
   paged?: boolean
+  reveal?: RefObject<string>
 }) {
   const t = useT()
   const term = query.trim().normalize("NFC").toLowerCase()
+  const current = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    // Restore focus only for an explicit reveal, once its page has mounted.
+    if (!reveal?.current || reveal.current !== selected || !current.current) return
+    reveal.current = ""
+    current.current.focus()
+    current.current.scrollIntoView({ block: "nearest" })
+  }, [matches, selected, reveal])
   return (
     <Windowed
       items={matches}
@@ -306,6 +342,7 @@ export function AssetResults<T extends Asset | ListedAsset>({
         return (
           <Button
             className="ar-file"
+            ref={a.id === selected ? current : undefined}
             variant="ghost"
             key={a.id}
             onPress={() => select(a)}

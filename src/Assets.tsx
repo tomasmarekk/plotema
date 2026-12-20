@@ -24,7 +24,11 @@ import { uploadMedia } from "./media"
 import { AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
-import { assetIndex, filterAssets, usesText, refKey, isImage as image, mediaSize, type AssetLocation, type MediaUse } from "./assetIndex"
+import { Pager } from "./ScriptRoster"
+import {
+  assetIndex, filterAssets, usesText, usageOffset, refKey, isImage as image, mediaSize,
+  type AssetLocation, type MediaUse, type UsagePage,
+} from "./assetIndex"
 export { AssetMedia } from "./AssetBrowser"
 import "./assets.css"
 
@@ -200,18 +204,18 @@ export function AssetLibrary({
   const t = useT()
   const { open: visit, continuity } = useWorld()
   const [checking, check] = useState(false)
-  const [usageQuery, filterUses] = useState("")
   const index = useMemo(() => assetIndex(project), [project])
   // A direct jump takes priority. A file can be removed or stop matching
   // a filter while the library is closed, including after an undo.
   const [resume] = useState(() => {
     const saved = position.current
     if (initial || !saved) return
+    if (saved.outsideFilter && project.assets?.some((item) => item.id === saved.focus)) return saved
     const matches = filterAssets(project.assets ?? [], index, saved.filter, saved.query)
     return matches.some((item) => item.id === saved.focus) ? saved : { ...saved, focus: matches[0]?.id ?? "" }
   })
   const [active, activate] = useState(initial ?? resume?.focus ?? ""),
-    [visible, expand] = useState(40),
+    [usage, setUsage] = useState<UsagePage | undefined>(resume?.usage),
     [dialog, open] = useState<"upload" | "remove" | "rename" | "attach" | "replace" | "detach">()
   const assets = project.assets ?? [],
     a = assets.find((a) => a.id === active) ?? assets[0]
@@ -220,14 +224,18 @@ export function AssetLibrary({
   const patch = (patch: Partial<Asset>, key?: string) =>
     change({ ...project, assets: assets.map((v) => (v === a ? { ...v, ...patch } : v)) }, key)
   const links = a ? (index.uses.get(a.id) ?? []) : []
+  const current = usage && usage.assetId === a?.id ? usage : undefined
+  const usageQuery = current?.query ?? ""
   const text = usageQuery.trim().normalize("NFC").toLowerCase()
   const matching = text ? links.filter((row) => usesText(row).includes(text)) : links
+  const step = 40
+  const offset = usageOffset(current?.offset ?? 0, matching.length, step)
   function pick(id: string, query = "") {
     activate(id)
-    expand(40)
     const uses = index.uses.get(id)
     const key = query.trim().normalize("NFC").toLowerCase()
-    filterUses(key && uses && uses.length > 1 && uses.some((row) => usesText(row).includes(key)) ? query : "")
+    const match = key && uses && uses.length > 1 && uses.some((row) => usesText(row).includes(key))
+    setUsage({ assetId: id, query: match ? query : "", offset: 0 })
   }
   function navigate({ ref, context, primary }: MediaUse) {
     const { id, owner } = ref
@@ -271,6 +279,7 @@ export function AssetLibrary({
           autoSelect
           resume={resume}
           position={position}
+          usage={current && { ...current, offset }}
           select={(a, query) => pick(a.id, query)}
           selected={a?.id}
         />
@@ -344,20 +353,17 @@ export function AssetLibrary({
               {t("usage")} · {links.length}
             </h3>
             {(links.length > 1 || usageQuery) && (
-              <WorldSearch label={t("arFind")} value={usageQuery} update={(value) => {
-                filterUses(value)
-                expand(40)
-              }} />
+              <WorldSearch label={t("arFind")} value={usageQuery}
+                update={(query) => setUsage({ assetId: a.id, query, offset: 0 })} />
+            )}
+            {(matching.length > step || !!usageQuery) && (
+              <Pager roster step={step} count={matching.length} offset={offset}
+                move={(next) => setUsage({ assetId: a.id, query: usageQuery, offset: next })} />
             )}
             {text && !matching.length && <small>{t("noResults")}</small>}
-            {matching.slice(0, visible).map((row) => (
+            {matching.slice(offset, offset + step).map((row) => (
               <UsageRow key={refKey(row.ref)} row={row} open={() => navigate(row)} />
             ))}
-            {matching.length > visible && (
-              <Button size="sm" variant="tertiary" onPress={() => expand(visible + 40)}>
-                +{matching.length - visible}
-              </Button>
-            )}
             <small>SHA-256</small>
             <code>{a.hash}</code>
           </aside>
@@ -370,7 +376,7 @@ export function AssetLibrary({
               close={() => open(undefined)}
               finish={(p, id) => {
                 change(p)
-                pick(id)
+                if (id !== a.id) pick(id)
                 open(undefined)
               }}
             />

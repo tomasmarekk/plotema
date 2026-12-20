@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
-import { assetIndex, unlinked, refKey, filterAssets, compatible } from "../src/assetIndex.ts"
+import { assetIndex, unlinked, refKey, filterAssets, compatible, usageOffset } from "../src/assetIndex.ts"
 
 function fixture() {
   const project = example()
@@ -82,4 +82,13 @@ test("asset filtering combines type, usage and linked text and distinguishes unu
   assert.equal(compatible(a, a), false)
   assert.equal(compatible(a, b), false)
   assert.equal(compatible(a, c), true)
+})
+
+test("media use pages stay in range when a filter shrinks between visits", () => {
+  assert.equal(usageOffset(80, 97, 40), 80)
+  assert.equal(usageOffset(80, 81, 40), 80)
+  assert.equal(usageOffset(80, 80, 40), 40)
+  assert.equal(usageOffset(80, 1, 40), 0)
+  assert.equal(usageOffset(80, 0, 40), 0)
+  assert.equal(usageOffset(80, 97, 30), 60)
 })

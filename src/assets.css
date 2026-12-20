@@ -210,8 +210,19 @@
 .media-stage > .row strong {
   max-width: 100%;
 }
-.media-info > .text-field {
+.media-info > .textfield {
   flex: none;
+}
+@media (min-width: 741px) and (max-height: 700px) {
+  .media-info:has(> .textfield) {
+    gap: 8px;
+  }
+  .media-info:has(> .textfield) .ar-actions button {
+    padding-block: 6px;
+  }
+  .media-info > .textfield textarea {
+    height: 4rem;
+  }
 }
 @media (max-width: 740px) {
   .media-workbench {

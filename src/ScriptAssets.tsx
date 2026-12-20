@@ -6,7 +6,7 @@ import { prepareScriptAssets } from "./media"
 import { uid } from "./model"
 import { failure, useT } from "./i18n"
 import { AssetPreview, AssetResults, KindFilter, MediaUpload, UsageRow, assetFilters, type ListedAsset } from "./AssetBrowser"
-import { mediaSize, refKey, type AssetFilter, type AssetLocation, type MediaUse } from "./assetIndex"
+import { mediaSize, refKey, usageOffset, type AssetFilter, type AssetLocation, type MediaUse, type UsagePage } from "./assetIndex"
 import { AssetLinks } from "./AssetLinks"
 import type { LinkMode, SavedLinks } from "./PagedLinks"
 import MediaCheck from "./MediaCheck"
@@ -34,10 +34,14 @@ const searchTerm = (s: string) => Array.from(s).slice(0, 192).join("")
 
 // Keep search controls mounted. An old reply must never supply navigation
 // targets for another asset, query, page or revision.
-function usePage<T>({ id, revision, query, offset, filter, assetId, locateId }: Request): { page?: Page<T>; error?: unknown } {
+function usePage<T>(
+  { id, revision, query, offset, filter, assetId, locateId }: Request,
+  enabled = true,
+): { page?: Page<T>; error?: unknown } {
   const key = JSON.stringify([id, revision, query, offset, filter, assetId, locateId])
   const [result, receive] = useState<{ key: string; page?: Page<T>; error?: unknown }>()
   useEffect(() => {
+    if (!enabled) return
     let live = true
     const timer = window.setTimeout(() => {
       call<Page<T>>("scriptAssets", { id, revision, query, offset, filter, assetId, locateId })
@@ -48,16 +52,25 @@ function usePage<T>({ id, revision, query, offset, filter, assetId, locateId }: 
       live = false
       window.clearTimeout(timer)
     }
-  }, [key, id, revision, query, offset, filter, assetId, locateId])
-  return result?.key === key ? result : {}
+  }, [enabled, key, id, revision, query, offset, filter, assetId, locateId])
+  return enabled && result?.key === key ? result : {}
 }
 
 function Usage({
-  id, revision, asset, initial, navigate, links,
-}: Pin & Pick<Props, "navigate"> & { asset: ListedAsset; initial: string; links: (mode: LinkMode) => void }) {
+  id, revision, asset, selection, select, navigate, links,
+}: Pin & Pick<Props, "navigate"> & {
+  asset: ListedAsset
+  selection: UsagePage
+  select: (next: UsagePage) => void
+  links: (mode: LinkMode) => void
+}) {
   const t = useT()
-  const [selection, select] = useState<Selection>({ query: initial, offset: 0 })
-  const { page, error } = usePage<MediaUse>({ id, revision, assetId: asset.id, ...selection })
+  const { page: result, error } = usePage<MediaUse>({ id, revision, ...selection })
+  const offset = result ? usageOffset(selection.offset, result.matches, result.pageSize) : selection.offset
+  const page = offset === selection.offset ? result : undefined
+  useLayoutEffect(() => {
+    if (offset !== selection.offset) select({ ...selection, offset })
+  }, [selection, offset, select])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => { if (list.current) list.current.scrollTop = 0 }, [page])
   return (
@@ -80,7 +93,7 @@ function Usage({
       <h2>{t("usage")} · {asset.usage}</h2>
       {(asset.usage > 1 || selection.query) && (
         <WorldSearch label={t("arFind")} value={selection.query}
-          update={(s) => select({ query: searchTerm(s), offset: 0 })} />
+          update={(s) => select({ assetId: asset.id, query: searchTerm(s), offset: 0 })} />
       )}
       <div className="pg-media-uses" ref={list}>
         {error ? <p role="alert">{failure(t, error)}</p> : !page ? <Spinner size="sm" aria-label={t("loading")} /> :
@@ -236,6 +249,12 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
     locateId: resume?.focus || undefined,
   }))
   const [active, pick] = useState(resume?.focus ?? "")
+  const [usage, setUsage] = useState<UsagePage | undefined>(() => {
+    const saved = resume?.usage
+    if (!saved) return
+    const query = searchTerm(saved.query)
+    return { ...saved, query, offset: query === saved.query ? saved.offset : 0 }
+  })
   const [detail, showDetail] = useState(!!resume?.detail)
   const workbench = useRef<HTMLElement>(null)
   const moveFocus = useRef(false)
@@ -275,12 +294,30 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
   // its detail and undo action until the author changes the selection.
   const retained = last?.asset.id === active ? last.asset :
     linkChange?.source.id === active ? linkChange.source : undefined
-  const asset = page?.rows.find((a) => a.id === active) ?? retained ?? page?.rows[0]
+  const listed = page?.rows.find((a) => a.id === active)
+  // An edit can leave the inspector open outside the filter. Resolve that
+  // file at the current revision without adding it to the filtered results.
+  const lookup = !!(page && !listed && !retained && resume?.outsideFilter && active &&
+    active === request.locateId && active === resume.focus)
+  const outside = usePage<ListedAsset>({ id, revision, ...start, locateId: active }, lookup)
+  const resolving = lookup && !outside.page
+  const inspected = outside.page?.rows.find((row) => row.id === active)
+  const asset = listed ?? retained ?? inspected ?? (resolving ? undefined : page?.rows[0])
+  const current = usage && usage.assetId === asset?.id ? usage : undefined
+  const uses = current ?? (asset?.matchedUse && asset.usage > 1
+    ? { assetId: asset.id, query: request.query, offset: 0 }
+    : undefined)
   useLayoutEffect(() => {
-    if (!page) return
-    position.current = { focus: asset?.id ?? "", detail: detail && !!asset, query: request.query, filter: request.filter }
+    // Closing immediately after a save can precede the refreshed catalog.
+    if ((!page && !retained) || resolving) return
+    position.current = {
+      focus: asset?.id ?? "", detail: detail && !!asset, query: request.query, filter: request.filter,
+      outsideFilter: !!asset && !page?.rows.some((row) => row.id === asset.id),
+      usage: uses,
+    }
     if (!asset && detail) showDetail(false)
-  }, [page, asset, detail, position, request])
+    if (usage && !current) setUsage(undefined)
+  }, [page, resolving, retained, asset, detail, position, request, usage, current, uses])
   const undo = linkChange?.source.id === asset?.id ? linkChange : undefined
   function commitLinks(change: SavedLinks, source: ListedAsset, redo = false) {
     // All changes are scoped to this source. Keep its inspector available
@@ -339,6 +376,7 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
   const update = (patch: Partial<typeof selection>) => {
     select({ ...selection, offset: 0, ...patch })
     pick("")
+    setUsage(undefined)
     showDetail(false)
   }
   return (
@@ -425,8 +463,12 @@ export default function ScriptAssets({ position, id, title, revision, close, nav
                   <div className="media-preview"><AssetPreview asset={asset} /></div>
                 </div>
                 <Usage id={id} revision={revision} key={asset.id + "/" + revision} asset={asset} navigate={navigate} links={links}
-                  initial={asset.matchedUse && asset.usage > 1 ? selection.query : ""} />
+                  select={setUsage} selection={uses ?? { assetId: asset.id, ...start }} />
               </>
+            ) : resolving ? (
+              <div className="media-empty">
+                {outside.error ? <p role="alert">{failure(t, outside.error)}</p> : <Spinner aria-label={t("loading")} />}
+              </div>
             ) : <div className="media-empty"><Images size={32} /><strong>{t("assets")}</strong></div>}
           </section>
           {files?.kind === "add" && (

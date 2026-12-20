@@ -185,9 +185,11 @@ export function AssetList({
   index,
   autoSelect,
   position,
+  usage,
   resume,
 }: {
   position?: AssetLocation
+  usage?: AssetPlace["usage"]
   resume?: AssetPlace
   autoSelect?: boolean
   assets: Asset[]
@@ -198,10 +200,11 @@ export function AssetList({
   const t = useT()
   const [query, search] = useState(resume?.query ?? "")
   const [filter, set] = useState<AssetFilter>(resume?.filter ?? "all")
-  useLayoutEffect(() => {
-    if (position) position.current = { focus: selected ?? "", filter, query, detail: !!selected }
-  }, [position, selected, filter, query])
   const matches = filterAssets(assets, index, filter, query)
+  const outsideFilter = !!selected && !matches.some((asset) => asset.id === selected)
+  useLayoutEffect(() => {
+    if (position) position.current = { focus: selected ?? "", filter, query, detail: !!selected, outsideFilter, usage }
+  }, [position, selected, filter, query, outsideFilter, usage])
   function update(text: string, kind: AssetFilter) {
     search(text)
     set(kind)

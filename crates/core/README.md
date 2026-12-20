@@ -169,6 +169,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardPlanDelete` | `id`, `planId`, `version` | `null` |
 | `projectSearch` | Active project `id`, `revision`, `query`, optional `project` draft, `offset`, `limit` and `selection` | Page of occurrences with total and area counts |
 | `projectReplace` | Same `id`, `revision`, optional `project`, `query` including `replacement`, and required `selection` | Validated unsaved `project`, count of occurrences `changed` and count of changed `fields` |
+| `scriptFind` | Saved paged script `id`, `revision`, [wording query](#replacing-text-across-a-paged-script), optional `offset`, `limit` and `selection` | Page of editable occurrences with original ordinals |
+| `previewScriptReplace` | Same script, query with replacement, required `selection`, optional `limit` | Counts of `changed`, `fields`, `scenes`, `pickups`, `approvals` and optional `firstPage` |
+| `applyScriptReplace` | Script, query and `selection` from review, optional `requestId` for retries | Saved `id`, `revision` and `updatedAt` |
 | `castNameScan` | Active project `id`, `revision`, character and [spelling options](#renaming-a-character) | Original fields with matches, alias and collision information |
 | `castNamePreview` | Scan payload plus `ordinals` | Validated candidate `project`, empty `fields` and the same alias and collision information |
 | `castNameApply` | Same payload as `castNamePreview` | Saved project with one attributed revision |
@@ -418,6 +421,16 @@ Each hit identifies the item with `area`, `kind`, `id`, `field`, `ordinal`, `tit
 With both `selection` and `query.replacement`, each preview hit also includes `rewrittenBefore` and `rewrittenAfter`. These excerpts show up to 90 Unicode scalars on either side of the proposed replacement. They include the effects of all selected changes in the same field, even those on other pages. Unselected text stays intact. The original excerpts and offsets remain available for comparison. The preview does not materialize the full rewritten field. `projectReplace` validates the complete draft before returning it.
 
 Search-specific failures return an `error` value of `empty`, `pattern`, `limit`, `selection` or `invalid`. Query work is bounded by the compiled expression size, 192 MiB of searchable text including repeated references, 96 MiB of possible repeated scanning and two million candidate matches. The resulting project must pass full validation including the 8 MiB serialized size limit. No partial draft is returned on failure. See the [query tests](tests/search.rs) and [field coverage](tests/search_fields.rs).
+
+### Replacing text across a paged script
+
+An editor can review a selection across multiple scenes at the current saved revision. Use the same query syntax and zero-based selection as above. The available areas are `script`, `scenes`, `choices`, `production` and `translations`. The scan visits editable fields of non-omitted scenes in manuscript order. All three commands require `query.replacement`. Use an empty string while browsing. An empty replacement on confirmation deletes the selected matches.
+
+1. Call `scriptFind` without `selection` to browse the original matches. Use `offset` and `limit` to page through them. Keep the same filters and revision when building a selection.
+2. Send `previewScriptReplace` with the selected ordinals and replacement text. The response counts changed occurrences, fields, scenes, new pickups and approvals to revisit. Pass `limit` to receive the first page of selected excerpts as `firstPage` from the same scan. Use `scriptFind` with the identical selection and replacement for subsequent pages.
+3. On confirmation, send `applyScriptReplace` with the same project ID, revision, query and selection. Omit page bounds and supply a new UUID in `requestId`. Retry a lost response using the identical request. A later revision invalidates the receipt for undo. Reload the current script and review a new selection after a conflict.
+
+The server reads one scene at a time and reconstructs the edits from stored text. The original size of all changed scenes in one operation is limited to 32 MiB. Narrow the scope or choose fewer occurrences if a batch exceeds this limit. A reservation conflict on any changed scene prevents the entire write. A successful write creates one revision, preserving IDs, emphasis outside the changed ranges and production links. Rewriting dialogue, direction or a preceding cue may require a pickup. Editing a translation alone reopens its approval and leaves the source recording intact.
 
 ## Copying profiles between projects
 

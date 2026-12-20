@@ -348,8 +348,8 @@ impl Store {
         self.save_scene_batch(input, caller, None)
     }
 
-    // The alternate library reconstructs every edit from stored proposals
-    // and current scenes. Never accept client-provided scenes on this path.
+    // Wording tools reconstruct every edit from stored scenes, queries
+    // or proposals. Never accept client-provided scenes on this path.
     pub(crate) fn save_paged_wording(
         &self,
         id: &str,

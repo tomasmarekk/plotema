@@ -4,6 +4,7 @@ mod cast_name;
 mod fields;
 mod matcher;
 mod name_matcher;
+mod paged;
 mod scan;
 
 use crate::{

@@ -1,6 +1,6 @@
 use super::{Field, Index, Project, Result, Visitor};
 use crate::{
-    logic::Variables,
+    logic::{Variable, Variables},
     merge::approvals::invalidate_words,
     model::{Choice, Kind, Scene},
     production::Field as Column,
@@ -8,19 +8,29 @@ use crate::{
 use std::collections::HashMap;
 
 pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> Result<()> {
-    let columns = p
-        .line_fields
+    let inspect = for_scenes(&p.line_fields, &p.variables, names);
+    for scene in &mut p.scenes {
+        inspect(scene, visit)?;
+    }
+    Ok(())
+}
+
+pub(in crate::search) fn for_scenes<'a>(
+    columns: &'a Option<Vec<Column>>,
+    variables: &'a Option<Vec<Variable>>,
+    names: &'a Index,
+) -> impl Fn(&mut Scene, &mut Visitor<'_>) -> Result<()> + 'a {
+    let columns = columns
         .iter()
         .flatten()
         .map(|f| (f.id.as_str(), f))
         .collect();
-    let variables = p
-        .variables
+    let variables = variables
         .iter()
         .flatten()
         .map(|v| (v.id.as_str(), v))
         .collect();
-    for scene in &mut p.scenes {
+    move |scene, visit| {
         let row = Field {
             scene_id: Some(&scene.id),
             ..Field::new("scenes", "scene", &scene.id, &scene.title)
@@ -64,8 +74,8 @@ pub(super) fn visit(p: &mut Project, names: &Index, visit: &mut Visitor<'_>) -> 
         for choice in &mut scene.choices {
             decision(choice, &scene.id, &scene.title, names, &variables, visit)?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn blocks(
@@ -123,7 +133,7 @@ fn blocks(
             )?;
             metadata.read(visit, "tags", meta.tags.as_deref().unwrap_or_default())?;
             for (id, value) in meta.values.iter().flatten() {
-                let column = columns[id.as_str()];
+                let column = columns.get(id.as_str()).ok_or(crate::Error::Corrupt)?;
                 let cell = metadata.detail(&column.name);
                 cell.read(visit, "customField", &column.name)?;
                 cell.read(visit, "customField", &column.format(value)?)?;

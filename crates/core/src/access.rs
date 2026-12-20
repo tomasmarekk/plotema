@@ -674,6 +674,9 @@ impl Store {
             | "projectSearch"
             | "mergeWording"
             | "projectReplace"
+            | "scriptFind"
+            | "previewScriptReplace"
+            | "applyScriptReplace"
             | "restoreText"
             | "restore"
             | "archive"
@@ -856,7 +859,14 @@ impl Store {
             "collectionList" | "collectionRead" | "collectionSave" | "collectionDelete"
             | "collectionPreview"
                 if access != Access::Reviewer => {}
-            "viewList" | "viewSave" | "viewDelete" | "projectSearch" | "projectReplace"
+            "viewList"
+            | "viewSave"
+            | "viewDelete"
+            | "projectSearch"
+            | "projectReplace"
+            | "scriptFind"
+            | "previewScriptReplace"
+            | "applyScriptReplace"
                 if access != Access::Reviewer => {}
             "castViewList" | "castViewSave" | "castViewDelete" if access != Access::Reviewer => {}
             "mergeWording" if access != Access::Reviewer => {}

@@ -283,6 +283,7 @@ impl Store {
             | "saveScriptAsset"
             | "addScriptAssets"
             | "removeScriptAsset"
+            | "applyScriptReplace"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -407,6 +408,7 @@ impl Store {
             | "saveScriptAsset"
             | "addScriptAssets"
             | "removeScriptAsset"
+            | "applyScriptReplace"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
@@ -538,6 +540,9 @@ impl Store {
             "scriptRevisionScene" => self.script_revision_scene(payload),
             "scriptLineSnapshot" => self.script_line_snapshot(payload),
             "lineHistory" => self.line_history(payload),
+            "scriptFind" | "previewScriptReplace" => {
+                self.script_find(action, parse(payload)?, caller)
+            }
             "projectSearch" | "projectReplace" => self.search(action, parse(payload)?),
             "restoreText" => {
                 let (project, source_revision) = self.restore_text(payload)?;

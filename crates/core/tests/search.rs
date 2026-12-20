@@ -605,3 +605,184 @@ fn adjacent_replacements_with_identical_net_wording_do_not_create_pickups() {
         .unwrap();
     assert_eq!(result, json!({"project":original,"changed":0,"fields":0}));
 }
+
+#[test]
+fn paged_wording_matches_the_draft_selection_and_replays_only_the_same_head() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("😀 Oak Oak!");
+    p["scenes"][0]["blocks"][1]["emphasis"] = json!([{"start":3,"end":6,"bold":true}]);
+    db.call("save", json!({"project":p})).unwrap();
+    let query = json!({"text":"O[a-z]+","words":true,"regex":true,"areas":["script","choices"],"replacement":"Elm tree"});
+    let mut change = replacement(query.clone(), true, &[1]);
+    let expected = db.call("projectReplace", change.clone()).unwrap();
+    let mut review = change.clone();
+    review["offset"] = json!(1);
+    review["limit"] = json!(2);
+    let excerpt = db.call("projectSearch", review.clone()).unwrap();
+    assert_eq!(excerpt["total"], 3);
+    assert_eq!(excerpt["hits"][0]["ordinal"], 2);
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    review["revision"] = json!(2);
+    change["revision"] = json!(2);
+    assert_eq!(db.call("scriptFind", review).unwrap(), excerpt);
+    let mut initial = change.clone();
+    initial["limit"] = json!(2);
+    let first = db.call("previewScriptReplace", initial.clone()).unwrap();
+    assert_eq!(first["firstPage"], db.call("scriptFind", initial).unwrap());
+    assert_eq!(first["firstPage"]["hits"][0]["start"], 3);
+    assert_eq!(first["firstPage"]["hits"][0]["ordinal"], 0);
+    assert_eq!(
+        db.call("previewScriptReplace", change.clone()).unwrap(),
+        json!({"changed":3,"fields":3,"scenes":2,"pickups":1,"approvals":2})
+    );
+    change["requestId"] = json!("9b498c12-e265-42fb-9466-13432c0aabe1");
+    let stamp = db.call("applyScriptReplace", change.clone()).unwrap();
+    assert_eq!(stamp["revision"], 3);
+    assert_eq!(
+        db.call("applyScriptReplace", change.clone()).unwrap(),
+        stamp
+    );
+    let mut different = change.clone();
+    different["query"]["replacement"] = json!("New wording");
+    assert_eq!(
+        db.call("applyScriptReplace", different).unwrap_err().code(),
+        "conflict"
+    );
+    let actual = db
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    assert_eq!(actual["scenes"], expected["project"]["scenes"]);
+    assert_eq!(actual["scenes"][0]["blocks"][1]["text"], "😀 Elm tree Oak!");
+    assert_eq!(actual["scenes"][0]["blocks"][1]["emphasis"][0]["end"], 11);
+    assert_eq!(
+        db.call("applyScriptReplace", change).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn paged_replacement_rejects_spoofed_drafts_and_invalid_selections_without_saving() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project("Oak")}))
+        .unwrap();
+    let q = json!({"text":"Oak","replacement":"Elm","areas":["script"]});
+    let change = replacement(q.clone(), true, &[]);
+    for (field, value) in [
+        ("project", project("Other")),
+        ("offset", json!(0)),
+        ("limit", json!(2)),
+        ("revision", json!(2)),
+        (
+            "query",
+            json!({"text":"Oak","replacement":"Elm","areas":["characters"]}),
+        ),
+        ("query", json!({"text":"Oak"})),
+        ("query", json!({"text":"Oak","replacement":"Oak"})),
+        ("selection", selection(false, &[0, 0])),
+        ("selection", selection(true, &[2])),
+    ] {
+        let mut bad = change.clone();
+        bad[field] = value;
+        assert!(db.call("applyScriptReplace", bad).is_err(), "{field}");
+    }
+    let restricted = replacement(
+        json!({"text":"Oak","locale":"pt-BR","speakerId":"pilot","replacement":"Mar"}),
+        true,
+        &[],
+    );
+    assert_eq!(
+        db.call("previewScriptReplace", restricted).unwrap(),
+        json!({"changed":1,"fields":1,"scenes":1,"pickups":0,"approvals":1})
+    );
+    let cue = replacement(
+        json!({"text":"quietly","replacement":"loudly","kinds":["parenthetical"]}),
+        true,
+        &[],
+    );
+    assert_eq!(db.call("previewScriptReplace", cue).unwrap()["pickups"], 1);
+    assert_eq!(db.call("scriptFind", request(q)).unwrap()["total"], 2);
+}
+
+#[test]
+fn paged_replacement_enforces_project_rights_and_reservations_across_the_whole_selection() {
+    let accounts = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("limited", Role::Editor),
+        ("other", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run =
+        |i, action: &str, payload| db.managed_call(&accounts[i], &accounts, action, payload);
+    run(0, "createPagedScript", json!({"project":project("Oak")})).unwrap();
+    let access = run(0, "projectAccess", json!({"id":"p"})).unwrap();
+    run(
+        0,
+        "updateProjectAccess",
+        json!({"id":"p","owner":"admin","version":access["version"],"members":[
+            {"username":"writer","access":"editor"},{"username":"limited","access":"reviewer"}
+        ]}),
+    )
+    .unwrap();
+    let q = json!({"text":"Oak","areas":["script"],"replacement":"Elm"});
+    let change = replacement(q.clone(), true, &[]);
+    for who in [2, 3] {
+        for action in ["scriptFind", "previewScriptReplace", "applyScriptReplace"] {
+            assert_eq!(
+                run(who, action, change.clone()).unwrap_err().code(),
+                "forbidden"
+            );
+        }
+    }
+    assert_eq!(
+        run(0, "previewScriptReplace", change.clone()).unwrap()["scenes"],
+        2
+    );
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"end","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        run(0, "applyScriptReplace", change.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(run(1, "scriptFind", request(q)).unwrap()["total"], 2);
+    assert_eq!(run(1, "applyScriptReplace", change).unwrap()["revision"], 2);
+}
+
+#[test]
+fn paged_review_refuses_an_oversized_translation_before_confirmation() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("Oak");
+    p["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-BR"]["text"] = json!("a".repeat(12));
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let change = replacement(
+        json!({"text":"a","areas":["translations"],"replacement":"x".repeat(8192)}),
+        true,
+        &[],
+    );
+    assert_eq!(
+        db.call("previewScriptReplace", change.clone()).unwrap()["error"],
+        "invalid"
+    );
+    assert!(db.call("applyScriptReplace", change).is_err());
+    assert_eq!(
+        db.call(
+            "scriptFind",
+            request(json!({"text":"a","areas":["translations"],"replacement":""}))
+        )
+        .unwrap()["total"],
+        12
+    );
+}

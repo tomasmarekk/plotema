@@ -208,6 +208,7 @@
 !crates/core/src/search/fields/world.rs
 !crates/core/src/search/matcher.rs
 !crates/core/src/search/name_matcher.rs
+!crates/core/src/search/paged.rs
 !crates/core/src/search/scan.rs
 !crates/core/src/sides.rs
 !crates/core/src/spreadsheet.rs

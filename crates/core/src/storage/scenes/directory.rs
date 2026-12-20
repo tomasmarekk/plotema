@@ -489,6 +489,30 @@ impl Store {
         self.read_member_at(id, manifest, position, 0)
     }
 
+    // Provide the authenticated header once and stream original scenes in
+    // manuscript order. Neither a search page nor a preview owns the script.
+    pub(crate) fn script_wording_source(
+        &self,
+        id: &str,
+        revision: i64,
+    ) -> Result<WordingSource<'_>> {
+        valid_id(id)?;
+        let (current, blob) = self.revision_bytes(id, None, true)?;
+        if current != revision {
+            return Err(Conflict);
+        }
+        if !paged::is_paged(&blob) {
+            return Err(Invalid("Expected a paged script"));
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let header = self.read_header(id, revision, &directory)?;
+        Ok(WordingSource {
+            db: &self.0,
+            directory,
+            header,
+        })
+    }
+
     // Resolve the stable IDs against one authenticated revision. A line may
     // have moved since its proposal was written. Deleted IDs have no member.
     pub(crate) fn visit_line_scenes<'a>(
@@ -1047,5 +1071,31 @@ impl Store {
         }
         req.revision = saved["revision"].as_i64().ok_or(Corrupt)?;
         Ok(saved)
+    }
+}
+
+pub(crate) struct WordingSource<'a> {
+    db: &'a Connection,
+    directory: std::sync::Arc<Directory>,
+    pub(crate) header: std::sync::Arc<Project>,
+}
+
+impl WordingSource<'_> {
+    pub(crate) fn fits(&self, scene: &Scene) -> Result<bool> {
+        Ok(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len() <= paged::SCENE)
+    }
+
+    pub(crate) fn visit(&self, mut inspect: impl FnMut(Scene, usize) -> Result<()>) -> Result<()> {
+        let Directory::Shared { manifest, .. } = self.directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        manifest.visit(self.db, &self.header.id, &mut HashMap::new(), |_, bytes| {
+            let mut scenes = decode_group(bytes)?;
+            if scenes.len() != 1 {
+                return Err(Corrupt);
+            }
+            inspect(scenes.pop().ok_or(Corrupt)?, bytes.len())?;
+            Ok(false)
+        })
     }
 }

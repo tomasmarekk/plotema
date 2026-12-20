@@ -2,7 +2,7 @@
 //! Only explicitly writable text reaches the mutation path. IDs, references,
 //! production values and projected captions are never parsed back into data.
 mod bible;
-mod script;
+pub(super) mod script;
 mod stories;
 mod world;
 
@@ -36,7 +36,7 @@ type Names = HashMap<String, String>;
 
 // Keep original captions even if an earlier hit rewrites the linked text.
 // Names are indexed by entity type since IDs can repeat across domains.
-struct Index {
+pub(super) struct Index {
     characters: Names,
     locations: Names,
     assets: Names,
@@ -49,7 +49,7 @@ struct Index {
 }
 
 impl Index {
-    fn new(p: &Project) -> Self {
+    pub(super) fn new(p: &Project) -> Self {
         Self {
             characters: p
                 .characters

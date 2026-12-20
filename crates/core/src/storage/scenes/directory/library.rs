@@ -304,6 +304,7 @@ impl Store {
         let paged_result = action != "compactScript";
         let apply = |payload| match action {
             "alternateApply" => self.alternates(action, payload, caller),
+            "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "expandScript" => self.expand_script(payload, caller),
             "compactScript" => self.compact_script(payload, caller),
             "restoreScriptRevision" => self.restore_script_revision(payload, caller),
@@ -358,6 +359,7 @@ impl Store {
             if matches!(
                 action,
                 "alternateApply"
+                    | "applyScriptReplace"
                     | "saveScriptAsset"
                     | "saveScriptLinks"
                     | "addScriptAssets"
@@ -376,7 +378,7 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
-                if action == "alternateApply" {
+                if matches!(action, "alternateApply" | "applyScriptReplace") {
                     return Ok(
                         json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),
                     );

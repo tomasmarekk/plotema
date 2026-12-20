@@ -44,6 +44,7 @@ pub(super) struct Scan<'a> {
     matcher: Matcher,
     pick: Option<Pick>,
     replace: bool,
+    first_page: bool,
     replacement_units: usize,
     offset: usize,
     limit: usize,
@@ -77,6 +78,7 @@ impl<'a> Scan<'a> {
             matcher: Matcher::new(query)?,
             pick: selection.map(Pick::new).transpose()?,
             replace,
+            first_page: false,
             replacement_units: query
                 .replacement
                 .as_deref()
@@ -92,6 +94,12 @@ impl<'a> Scan<'a> {
             fields: 0,
             written: 0,
         })
+    }
+
+    // On large scripts the projection and approval totals must describe
+    // the same read. Capture a page while computing the exact changes.
+    pub fn include_first_page(&mut self) {
+        self.first_page = true;
     }
 
     pub fn visit(
@@ -113,7 +121,9 @@ impl<'a> Scan<'a> {
         {
             return Ok(None);
         }
+        let list = !self.replace || self.first_page;
         let mut offsets = Utf16::default();
+        let mut styles = Utf16::default();
         let emphasis = emphasis.filter(|runs| !runs.is_empty());
         let mut edits = Vec::new();
         let mut output = String::new();
@@ -124,7 +134,7 @@ impl<'a> Scan<'a> {
             .query
             .replacement
             .as_deref()
-            .filter(|_| self.pick.is_some() && !self.replace && page_start < self.limit)
+            .filter(|_| self.pick.is_some() && list && page_start < self.limit)
             .map(|replacement| Preview::new(text, replacement));
         self.matcher.matches(text, |range| {
             if !in_area {
@@ -157,14 +167,15 @@ impl<'a> Scan<'a> {
                         // Only actual replacements move formatting. Keep every
                         // offset in the original text so repeated matches and
                         // skipped ordinals need just one pass over its runs.
-                        let start = offsets.advance(text, &range);
-                        edits.push((start, offsets.units, self.replacement_units));
+                        let start = styles.advance(text, &range);
+                        edits.push((start, styles.units, self.replacement_units));
                     }
                     output.push_str(&text[copied..range.start]);
                     output.push_str(replacement);
                     copied = range.end;
                 }
-            } else {
+            }
+            if list {
                 *self.areas.entry(field.area).or_default() += 1;
                 let visible = self.total > self.offset && self.hits.len() < self.limit;
                 if let Some(preview) = &mut preview {
@@ -195,7 +206,15 @@ impl<'a> Scan<'a> {
         Ok(Some(output))
     }
 
+    pub fn counts(&self) -> (usize, usize) {
+        (self.changed, self.fields)
+    }
+
     pub fn finish(self, project: Project) -> Checked<Value> {
+        self.finish_for(Some(project))
+    }
+
+    pub fn finish_for(self, project: Option<Project>) -> Checked<Value> {
         if self
             .pick
             .as_ref()
@@ -203,10 +222,9 @@ impl<'a> Scan<'a> {
         {
             return Err(Problem::Selection);
         }
+        let results = || json!({"total":self.total,"hits":self.hits,"areas":self.areas,"truncated":self.truncated});
         if !self.replace {
-            return Ok(
-                json!({"total":self.total,"hits":self.hits,"areas":self.areas,"truncated":self.truncated}),
-            );
+            return Ok(results());
         }
         if self.truncated && self.pick.is_some_and(|p| p.all) {
             return Err(Problem::Limit);
@@ -214,6 +232,13 @@ impl<'a> Scan<'a> {
         if self.total == 0 {
             return Err(Problem::Selection);
         }
+        let Some(project) = project else {
+            let mut report = json!({"changed":self.changed,"fields":self.fields});
+            if self.first_page {
+                report["firstPage"] = results();
+            }
+            return Ok(report);
+        };
         project.validate().map_err(|_| Problem::Invalid)?;
         Ok(json!({"project":project,"changed":self.changed,"fields":self.fields}))
     }

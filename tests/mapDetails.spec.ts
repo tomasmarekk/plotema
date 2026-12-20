@@ -203,6 +203,10 @@ test("isolate one scene without inventing endings or saving cropped choices", as
   await expect(node("log")).toHaveClass(/current/)
   await expect(node("answer")).toHaveCount(0)
   await expect(node("watch").locator(".graph-choice")).toHaveCount(1)
+  const choice = node("watch").locator(".graph-choice")
+  const wording = "Check the logbook Sets manifest · Evidence ← Logbook"
+  await expect(choice).toHaveText(wording)
+  await expect(choice).toHaveAccessibleName("Edit choice · " + wording + " → The Logbook")
   await expect(node("watch").locator(".graph-more")).toContainText("1")
   await expect(node("stairs").locator(".graph-more")).toBeVisible()
   expect(await head()).toEqual(saved)

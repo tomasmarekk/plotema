@@ -4742,6 +4742,7 @@ test.describe("paged assignments", () => {
     await button(page, "Salt Line").click()
     await button(page, "Scene assignments").click()
     const ui = desk(page)
+    await expect(button(ui, "Filter · All scenes")).toBeVisible()
     await ui.getByRole("checkbox", { name: "Select this page" }).press("Space")
     await button(ui, "Next page of matches").click()
     await expect(ui.locator(".sk-page")).toContainText("41–80")
@@ -4762,8 +4763,9 @@ test.describe("paged assignments", () => {
     expect(assignment).toBeNull()
     await button(ui, "Save changes").click()
     await expect(ui.locator(".ax-saved")).toContainText("41")
-    await expect(button(ui, "Signal 96")).toContainText("@kit")
-    await button(ui, "Signal 96").click()
+    const task = ui.getByRole("button", { name: /Signal 96 End on static\. @kit/ })
+    await expect(task).toContainText("@kit")
+    await task.click()
     await button(ui, "Assignment history").click()
     const history = page.getByRole("dialog", { name: "Assignment history", exact: true })
     await expect(history.locator(".ah-compare")).toContainText("@alex")
@@ -4774,7 +4776,7 @@ test.describe("paged assignments", () => {
     await expect(history).toHaveCount(0)
     await button(ui, "Cancel").click()
     await page.setViewportSize({ width: 390, height: 780 })
-    await expect(button(ui, "Signal 96")).toBeVisible()
+    await expect(task).toBeVisible()
     const dimensions = await ui.evaluate((node) => {
       const group = node.querySelector(".search-field__group")!
       const icon = group.querySelector("svg")!.getBoundingClientRect()

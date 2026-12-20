@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type SetStateAction } from "react"
+import { useContext, useEffect, useId, useMemo, useState, type SetStateAction } from "react"
 import { Button, Label, Modal, Spinner, TextArea, TextField, Input } from "@heroui/react"
 import {
   ArrowDownWideNarrow,
@@ -935,6 +935,7 @@ export function AssignmentRows({
   const t = useT()
   const language = useContext(Language)
   const count = (n: number) => n.toLocaleString(language)
+  const details = useId()
   return (
     <Windowed
       items={list}
@@ -957,7 +958,7 @@ export function AssignmentRows({
           <Button
             variant="ghost"
             className="ax-columns ax-task"
-            aria-label={row.title}
+            aria-describedby={details + row.id}
             onPress={() => start([row.id])}
             isDisabled={busy}
           >
@@ -974,7 +975,7 @@ export function AssignmentRows({
                   </small>
                 )}
               </span>
-              {row.urgent && <Flag size={13} aria-label={t("notePriority")} />}
+              {row.urgent && <Flag size={13} aria-hidden="true" />}
             </span>
             <span dir="auto" className="ellipsis" data-dim={!row.writer}>
               {row.writer || t("noteUnassigned")}
@@ -985,6 +986,10 @@ export function AssignmentRows({
             <span>{count(row.words)}</span>
             <span>{count(row.lines)}</span>
           </Button>
+          <span hidden id={details + row.id}>
+            {row.urgent && t("notePriority") + " · "}
+            {t("pcWords")} {count(row.words)} · {t("wgtLines")} {count(row.lines)}
+          </span>
           <Icon
             label={t("objBack") + " · " + row.title}
             run={() => write([row.id], row.title)}

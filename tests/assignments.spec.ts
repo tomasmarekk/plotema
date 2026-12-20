@@ -166,7 +166,7 @@ test("a concurrent edit requires a fresh review and preserves each colleague's u
       urgent: true,
       brief: "Wait for the tide.",
     })
-    await button(ui, "A borrowed radio").click()
+    await ui.getByRole("button", { name: /A borrowed radio .*@alex/ }).click()
     await button(ui, "Unassigned").click()
     await button(ui, "Cancel").click()
     await button(ui, "Keep editing").click()
@@ -188,7 +188,9 @@ test("a newer script blocks an assignment against the wrong scene without droppi
   const { script } = await load(page)
   await open(page)
   const ui = desk(page)
-  await button(ui, "The last passenger").click()
+  const task = ui.getByRole("button", { name: /1 The last passenger Unassigned/ })
+  await expect(task).toHaveAccessibleDescription(/Words \d+ · Dialogue lines 2/)
+  await task.click()
   const input = ui.getByRole("textbox", { name: "Writing brief" })
   await input.fill("Let the caller finish.")
   await request(page, "save", { project: { ...script, title: "New route" } })
@@ -387,7 +389,7 @@ test("a changed assignment cannot mix history versions or replace a pending hand
   await edit(1, "Leave the platform empty.")
   await open(page)
   const ui = desk(page)
-  await button(ui, "The last passenger").click()
+  await ui.getByRole("button", { name: /The last passenger Leave the platform empty\./ }).click()
   const field = ui.getByRole("textbox", { name: "Writer", exact: true })
   await field.fill("Jay")
   await edit(2, "Let the train arrive early.")

@@ -247,6 +247,7 @@ export default function ScriptAssignments({
                   </SearchField>
                   <Menu
                     label={t("filter")}
+                    valueLabel={t(filters[view.filter])}
                     select={(filter) => navigate({ filter: filter as Slice })}
                     items={(Object.keys(filters) as Slice[])
                       .filter((key) => key !== "mine" || account)

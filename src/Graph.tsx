@@ -1787,12 +1787,15 @@ export function SceneGraph({
                         const destination = slice.lookup.get(c.target)
                         const external = destination && !byId.has(c.target)
                         const target = destination?.scene.title ?? c.target
+                        const ruleLabels = [
+                          condition && t("condition") + " " + condition,
+                          effect && t("effect") + " " + effect,
+                        ].filter(Boolean)
+                        // Keep the text printed on the choice together for voice input.
                         const title =
                           (c.label || t("continue")) +
-                          " → " +
-                          target +
-                          (condition ? " · " + t("condition") + " " + condition : "") +
-                          (effect ? " · " + t("effect") + " " + effect : "")
+                          (ruleLabels.length ? " " + ruleLabels.join(" · ") : "") +
+                          " → " + target
                         const choice = (
                           <Button
                             key={c.id}
@@ -1809,19 +1812,12 @@ export function SceneGraph({
                             <span className="ellipsis" title={title}>
                               {c.label || t("continue")}
                             </span>
-                            {(condition || effect) && (
+                            {!!ruleLabels.length && " "}
+                            {!!ruleLabels.length && (
                               <span className="graph-rules ellipsis" title={title}>
-                                {condition && (
-                                  <span>
-                                    {t("condition")} {condition}
-                                  </span>
-                                )}
-                                {condition && effect && " · "}
-                                {effect && (
-                                  <span>
-                                    {t("effect")} {effect}
-                                  </span>
-                                )}
+                                {ruleLabels.map((label, index) => (
+                                  <span key={index}>{index > 0 && " · "}{label}</span>
+                                ))}
                               </span>
                             )}
                           </Button>

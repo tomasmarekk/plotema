@@ -1320,7 +1320,9 @@ test("follow incoming links and edit the original choice from the paged story ma
   await expect(button(edit, "Destination scene")).toContainText("2 · On deck")
   await edit.getByLabel("Choice text").fill("Board at dawn")
   await button(edit, "Save").click()
-  await expect(map).toHaveCount(0)
+  await expect(map.locator(".graph-choice")).toContainText("Board at dawn")
+  await expect(button(map, "02 On deck")).toBeFocused()
+  await button(map, "Close").click()
   await expect(button(page, "Edit choice · Board at dawn")).toBeVisible()
   original.scene.choices[0].label = "Board at dawn"
   expect((await read(page, 2)).scene).toEqual(original.scene)
@@ -1340,13 +1342,16 @@ test("connect map scenes in a paged script and reopen the destination for writin
   await expect(button(editor, "Destination scene")).toContainText("1 · A borrowed signal")
   await editor.getByLabel("Choice text").fill("Return to port")
   await button(editor, "Save").click()
-  await expect(button(page, "Edit choice · Return to port")).toBeVisible()
+  await expect(map.locator(".graph-choice")).toHaveCount(2)
+  await expect(button(map, "01 A borrowed signal")).toBeFocused()
   const updated = await api(page, "scriptScene", { id: "salt", sceneId: "deck", position: 1, revision: 2 })
   expect(updated.scene.choices).toEqual([
     expect.objectContaining({ label: "Return to port", target: "quay" }),
   ])
-  await button(page, "Story map").click()
-  await expect(map.locator(".graph-choice")).toHaveCount(2)
+  await map.locator(".graph-choice").filter({ hasText: "Return to port" }).click()
+  await editor.getByLabel("Choice text").fill("Return before dawn")
+  await button(editor, "Save").click()
+  await expect(map.locator(".graph-choice").filter({ hasText: "Return before dawn" })).toHaveCount(1)
   await button(map, "Edit · A borrowed signal").click()
   await expect(writer(page).getByLabel("Action 1", { exact: true })).toHaveValue(/Across the empty harbour/)
 })
@@ -1460,10 +1465,42 @@ test.describe("paged map with many choices", () => {
     await expect(edit.getByLabel("Choice text")).toHaveValue(long)
     await edit.getByLabel("Choice text").fill(long + "Go.")
     await button(edit, "Save").click()
-    await expect(map).toHaveCount(0)
+    await expect(edit).toHaveCount(0)
+    await expect(scope).toContainText("17–21 / 21")
+    await expect(center.locator(".graph-choice")).toHaveCount(5)
+    await button(map, "Close").click()
     const result = await read(page, 2)
     expect(result.scene.choices[20]).toEqual({ ...quay.choices[20], label: long + "Go." })
     expect(result.scene.choices.slice(0, 20)).toEqual(quay.choices.slice(0, 20))
+  })
+})
+
+test.describe("last page of a scene map", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  quay.choices = Array.from({ length: 17 }, (_, index) => ({
+    ...quay.choices[0],
+    id: "route" + index,
+    label: "Route " + (index + 1),
+  }))
+  test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("deleting the last route on a page returns to the preceding connections", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await button(page, "Salt Line").click()
+    await button(page, "Story map").click()
+    const map = page.locator(".script-map")
+    await button(map, "Next page").click()
+    await button(map, "Connections · 17–17 / 17").click()
+    const list = page.getByRole("dialog", { name: "Connections", exact: true })
+    await button(list, "Edit choice · Route 17").click()
+    await button(page.locator(".pc-dialog"), "Delete").click()
+    await button(page.getByRole("dialog", { name: "Delete", exact: true }), "Delete").click()
+    await expect(map.locator(".script-map-scope")).toContainText("1–16 / 16")
+    await expect(button(map, "Next page")).toHaveCount(0)
+    await expect(map.locator(".graph-node.current .graph-choice")).toHaveCount(16)
+    await expect(map.locator(".graph-node.current .graph-name")).toBeFocused()
+    await button(map, "Close").click()
+    expect((await read(page, 2)).scene.choices).toEqual(quay.choices.slice(0, 16))
   })
 })
 

@@ -412,7 +412,33 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
               position={edit.source.position}
               choice={source.scene.choices.find((c) => c.id === edit.choiceId)}
               destination={edit.destination}
-              saved={saved}
+              saved={(receipt) => {
+                // A removal or redirect can empty the last page. Stay with
+                // the same scene and move back just enough to see its routes.
+                const link = receipt.scene.choices.find((c) => c.id === receipt.choiceId)
+                const prior = source.scene.choices.find((c) => c.id === edit.choiceId)
+                const removed = new Set<string>()
+                if (prior && !link) removed.add(edit.source.id)
+                if (prior && prior.target !== edit.source.id && prior.target !== link?.target)
+                  removed.add(prior.target)
+                if (receipt.reconciledFrom) {
+                  setPlace({ sceneId, offset: 0 })
+                  setTrail([])
+                } else if (removed.size && data) {
+                  if (removed.has(sceneId) && offset > 0 && data.total === offset + 1)
+                    setPlace({ sceneId, offset: offset - data.pageSize })
+                  setTrail((old) =>
+                    old.map((item) =>
+                      removed.has(item.sceneId) && item.offset ? { ...item, offset: 0 } : item,
+                    ),
+                  )
+                }
+                focusOnArrival.current = true
+                setSource(undefined)
+                setEdit(undefined)
+                receive(undefined)
+                saved(receipt)
+              }}
               unsentEdits={unsentEdits}
               close={(reload) => {
                 if (reload) open(edit.source.id, false, true)

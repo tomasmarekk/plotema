@@ -263,6 +263,9 @@ test("direct connections keep scene IDs, rules and hidden routes across both sto
   await expect(edit.getByLabel("Choice text")).toHaveValue("Check the logbook")
   await edit.getByLabel("Choice text").fill("Consult the register")
   await button(edit, "Save").click()
+  await expect(map.locator('[data-scene="watch"] .graph-choice')).toContainText("Consult the register")
+  await expect(map.locator(".graph-node.current")).toHaveAttribute("data-scene", "log")
+  await button(map, "Close").click()
   await expect(reader.locator(".pg-head")).toContainText("Revision 3")
   const compact = "Switch to full editor"
   await button(reader, compact).click()

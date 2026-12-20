@@ -238,7 +238,7 @@ export default function ScriptBrowser({
     // Let the reader establish its focus scope before mounting its editor.
     if (rejoined) write(true)
   }, [rejoined])
-  const [mapping, showMap] = useState(false)
+  const [mapping, showMap] = useState<{ start: string; revision: number }>()
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
   const [characters, showCast] = useState<boolean | string>(false)
@@ -691,7 +691,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
-    studio || translating || !!editing || writing || !!placing || !!branch || mapping || playing || !!characters ||
+    studio || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
     planning || assigning || exporting || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -840,7 +840,11 @@ export default function ScriptBrowser({
               </Icon>
             )}
             {!issue && canBranch && (
-              <Icon label={t("map")} disabled={busy || !current || !!row?.omitted} run={() => showMap(true)}>
+              <Icon
+                label={t("map")}
+                disabled={busy || !current || !!row?.omitted}
+                run={() => current && showMap({ start: current.scene.id, revision: current.revision })}
+              >
                 <Network />
               </Icon>
             )}
@@ -1675,27 +1679,27 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
-          {mapping && current && canBranch && (
+          {mapping && canBranch && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptMap
                 id={id}
-                revision={current.revision}
-                start={current.scene.id}
+                revision={mapping.revision}
+                start={mapping.start}
                 unsentEdits={unsentEdits}
-                close={() => showMap(false)}
+                close={() => showMap(undefined)}
                 denied={() => {
-                  showMap(false)
+                  showMap(undefined)
                   onAccess?.(null)
                   fail({ code: "forbidden" })
                 }}
                 open={(target, edit, latest) => {
-                  showMap(false)
+                  showMap(undefined)
                   list(false)
                   if (latest) {
                     revision.current = undefined
                     remember(emptySteps)
                     visit({ ...start, locate: target, fallbackToStart: true })
-                  } else if (target === current.scene.id) {
+                  } else if (target === current?.scene.id) {
                     if (edit) write(true)
                   } else {
                     depart()
@@ -1710,11 +1714,11 @@ export default function ScriptBrowser({
                   }
                 }}
                 saved={(receipt) => {
-                  showMap(false)
+                  showMap({ ...mapping, revision: receipt.revision })
                   list(false)
-                  if (current.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
+                  if (current?.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
                     depart()
-                  saved(current.revision, receipt, receipt.speakers, undefined, receipt.choiceId)
+                  saved(mapping.revision, receipt, receipt.speakers, undefined, receipt.choiceId)
                 }}
               />
             </Suspense>

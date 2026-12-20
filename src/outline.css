@@ -224,8 +224,8 @@
   visibility: hidden;
 }
 .structure-sheet .group-entry > button.tool:not(.tree-more) {
-  width: 22px;
-  min-width: 22px;
+  width: 24px;
+  min-width: 24px;
   height: 24px;
   position: absolute;
   z-index: 1;

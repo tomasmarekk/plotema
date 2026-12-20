@@ -301,3 +301,32 @@ test("headings follow the workspace and action columns announce their purpose", 
   await bar(page).getByRole("tab", { name: "Script", exact: true }).click()
   await expect(primary).toHaveText("The Night Watch")
 })
+
+test("structure and storyline actions remain separate pointer targets in a compact workspace", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  await button(page, "Sample project").click()
+  for (const width of [1440, 880]) {
+    await page.setViewportSize({ width, height: 760 })
+    for (const [view, selectors] of [
+      ["Structure", [".structure-sheet .group-entry > button.tool:not(.tree-more)"]],
+      ["Storylines", [".arc-heading .tool", ".arc-caption .arc-more", ".arc-card .arc-tools .tool"]],
+    ] as const) {
+      await bar(page).getByRole("tab", { name: view, exact: true }).click()
+      for (const selector of selectors) {
+        const action = page.locator(selector).first()
+        await expect(action).toBeVisible()
+        await action.scrollIntoViewIfNeeded()
+        const bounds = await action.evaluate((el) => {
+          const { left, top, width, height } = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+          return { size: Math.min(width, height), reachable: el.contains(hit) }
+        })
+        expect.soft(bounds.size, selector).toBeGreaterThanOrEqual(24)
+        expect.soft(bounds.reachable, selector).toBe(true)
+      }
+    }
+  }
+})

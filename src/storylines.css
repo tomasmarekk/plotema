@@ -312,9 +312,9 @@
 .arc-head-tools button.tool,
 .arc-tools button.tool,
 .arc-head-tools .arc-more {
-  width: 23px;
-  min-width: 23px;
-  height: 23px;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
   padding: 0;
 }
 .arc-head-tools button svg,
@@ -413,7 +413,7 @@
   flex: 1;
 }
 .arc-tools .arc-extra {
-  height: 23px;
+  height: 26px;
   padding: 0 4px;
   justify-content: flex-start;
 }

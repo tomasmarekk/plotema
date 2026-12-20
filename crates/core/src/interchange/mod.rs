@@ -216,9 +216,9 @@ pub fn export(
     }
 }
 
-type Names<'a> = HashMap<&'a str, &'a str>;
+pub(crate) type Names<'a> = HashMap<&'a str, &'a str>;
 
-fn cast(project: &Project) -> Names<'_> {
+pub(crate) fn cast(project: &Project) -> Names<'_> {
     project
         .characters
         .iter()
@@ -648,6 +648,104 @@ fn translation<'a>(meta: &'a LineMeta, locale: &str) -> Option<&'a Translation> 
         .filter(|t| !t.text.trim().is_empty())
 }
 
+// Both editors produce the same translation kit. Resolve character names,
+// inherited statuses and direction once for the table and spreadsheet.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DialogueRow<'a> {
+    id: &'a str,
+    scene_id: &'a str,
+    scene: &'a str,
+    speaker_id: &'a str,
+    speaker: &'a str,
+    direction: String,
+    text: &'a str,
+    section: &'a str,
+    listener_id: &'a str,
+    listener: &'a str,
+    assignee: &'a str,
+    tags: &'a str,
+    status: &'a str,
+    voice: &'a str,
+    locale: Option<&'a str>,
+    translation: &'a str,
+    translation_status: &'a str,
+}
+
+impl<'a> DialogueRow<'a> {
+    pub(crate) fn new(
+        scene: &'a Scene,
+        index: usize,
+        names: &Names<'a>,
+        locale: Option<&'a str>,
+    ) -> Self {
+        let block = &scene.blocks[index];
+        let meta = block.meta.as_ref();
+        let listener = meta.and_then(|m| m.listener.as_deref()).unwrap_or_default();
+        let target = locale.and_then(|tag| translation(meta?, tag));
+        Self {
+            id: &block.id,
+            scene_id: &scene.id,
+            scene: &scene.title,
+            speaker_id: &block.speaker,
+            speaker: names
+                .get(block.speaker.as_str())
+                .copied()
+                .unwrap_or_default(),
+            direction: direction(scene, index, meta.unwrap_or(&LineMeta::default())),
+            text: &block.text,
+            section: scene.section.as_deref().unwrap_or_default(),
+            listener_id: listener,
+            listener: names.get(listener).copied().unwrap_or_default(),
+            assignee: meta.and_then(|m| m.assignee.as_deref()).unwrap_or_default(),
+            tags: meta.and_then(|m| m.tags.as_deref()).unwrap_or_default(),
+            status: meta.and_then(|m| m.status).unwrap_or(scene.status).label(),
+            voice: meta.and_then(|m| m.voice).unwrap_or(Voice::Pending).label(),
+            locale,
+            translation: target.map_or("", |t| t.text.as_str()),
+            translation_status: target.map_or("missing", |t| t.status.label()),
+        }
+    }
+
+    pub(crate) fn write_csv(&self, out: &mut String) -> Result<()> {
+        let mut fields = vec![
+            self.id,
+            self.scene_id,
+            self.scene,
+            "dialogue",
+            self.speaker_id,
+            self.speaker,
+            &self.direction,
+            self.text,
+            "",
+            "",
+            "",
+            self.section,
+            self.listener_id,
+            self.listener,
+            self.assignee,
+            self.tags,
+            self.status,
+            self.voice,
+        ];
+        if let Some(locale) = self.locale {
+            fields.extend([locale, self.translation, self.translation_status]);
+        }
+        csv_row(out, &fields)
+    }
+}
+
+pub(crate) fn csv_header(locale: Option<&str>) -> Result<String> {
+    let mut out = format!("\u{feff}{CSV_HEADER}");
+    if let Some(locale) = locale {
+        check_locale(locale)?;
+        out.push(',');
+        out.push_str(TRANSLATION_HEADER);
+    }
+    out.push_str("\r\n");
+    Ok(out)
+}
+
 fn csv(
     project: &Project,
     names: &Names,
@@ -658,14 +756,7 @@ fn csv(
         return Err(Invalid("Too many selected lines"));
     }
     let mut selected = line_ids.map(|ids| ids.iter().map(String::as_str).collect::<HashSet<_>>());
-    let mut out = format!("\u{feff}{CSV_HEADER}");
-    if let Some(locale) = locale {
-        check_locale(locale)?;
-        out.push(',');
-        out.push_str(TRANSLATION_HEADER);
-    }
-    out.push_str("\r\n");
-    let empty = LineMeta::default();
+    let mut out = csv_header(locale)?;
     let variables = project.variables();
     let labels = topic_labels(project);
     for scene in &project.scenes {
@@ -676,41 +767,7 @@ fn csv(
                     .as_mut()
                     .is_none_or(|ids| ids.remove(block.id.as_str()))
             {
-                let meta = block.meta.as_ref().unwrap_or(&empty);
-                let listener = meta.listener.as_deref().unwrap_or_default();
-                let direction = direction(scene, index, meta);
-                let mut fields = vec![
-                    block.id.as_str(),
-                    &scene.id,
-                    &scene.title,
-                    "dialogue",
-                    &block.speaker,
-                    names
-                        .get(block.speaker.as_str())
-                        .copied()
-                        .unwrap_or_default(),
-                    &direction,
-                    &block.text,
-                    "",
-                    "",
-                    "",
-                    section,
-                    listener,
-                    names.get(listener).copied().unwrap_or_default(),
-                    meta.assignee.as_deref().unwrap_or_default(),
-                    meta.tags.as_deref().unwrap_or_default(),
-                    meta.status.unwrap_or(scene.status).label(),
-                    meta.voice.unwrap_or(Voice::Pending).label(),
-                ];
-                if let Some(locale) = locale {
-                    let translation = translation(meta, locale);
-                    fields.extend([
-                        locale,
-                        translation.map_or("", |t| t.text.as_str()),
-                        translation.map_or("missing", |t| t.status.label()),
-                    ]);
-                }
-                csv_row(&mut out, &fields)?;
+                DialogueRow::new(scene, index, names, locale).write_csv(&mut out)?;
             }
         }
         if selected.is_some() {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Button, Input, Spinner } from "@heroui/react"
+import { Button, Spinner } from "@heroui/react"
 import { ArrowUpRight, ArrowUp, ChevronLeft, ChevronRight, FolderTree, List, PencilLine } from "lucide-react"
 import { call } from "./api"
 import { ExternalLinks, SceneGraph, type GroupPreview } from "./Graph"
@@ -8,7 +8,7 @@ import { useT } from "./i18n"
 import { graphLayoutKey, graphSlice } from "./layout"
 import { sceneLabel, type GroupKind, type Scene } from "./model"
 import type { SceneRow } from "./SceneLookup"
-import { Icon, Popup } from "./ui"
+import { Icon, PageJump, Popup } from "./ui"
 
 export type MapRow = SceneRow & { status: Scene["status"]; choices: number; start: boolean }
 export type Level = { scope: string; offset: number; anchor?: string; selected?: string }
@@ -37,40 +37,6 @@ type Props = {
   direct: (sceneId: string, via?: string, choiceId?: string) => void
   edit: (source: MapRow, choiceId: string) => void
   fail: (error: unknown) => void
-}
-
-export function PageJump({ data, jump }: { data: Paging; jump: (offset: number) => void }) {
-  const t = useT()
-  const count = Math.ceil(data.total / data.pageSize)
-  const [value, setValue] = useState(String(1 + data.offset / data.pageSize))
-  const n = Number(value)
-  const valid = /^\d+$/.test(value) && n >= 1 && n <= count
-  if (count < 2) return null
-  return (
-    <form
-      className="graph-pages script-map-jump"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (valid) jump((n - 1) * data.pageSize)
-      }}
-    >
-      <label>
-        {t("spPage")}
-        <Input
-          aria-label={t("spPage")}
-          inputMode="numeric"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onFocus={(e) => e.target.select()}
-          aria-invalid={!valid}
-        />
-        / {count}
-      </label>
-      <Button size="sm" type="submit" variant="secondary" isDisabled={!valid}>
-        {t("spOpenPage")}
-      </Button>
-    </form>
-  )
 }
 
 // Scene-only levels use the full editor's scene IDs. Folded levels share

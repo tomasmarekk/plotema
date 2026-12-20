@@ -21,6 +21,7 @@ import {
   Languages,
   Timer,
   TextQuote,
+  Table2,
   Replace,
   Search,
   Layers3,
@@ -135,6 +136,7 @@ const History = lazy(() => import("./History").then((m) => ({ default: m.History
 const ScriptAssets = lazy(() => import("./ScriptAssets"))
 const MediaCheck = lazy(() => import("./MediaCheck"))
 const ScriptRecording = lazy(() => import("./ScriptRecording"))
+const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
@@ -255,6 +257,8 @@ export default function ScriptBrowser({
   }>()
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
+  const [dialogueOpen, showDialogue] = useState(false)
+  const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
   const [characters, showCast] = useState<boolean | string>(false)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
@@ -318,6 +322,10 @@ export default function ScriptBrowser({
           return
       }
       bar.dataset.fit = "narrow"
+      // Eleven writing commands fit in the lower row, including at 320px.
+      // Account for optional desktop, permission and scene controls above it.
+      const visible = Array.from(bar.querySelectorAll("button")).filter((b) => b.offsetWidth > 0)
+      bar.style.setProperty("--pg-first-row", String(Math.max(6, visible.length - 11)))
     }
     fit()
     // This dialog always fills the window. Observing the toolbar itself
@@ -717,13 +725,13 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    planning || assigning || exporting || !!subtitles || leaving
+    planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
     }
   }
-  function openMatch(match: Hit, source = find?.revision) {
+  function openMatch(match: Pick<Hit, "kind" | "field" | "sceneId" | "id" | "start" | "end" | "locale">, source = find?.revision) {
     if (!match.sceneId || !canBranch || source === undefined) return
     revision.current = source
     committed.current = undefined
@@ -916,6 +924,13 @@ export default function ScriptBrowser({
               <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
                 <Clock />
               </Icon>
+            )}
+            {!issue && canBranch && (
+              <Button size="sm" variant="ghost" className="pg-dialogue" aria-label={t("dialogue")}
+                isDisabled={busy || !page} onPress={() => showDialogue(true)}>
+                <Table2 size={15} />
+                <span>{t("dialogue")}</span>
+              </Button>
             )}
             {!issue && canBranch && (
               <Button size="sm" variant="ghost" className="pg-assets" aria-label={t("assets")}
@@ -1462,6 +1477,26 @@ export default function ScriptBrowser({
                 )}
               </div>
             </div>
+          )}
+          {dialogueOpen && canBranch && page && (
+            <ScriptDialogue
+              key={page.revision}
+              id={id}
+              revision={page.revision}
+              title={page.title}
+              scene={current?.scene}
+              session={dialogueSession}
+              close={() => showDialogue(false)}
+              denied={() => {
+                showDialogue(false)
+                onAccess?.(null)
+              }}
+              open={(sceneId, lineId, locale) => {
+                showDialogue(false)
+                openMatch({ kind: "block", id: lineId, sceneId, field: locale ? "translation" : "text",
+                  start: 0, end: 0, locale }, page.revision)
+              }}
+            />
           )}
           {filtering && page && (
             <ScriptLineFilters

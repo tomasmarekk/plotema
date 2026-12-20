@@ -742,3 +742,171 @@ fn invalid_scene_changes_never_commit_a_partial_revision() {
         2
     );
 }
+
+#[test]
+fn paged_dialogue_uses_the_same_rows_and_csv_as_the_full_editor() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = production();
+    p["scenes"][1]["productionNumber"] = json!("2B");
+    let mut cut = p["scenes"][1].clone();
+    cut["id"] = json!("cut");
+    cut["omitted"] = json!(true);
+    cut["productionNumber"] = json!("2C");
+    cut["blocks"] = json!([{"id":"extra","kind":"dialogue","text":"=1+2","speaker":"l"}]);
+    p["scenes"].as_array_mut().unwrap().push(cut);
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":false,"query":"TEMPO","lineFilter":{
+        "kind":"dialogue","speaker":"l","listener":"c","bothWays":true,"voice":"pickup",
+        "locale":"pt-BR","translation":"review"
+    }});
+    let page = store.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(page["total"], 1);
+    let line = &page["rows"][0];
+    assert_eq!(line["id"], "b3");
+    assert_eq!(line["sceneId"], "s2");
+    assert_eq!(line["productionNumber"], "2B");
+    assert_eq!(line["speaker"], "Hana");
+    assert_eq!(line["listener"], "Ivan");
+    assert_eq!(line["direction"], "quietly · slowly");
+    assert_eq!(line["position"], 1);
+    assert_eq!(line["translation"], "Temos tempo.");
+    assert!(!page.to_string().contains("時間はある"));
+    req["lineFilter"]["bothWays"] = json!(false);
+    assert_eq!(
+        store.call("scriptDialogue", req.clone()).unwrap()["total"],
+        0
+    );
+    req["lineFilter"]["bothWays"] = json!(true);
+    req["csv"] = json!({"bytes":0});
+    let part = store.call("scriptDialogue", req.clone()).unwrap();
+    let full = store
+        .call(
+            "export",
+            json!({"project":p,"format":"csv","lineIds":["b3"],"locale":"pt-BR"}),
+        )
+        .unwrap();
+    assert_eq!(part["text"], full);
+    assert_eq!(part["bytes"], full.as_str().unwrap().len());
+    for ids in [
+        json!([]),
+        json!(["b3", "b3"]),
+        json!(["extra", "b3"]),
+        json!(["b2"]),
+        json!(["unknown"]),
+    ] {
+        req["csv"]["lineIds"] = ids;
+        assert_eq!(
+            store
+                .call("scriptDialogue", req.clone())
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    for locale in [Value::Null, json!("pt-BR")] {
+        let mut req = json!({"id":"a","revision":1,"lineFilter":{"locale":locale},"omitted":true});
+        let all = store.call("scriptDialogue", req.clone()).unwrap();
+        assert_eq!(all["total"], 2);
+        assert_eq!(all["rows"][1]["omitted"], true);
+        req["csv"] = json!({"bytes":0,"lineIds":["extra","b3"]});
+        let part = store.call("scriptDialogue", req).unwrap();
+        let full = store
+            .call(
+                "export",
+                json!({"project":p,"format":"csv","lineIds":["extra","b3"],"locale":locale}),
+            )
+            .unwrap();
+        assert_eq!(part["text"], full);
+        assert!(part["text"].as_str().unwrap().contains("\t=1+2"));
+    }
+}
+
+#[test]
+fn dialogue_csv_continues_across_pages_without_skips_or_duplicate_headers() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = production();
+    let ids = (0..553).map(|i| format!("b{i:04}")).collect::<Vec<_>>();
+    p["scenes"][1]["blocks"]=json!(ids.iter().enumerate().map(|(i,id)|{
+        json!({"id":id,"kind":"dialogue","speaker":"c","text":format!("Frame {i}, \"{}\"\n{}", "雨".repeat(i%41), "♫".repeat(i%201))})
+    }).collect::<Vec<_>>());
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut req = json!({"id":"a","revision":1,"omitted":false,"offset":520});
+    let page = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(page["rows"].as_array().unwrap().len(), 33);
+    assert_eq!(page["rows"][0]["id"], ids[520]);
+    req["offset"] = json!(0);
+    req["csv"] = json!({"bytes":0});
+    let first = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(first["count"], 512);
+    req["offset"] = first["count"].clone();
+    req["csv"]["bytes"] = first["bytes"].clone();
+    let second = db.call("scriptDialogue", req.clone()).unwrap();
+    assert_eq!(second["count"], 41);
+    let full = db
+        .call("export", json!({"project":p,"format":"csv","lineIds":ids}))
+        .unwrap();
+    assert_eq!(
+        first["text"].as_str().unwrap().to_owned() + second["text"].as_str().unwrap(),
+        full.as_str().unwrap()
+    );
+    assert_eq!(second["bytes"], full.as_str().unwrap().len());
+    let mut stale = req.clone();
+    stale["revision"] = json!(0);
+    assert_eq!(
+        db.call("scriptDialogue", stale).unwrap_err().code(),
+        "conflict"
+    );
+    for extra in [
+        json!({"csv":{"bytes":67108864}}),
+        json!({"offset":0}),
+        json!({"offset":553}),
+        json!({"csv":null,"offset":1}),
+        json!({"lineFilter":{"kind":"action"}}),
+    ] {
+        let mut bad = req.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(
+            db.call("scriptDialogue", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn paged_dialogue_checks_current_access_for_the_grid_and_each_csv_request() {
+    use plotema_core::{Account, Role};
+    let accounts = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [owner, writer] = &accounts;
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call =
+        |actor: &Account, act: &str, body: Value| db.managed_call(actor, &accounts, act, body);
+    call(owner, "createPagedScript", json!({"project":production()})).unwrap();
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        call(owner,"updateProjectAccess",json!({"id":"a","version":version,"owner":"owner","members":[{"username":"writer","access":access}]})).unwrap();
+        for csv in [
+            Value::Null,
+            json!({"bytes":0}),
+            json!({"bytes":0,"lineIds":["b3"]}),
+        ] {
+            let result = call(
+                writer,
+                "scriptDialogue",
+                json!({"id":"a","revision":1,"omitted":false,"csv":csv}),
+            );
+            if access == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+}

@@ -1,5 +1,7 @@
 //! Literal paragraph search. One connection keeps a projection of at most one
 //! script. Only verified immutable groups can be reused after a scene save.
+mod dialogue;
+
 use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
 use crate::{
     Error::{Corrupt, Invalid},
@@ -56,7 +58,7 @@ impl Progress {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Filter {
     kind: Option<Kind>,
@@ -118,7 +120,7 @@ impl Filter {
                 && self.listener.is_none()
                 && self.voice.is_none();
         };
-        if self.choices_only || self.locale.is_some() && !visible(&line.text) {
+        if self.choices_only {
             return false;
         }
         if self.kind.is_some_and(|kind| kind != line.kind) {
@@ -606,11 +608,11 @@ impl TextIndex {
                 .filter(|(_, c)| visible(&c.text))
                 .map(|(index, c)| (index, None, &c.id, &c.text, &c.folded, c.target.as_deref()));
             for (index, block, id, text, folded, target) in blocks.chain(choices) {
-                if req
-                    .line_filter
-                    .as_ref()
-                    .is_some_and(|f| !f.matches(block, target))
-                {
+                if req.line_filter.as_ref().is_some_and(|f| {
+                    // The translation reading queue skips blank sources.
+                    // The production sheet must retain their stable IDs.
+                    f.locale.is_some() && !visible(text) || !f.matches(block, target)
+                }) {
                     continue;
                 }
                 let at = folded.find(&needle);

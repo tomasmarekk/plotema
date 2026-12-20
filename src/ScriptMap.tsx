@@ -19,10 +19,10 @@ import { failure, useT } from "./i18n"
 import { graphSlice } from "./layout"
 import { number, sceneLabel, type Choice, type Scene } from "./model"
 import { SceneLookup } from "./SceneLookup"
-import { PageJump, ScriptMapScope, type Level, type MapRow as Row } from "./ScriptMapScope"
+import { ScriptMapScope, type Level, type MapRow as Row } from "./ScriptMapScope"
 import ScriptChoice from "./ScriptChoice"
 import { choiceLabels } from "./stateModel"
-import { Icon, Popup } from "./ui"
+import { Icon, PageJump, Popup } from "./ui"
 import { requestMapPage, type MapPage as Page, type RouteFocus } from "./mapPage"
 
 type Place = { sceneId: string; offset: number; level?: Level; choiceId?: string }

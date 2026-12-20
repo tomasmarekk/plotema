@@ -1082,6 +1082,17 @@ Click a highlighted line by your character to select the repeated words in **Exc
 
 ## Preparing a dialogue handoff
 
+### From a paged script
+
+Choose **Dialogue** in the reader to see 40 lines at a time in script order. Each row identifies the speaker, listener, scene, source text, line ID, approval and recording status. Use **Page** to jump directly to a later page. **Include omitted scenes** starts on. Omitted lines can be exported but cannot be edited from this table.
+
+1. Choose **Filter** to select a speaker, listener, conversation in either direction, recording status or target language. With a target language, search checks the source and translation. Choose **Missing** in the translation status filter to find missing work.
+2. Open a source line with the arrow or use **Ctrl+Enter** (**Command+Enter** on macOS). With a target language, use the translation icon to open that line in **Translate scene**. **F2** opens the current language.
+3. Press **Space** on a row or use its checkbox. **Select page** affects only the current page. The selection stays marked as you move between pages. Use **Clear selection** to change the search or filters. Returning to **Dialogue** restores the page and selection while the same revision is open.
+4. Choose **CSV** to export the marked lines or all matching dialogue if nothing is marked. Check the count beside the button. The file uses stable line IDs and includes only the requested translation track. A revision change or loss of access interrupts the export before any partial file is downloaded.
+
+### From the full editor
+
 Open **Dialogue** and use **Production fields** to add up to 32 project columns. Try a list called Studio, an integer called Call day and a switch called Remote. Field and option names can change without rewriting lines. Clear every use before deleting a field or an option. A paragraph keeps its values if you change its type. Open the **Line** inspector to edit them.
 
 1. Select **Columns** to hide, reorder, resize or pin columns. Up to three columns can stay on the left. A narrow table temporarily releases pins to keep the other columns accessible. Text columns can expand to fill spare space.

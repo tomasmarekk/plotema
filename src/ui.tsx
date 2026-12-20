@@ -496,6 +496,48 @@ export function followRow(row: Element, area: Element, header?: Element | null) 
   return () => observer.disconnect()
 }
 
+export function PageJump({
+  data,
+  jump,
+  className = "graph-pages script-map-jump",
+}: {
+  data: { total: number; offset: number; pageSize: number }
+  jump: (offset: number) => void
+  className?: string
+}) {
+  const t = useT()
+  const count = Math.ceil(data.total / data.pageSize)
+  const [value, setValue] = useState(String(1 + data.offset / data.pageSize))
+  const n = Number(value)
+  const valid = /^\d+$/.test(value) && n >= 1 && n <= count
+  if (count < 2) return null
+  return (
+    <form
+      className={className}
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (valid) jump((n - 1) * data.pageSize)
+      }}
+    >
+      <label>
+        {t("spPage")}
+        <Input
+          aria-label={t("spPage")}
+          inputMode="numeric"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          aria-invalid={!valid}
+        />
+        / {count}
+      </label>
+      <Button size="sm" type="submit" variant="secondary" isDisabled={!valid}>
+        {t("spOpenPage")}
+      </Button>
+    </form>
+  )
+}
+
 export function SelectionMark({
   label,
   checked,

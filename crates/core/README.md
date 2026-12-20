@@ -264,6 +264,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
 | `storyboardReport` | `project`, `sceneIds`, `format`, `notes`, `bySetup`, optional `sceneNumber` | Panel count and CSV or printable HTML |
+| `scriptDialogue` | `id`, `revision`, `omitted`, optional `offset`, `query`, `lineFilter`, `csv` | Paged dialogue rows or part of a translation CSV |
 | `scriptStoryboard` | `id`, `revision`, optional `draft`, `output` and `cursor` | Board totals or a page of a project report |
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
@@ -1146,6 +1147,16 @@ Walk from `witness` to 0 via `parent`, collecting each `choice`. Reverse this li
 Equal-length routes use author order. A proven `blocked` state keeps its witness on an incomplete traversal. A cutoff suppresses `noExit`, `neverAvailable` and `unreachable` conclusions. Unreachable scenes and editorial checks have no witness. The response omits `routes` if no issue needs one. Prefixes are shared and unrelated branches are excluded. The route table is bounded to 50,000 slots and 8 MiB of compact JSON. The longest path contains 49,999 choices, within the playback limit.
 
 ## Dialogue production
+
+### Paged dialogue
+
+Call `scriptDialogue` with the current saved revision and editor access to an active paged project. Set `omitted` to true to include omitted scenes. The order follows the script. Only dialogue blocks qualify. A literal `query` of up to 160 characters searches source text and the requested translation using canonical normalization and lowercase matching. Use the same `lineFilter` fields as `scriptPage` for speaker, listener, both directions, voice, locale and translation status. Omit `kind` or set it to `dialogue`. The table retains dialogue IDs for empty source lines.
+
+Read `rows`, `offset`, `pageSize` and `total` from the response. Grid offsets start at zero and must be multiples of 40. Each row has a stable line `id`, `sceneId`, zero-based scene `position`, optional `productionNumber`, omission state, speaker and listener IDs and names, source text, direction, status, voice, assignee, tags and section. Translation fields apply only when requesting a locale.
+
+For CSV output add `"csv":{"bytes":0}` to the first request. Optionally add a nonempty array of unique matching `lineIds` inside `csv`. A stale, unknown or filtered-out ID fails the request. Each part returns `text`, `count`, `total` and cumulative UTF-8 `bytes`. Append the text verbatim, advance `offset` by `count` and send the returned byte count in `csv.bytes`. Keep the selection, filters and revision identical. The first part includes the UTF-8 byte order mark and header. Stop when the cumulative row count reaches `total`. Each part ends at a row boundary after 512 lines or after reaching 1 MiB. Check the 64 MiB total limit and discard every part if a request fails.
+
+### Production metadata
 
 The optional scene field `section` groups scenes under a single-line name up to 1,024 UTF-8 bytes. Blocks may have a `meta` object. All its fields are optional, so older JSON and SQLite snapshots retain their original structure.
 

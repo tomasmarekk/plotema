@@ -13,8 +13,8 @@ import type { Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { requestMapPage, type MapPage, type RouteFocus } from "./mapPage"
 import { sceneLabel, type Scene } from "./model"
-import { PageJump, type MapRow } from "./ScriptMapScope"
-import { Icon, Popup } from "./ui"
+import type { MapRow } from "./ScriptMapScope"
+import { Icon, PageJump, Popup } from "./ui"
 import "./scene-connections.css"
 
 type Props = {

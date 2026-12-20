@@ -189,12 +189,14 @@ export function FindPerson({
 }
 
 export function ScriptLineFilters({
+  dialogueOnly = false,
   initial,
   scene,
   source,
   apply,
   close,
 }: {
+  dialogueOnly?: boolean
   initial?: LineFilter
   scene?: Scene
   source?: SpeakerSource
@@ -224,7 +226,12 @@ export function ScriptLineFilters({
       button={t("findDisplay")}
       disabled={invalid}
       submit={() =>
-        apply({ ...draft, locale: language || undefined, translation: language ? progress : undefined })
+        apply({
+          ...draft,
+          kind: dialogueOnly ? "dialogue" : draft.kind,
+          locale: language || undefined,
+          translation: language ? progress : undefined,
+        })
       }
       leading={
         <Button variant="ghost" className="pg-filter-clear" onPress={() => apply()}>
@@ -242,27 +249,29 @@ export function ScriptLineFilters({
       />
       {invalid && <small role="alert">{t("pgLanguageHint")}</small>}
       {language && <ProgressPicker value={progress} change={setProgress} />}
-      <Picker
-        label={t("findType")}
-        value={draft.choicesOnly ? "choice" : (kind ?? "all")}
-        options={{
-          all: t("all"),
-          dialogue: t("dialogue"),
-          action: t("action"),
-          parenthetical: t("parenthetical"),
-          transition: t("transition"),
-          ...(language && { choice: t("locChoice") }),
-        }}
-        change={(id) =>
-          set(
-            id === "dialogue"
-              ? { ...draft, choicesOnly: false, kind: id }
-              : id === "choice"
-                ? { choicesOnly: true }
-                : { kind: id === "all" ? undefined : (id as Kind) },
-          )
-        }
-      />
+      {!dialogueOnly && (
+        <Picker
+          label={t("findType")}
+          value={draft.choicesOnly ? "choice" : (kind ?? "all")}
+          options={{
+            all: t("all"),
+            dialogue: t("dialogue"),
+            action: t("action"),
+            parenthetical: t("parenthetical"),
+            transition: t("transition"),
+            ...(language && { choice: t("locChoice") }),
+          }}
+          change={(id) =>
+            set(
+              id === "dialogue"
+                ? { ...draft, choicesOnly: false, kind: id }
+                : id === "choice"
+                  ? { choicesOnly: true }
+                  : { kind: id === "all" ? undefined : (id as Kind) },
+            )
+          }
+        />
+      )}
       {dialogue && source && (
         <>
           {(["speaker", "listener"] as const).map((role) => (

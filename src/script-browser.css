@@ -522,14 +522,14 @@
 
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange) span,
 .pg-head:is([data-fit="less"], [data-fit="compact"]) .pg-arrange svg:last-child,
-.pg-head[data-fit="compact"] :is(.pg-assets, .pg-cast, .pg-plan, .pg-play) span,
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-cast, .pg-plan, .pg-play) span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button span,
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) .pg-arrange svg:last-child,
 .pg-head[data-fit="narrow"] small {
   display: none;
 }
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange),
-.pg-head[data-fit="compact"] :is(.pg-assets, .pg-cast, .pg-plan, .pg-play),
+.pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-cast, .pg-plan, .pg-play),
 .pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button {
   min-width: 32px;
   padding-inline: 6px;
@@ -554,7 +554,7 @@
 .pg-head[data-fit="narrow"] > strong {
   /* Reserve the first row for the title, navigation and project tools.
      Keep the writing commands together below it without changing tab order. */
-  flex: 1 1 calc(100% - 6 * (var(--pg-action) + 3px));
+  flex: 1 1 calc(100% - var(--pg-first-row, 6) * (var(--pg-action) + 3px));
 }
 .pg-head[data-fit="narrow"] > .spacer {
   display: none;

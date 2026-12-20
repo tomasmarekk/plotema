@@ -336,6 +336,15 @@ test("offline recovery and write retry", async ({ page }) => {
   const text = "Recover this unsaved work"
   const first = page.locator(".manuscript .paragraph textarea").first()
   await page.context().setOffline(true)
+  // A background brief refresh can fail alongside the save. Keep it
+  // offline after reconnecting until its own retry is requested.
+  let unavailable = true
+  await page.route("**/api/call", (route) =>
+    unavailable && route.request().postDataJSON().action === "sceneBrief" ? route.abort() : route.continue(),
+  )
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+  const retryBrief = button(page, "Try again · Writing brief")
+  await expect(retryBrief).toBeVisible()
   await first.fill(text)
   await expect(page.getByRole("alert")).toBeVisible()
   const download = page.waitForEvent("download")
@@ -345,6 +354,11 @@ test("offline recovery and write retry", async ({ page }) => {
   await page.context().setOffline(false)
   await button(page, "Try again").click()
   await saved(page)
+  await expect(retryBrief).toBeVisible()
+  unavailable = false
+  await retryBrief.click()
+  await expect(retryBrief).toHaveCount(0)
+  await expect(first).toHaveValue(text)
   await page.reload()
   await expect(first).toHaveValue(text)
 })

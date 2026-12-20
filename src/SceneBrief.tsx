@@ -116,7 +116,7 @@ function Brief({ id, sceneId, revision, paused, final, edit, reviews }: Props) {
     return (
       <div className="sb-notice">
         <small>{issue.code === "conflict" ? t("axStale") : t("axUnavailable")}</small>
-        <Icon label={t("retry")} run={() => retry(attempt + 1)}>
+        <Icon label={t("retry") + " · " + t("axBrief")} run={() => retry(attempt + 1)}>
           <RefreshCw />
         </Icon>
       </div>

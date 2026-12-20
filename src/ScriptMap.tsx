@@ -219,10 +219,13 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
     return () => cancelAnimationFrame(frame)
   }, [data])
 
+  // Deleting a route can collapse several visits onto the same page.
+  const backIndex = trail.findLastIndex((item) => item.sceneId !== sceneId || item.offset !== offset)
+  const previous = trail[backIndex]
   function navigate(next: Place, back = false) {
     if (sceneId === next.sceneId && next.offset === offset) return
     focusOnArrival.current = true
-    setTrail((old) => (back ? old.slice(0, -1) : [...old.slice(-99), place]))
+    setTrail((old) => (back ? old.slice(0, backIndex) : [...old.slice(-99), place]))
     fail(undefined)
     receive(undefined)
     setPlace(next)
@@ -240,7 +243,6 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
     })
   }
   const last = data ? Math.min(offset + data.pageSize, data.total) : 0
-  const previous = trail.at(-1)
   const nested = !!edit || finding || listing
   return (
     <Modal.Backdrop

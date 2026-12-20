@@ -525,7 +525,7 @@ test("timing and subtitles submit only the requested cues, recording references 
     if (block.kind === "dialogue") block.meta = {
       direction: "Do not send",
       translations: {
-        fr: { text: "Version française " + i, status: "final" },
+        [i === 4 ? "FR" : "fr"]: { text: "Version française " + i, status: "final" },
         de: { text: "Andere Fassung " + i, status: "draft" },
       },
     }
@@ -559,6 +559,7 @@ test("timing and subtitles submit only the requested cues, recording references 
   const output = await readFile(await (await fileEvent).path(), "utf8")
   expect(output).toEqual(expectedFile)
   expect(output).toContain("Version française 2")
+  expect(output).toContain("Version française 4")
   expect(requests.map((r) => r.action)).toEqual(["sceneTiming", "sceneTiming", "subtitles"])
   for (const request of requests) {
     const data = request.project
@@ -572,4 +573,46 @@ test("timing and subtitles submit only the requested cues, recording references 
   }
   const after = await invoke(page, "get", { id: saved.id })
   expect(after).toEqual(saved)
+})
+
+test("paged timing keeps a regional subtitle track across different tag spellings", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  for (const [index, scene] of project.scenes.slice(0, 2).entries()) {
+    for (const [i, block] of scene.blocks.entries()) {
+      if (block.kind !== "dialogue") continue
+      block.meta = {
+        translations: {
+          [index || i === 4 ? "PT-br" : "pt-BR"]: { text: `Maré ${index}-${i}`, status: "final" },
+          "pt-PT": { text: "Outra versão", status: "draft" },
+        },
+      }
+    }
+  }
+  const { id } = await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, "Scene timing").click()
+  await button(page, "Subtitle language · Original text").click()
+  await page.getByRole("menuitem", { name: "pt-BR", exact: true }).click()
+  await expect(page.locator(".tc-rows")).toContainText("Maré 0-4")
+  await button(page, "Export subtitles").click()
+  const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  const waiting = page.waitForEvent("download")
+  await button(form, "Export").click()
+  const file = await readFile(await (await waiting).path(), "utf8")
+  expect(file).toContain("Maré 0-2")
+  expect(file).toContain("Maré 0-4")
+  expect(file).not.toContain("Outra versão")
+  await button(page.locator(".pg-timing-scenes"), "Next scene").click()
+  await expect(button(page, "Subtitle language · PT-br")).toBeVisible()
+  await expect(page.locator(".tc-rows")).toContainText("Maré 1-")
+  await button(page.locator(".pg-timing-scenes"), "Previous scene").click()
+  await expect(button(page, "Subtitle language · pt-BR")).toBeVisible()
+  const { scene } = await invoke<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id, sceneId: project.scenes[0].id, revision: 1, position: 0,
+  })
+  expect(scene.blocks[4].meta?.translations).toEqual(project.scenes[0].blocks[4].meta?.translations)
 })

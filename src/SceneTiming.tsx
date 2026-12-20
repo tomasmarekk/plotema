@@ -108,7 +108,8 @@ export function SceneTiming(props: Props) {
   // The scene clock restarts on navigation. The author's choice of pane stays.
   const [pane, setPane] = useState<Key>("tmMonitor")
   const options = useMemo(() => subtitleLocales(project.scenes), [project.scenes])
-  const locale = options.includes(language) ? language : ""
+  // Each paged scene can carry a different spelling of the same language tag.
+  const locale = options.find((tag) => tag.toLowerCase() === language.toLowerCase()) ?? ""
   return (
     <section className="tc" aria-label={t(props.board ? "sbTitle" : "tmTitle")}>
       <div className="tc-head row">

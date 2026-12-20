@@ -168,6 +168,10 @@ test("repeat visits share one clock input without leaking unused notes, language
   assert.doesNotMatch(JSON.stringify(source), /Private|Guide/)
   assert.equal(timingSource(project, [start], "").scenes[0].blocks[0].meta, undefined)
   assert.equal(timingSource(project, [start], "es").scenes[0].blocks[0].meta, undefined)
+  assert.deepEqual(timingSource(project, order, "FR").scenes[1].blocks[0].meta, {
+    translations: { FR: cue.meta.translations.fr },
+  })
+  assert.equal(timingSource(project, order, "fr-CA").scenes[1].blocks[0].meta, undefined)
   const silent = timingSource(project, [end], "")
   assert.deepEqual(silent.characters, [])
   assert.deepEqual(silent.assets, [])

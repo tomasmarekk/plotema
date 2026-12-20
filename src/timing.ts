@@ -12,12 +12,13 @@ export function timingSource(project: Project, scenes: Scene[], locale: string):
   for (const scene of scenes) {
     if (seen.has(scene.id)) continue
     seen.add(scene.id)
-    const blocks = scene.blocks.map(({ id, kind, speaker, text, timing, meta }) => {
+    const blocks = scene.blocks.map((block) => {
+      const { id, kind, speaker, text, timing } = block
       if (speaker) cast.add(speaker)
       if (timing?.audioId) linked.add(timing.audioId)
       const row: Block = { id, kind, speaker, text }
       if (timing) row.timing = timing
-      const value = locale && meta?.translations?.[locale]
+      const value = locale && translation(block, locale)
       if (value) row.meta = { translations: { [locale]: value } }
       return row
     })

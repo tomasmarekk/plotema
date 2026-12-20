@@ -1421,6 +1421,26 @@ fn script_map_scope_locates_a_late_scene_without_an_outline_or_losing_page_cross
     assert_eq!(first["total"], 65);
     assert_eq!(first["incoming"], 1);
     assert_eq!(first["outgoing"], 1);
+    assert_eq!(first["external"][0], 2);
+    assert_eq!(first["external"][1], 0);
+    for (tile, total) in [(0, 2), (1, 0)] {
+        let routes = store
+            .call(
+                "scriptMapScope",
+                json!({"id":"harbor","revision":1,
+            "inspect":{"kind":"outside","offset":0,"tile":tile}}),
+            )
+            .unwrap();
+        assert_eq!(routes["total"], total);
+    }
+    assert!(matches!(
+        store.call(
+            "scriptMapScope",
+            json!({"id":"harbor","revision":1,
+        "inspect":{"kind":"outside","offset":0,"tile":32}})
+        ),
+        Err(Error::NotFound)
+    ));
     let mut query = request.clone();
     query["anchor"] = json!("s64");
     let tail = store.call("scriptMapScope", query.clone()).unwrap();

@@ -39,6 +39,7 @@ enum Inspect {
         offset: usize,
     },
     Outside {
+        tile: Option<usize>,
         offset: usize,
     },
 }
@@ -219,6 +220,8 @@ impl Store {
             let index = ranges.partition_point(|range| range.end <= at);
             ranges.get(index).filter(|r| r.contains(&at)).map(|_| index)
         };
+        let mut external = vec![0usize; rows.len()];
+        let outside = |index| matches!(inspect, Some(Inspect::Outside { tile, .. }) if tile.is_none_or(|i| i == index));
         let mut incoming = 0;
         let mut outgoing = 0;
         let mut routes = Vec::new();
@@ -239,13 +242,15 @@ impl Store {
                     }
                     matches!(inspect,Some(Inspect::Pair{source,target,..}) if source==a && target==b)
                 }
-                (Some(_), None) => {
+                (Some(a), None) => {
                     outgoing += 1;
-                    matches!(inspect, Some(Inspect::Outside { .. }))
+                    external[a] += 1;
+                    outside(a)
                 }
-                (None, Some(_)) => {
+                (None, Some(b)) => {
                     incoming += 1;
-                    matches!(inspect, Some(Inspect::Outside { .. }))
+                    external[b] += 1;
+                    outside(b)
                 }
                 _ => continue,
             };
@@ -265,7 +270,12 @@ impl Store {
                     }
                     offset
                 }
-                Inspect::Outside { offset } => offset,
+                Inspect::Outside { tile, offset } => {
+                    if tile.is_some_and(|i| i >= rows.len()) {
+                        return Err(NotFound);
+                    }
+                    offset
+                }
             };
             let count = routes.len();
             check_page(skip, count, ROUTES)?;
@@ -287,7 +297,7 @@ impl Store {
         Ok(
             json!({"revision":revision,"scope":scope,"title":level.title,"parent":level.parent,
             "total":total,"offset":offset,"pageSize":TILES,"focus":focus,"rows":rows,
-            "edges":edges,"incoming":incoming,"outgoing":outgoing}),
+            "edges":edges,"external":external,"incoming":incoming,"outgoing":outgoing}),
         )
     }
 }

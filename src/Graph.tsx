@@ -913,6 +913,8 @@ type MapSource =
       add?: never
       page: {
         rows: ReadonlyMap<string, { position: number; choices: number }>
+        trace?: { id: string; peer: string }
+        trail?: ReactNode
         write: (id: string) => void
         more: (id: string) => void
       }
@@ -962,7 +964,9 @@ export function SceneGraph({
   const t = useT(),
     labels = useGraphLabels()
   const shape = detail?.shape
-  const hasRouteBar = !!detail?.trail
+  const trail = detail?.trail ?? page?.trail
+  const hasRouteBar = !!trail
+  const peer = page?.trace?.peer
   const placementKey = shape ? "plotema.graph.detail/" + key : key
   const [manual, place] = useState<{ shape?: string; points: Map<string, Point> }>()
   const [isolated, isolate] = useState(false)
@@ -1095,7 +1099,7 @@ export function SceneGraph({
       (!prior?.direct || prior.selected !== selected || prior.size !== size) &&
       !expanded
     ) {
-      setView(detailView(area, size, active))
+      setView(detailView(area, size, active, peer ? byId.get(peer) : undefined))
     } else if (!prior || prior.compact !== compact) {
       const all = fitView(area, size)
       if (!compact && all.zoom >= detailZoom) setView(all)
@@ -1145,6 +1149,7 @@ export function SceneGraph({
     expanded,
     slice.entry,
     focus,
+    peer,
     byId,
     detail,
     direct,
@@ -1481,7 +1486,7 @@ export function SceneGraph({
           </>
         )}
       </div>
-      {detail?.trail}
+      {trail}
       <div
         ref={canvas}
         className={"graph-canvas" + (connecting ? " linking" : "")}
@@ -1545,7 +1550,7 @@ export function SceneGraph({
                   if (!to) return null
                   const d = edge(n, index, to, area, visible)
                   if (!d) return null
-                  const traced = choice.id === detail?.trace
+                  const traced = choice.id === (detail?.trace ?? page?.trace?.id)
                   const focused = hover === choice.id || selected === n.scene.id || selected === choice.target
                   return (
                     <g
@@ -1732,6 +1737,7 @@ export function SceneGraph({
                           <Button
                             key={c.id}
                             variant="ghost"
+                            aria-current={page?.trace?.id === c.id ? "true" : undefined}
                             className={"graph-choice" + (hover === c.id ? " highlighted" : "")}
                             style={{ height: rowHeight(c) }}
                             aria-label={t("editChoice") + " · " + title}

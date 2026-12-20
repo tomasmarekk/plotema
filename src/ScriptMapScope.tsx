@@ -43,7 +43,7 @@ type Props = {
   navigate: (next: Level, via?: string) => void
   up: (parent: string) => void
   select: (key: string) => void
-  direct: (sceneId: string, via?: string) => void
+  direct: (sceneId: string, via?: string, choiceId?: string) => void
   edit: (source: MapRow, choiceId: string) => void
   fail: (error: unknown) => void
 }
@@ -343,7 +343,11 @@ export function ScriptMapScope({ id, revision, level, navigate, up, select, dire
               <div className="graph-list">
                 {routes.routes.map(({ source, target, id, label: prompt }) => (
                   <div key={id} className="graph-link-option">
-                    <Button className="graph-option" variant="ghost" onPress={() => direct(source.id)}>
+                    <Button
+                      className="graph-option"
+                      variant="ghost"
+                      onPress={() => direct(source.id, undefined, id)}
+                    >
                       <span className="graph-option-text">
                         <span>
                           {label(source)} → {label(target)}
@@ -351,7 +355,10 @@ export function ScriptMapScope({ id, revision, level, navigate, up, select, dire
                         <small>{prompt || t("continue")}</small>
                       </span>
                     </Button>
-                    <Icon label={t("open") + " · " + label(target)} run={() => direct(target.id)}>
+                    <Icon
+                      label={t("open") + " · " + label(target)}
+                      run={() => direct(target.id, undefined, id)}
+                    >
                       <ArrowUpRight />
                     </Icon>
                     <Icon

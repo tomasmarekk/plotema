@@ -14,6 +14,7 @@ import {
 import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { SceneGraph } from "./Graph"
+import { RouteBar } from "./MapDetails"
 import { failure, useT } from "./i18n"
 import { graphSlice } from "./layout"
 import { number, sceneLabel, type Choice, type Scene, type Variable } from "./model"
@@ -34,12 +35,13 @@ type Page = {
   variables: Pick<Variable, "id" | "name" | "kind" | "options">[]
   prior: Record<string, { position: number; label: string }>
 }
-type Place = { sceneId: string; offset: number; level?: Level }
+type Place = { sceneId: string; offset: number; level?: Level; choiceId?: string }
 
 function samePlace(a: Place, b: Place) {
   return (
     a.sceneId === b.sceneId &&
     a.offset === b.offset &&
+    a.choiceId === b.choiceId &&
     a.level?.scope === b.level?.scope &&
     a.level?.offset === b.level?.offset &&
     a.level?.anchor === b.level?.anchor
@@ -98,7 +100,7 @@ function Connections({
   rows: Map<string, Row>
   close: () => void
   jump: (offset: number) => void
-  focus: (id: string) => void
+  focus: (id: string, choiceId: string) => void
   edit: (id: string, choice: Choice) => void
 }) {
   const t = useT()
@@ -116,7 +118,7 @@ function Connections({
           const change = () => edit(source, choice)
           return (
             <div className="graph-link-option" key={choice.id}>
-              <Button className="graph-option" variant="ghost" onPress={() => focus(other)}>
+              <Button className="graph-option" variant="ghost" onPress={() => focus(other, choice.id)}>
                 <span className="graph-option-text">
                   <span>
                     {label(source)} → {label(choice.target)}
@@ -152,10 +154,18 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
   useEffect(() => {
     onDenied.current = denied
   }, [denied])
-  const { sceneId, offset, level } = place
+  const { sceneId, offset: requested, level, choiceId } = place
+  const offset = data?.offset ?? requested
   const fallback = t("continue")
   const map = useMemo(() => data && drawing(data, fallback), [data, fallback])
   const active = map?.rows.get(sceneId)
+  const edge = choiceId && data?.edges.find((item) => item.choice.id === choiceId)
+  const route = edge &&
+    map && {
+      source: map.slice.lookup.get(edge.source)!.scene,
+      target: map.slice.lookup.get(edge.choice.target)!.scene,
+      choice: edge.choice,
+    }
   const stale = (issue as Failure)?.code === "conflict"
 
   useEffect(() => {
@@ -181,7 +191,8 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
           id,
           revision,
           sceneId,
-          offset,
+          choiceId,
+          offset: requested,
           background: true,
         })
         if (!live) return
@@ -198,7 +209,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
       live = false
       window.clearTimeout(timer)
     }
-  }, [id, revision, sceneId, offset, attempt, edit, level])
+  }, [id, revision, sceneId, requested, choiceId, attempt, edit, level])
 
   useEffect(() => {
     if (!data || !focusOnArrival.current) return
@@ -323,7 +334,7 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                 navigate(prior ?? { sceneId, offset, level: { scope: parent, offset: 0 } })
               }}
               select={(selected) => setPlace({ sceneId, offset, level: { ...level, selected } })}
-              direct={(key, via) => navigate({ sceneId: key, offset: 0 }, false, via)}
+              direct={(key, via, choiceId) => navigate({ sceneId: key, offset: 0, choiceId }, false, via)}
               edit={(source, choiceId) => setEdit({ source, choiceId })}
               fail={(error) => {
                 if ((error as Failure)?.code === "forbidden") onDenied.current()
@@ -342,6 +353,25 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
               selected={sceneId}
               page={{
                 rows: map.rows,
+                trace: route
+                  ? {
+                      id: route.choice.id,
+                      peer: route.source.id === sceneId ? route.target.id : route.source.id,
+                    }
+                  : undefined,
+                trail: route && (
+                  <RouteBar
+                    route={route}
+                    selected={sceneId}
+                    describe={(s) => sceneLabel(s, map.rows.get(s.id)!.position) + " · " + s.title}
+                    move={(key) => navigate({ sceneId: key, offset: 0, choiceId })}
+                    edit={change}
+                    close={() => {
+                      focusOnArrival.current = true
+                      setPlace({ sceneId, offset })
+                    }}
+                  />
+                ),
                 write: (key) => open(key, true),
                 more: (key) =>
                   key === sceneId ? navigate({ sceneId, offset: last < data.total ? last : 0 }) : select(key),
@@ -405,9 +435,9 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                 list(false)
                 navigate({ sceneId, offset })
               }}
-              focus={(key) => {
+              focus={(key, choiceId) => {
                 list(false)
-                select(key)
+                navigate({ sceneId: key, offset: 0, choiceId })
               }}
               edit={(key, choice) => {
                 list(false)
@@ -459,11 +489,17 @@ export default function ScriptMap({ id, revision, start, close, open, denied, sa
                   setTrail([])
                 } else if (removed.size) {
                   if (level && removed.has(sceneId)) setPlace({ ...place, offset: 0 })
-                  if (data && removed.has(sceneId) && offset > 0 && data.total === offset + 1)
-                    setPlace({ sceneId, offset: offset - data.pageSize })
+                  // A deleted or redirected choice no longer connects the two
+                  // visited endpoints. Keep unrelated traces anchored by ID.
+                  const lost = (item: Place) => !!prior && item.choiceId === prior.id
+                  const lastGone = data && removed.has(sceneId) && offset > 0 && data.total === offset + 1
+                  if (lost(place) || (!choiceId && lastGone))
+                    setPlace({ sceneId, offset: lastGone ? offset - data.pageSize : offset })
                   setTrail((old) =>
                     old.map((item) =>
-                      removed.has(item.sceneId) && item.offset ? { ...item, offset: 0 } : item,
+                      lost(item) || (removed.has(item.sceneId) && item.offset)
+                        ? { ...item, offset: 0, choiceId: undefined }
+                        : item,
                     ),
                   )
                 }

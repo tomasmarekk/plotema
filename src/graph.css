@@ -765,6 +765,7 @@
   stroke: var(--route);
   stroke-width: 3;
 }
+.graph-node button.graph-choice[aria-current="true"],
 .graph-node button.graph-aggregate.traced {
   color: var(--route);
   background: color-mix(in srgb, var(--route) 15%, var(--surface));
@@ -932,6 +933,10 @@
 .script-map-scope .graph-pages {
   max-width: 100%;
   white-space: nowrap;
+}
+/* Keep the new-choice button beside the pager, even with five-digit counts. */
+.script-map-scope .graph-pages:not(:last-child) {
+  max-width: calc(100% - 44px);
 }
 .script-map-jump,
 .script-map-jump label {

@@ -5307,6 +5307,35 @@ fn media_usage_is_paginated_by_record_searches_cues_and_follows_the_verified_rev
             .unwrap()["rows"][4]["id"],
         "take"
     );
+    // Locate by identity in the filtered order. All pictures have the same
+    // digest, and removing the first result changes the page boundary.
+    let mut locate = |id: &str| {
+        store
+            .call(
+                "scriptAssets",
+                query(json!({"locateId":id,"filter":"unused","query":"WEATHER"})),
+            )
+            .unwrap()
+    };
+    let last = locate("pic43");
+    assert_eq!(last["offset"], 40);
+    assert_eq!(last["matches"], 43);
+    assert_eq!(last["rows"][0]["id"], "pic41");
+    assert_eq!(last["rows"][2]["id"], "pic43");
+    for id in ["pic40", "pic0", "removed"] {
+        let first = locate(id);
+        assert_eq!(first["offset"], 0);
+        assert_eq!(first["rows"][0]["id"], "pic1");
+        assert_eq!(first["rows"][39]["id"], "pic40");
+    }
+    for invalid in [
+        json!({"locateId":"pic43","offset":40}),
+        json!({"locateId":"pic43","assetId":"take"}),
+        json!({"locateId":"pic43","hashes":[picture["hash"]]}),
+        json!({"locateId":""}),
+    ] {
+        assert!(store.call("scriptAssets", query(invalid)).is_err());
+    }
     for (filter, count) in [
         ("unused", 43),
         ("character", 1),

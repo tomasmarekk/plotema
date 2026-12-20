@@ -28,6 +28,7 @@ struct Request {
     filter: Option<String>,
     asset_id: Option<String>,
     exclude_id: Option<String>,
+    locate_id: Option<String>,
     hashes: Option<Vec<String>>,
     #[serde(default)]
     offset: usize,
@@ -316,6 +317,12 @@ impl Index {
             .as_ref()
             .map(|id| assets.iter().find(|a| &a.id == id).ok_or(NotFound))
             .transpose()?;
+        // Keep only a page of borrowed rows and the first page as a fallback
+        // if a saved selection disappeared or no longer matches the filter.
+        let mut seek = input.locate_id.as_deref();
+        let mut offset = input.offset;
+        let mut first = Vec::new();
+        let mut page = Vec::new();
         for asset in assets {
             if exclude.is_some_and(|a| {
                 a.id == asset.id || a.mime.starts_with("image/") != asset.mime.starts_with("image/")
@@ -351,16 +358,38 @@ impl Index {
             if !named && hit.is_none() {
                 continue;
             }
-            if matches >= input.offset && rows.len() < PAGE {
-                let sample = hit
-                    .or_else(|| uses.iter().find(|u| u.kind.name() == filter))
-                    .or_else(|| uses.first());
-                rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,"bytes":asset.bytes,"hash":asset.hash,
-                    "usage":uses.len(),"example":sample.map(|u|u.row(&query)),"matchedUse":hit.is_some()}));
+            if seek.is_some() && page.len() == PAGE {
+                if first.is_empty() {
+                    std::mem::swap(&mut first, &mut page);
+                } else {
+                    page.clear();
+                }
+            }
+            if matches >= offset && page.len() < PAGE {
+                if seek == Some(asset.id.as_str()) {
+                    seek = None;
+                    offset = matches - page.len();
+                }
+                page.push((asset, uses, hit));
             }
             matches += 1;
         }
-        Ok(json!({"rows":rows,"pageSize":PAGE,"total":assets.len(),"matches":matches}))
+        if seek.is_some() && !first.is_empty() {
+            page = first;
+        }
+        for (asset, uses, hit) in page {
+            let sample = hit
+                .or_else(|| uses.iter().find(|u| u.kind.name() == filter))
+                .or_else(|| uses.first());
+            rows.push(json!({"id":asset.id,"name":asset.name,"mime":asset.mime,"bytes":asset.bytes,"hash":asset.hash,
+                "usage":uses.len(),"example":sample.map(|u|u.row(&query)),"matchedUse":hit.is_some()}));
+        }
+        let mut result =
+            json!({"rows":rows,"pageSize":PAGE,"total":assets.len(),"matches":matches});
+        if input.locate_id.is_some() {
+            result["offset"] = json!(offset);
+        }
+        Ok(result)
     }
 }
 
@@ -485,6 +514,12 @@ impl Store {
 
     pub(crate) fn script_assets(&self, payload: Value) -> Result<Value> {
         let input: Request = crate::parse(payload)?;
+        if let Some(id) = &input.locate_id {
+            valid_id(id)?;
+            if input.hashes.is_some() || input.asset_id.is_some() || input.offset != 0 {
+                return Err(Invalid("Invalid media selection"));
+            }
+        }
         // Import checks only the catalog, without opening scenes or returning
         // descriptions and usage records for thousands of unrelated files.
         if let Some(hashes) = input.hashes {

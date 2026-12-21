@@ -5,9 +5,9 @@ use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store, interchange,
-    model::{PAGED_SCENES, valid_id},
+    model::{MAX_LINES, PAGED_LINES, PAGED_SCENES, Scene, valid_id},
     pagination, parse, pdf,
-    screenplay::TitlePage,
+    screenplay::{TitlePage, Visit},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -66,6 +66,8 @@ struct Proof {
     revision: i64,
     start: usize,
     end: usize,
+    #[serde(default, deserialize_with = "Visit::list")]
+    visits: Option<Vec<Visit>>,
     options: pagination::ProofOptions,
     pages: Option<Vec<usize>>,
 }
@@ -77,6 +79,8 @@ struct ReadingCopy {
     revision: i64,
     start: usize,
     end: usize,
+    #[serde(default, deserialize_with = "Visit::list")]
+    visits: Option<Vec<Visit>>,
     format: interchange::ReadingFormat,
 }
 
@@ -194,17 +198,84 @@ impl Store {
         Ok(false)
     }
 
+    // Resolve only positions in the authenticated revision. Count repeated
+    // visits against the same input budgets as a saved paged manuscript.
+    fn reading_scenes<'a>(
+        &'a self,
+        id: &'a str,
+        directory: &'a Directory,
+        range: std::ops::Range<usize>,
+        visits: Option<Vec<Visit>>,
+    ) -> Result<impl Iterator<Item = Result<Scene>> + 'a> {
+        let Directory::Shared { manifest, .. } = directory else {
+            return Err(Corrupt);
+        };
+        let valid = match &visits {
+            Some(path) => {
+                range.start == 0
+                    && range.end == path.len()
+                    && path.len() <= MAX_LINES + 1
+                    && path.iter().all(|v| v.position < directory.count())
+            }
+            None => range.end <= directory.count(),
+        };
+        if range.is_empty() || !valid {
+            return Err(Invalid("Invalid screenplay range"));
+        }
+        let mut lookup = self.0.prepare_cached(LOOKUP)?;
+        let mut bytes = 0;
+        let mut lines = 0;
+        Ok(range.map(move |index| {
+            let visit = visits.as_ref().map(|path| &path[index]);
+            let position = visit.map_or(index, |v| v.position);
+            let key = manifest.keys().nth(position).ok_or(Corrupt)?;
+            let raw = read_scene(&mut lookup, id, key, paged::SCENE)?.ok_or(Corrupt)?;
+            bytes += raw.len();
+            let mut scene: Scene = serde_json::from_slice(&raw).map_err(|_| Corrupt)?;
+            lines += scene.blocks.len();
+            if bytes > paged::TOTAL || lines > PAGED_LINES {
+                return Err(Invalid("Reading path exceeds the paged script limit"));
+            }
+            if let Some(visit) = visit {
+                if scene.id != visit.scene_id {
+                    return Err(crate::Error::Conflict);
+                }
+                // A route has ordinal visits, not issued production numbers.
+                scene.production_number = None;
+            }
+            Ok(scene)
+        }))
+    }
+
     pub(crate) fn script_table_read(&self, payload: Value) -> Result<Value> {
         let request: crate::table_read::Saved = parse(payload)?;
         let (_, directory, project) = self.read_script_metadata(&request.id, request.revision)?;
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
         };
-        if request.offset >= request.end || request.end > directory.count() {
+        let valid = match &request.visits {
+            Some(batch) => {
+                request.scene_id.is_none()
+                    && batch.len() <= 128
+                    && request.end.saturating_sub(request.offset) == batch.len()
+                    && batch.iter().all(|v| v.position < directory.count())
+            }
+            None => true,
+        };
+        if request.offset >= request.end || request.end > directory.count() || !valid {
             return Err(Invalid("Invalid rehearsal range"));
         }
-        crate::table_read::saved(&project, &request, |position| {
-            self.read_member_at(&request.id, manifest, position, 0)
+        crate::table_read::saved(&project, &request, |index| {
+            let visit = request
+                .visits
+                .as_ref()
+                .map(|batch| &batch[index - request.offset]);
+            let position = visit.map_or(index, |v| v.position);
+            let scene = self.read_member_at(&request.id, manifest, position, 0)?;
+            if visit.is_some_and(|v| v.scene_id != scene.id) {
+                return Err(crate::Error::Conflict);
+            }
+            Ok(scene)
         })
     }
 
@@ -214,17 +285,14 @@ impl Store {
             revision,
             start,
             end,
+            visits,
             format,
         } = parse(payload)?;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
-        let Directory::Shared { manifest, .. } = directory.as_ref() else {
-            return Err(Corrupt);
-        };
-        if start >= end || end > directory.count() {
-            return Err(Invalid("Invalid screenplay range"));
-        }
-        let first = (!self.has_production_numbers(&id, &directory)?).then_some(start + 1);
-        let scenes = (start..end).map(|pos| self.read_member_at(&id, manifest, pos, 0));
+        let manuscript = visits.is_none();
+        let scenes = self.reading_scenes(&id, &directory, start..end, visits)?;
+        let first =
+            (manuscript && !self.has_production_numbers(&id, &directory)?).then_some(start + 1);
         interchange::reading_copy(&project, format, first, scenes).map(Value::String)
     }
 
@@ -234,18 +302,17 @@ impl Store {
             revision,
             start,
             end,
+            visits,
             options,
             pages,
         } = parse(payload)?;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
-        let Directory::Shared { manifest, .. } = directory.as_ref() else {
-            return Err(Corrupt);
-        };
-        if start >= end || end > directory.count() || (!export && pages.is_some()) {
+        if !export && pages.is_some() {
             return Err(Invalid("Invalid screenplay range"));
         }
-        let numbered = self.has_production_numbers(&id, &directory)?;
-        let scenes = (start..end).map(|pos| self.read_member_at(&id, manifest, pos, 0));
+        let manuscript = visits.is_none();
+        let scenes = self.reading_scenes(&id, &directory, start..end, visits)?;
+        let numbered = manuscript && self.has_production_numbers(&id, &directory)?;
         let layout = pagination::saved_proof(&project, options, start + 1, numbered, scenes)?;
         if export {
             pdf::selected(layout, pages).map(Value::String)

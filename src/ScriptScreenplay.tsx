@@ -6,6 +6,7 @@ import { number, uid } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SavedRevision } from "./ScriptRewrite"
 import type { SetupBook } from "./screenplaySetup"
+import type { SavedVisit } from "./reading"
 import { collectSetup, type SetupPage, type SetupWrite } from "./scriptSetupModel"
 import { Lookup } from "./KnowledgeEditor"
 import { Popup } from "./ui"
@@ -18,7 +19,7 @@ type Props = {
   revision: number
   current: string
   mode: "setup" | "proof"
-  group?: { start: number; end: number; label: string }
+  group?: { start: number; end: number; label: string; path?: SavedVisit[] }
   unsentEdits?: UnsentEdits
   close: (refresh: boolean) => void
   denied: () => void
@@ -92,6 +93,7 @@ function ScriptProof({
       start={start}
       end={end}
       controls={controls}
+      path={group?.path}
       jump={jump}
       close={() => close(false)}
       denied={denied}

@@ -170,6 +170,11 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
     () => readingScope(project, groups, selection, trail),
     [project, groups, selection, trail],
   )
+  const path = useMemo(() => {
+    if (!source || trail === undefined) return
+    const positions = new Map(project.scenes.map((s, i) => [s.id, i]))
+    return order.map(({ id }) => ({ position: positions.get(id)!, sceneId: id }))
+  }, [!!source, trail, project.scenes, order])
   const sections = useMemo(() => {
     const titles = new Array<string>(project.scenes.length)
     // Depth-first entries allow the deepest matching chapter to supply its full path.
@@ -290,6 +295,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
             revision: project.revision,
             start,
             end: start + order.length,
+            visits: path,
             format,
           })
         : await call<string>("export", {
@@ -310,7 +316,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
   if (rehearsal && order.length)
     return (
       <TableRead
-        {...{ project, order, start, current, jump }}
+        {...{ project, order, start, current, jump, path }}
         denied={source?.denied}
         refresh={source?.refresh}
         visits={trail !== undefined}
@@ -408,7 +414,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
                 revision={project.revision}
                 mode="proof"
                 current={selected.id}
-                group={{ start, end: start + order.length, label: scopeLabel }}
+                group={{ start, end: start + order.length, label: path ? mode : scopeLabel, path }}
                 saved={source.saved}
                 denied={source.denied}
                 close={(stale) => (stale ? source.refresh() : show(false))}
@@ -422,7 +428,8 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
                 id={project.id}
                 title={project.title}
                 revision={project.revision}
-                group={group}
+                group={trail ? undefined : group}
+                trail={trail}
                 denied={source.denied}
                 close={() => caption(false)}
               />
@@ -521,7 +528,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
                   revision={project.revision}
                   denied={source.denied}
                   refresh={source.refresh}
-                  {...{ order, start, production, scoped, select }}
+                  {...{ order, start, production, scoped, select, path }}
                 />
               ) : (
                 <div

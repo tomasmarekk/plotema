@@ -1315,7 +1315,9 @@ The paged reader loads neighboring scenes as you scroll. **Export** uses the ent
 
 ## Rehearsing a script or a played path
 
-Choose **View → Read** in the Full editor or **File → Read** in a paged script. Select the manuscript, a group or a custom range and open **Table read**. To hear a branch in the Full editor, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
+Choose **View → Read** in the Full editor or **File → Read** in a paged script. Select the manuscript, a group or a custom range and open **Table read**. Blank paragraphs and omitted scenes are skipped.
+
+To follow a branch, play from a scene and take the decisions you want to test. Choose **Read** in the Full player or **Read · Path** in the paged script player. The outline lists visits in play order, including returns to the same scene. Open **Table read** to rehearse from a visit or **Export** to hand off the path. The path uses visit order in place of issued scene numbers. Close the reader to resume the same decision. **Show in script** opens the original paragraph for editing.
 
 A paged rehearsal starts at your reading position. It indexes roles and cue durations across the selection, then loads each scene as you reach it. **My next line** can jump directly to a later scene. Changing narration or language keeps your place by scene and paragraph. If another writer saves, loading a new scene or changing settings requires the latest script. Reopen the rehearsal to use the new revision.
 

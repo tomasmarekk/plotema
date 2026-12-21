@@ -853,3 +853,72 @@ fn reading_copy_fails_closed_and_withholds_omitted_scene_text() {
         assert!(db.call("scriptReadingCopy", bad).is_err());
     }
 }
+
+#[test]
+fn played_visits_keep_order_and_hide_issued_numbers_in_proofs_and_reading_copies() {
+    let mut p = project();
+    p["titlePage"] = page();
+    p["scenes"][0]["productionNumber"] = json!("42B");
+    p["scenes"][1]["productionNumber"] = json!("54C");
+    p["scenes"][1]["notes"] = json!("PRIVATE");
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let a = json!({"position":0,"sceneId":"a"});
+    let b = json!({"position":1,"sceneId":"b"});
+    let route = json!([b, a, b]);
+    for format in ["fdx", "fountain"] {
+        let mut query = reading_request(0, 3, format);
+        query["visits"] = route.clone();
+        let copy = db.call("scriptReadingCopy", query).unwrap();
+        let text = copy.as_str().unwrap();
+        let (first, last) = text.split_once("Wake.").unwrap();
+        assert_eq!(first.matches("EXT. BRIDGE").count(), 1);
+        assert_eq!(last.matches("EXT. BRIDGE").count(), 1);
+        for hidden in ["PRIVATE", "42B", "54C", "writer@example.org", "Stay"] {
+            assert!(!text.contains(hidden));
+        }
+    }
+    let mut query = paged_proof(1, "letter");
+    query["end"] = json!(3);
+    query["visits"] = route;
+    let layout = db.call("scriptProof", query.clone()).unwrap().to_string();
+    assert_eq!(layout.matches("EXT. BRIDGE").count(), 2);
+    for hidden in ["PRIVATE", "42B", "54C", "writer@example.org"] {
+        assert!(!layout.contains(hidden));
+    }
+    assert!(
+        db.call("scriptProofPdf", query.clone())
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .starts_with("JVBER")
+    );
+    query["revision"] = json!(0);
+    assert_eq!(
+        db.call("scriptProof", query).unwrap_err().code(),
+        "conflict"
+    );
+
+    let options = json!({"headings":true,"action":true,"directions":true,"transitions":true});
+    let cues = json!({"id":"p","revision":1,"offset":0,"end":2,"options":options,"visits":[b,a]});
+    let summary = db.call("scriptTableRead", cues.clone()).unwrap();
+    assert_eq!(summary["rows"][0]["sceneId"], "b");
+    assert_eq!(summary["rows"][1]["sceneId"], "a");
+    assert!(!summary.to_string().contains("Wake."));
+    for (action, mut req) in [
+        ("scriptTableRead", cues),
+        ("scriptReadingCopy", reading_request(0, 2, "fdx")),
+        ("scriptProof", paged_proof(1, "a4")),
+    ] {
+        for visits in [
+            Value::Null,
+            json!([]),
+            json!([b]),
+            json!([a,{"position":0,"sceneId":"b"}]),
+            json!([b,{"position":2,"sceneId":"a"}]),
+        ] {
+            req["visits"] = visits;
+            assert!(db.call(action, req.clone()).is_err(), "{action}");
+        }
+    }
+}

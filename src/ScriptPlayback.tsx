@@ -6,6 +6,7 @@ import {
   Waypoints,
   ArrowRight,
   BookOpen,
+  BookOpenText,
   Captions,
   Check,
   CornerDownRight,
@@ -31,6 +32,7 @@ import { Windowed } from "./Windowed"
 import "./play-state.css"
 import "./script-playback.css"
 
+const ScriptReadthrough = lazy(() => import("./ScriptReadthrough"))
 const ScriptReading = lazy(() => import("./ScriptReading"))
 const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptTests = lazy(() => import("./ScriptTests"))
@@ -58,6 +60,7 @@ type Props = {
   revision: number
   start: string
   initialRoute?: TestRoute
+  reader?: React.ComponentProps<typeof ScriptReadthrough>
   objective?: { project: Project; path: string[]; stageId?: string }
   witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
   close: () => void
@@ -107,10 +110,11 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, witness, objective, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, reader, witness, objective, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
+  const [reading, openReader] = useState(false)
   const [subtitles, caption] = useState(false)
   const [ledger, read] = useState<"knowledge" | "world">()
   const rehearsal = objective ?? witness
@@ -129,7 +133,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
   useEffect(() => {
-    if (tests || subtitles || ledger) return
+    if (tests || subtitles || ledger || reading) return
     // A tooltip can briefly own Escape after focus returns to the page.
     // Keep nested dialogs in control of their own keyboard interaction.
     function escape(event: KeyboardEvent) {
@@ -146,7 +150,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [tests, subtitles, ledger])
+  }, [tests, subtitles, ledger, reading])
   const setup = !view
   const ready = view?.source === next && !issue
   useEffect(() => {
@@ -224,9 +228,9 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
   return (
     <Modal.Backdrop
       isOpen
-      isKeyboardDismissDisabled={tests || subtitles || !!ledger}
+      isKeyboardDismissDisabled={tests || subtitles || !!ledger || reading}
       onOpenChange={(visible) => {
-        if (!visible && !tests && !subtitles && !ledger) close()
+        if (!visible && !tests && !subtitles && !ledger && !reading) close()
       }}
     >
       <Modal.Container size="full" placement="center">
@@ -261,6 +265,11 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
             <Icon label={t("wctInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("world")}>
               <Waypoints />
             </Icon>
+            {reader && (
+              <Icon label={t("read") + " · " + t("trace")} disabled={!ready} run={() => openReader(true)}>
+                <BookOpenText />
+              </Icon>
+            )}
             <Icon label={t("tmSubtitles")} disabled={!ready} run={() => caption(true)}>
               <Captions />
             </Icon>
@@ -337,6 +346,23 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
                     scene={view.result.scene} route={toRoute(view.run)}
                     draft={witness?.project} blockId={witness?.blockId} world={ledger === "world"}
                     denied={denied} close={() => read(undefined)}
+                  />
+                </Suspense>
+              )}
+              {reading && reader && (
+                <Suspense fallback={<Spinner className="pp-wait" aria-label={t("loading")} />}>
+                  <ScriptReadthrough
+                    {...reader}
+                    trail={view.result.frame.trail}
+                    denied={denied}
+                    close={(reload) => {
+                      openReader(false)
+                      if (reload) locate(view.result.scene.id, true)
+                    }}
+                    jump={(target, block) => {
+                      close()
+                      reader.jump(target, block)
+                    }}
                   />
                 </Suspense>
               )}

@@ -1,6 +1,7 @@
 import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { call, type Failure } from "./api"
-import { collectRehearsal, checkPerformance, type CuePage } from "./scriptRehearsal"
+import type { SavedVisit } from "./reading"
+import { collectPathRehearsal, collectRehearsal, checkPerformance, type CuePage } from "./scriptRehearsal"
 import { mediaUrl } from "./media"
 import type { Project, Scene } from "./model"
 import {
@@ -29,6 +30,7 @@ export function useTableRead(
   current: number,
   start: number,
   denied?: () => void,
+  path?: SavedVisit[],
 ) {
   const { id, revision } = project
   const paged = !!project.paged
@@ -61,7 +63,7 @@ export function useTableRead(
   const cast = useMemo(() => new Map(actors.map((c) => [c.id, c])), [actors])
   const point = index?.mark(cursor)
   const sceneId = point?.scene.id
-  const position = point && start + point.index
+  const position = point && (path ? path[point.index].position : start + point.index)
   const marks = point && saved?.pages[point.page].cues
   const active =
     performance && performance.plan === saved && performance.page.sceneId === sceneId
@@ -96,16 +98,16 @@ export function useTableRead(
     reject(undefined)
     receive(undefined)
     present(undefined)
-    const request = paged
-      ? collectRehearsal(id, revision, start, order, (offset) => {
-          signal.throwIfAborted()
-          return call<CuePage>(
-            "scriptTableRead",
-            { id, revision, offset, end: start + order.length, options },
-            signal,
-          )
-        })
-      : call<ReadPlan>("tableRead", { project, sceneIds: order.map((s) => s.id), ...options }, signal)
+    function marks(offset: number, visits?: SavedVisit[]) {
+      signal.throwIfAborted()
+      const end = visits ? offset + visits.length : start + order.length
+      return call<CuePage>("scriptTableRead", { id, revision, offset, end, visits, options }, signal)
+    }
+    const request = !paged
+      ? call<ReadPlan>("tableRead", { project, sceneIds: order.map((s) => s.id), ...options }, signal)
+      : path
+        ? collectPathRehearsal(id, revision, order, path, marks)
+        : collectRehearsal(id, revision, start, order, marks)
     request
       .then((value) => {
         if (signal.aborted) return
@@ -121,7 +123,7 @@ export function useTableRead(
         else fail(e)
       })
     return () => task.abort()
-  }, [project, paged, id, revision, start, order, options, attempt])
+  }, [project, paged, id, revision, start, order, path, options, attempt])
 
   useEffect(() => {
     if (!saved || position === undefined || !sceneId || !marks) return

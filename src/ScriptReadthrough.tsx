@@ -11,6 +11,7 @@ import { collectPresence, type CatalogPage } from "./scriptPresenceModel"
 type Props = {
   id: string
   title: string
+  trail?: readonly string[]
   revision: number
   denied: () => void
   saved: (receipt: SavedRevision, count: number) => void
@@ -20,7 +21,7 @@ type Props = {
 
 // The cast catalog also carries the complete outline and scene labels.
 // Never use this projection as the source for printing or export.
-export default function ScriptReadthrough({ id, title, revision, denied, saved, close, jump }: Props) {
+export default function ScriptReadthrough({ id, title, revision, trail, denied, saved, close, jump }: Props) {
   const t = useT()
   const [book, show] = useState<Project>()
   const [issue, fail] = useState<unknown>()
@@ -83,6 +84,7 @@ export default function ScriptReadthrough({ id, title, revision, denied, saved, 
   return (
     <Readthrough
       project={book}
+      trail={trail}
       source={{ denied, saved, refresh: () => close(true) }}
       close={() => close(false)}
       jump={jump}

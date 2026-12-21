@@ -146,6 +146,8 @@ pub(crate) struct Saved {
     pub offset: usize,
     pub end: usize,
     pub scene_id: Option<String>,
+    #[serde(default, deserialize_with = "crate::screenplay::Visit::list")]
+    pub visits: Option<Vec<crate::screenplay::Visit>>,
     pub options: Options,
 }
 

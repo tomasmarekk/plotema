@@ -13,6 +13,7 @@ import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
 import type { Scene } from "./model"
+import type { SavedVisit } from "./reading"
 import { Chapter } from "./ReadingChapter"
 
 type Source = {
@@ -27,10 +28,11 @@ const LoadedChapter = memo(function LoadedChapter({
   revision,
   scene,
   position,
+  visit,
   numbered,
   denied,
   refresh,
-}: Source & { scene: Scene; position: number; numbered: boolean }) {
+}: Source & { scene: Scene; position: number; visit?: number; numbered: boolean }) {
   const t = useT()
   const [page, show] = useState<SceneContent>()
   const [issue, fail] = useState<unknown>()
@@ -83,10 +85,10 @@ const LoadedChapter = memo(function LoadedChapter({
   return (
     <Chapter
       scene={page?.scene ?? scene}
-      index={position}
+      index={visit ?? position}
       cast={new Map(Object.entries(page?.speakers ?? {}))}
       numbered={numbered}
-      visits={false}
+      visits={visit !== undefined}
     />
   )
 })
@@ -94,6 +96,7 @@ const LoadedChapter = memo(function LoadedChapter({
 export type ReadingNavigation = { go: (index: number) => void }
 type Props = Source & {
   order: Scene[]
+  path?: SavedVisit[]
   start: number
   production: boolean
   scoped: boolean
@@ -104,7 +107,7 @@ type Props = Source & {
 // Reserve space for unopened chapters. Track the first visible chapter by
 // its actual offset so a late reply above it cannot displace the reading line.
 const estimate = 260
-export function PagedChapters({ order, start, production, scoped, select, ref, ...source }: Props) {
+export function PagedChapters({ order, start, production, scoped, select, ref, path, ...source }: Props) {
   const t = useT()
   const viewport = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -192,11 +195,12 @@ export function PagedChapters({ order, start, production, scoped, select, ref, .
         <div aria-hidden style={{ height: from * estimate }} />
         <div ref={list}>
           {order.slice(from, to).map((scene, i) => (
-            <div className="read-slot" key={scene.id}>
+            <div className="read-slot" key={from + i}>
               <LoadedChapter
                 {...source}
                 scene={scene}
-                position={start + from + i}
+                position={path ? path[from + i].position : start + from + i}
+                visit={path ? from + i : undefined}
                 numbered={production ? !!scene.productionNumber : scoped}
               />
             </div>

@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readIndex, localVoices, speechParts, voiceId } from "../src/tableRead.ts"
-import { collectRehearsal, checkPerformance } from "../src/scriptRehearsal.ts"
+import { collectPathRehearsal, collectRehearsal, checkPerformance } from "../src/scriptRehearsal.ts"
 import { speakLocal, playTake } from "../src/tableSound.ts"
 
 test("navigate by original visit, paragraph or role through a long repeating route", () => {
@@ -169,4 +169,36 @@ test("paged cues anchor by range, speaker and block while scene text stays on de
   assert.throws(() => check(detail, true), { code: "conflict" })
   for (const patch of [{ revision: 4 }, { next: 510 }, { next: 514 }, { offset: 0 }, { rows: pages[1].rows }])
     await assert.rejects(run(() => ({ ...pages[0], ...patch })), { code: "conflict" })
+})
+
+test("paged path rehearsal indexes distinct scenes once and keeps every visit, even after short pages", async () => {
+  const sources = Array.from({ length: 131 }, (_, i) => ({ position: 519 - i, sceneId: "s" + i }))
+  const path = [...sources, ...Array(9000).fill(sources[0]), sources[130]]
+  const order = path.map(({ sceneId }) => ({ id: sceneId, blocks: [] }))
+  const batches = []
+  const read = async (offset, batch) => {
+    batches.push([offset, batch.length])
+    assert.deepEqual(batch, sources.slice(offset, offset + 128))
+    const next = Math.min(offset + 95, sources.length)
+    const rows = batch.slice(0, next - offset).flatMap(({ sceneId }, i) => sceneId === "s2" ? [] : [{
+      position: offset + i, sceneId, cues: [{ block: 1, role: "a" }], ms: 73, missing: 1,
+    }])
+    return { id: "p", revision: 3, offset, next, rows, assets: [], characters: [], languages: [] }
+  }
+  const plan = await collectPathRehearsal("p", 3, order, path, read)
+  assert.deepEqual(batches, [[0, 128], [95, 36]])
+  assert.equal(plan.pages.length, 130)
+  assert.equal(plan.total, path.length - 1)
+  assert.equal(plan.durationMs, plan.total * 73)
+  assert.equal(plan.missing, plan.total)
+  assert.equal(plan.visits.at(-2).page, 0)
+  assert.equal(plan.visits.at(-1).page, 129)
+  const index = readIndex(plan, order)
+  assert.equal(index.mark(2).index, 3)
+  assert.equal(index.mark(plan.total - 1).index, path.length - 1)
+  assert.equal(index.lines.get("a"), plan.total)
+  for (const wrong of [[], [sources[1]], [sources[0], { ...sources[0], position: 24 }]]) {
+    await assert.rejects(collectPathRehearsal("p", 3, [order[0], order[0]].slice(0, wrong.length), wrong, read),
+      { code: "conflict" })
+  }
 })

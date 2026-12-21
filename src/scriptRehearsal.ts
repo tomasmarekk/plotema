@@ -1,4 +1,5 @@
 import type { Asset, Character, Scene } from "./model"
+import type { SavedVisit } from "./reading"
 import type { CueMark, Performance, SavedPlan } from "./tableRead"
 
 export type CuePage = {
@@ -77,6 +78,45 @@ export async function collectRehearsal(
     assets: [...assets.values()],
     languages: [...languages.values()].sort((a, b) => a.localeCompare(b)),
   }
+}
+
+// A loop can revisit a long scene thousands of times. Fetch one cue page
+// per distinct scene, then share it across the original visit indices.
+export async function collectPathRehearsal(
+  id: string,
+  revision: number,
+  order: Scene[],
+  path: SavedVisit[],
+  read: (offset: number, batch: SavedVisit[]) => Promise<CuePage>,
+): Promise<SavedPlan> {
+  if (!path.length || path.length !== order.length) throw { code: "conflict" }
+  const unique = new Map<string, SavedVisit>()
+  const scenes: Scene[] = []
+  for (const [i, visit] of path.entries()) {
+    const prior = unique.get(visit.sceneId)
+    if (visit.sceneId !== order[i].id || (prior && prior.position !== visit.position)) throw { code: "conflict" }
+    if (!prior) {
+      unique.set(visit.sceneId, visit)
+      scenes.push(order[i])
+    }
+  }
+  const entries = [...unique.values()]
+  const plan = await collectRehearsal(id, revision, 0, scenes, (offset) =>
+    read(offset, entries.slice(offset, offset + 128)),
+  )
+  const pages = new Map(plan.visits.map(({ index, page }) => [entries[index].sceneId, page]))
+  const visits: SavedPlan["visits"] = []
+  let total = 0, durationMs = 0, missing = 0
+  for (const [index, { sceneId }] of path.entries()) {
+    const page = pages.get(sceneId)
+    if (page === undefined) continue
+    const row = plan.pages[page]
+    visits.push({ index, page, first: total })
+    total += row.cues.length
+    durationMs += row.ms
+    missing += row.missing
+  }
+  return { ...plan, visits, total, durationMs, missing }
 }
 
 export function checkPerformance(

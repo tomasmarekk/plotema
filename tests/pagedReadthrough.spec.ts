@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { button, test, users } from "./accountServer"
 import { growCastProject } from "./castGrowth"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeChoice, type Project } from "../src/model"
 
 test.use({
   managed: true,
@@ -194,4 +194,109 @@ test("jump beyond the loaded window, anchor late content and edit the selected s
   if (out) await page.screenshot({ path: out + "/" + browserName + "-compact.png" })
   await button(reader, "Edit · Late station 518").click()
   await expect(page.locator(".sw-head")).toContainText("Late station 518")
+})
+
+test("read a played loop, hand off its visits and return directly to the chosen line after growth", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const saved = await call(page, "save", { project: example() })
+  const { id } = saved
+  const notes = growCastProject(saved)
+  const first = saved.scenes[0]
+  const last = saved.scenes[518]
+  last.heading = "EXT. TOWER - NIGHT"
+  last.productionNumber = "84B"
+  last.blocks[0].text = "The lamp goes out."
+  first.choices.push(makeChoice(last.id, "Go up the tower"))
+  last.choices.push(makeChoice(first.id, "Return to the radio"))
+  await call(page, "expandScript", { id, revision: 1, project: saved })
+  await button(page, "Refresh projects").click()
+  await button(page, saved.title).click()
+  await button(page, "Play from here").click()
+  const player = page.locator(".script-playback")
+  await button(player, "Go up the tower").click()
+  await button(player, "Return to the radio").click()
+  await expect(button(player, "Go up the tower")).toBeEnabled()
+  const requests: string[] = []
+  const batches: object[] = []
+  const fetched = new Set<number>()
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    requests.push(action)
+    if (action === "scriptScene") fetched.add(payload.position)
+    if (action === "scriptTableRead" && !payload.sceneId) batches.push(payload.visits)
+  })
+  const reader = page.locator(".readthrough")
+  await button(player, "Read · Path").click()
+  const chapters = reader.locator(".read-chapter")
+  await expect(chapters).toHaveCount(3)
+  await expect(chapters.first()).toContainText("Fog swallows")
+  await expect(chapters.nth(1)).toContainText("The lamp goes out.")
+  await expect(chapters.last()).toContainText("Fog swallows")
+  await expect(reader).not.toContainText("84B")
+  expect(fetched).toEqual(new Set([0, 518]))
+  const out = process.env.PLOTEMA_PAGE_SHOTS
+  if (out) await page.screenshot({ path: out + "/" + browserName + "-path.png", animations: "disabled" })
+  const choose = async (label: string) => {
+    await button(reader, "Export").click()
+    await page.getByRole("menuitem", { name: label, exact: true }).click()
+  }
+  for (const label of ["Fountain (.fountain)", "Final Draft (.fdx)"]) {
+    const download = page.waitForEvent("download")
+    await choose(label)
+    const text = await readFile(await (await download).path(), "utf8")
+    const halves = text.split("The lamp goes out.")
+    expect(halves).toHaveLength(2)
+    for (const side of halves) expect(side.match(/Fog swallows/g)).toHaveLength(1)
+    expect(text).not.toMatch(/84B|Passing place|Go up the tower/)
+  }
+  await page.keyboard.press("Control+p")
+  const proof = page.locator(".proof")
+  const outline = proof.locator(".proof-scenes")
+  await expect(button(outline, "Title page")).toBeVisible()
+  const visits = outline.getByRole("button", { name: /^0\d / })
+  await expect(visits).toHaveCount(3)
+  await expect(visits.nth(0)).toHaveAccessibleName(/^01 The Night Watch /)
+  await expect(visits.nth(1)).toHaveAccessibleName(/^02 Late station 518 /)
+  await expect(visits.nth(2)).toHaveAccessibleName(/^03 The Night Watch /)
+  await expect(proof.locator(".proof-scenes")).not.toContainText("84B")
+  await button(proof, "Back").click()
+  await choose("Export subtitles")
+  const form = page.getByRole("dialog", { name: "Export subtitles", exact: true })
+  await expect(form).toContainText("Path · 3")
+  await page.keyboard.press("Escape")
+  await expect(form).toBeHidden()
+  await button(reader, "Table read").click()
+  const table = page.locator(".tr-reader")
+  const line = table.locator(".tr-line[aria-current=step]")
+  await expect(line).toContainText("Fog swallows")
+  await button(table, "Next scene").click()
+  await expect(line).toContainText("The lamp goes out.")
+  await button(table, "Next scene").click()
+  await expect(line).toContainText("Fog swallows")
+  expect(batches).toEqual([[{ position: 0, sceneId: first.id }, { position: 518, sceneId: last.id }]])
+  await button(table, "Back").click()
+  await expect(reader.locator(".scene-link").last()).toHaveAttribute("aria-current", "location")
+  await button(reader, "Close").click()
+  await expect(button(player, "Go up the tower")).toBeEnabled()
+  await button(player, "Undo").click()
+  await expect(button(player, "Return to the radio")).toBeEnabled()
+  await button(player, "Read · Path").click()
+  await expect(chapters).toHaveCount(2)
+  await button(reader, "Next scene").click()
+  await button(reader, "Table read").click()
+  await expect(line).toContainText("The lamp goes out.")
+  await button(table, "Show in script").click()
+  await expect(page.locator(".sw-head")).toContainText("Late station 518")
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLTextAreaElement)?.value))
+    .toBe("The lamp goes out.")
+  for (const action of ["get", "export", "save", "paginate", "tableRead", "copyScript"])
+    expect(requests).not.toContain(action)
+  await call(page, "saveScriptCards", { id, revision: 2, notes })
+  const compact = await call(page, "compactScript", { id, revision: 3 })
+  expect(compact.id).toBe(id)
+  expect(compact.revision).toBe(4)
 })

@@ -30,7 +30,7 @@ type Props = {
   jump: (id: string) => void
 } & (
   | { project: Project; paged?: false; order?: Scene[]; start?: number; visits?: boolean }
-  | { project: SetupBook; paged: true; start: number; end: number; controls: React.ReactNode; denied: () => void; stale: () => void }
+  | { project: SetupBook; paged: true; path?: import("./reading").SavedVisit[]; start: number; end: number; controls: React.ReactNode; denied: () => void; stale: () => void }
 )
 
 // The outline follows the visit index because a route can revisit a scene.
@@ -160,9 +160,13 @@ export function PagePreview(props: Props) {
   const { project, start = 0, close, jump } = props
   const full = props.paged ? undefined : props.project
   const route = props.paged ? undefined : props.order ?? full?.scenes
-  const visits = !props.paged && !!props.visits
+  const path = props.paged ? props.path : undefined
+  const visits = props.paged ? !!path : !!props.visits
   const end = props.paged ? props.end : undefined
-  const order = useMemo(() => route ?? project.scenes.slice(start, end), [route, project, start, end])
+  const order = useMemo(
+    () => route ?? (path ? path.map((visit) => project.scenes[visit.position]) : project.scenes.slice(start, end)),
+    [route, project, start, end, path],
+  )
   const t = useT()
   const grid = useGridLabels()
   const [sidebar, toggle] = useState(() => innerWidth > 740)
@@ -184,8 +188,8 @@ export function PagePreview(props: Props) {
     const options = { paper, includeTitle, contact, showNumbers }
     return full && route
       ? printRequest(full, route, start, visits, options)
-      : { id: project.id, revision: project.revision, start, end, options }
-  }, [project, full, route, start, end, visits, paper, includeTitle, contact, showNumbers])
+      : { id: project.id, revision: project.revision, start, end, visits: path, options }
+  }, [project, full, route, start, end, path, visits, paper, includeTitle, contact, showNumbers])
   useEffect(() => {
     if (end === undefined) return
     setPage(0)

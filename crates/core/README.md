@@ -1762,6 +1762,12 @@ For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and
 
 Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
 
+## Reading a played path
+
+A saved manuscript range uses a zero-based `start` and an exclusive `end`. For a path, send `start: 0`, `end` equal to the number of visits and an ordered `visits` list to `scriptReadingCopy` (Fountain or FDX), `scriptProof` or `scriptProofPdf`. Each visit pairs the original zero-based manuscript `position` with its `sceneId`. For example, a loop can visit positions 0, 518 and 0 again. Keep the same project ID and revision. The server checks every identity, preserves repeats and removes issued scene numbers. An empty, null, inconsistent or stale path fails. Each visit counts toward the input limits of 1 GiB and 400,000 blocks. The path can include up to 100,001 visits. Existing layout and export limits apply.
+
+For `scriptTableRead`, build a list of distinct visited scenes in order of first appearance. Send up to 128 of these pairs as `visits` per index request. Use offsets into this distinct list, with `end` equal to `offset` plus the batch length. Resume from the returned `next` even on a short page. Reuse each cue page for every occurrence in the path. Request actual lines by original manuscript position and scene ID without `visits`.
+
 ## Table read
 
 Use `tableRead` with a working document and ordered scene IDs for a Full rehearsal. For a saved paged manuscript, editors can call `scriptTableRead` with the project `id`, saved `revision`, zero-based `offset`, exclusive `end` and `options`. The options are `locale`, `headings`, `action`, `directions` and `transitions`. Supply an empty locale for source text.

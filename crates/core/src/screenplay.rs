@@ -25,6 +25,23 @@ pub struct TitlePage {
     pub notes: String,
 }
 
+// A played path is ordered by visit, independently of manuscript position.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct Visit {
+    pub position: usize,
+    pub scene_id: String,
+}
+
+impl Visit {
+    // Missing selects a manuscript range. Explicit null must never do so.
+    pub(crate) fn list<'de, D: serde::Deserializer<'de>>(
+        input: D,
+    ) -> std::result::Result<Option<Vec<Self>>, D::Error> {
+        Vec::deserialize(input).map(Some)
+    }
+}
+
 impl TitlePage {
     pub(crate) fn fields(&self) -> [(&'static str, &str); 6] {
         [

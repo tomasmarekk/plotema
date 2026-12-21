@@ -2489,6 +2489,7 @@ export default function ScriptBrowser({
                 projectTitle={page?.title ?? entry.title}
                 revision={current.revision}
                 start={current.scene.id}
+                reader={reader && reader.revision === current.revision ? reader : undefined}
                 close={() => play(false)}
                 locate={(target, latest) => {
                   play(false)

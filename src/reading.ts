@@ -2,6 +2,7 @@ import type { Block, Project, Scene } from "./model"
 import type { GroupEntry } from "./outline"
 import { dualLayout, speechCues, speechExtensions } from "./dualDialogue.ts"
 
+export type SavedVisit = { position: number; sceneId: string }
 export type CustomRange = { kind: "range"; from: string; to: string }
 export type ReadingSelection = { kind: "all" } | { kind: "group"; id: string } | CustomRange
 

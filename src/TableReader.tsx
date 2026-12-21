@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react"
 import { type Project, type Scene, number, sceneLabel } from "./model"
+import type { SavedVisit } from "./reading"
 import { type Moment } from "./tableRead"
 import { formatClock } from "./timing"
 import { type ReaderControls, useTableRead } from "./useTableRead"
@@ -38,6 +39,7 @@ type Props = {
   current: number
   start: number
   visits: boolean
+  path?: SavedVisit[]
   back: (index: number) => void
   jump: (id: string, block?: string) => void
   denied?: () => void
@@ -256,9 +258,9 @@ function Transport({ r, open }: { r: ReaderControls; open: (tab: Panel) => void 
   )
 }
 
-export function TableRead({ project, order, current, start, visits, back, jump, denied, refresh }: Props) {
+export function TableRead({ project, order, current, start, visits, path, back, jump, denied, refresh }: Props) {
   const t = useT()
-  const r = useTableRead(project, order, current, start, denied)
+  const r = useTableRead(project, order, current, start, denied, path)
   const stale = refresh && (r.error as { code?: string })?.code === "conflict"
   const { part } = r
   const [tab, switchTo] = useState<Panel>("playback")

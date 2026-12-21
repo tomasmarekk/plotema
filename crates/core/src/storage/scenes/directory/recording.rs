@@ -151,7 +151,7 @@ impl Store {
                 .1
                 .text
                 .borrow_mut()
-                .recording_positions(self, &manifest, id, revision, &wanted)?;
+                .line_positions(self, &manifest, id, revision, &wanted, false)?;
             let mut seen = HashSet::new();
             for (position, scene_id) in locations {
                 let req = SceneRequest {

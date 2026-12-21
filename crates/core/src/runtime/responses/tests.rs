@@ -225,7 +225,7 @@ fn run(store: &Store, p: &Project, case: &Case, step: Option<usize>) -> Result<V
         }
     };
     if let Some(step) = step {
-        let old = store.snapshot(&p.id, Some(case.revision), true)?;
+        let old = trace::snapshot(store, &p.id, Some(case.revision), &case.trace, "")?;
         let row = case
             .expected
             .rows
@@ -237,7 +237,7 @@ fn run(store: &Store, p: &Project, case: &Case, step: Option<usize>) -> Result<V
     }
     let diff = case.expected.compare(&actual).map_err(|_| Corrupt)?;
     let initial = if diff.initial_changed {
-        let old = store.snapshot(&p.id, Some(case.revision), true)?;
+        let old = trace::snapshot(store, &p.id, Some(case.revision), &case.trace, "")?;
         let filtered = |a: &Observations, b: &Observations| {
             a.initial
                 .iter()
@@ -261,6 +261,26 @@ fn run(store: &Store, p: &Project, case: &Case, step: Option<usize>) -> Result<V
 }
 
 impl Store {
+    pub(in crate::runtime::responses) fn check_response_revision(
+        &self,
+        id: &str,
+        revision: i64,
+    ) -> Result<()> {
+        let head: i64 = self
+            .0
+            .query_row(
+                "SELECT revision FROM projects WHERE id=?1 AND archived=0",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(crate::Error::NotFound)?;
+        if head != revision {
+            return Err(Conflict);
+        }
+        Ok(())
+    }
+
     pub(crate) fn response_tests(
         &self,
         action: &str,
@@ -278,19 +298,9 @@ impl Store {
             .and_then(|n| n.as_i64())
             .ok_or(Invalid("Missing project revision"))?;
         let db = &self.0;
-        let head: i64 = db
-            .query_row(
-                "SELECT revision FROM projects WHERE id=?1 AND archived=0",
-                [&id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(crate::Error::NotFound)?;
-        if head != revision {
-            return Err(Conflict);
-        }
+        self.check_response_revision(&id, revision)?;
         let author = caller.principal().1;
-        let snapshot = || self.snapshot(&id, None, true);
+        let snapshot = |input: &Trace| trace::snapshot(self, &id, Some(revision), input, "");
         match action {
             "responseTestList" if fields.is_empty() => list(db, &id),
             "responseTestSave" => {
@@ -304,7 +314,7 @@ impl Store {
                 }
                 let trace = Trace::from_json(input.as_bytes())
                     .map_err(|_| Invalid("Invalid response test inputs"))?;
-                let expected = match capture(&snapshot()?, &trace)? {
+                let expected = match capture(&snapshot(&trace)?, &trace)? {
                     Ok(result) => result,
                     Err(issue) => return Ok(issue),
                 };
@@ -320,7 +330,7 @@ impl Store {
             "responseTestRun" => {
                 let Run { test, step } = parse(payload)?;
                 let (case, _) = lookup(db, &id, &test)?;
-                run(self, &snapshot()?, &case, step)
+                run(self, &snapshot(&case.trace)?, &case, step)
             }
             "responseTestRead" => {
                 let (case, _) = lookup(db, &id, &parse(payload)?)?;
@@ -335,7 +345,7 @@ impl Store {
             "responseTestAccept" => {
                 let key: Key = parse(payload)?;
                 let (mut case, _) = lookup(db, &id, &key)?;
-                case.expected = match capture(&snapshot()?, &case.trace)? {
+                case.expected = match capture(&snapshot(&case.trace)?, &case.trace)? {
                     Ok(result) => result,
                     Err(issue) => return Ok(issue),
                 };

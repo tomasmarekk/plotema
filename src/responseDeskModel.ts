@@ -2,32 +2,46 @@ import type { Block, Project, ResponseEvent, ResponseVariant, Scene } from "./mo
 import type { Key } from "./i18n"
 import { validLogic } from "./stateModel.ts"
 
-export type LinkedLine = { scene: Scene; block: Block; name: string; color?: string; issue?: Key }
-export type Index = ReturnType<typeof responseIndex>
-export function responseIndex(project: Project) {
-  const byId = new Map<string, LinkedLine>()
+export type LinkedLine = {
+  scene: Pick<Scene, "id" | "title" | "omitted">
+  block: Pick<Block, "id" | "speaker" | "text" | "kind" | "meta">
+  name: string
+  color?: string
+  issue?: Key
+}
+export type Index = { byId: Map<string, LinkedLine>; available: LinkedLine[]; locales: string[] }
+function* projectLines(project: Project): Iterable<LinkedLine> {
   const cast = new Map(project.characters.map((c) => [c.id, c]))
-  const available: LinkedLine[] = []
-  const locales = new Set<string>()
   for (const scene of project.scenes) {
     for (const block of scene.blocks) {
       const speaker = cast.get(block.speaker)
-      const name = speaker?.name ?? ""
-      const issue: Key | undefined = scene.omitted
-        ? "rsOmitted"
-        : block.kind !== "dialogue"
-          ? "rsNotDialogue"
-          : !block.text.replace(/[\p{White_Space}\p{Cc}]/gu, "")
-            ? "rsBlank"
-            : !name
-              ? "rsNoSpeaker"
-              : undefined
-      const item = { scene, block, name, color: speaker?.color, issue }
-      byId.set(block.id, item)
-      if (!issue) {
-        available.push(item)
-        for (const tag of Object.keys(block.meta?.translations ?? {})) locales.add(tag.toLowerCase())
-      }
+      yield { scene, block, name: speaker?.name ?? "", color: speaker?.color }
+    }
+  }
+}
+export function responseIndex(project: Project) {
+  return extendResponseIndex(projectLines(project))
+}
+export function extendResponseIndex(rows: Iterable<LinkedLine>, original?: Index) {
+  const byId = new Map<string, LinkedLine>(original?.byId)
+  const available: LinkedLine[] = original?.available.slice() ?? []
+  const locales = new Set<string>(original?.locales)
+  for (const { scene, block, name, color } of rows) {
+    if (byId.has(block.id)) continue
+    const issue: Key | undefined = scene.omitted
+      ? "rsOmitted"
+      : block.kind !== "dialogue"
+        ? "rsNotDialogue"
+        : !block.text.replace(/[\p{White_Space}\p{Cc}]/gu, "")
+          ? "rsBlank"
+          : !name
+            ? "rsNoSpeaker"
+            : undefined
+    const item = { scene, block, name, color, issue }
+    byId.set(block.id, item)
+    if (!issue) {
+      available.push(item)
+      for (const tag of Object.keys(block.meta?.translations ?? {})) locales.add(tag.toLowerCase())
     }
   }
   return { byId, available, locales: [...locales].sort() }

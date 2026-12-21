@@ -3,7 +3,7 @@ import { Button, Modal, Spinner, TextArea } from "@heroui/react"
 import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Tags, Target as ObjectiveIcon, Undo2, Variable, Waypoints, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { uid, type Objective, type Project, type Scene } from "./model"
+import { uid, type Objective, type Project, type ResponseEvent, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { recordTitle, referenceNames, type Details, type SavedReference } from "./referenceModel"
 import { ReferenceDetails } from "./ReferenceDetails"
@@ -21,6 +21,10 @@ import { savedContinuity, continuityPatch } from "./scriptContinuityModel"
 import { chronologyPatch, savedChronology } from "./scriptChronologyModel"
 import { breakdownPatch, savedBreakdown } from "./scriptBreakdownModel"
 
+import { readResponses } from "./scriptResponseLines"
+import { extendResponseIndex, type Index } from "./responseDeskModel"
+
+const ResponseDesk = lazy(() => import("./ResponseDesk"))
 const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Variables = lazy(() => import("./Variables").then((m) => ({ default: m.Variables })))
@@ -36,7 +40,8 @@ const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 
 export type WorldView = {
-  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives" | "breakdown"
+  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives" | "breakdown" | "rsTitle"
+  responseLines?: string[]
   tag?: import("./model").TagAnchor
   objective?: ObjectiveFocus
   castLink?: CastLink
@@ -71,18 +76,21 @@ export type WorldEdit = ReturnType<typeof worldPatch> & {
   continuity?: ReturnType<typeof continuityPatch>
   chronology?: ReturnType<typeof chronologyPatch>
   variables?: ReturnType<typeof variablePatch>
+  responses?: ReturnType<typeof delta<ResponseEvent>> & { variables: ReturnType<typeof variablePatch> }
   objectives?: ReturnType<typeof delta<Objective>>
   breakdown?: ReturnType<typeof breakdownPatch>
 }
 
 function changes(base: Project, next: Project, view: WorldView["initial"]): WorldEdit {
-  if (view === "variables" || view === "objectives" || view === "breakdown") {
+  if (view === "rsTitle" || view === "variables" || view === "objectives" || view === "breakdown") {
     const edit: WorldEdit = {
       entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [], atlas: undefined,
     }
     if (view === "breakdown") edit.breakdown = breakdownPatch(base, next)
     else if (view === "objectives") edit.objectives = delta(base.objectives, next.objectives)
-    else edit.variables = variablePatch(base, next)
+    else if (view === "rsTitle") {
+      edit.responses = { ...delta(base.responses, next.responses), variables: variablePatch(base, next) }
+    } else edit.variables = variablePatch(base, next)
     return edit
   }
   const edit: WorldEdit = worldPatch(base, next, view === "locations")
@@ -189,7 +197,7 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, tag, objective, link, fromCast, castLink, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
+  initial, tag, responseLines, objective, link, fromCast, castLink, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
   const [connection, connect] = useState(castLink)
   const atlas = initial === "locations"
@@ -199,6 +207,8 @@ function Editor({
   const variables = initial === "variables"
   const objectives = initial === "objectives"
   const production = initial === "breakdown"
+  const responses = initial === "rsTitle"
+  const [lines, setLines] = useState<Index>()
   const toWorld = atlas || variables || objectives || production
   const [goal, selectGoal] = useState<ObjectiveFocus>(objective ?? {})
   const [running, setRunning] = useState(false)
@@ -254,6 +264,14 @@ function Editor({
     },
   }), [dependencies, dirty, denied])
   async function load(version: number, signal?: AbortSignal) {
+    if (initial === "rsTitle") {
+      const current = await readResponses(id, version, signal, responseLines)
+      signal?.throwIfAborted()
+      setLines(current.index)
+      setBase(current.project)
+      setDraft(current.project)
+      return current.project
+    }
     const { project: snapshot, dependencies } = await readWorld(
       id, title, version, initial === "knowledge" || initial === "wctTitle" ? "continuity" : initial,
       (offset) => {
@@ -332,9 +350,15 @@ function Editor({
       redoStack([...after, draft])
       undoStack(before.slice(0, -1))
     }
-    setDraft(list.at(-1))
+    const previous = list.at(-1)!
+    // A response save only changes two metadata collections. Undo returns
+    // their previous values on top of the latest acknowledged revision.
+    if (responses && base) {
+      const { responses, variables } = previous
+      setDraft(responses === base.responses && variables === base.variables ? base : { ...base, responses, variables })
+    } else setDraft(previous)
   }
-  async function save() {
+  async function save(propagate = false) {
     if (!dirty || !base || !draft || stale || saving.current) return
     saving.current = true
     wait(true)
@@ -360,8 +384,10 @@ function Editor({
       setDraft(persisted)
       setBase(persisted)
       last.current = undefined
-      undoStack([])
-      redoStack([])
+      if (!responses) {
+        undoStack([])
+        redoStack([])
+      }
       request.current = undefined
       if (receipt.revision !== base.revision) {
         remember(undefined)
@@ -371,6 +397,7 @@ function Editor({
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") return denied()
       fail(e)
+      if (propagate) throw e
     } finally {
       saving.current = false
       wait(false)
@@ -379,7 +406,7 @@ function Editor({
   async function flush(reload = false): Promise<Project> {
     if (!base || !draft || stale || saving.current) throw { code: "conflict" }
     if (dirty) {
-      const result = await save()
+      const result = await save(responses)
       if (!result) throw { code: "storage" }
       return result
     }
@@ -498,6 +525,121 @@ function Editor({
     leave({ scene, block })
   }
   const atLine = continuity && source ? draft?.scenes.find((s) => s.id === source.id) : undefined
+  const notice = (
+    <>
+      {!!error && (
+        <div className="row wrap" role="alert">
+          {stale ? t("gpStale") : failure(t, error)}
+          {dirty && (
+            <Button variant="secondary" size="sm" onPress={() => copy(true)}>
+              {t("pgCopyChanges")}
+            </Button>
+          )}
+          {stale ? (
+            <Button size="sm" variant="secondary" onPress={() => leave()}>
+              {t("latest")}
+            </Button>
+          ) : (
+            !base && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onPress={() => {
+                  fail(undefined)
+                  retry(attempt + 1)
+                }}
+              >
+                {t("retry")}
+              </Button>
+            )
+          )}
+        </div>
+      )}
+    </>
+  )
+  const prompts = (
+    <>
+      {leaving && (
+        <Popup
+          title={t("unsaved")}
+          danger
+          close={() => confirm(undefined)}
+          button={t("takeReset")}
+          leading={!stale && (
+            <Button
+              type="button"
+              onPress={async () => {
+                confirm(undefined)
+                const result = await save()
+                if (result) depart(leaving, result.revision)
+              }}
+            >
+              <Save />
+              {t("save")}
+            </Button>
+          )}
+          submit={() => depart(leaving)}
+        >
+          <p>{title}</p>
+        </Popup>
+      )}
+      {recovery && (
+        <Popup title={t("pgCopyChanges")} close={() => copy(false)} wide>
+          <TextArea
+            rows={12}
+            readOnly
+            aria-label={t("changes")}
+            value={exportDraft()}
+            onFocus={(e) => e.target.select()}
+          />
+        </Popup>
+      )}
+    </>
+  )
+  if (responses) {
+    if (!draft || !lines) {
+      return (
+        <Popup title={t("rsTitle")} close={() => leave()}>
+          {notice}
+          {!error && <Spinner aria-label={t("loading")} />}
+        </Popup>
+      )
+    }
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <ResponseDesk
+          project={draft}
+          source={{
+            index: lines,
+            failed: paged.scanFailed,
+            remember: (rows) => {
+              if (rows.length) setLines((prior) => extendResponseIndex(rows, prior))
+            },
+          }}
+          initial={{ lineIds: responseLines }}
+          change={change}
+          undo={travel}
+          canUndo={!busy && !!before.length}
+          canRedo={!busy && !!after.length}
+          flush={flush}
+          busy={busy}
+          save={() => void save()}
+          close={() => leave()}
+          open={go}
+          controls={
+            <>
+              {notice}
+              <Button size="sm" isDisabled={busy || !dirty || stale} onPress={() => void save()}>
+                {busy ? <Spinner size="sm" /> : <Save />}
+                {t("save")}
+              </Button>
+            </>
+          }
+        />
+        {prompts}
+      </Suspense>
+    )
+  }
   return (
     <Modal.Backdrop
       isOpen
@@ -588,34 +730,7 @@ function Editor({
             {transfer && base?.revision === transfer.previous.revision + 1 && (
               <ScriptCopyNotice world disabled={busy || dirty || stale} undo={undoCopy} close={() => remember(undefined)} />
             )}
-            {!!error && (
-              <div className="row wrap" role="alert">
-                {stale ? t("gpStale") : failure(t, error)}
-                {dirty && (
-                  <Button variant="secondary" size="sm" onPress={() => copy(true)}>
-                    {t("pgCopyChanges")}
-                  </Button>
-                )}
-                {stale ? (
-                  <Button size="sm" variant="secondary" onPress={() => leave()}>
-                    {t("latest")}
-                  </Button>
-                ) : (
-                  !base && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => {
-                        fail(undefined)
-                        retry(attempt + 1)
-                      }}
-                    >
-                      {t("retry")}
-                    </Button>
-                  )
-                )}
-              </div>
-            )}
+            {notice}
             {draft ? (
               <div className="script-world-content" inert={busy}>
                 <WorldContext.Provider
@@ -786,41 +901,7 @@ function Editor({
                 </div>
               )
             )}
-            {leaving && (
-              <Popup
-                title={t("unsaved")}
-                danger
-                close={() => confirm(undefined)}
-                button={t("takeReset")}
-                leading={!stale && (
-                  <Button
-                    type="button"
-                    onPress={async () => {
-                      confirm(undefined)
-                      const result = await save()
-                      if (result) depart(leaving, result.revision)
-                    }}
-                  >
-                    <Save />
-                    {t("save")}
-                  </Button>
-                )}
-                submit={() => depart(leaving)}
-              >
-                <p>{title}</p>
-              </Popup>
-            )}
-            {recovery && (
-              <Popup title={t("pgCopyChanges")} close={() => copy(false)} wide>
-                <TextArea
-                  rows={12}
-                  readOnly
-                  aria-label={t("changes")}
-                  value={exportDraft()}
-                  onFocus={(e) => e.target.select()}
-                />
-              </Popup>
-            )}
+            {prompts}
             {library && base && (
               <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
                 <ScriptLibrary kind="world" project={base} username={username} done={copied} close={() => showLibrary(false)} />

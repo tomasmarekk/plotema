@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
-import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Redo2, Table2, Undo2, X } from "lucide-react"
+import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Radio, Redo2, Table2, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
@@ -97,6 +97,7 @@ type Props = {
   history: RefObject<DialogueHistory | undefined>
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
+  responses: (lines: string[]) => void
   record: (selection: DialogueRecording) => void
   refresh: () => void
   close: () => void
@@ -128,7 +129,7 @@ function returnToLine(row: HTMLTableRowElement | null) {
 }
 
 export default function ScriptDialogue({
-  id, revision, title, scene, session, history, close, denied, open, unsentEdits, saved: committed, refresh, record,
+  id, revision, title, scene, session, history, close, denied, open, unsentEdits, saved: committed, refresh, record, responses,
 }: Props) {
   const t = useT(),
     l = useGridLabels()
@@ -790,6 +791,11 @@ export default function ScriptDialogue({
                   {l("selectAll")} ({page.total})
                 </Button>
               )}
+            {!!selected.size && !unavailable.length && editable && (
+              <Icon label={t("rsLink")} disabled={busy || selected.size > 500} run={() => responses([...selected])}>
+                <Radio />
+              </Icon>
+            )}
             {!!selected.size && !unavailable.length && editable && (
               <SelectionMenu selected={selected} locale={language} open={manage} removable={page?.removeTranslation}
                 fields={page?.productionFields ? () => showFields({ lineIds: [...selected] }) : undefined}

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { Button, Input, Label, TextField } from "@heroui/react"
-import { ArrowDown, ArrowUp, Check, Plus, Search, X } from "lucide-react"
-import { useT } from "./i18n"
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react"
+import { failure, useT } from "./i18n"
+import { useLinePage } from "./scriptResponseLines"
 import { Field, Picker, Icon, Popup, SelectionMark } from "./ui"
 import { move, uid, type Project, type ResponseEvent, type ResponseVariant, type Variable } from "./model"
 import { Windowed } from "./Windowed"
@@ -10,6 +11,8 @@ import { VariableDialog } from "./VariableDialog"
 import { storeVariable } from "./stateModel"
 import {
   eventIssue,
+  extendResponseIndex,
+  type LinkedLine,
   lineProblem,
   ms,
   policies,
@@ -99,10 +102,12 @@ type Props = {
   original?: ResponseVariant
   seed: string[]
   index: Index
+  rememberRows?: (rows: LinkedLine[]) => void
+  failed?: (error: unknown) => void
   close: () => void
   save: (p: Project, id: string) => void
 }
-export function ResponseForm({ project, event, original, seed, index, close, save }: Props) {
+export function ResponseForm({ project, event, original, seed, index: linked, close, save, rememberRows, failed }: Props) {
   const t = useT()
   const [draft, set] = useState<ResponseVariant>(
     () => original ?? { id: uid(), lineIds: seed, priority: 0, once: false, cooldownMs: 0 },
@@ -117,7 +122,11 @@ export function ResponseForm({ project, event, original, seed, index, close, sav
     () => (added.length ? { ...project, variables: [...(project.variables ?? []), ...added] } : project),
     [added, project],
   )
-  const pool = useMemo(() => searchLines(index, query), [index, query])
+  const page = useLinePage(project, query, failed)
+  const [picked, keep] = useState(new Map<string, LinkedLine>())
+  const index = useMemo(() => picked.size ? extendResponseIndex(picked.values(), linked) : linked, [linked, picked])
+  const local = useMemo(() => project.paged ? [] : searchLines(index, query), [index, query, project.paged])
+  const pool = project.paged ? page.rows : local
   const chosen = new Set(draft.lineIds)
   const patch = (lineIds: string[]) => set({ ...draft, lineIds })
   const toggle = (id: string) =>
@@ -128,6 +137,7 @@ export function ResponseForm({ project, event, original, seed, index, close, sav
   const pickLabel = original ? "rsEdit" : "rsAddResponse"
   function commit() {
     if (issue) return
+    rememberRows?.([...picked.values()].filter((row) => chosen.has(row.block.id)))
     save(withEvent(base, replaceVariants(event, next, single, uid)), next.id)
   }
   return (
@@ -154,19 +164,30 @@ export function ResponseForm({ project, event, original, seed, index, close, sav
                 value={query}
                 aria-label={t("rsPick")}
                 placeholder={t("rsPick")}
-                onChange={(e) => search(e.target.value)}
+                onChange={(e) => {
+                  page.reset()
+                  search(e.target.value)
+                }}
               />
             </div>
             <div className="rs-options">
-              <Windowed items={pool} key={query} size={24} label={t("rsSource")}>
-                {({ block, name, scene }) => (
+              <Windowed items={pool} key={page.key} size={24} label={t("rsSource")}>
+                {({ block, name, scene, color }) => (
                   <Button
                     key={block.id}
                     size="sm"
                     variant="ghost"
                     aria-pressed={chosen.has(block.id)}
                     isDisabled={!chosen.has(block.id) && chosen.size >= max}
-                    onPress={() => toggle(block.id)}
+                    onPress={() => {
+                      if (project.paged && !linked.byId.has(block.id)) {
+                        const rows = new Map(picked)
+                        if (chosen.has(block.id)) rows.delete(block.id)
+                        else rows.set(block.id, { block, name, scene, color })
+                        keep(rows)
+                      }
+                      toggle(block.id)
+                    }}
                   >
                     {chosen.has(block.id) ? <Check /> : <Plus />}
                     <b title={name}>{name}</b>
@@ -175,8 +196,21 @@ export function ResponseForm({ project, event, original, seed, index, close, sav
                   </Button>
                 )}
               </Windowed>
-              {!pool.length && <small>{t("noResults")}</small>}
+              {page.loading ? <small role="status">{t("loading")}</small> : page.error ? (
+                <div className="row" role="alert">
+                  {failure(t, page.error)}
+                  <Button size="sm" variant="secondary" onPress={page.retry}>{t("retry")}</Button>
+                </div>
+              ) : !pool.length && <small>{t("noResults")}</small>}
             </div>
+            {page.total > pool.length && (
+              <div className="row">
+                <small aria-live="polite">{page.offset + 1}–{page.end} / {page.total}</small>
+                <span className="spacer" />
+                <Icon label={t("findPrevPage")} disabled={!page.offset} run={page.previous}><ChevronLeft /></Icon>
+                <Icon label={t("findNextPage")} disabled={page.end >= page.total} run={page.next}><ChevronRight /></Icon>
+              </div>
+            )}
           </div>
           <div className="rs-bar">
             <b>

@@ -140,7 +140,6 @@ impl<'a> Report<'a> {
 }
 
 fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report<'a>, Package<'a>)> {
-    project.validate()?;
     if !options.locale.is_empty() {
         check_locale(&options.locale)?;
     }
@@ -302,6 +301,9 @@ fn build(p: &Project, options: Options, emit: bool) -> Result<Value> {
 
 pub(crate) fn offline(payload: Value) -> Result<Value> {
     let request: Build = parse(payload)?;
+    // Stored inputs already come from a verified snapshot. A paged
+    // projection contains only the requested lines, not a savable project.
+    request.project.validate()?;
     build(&request.project, request.options, request.emit)
 }
 
@@ -315,7 +317,10 @@ impl Store {
         }
         if action == "responseBuild" {
             let q: Request = parse(payload)?;
-            let p = self.snapshot(&q.id, None, true)?;
+            let ids: HashSet<_> = q.options.event_ids.iter().collect();
+            let p = self.response_snapshot(&q.id, None, &q.options.locale, |event| {
+                ids.contains(&event.id)
+            })?;
             if p.revision != q.revision {
                 return Err(Conflict);
             }
@@ -325,7 +330,7 @@ impl Store {
         if !(1..=200).contains(&q.steps.len()) {
             return Err(Invalid("Rehearse between 1 and 200 event calls"));
         }
-        let p = self.snapshot(&q.id, None, true)?;
+        let p = self.response_snapshot(&q.id, None, "", |event| event.id == q.event_id)?;
         if p.revision != q.revision {
             return Err(Conflict);
         }

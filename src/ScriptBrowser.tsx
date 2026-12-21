@@ -35,6 +35,7 @@ import {
   TextQuote,
   Table2,
   Replace,
+  Radio,
   Search,
   Layers3,
   ListOrdered,
@@ -1154,6 +1155,11 @@ export default function ScriptBrowser({
               </Icon>
             )}
             {!issue && canBranch && (
+              <Icon label={t("rsTitle")} disabled={busy || !page} run={() => showWorld({ initial: "rsTitle" })}>
+                <Radio />
+              </Icon>
+            )}
+            {!issue && canBranch && (
               <Icon label={t("variables")} disabled={busy || !page} run={() => showWorld({ initial: "variables" })}>
                 <Variable />
               </Icon>
@@ -1688,7 +1694,7 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
-          {dialogueOpen && !studio && canBranch && page && (
+          {dialogueOpen && !studio && !worldOpen && canBranch && page && (
             <ScriptDialogue
               key={dialogueRevision ?? page.revision}
               id={id}
@@ -1698,6 +1704,7 @@ export default function ScriptBrowser({
               session={dialogueSession}
               history={dialogueHistory}
               record={setStudio}
+              responses={(responseLines) => showWorld({ initial: "rsTitle", responseLines })}
               unsentEdits={unsentEdits}
               saved={(receipt) => {
                 updated?.(dialogueRevision ?? page.revision, receipt)
@@ -2186,17 +2193,27 @@ export default function ScriptBrowser({
                 sceneId={row?.id ?? ""}
                 id={id}
                 username={user?.username}
-                revision={page.revision}
+                revision={dialogueOpen ? dialogueRevision ?? page.revision : page.revision}
                 title={page.title}
                 unsentEdits={unsentEdits}
                 denied={() => {
                   showWorld(false)
+                  showDialogue(false)
+                  setDialogueRevision(undefined)
                   browseAssets(false)
                   onAccess?.(null)
                 }}
-                saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
+                saved={(receipt) => {
+                  updated?.(receipt.revision - 1, receipt)
+                  if (dialogueOpen) setDialogueRevision(receipt.revision)
+                }}
                 close={(reload, scene, focus, choice, editChoice, passage) => {
                   showWorld(false)
+                  if (dialogueOpen) {
+                    if (!scene && (!reload || dialogueRevision !== undefined)) return
+                    showDialogue(false)
+                    setDialogueRevision(undefined)
+                  }
                   if (scene && focus && passage) {
                     browseAssets(false)
                     openMatch({

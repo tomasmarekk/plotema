@@ -105,6 +105,18 @@ impl Project {
         let Some(events) = self.responses.as_deref() else {
             return Ok(());
         };
+        // A sparse edit can append to a previously valid bank. Enforce the
+        // combined limits here as well as when decoding a complete payload.
+        if events.len() > MAX_EVENTS
+            || events.iter().any(|event| event.variants.len() > PER_EVENT)
+            || events
+                .iter()
+                .map(|event| event.variants.len())
+                .sum::<usize>()
+                > MAX_VARIANTS
+        {
+            return Err(Invalid("Too many response events or variants"));
+        }
         let mut event_ids = HashSet::new();
         let mut keys = HashSet::new();
         let mut variant_ids = HashSet::new();

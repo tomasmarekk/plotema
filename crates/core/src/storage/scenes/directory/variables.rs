@@ -65,7 +65,11 @@ impl Changes {
                 .map(|t| &t.variable)
                 .chain(logic.effects.iter().map(|e| &e.variable));
             for id in uses {
-                if previous.get(id) != vars.get(id.as_str()).map(|v| &v.kind) {
+                // An event may create a variable and use it in the same edit.
+                // Only existing declarations have a previous type to preserve.
+                if let Some(kind) = previous.get(id)
+                    && Some(kind) != vars.get(id.as_str()).map(|v| &v.kind)
+                {
                     return Err(Invalid("A referenced variable cannot change type"));
                 }
             }

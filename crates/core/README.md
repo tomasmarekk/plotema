@@ -298,6 +298,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `responseTestAccept` | `id`, `revision`, `testId`, `version` | Capture all expectations again using the original trace |
 | `responseTestDelete` | `id`, `revision`, `testId`, `version` | Delete one shared test |
 | `responseTestExport` | `id`, `revision`, `tests` | Portable test suite JSON in `content` |
+| `scriptResponses` | `id`, `revision`, optional `linked` or `query` and `offset` | Paged response definitions, linked lines or eligible dialogue |
 | `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
 | `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
@@ -1631,6 +1632,10 @@ For `runtimePlay`, send an ordered array of choice IDs in `path` and an included
 To inspect a [playtest with feedback](../reader/README.md#returned-feedback), send the file's `sha256` and `notes` together in the optional `feedback` object. The runtime checks the package digest and replays each note independently. A successful response adds one entry to `contexts` per note, in order. Each entry includes the scene ID, a short title, an excerpt in the selected language and a fallback flag. A hidden choice, missing line or invalid path rejects the request. This operation never posts a comment.
 
 ## Reactive dialogue
+
+Editors of a paged script call `scriptResponses` with `id` and the current `revision` to read events and variables. Add `linked: true` to resolve their source lines, including omitted scenes and retyped paragraphs. Optionally supply `lineIds` with up to 500 selected paragraph IDs to include alongside those links. A missing ID stays on the variant for repair. For the picker, pass a `query` instead. An empty string lists eligible dialogue. Search matches names, titles, dialogue and exact line IDs. For either list start at offset zero and increment `offset` by the length of `rows` until it reaches `total`. Keep the same revision across pages.
+
+Use `saveScriptWorld` with the five empty world arrays and a new `requestId`. Under `responses`, supply complete `changed` events, `removed` event IDs and a `variables` object with arrays for `changed`, `removed` and `entries`. A new variable and its first use commit together. The server checks rules against all remaining events and story choices. Retry a lost receipt with the same request ID and payload.
 
 The optional project array `responses` holds up to 1,000 events. Each requires `id`, `key`, `description` (up to 4,096 UTF-8 bytes), `policy` (`ordered`, `rotate` or `shuffle`), `cooldownMs` and `variants`. Keys match `^[A-Za-z][A-Za-z0-9._-]{0,95}$` and are unique ignoring ASCII case. Use stable event IDs in editor commands and keys when firing events at runtime.
 

@@ -1635,9 +1635,11 @@ The return route shows a shortest sequence of links back to the conversation. Co
 
 ## Writing reactive dialogue
 
-Use **Tools → Reactive dialogue** for a situation that can happen repeatedly, such as a train arriving. The host calls an event by key and receives one response or silence. Editing a line in the script updates every response that uses it. Removing an event leaves the script intact.
+Use **Tools → Reactive dialogue** for a situation that can happen repeatedly, such as a train arriving. In a paged script, choose **Reactive dialogue** in the script toolbar. The host calls an event by key and receives one response or silence. Editing a line in the script updates every response that uses it. Removing an event leaves the script intact.
 
-1. Choose **New event**, enter `train.arrival` and set **Event cooldown** to 5 seconds. Use **Add response** to link an announcement. To start from an existing line, choose **Use in reactive dialogue** in its paragraph menu or on selected rows in **Dialogue**.
+In **Add response**, search by speaker, scene title, dialogue or an exact line ID. Select lines in playback order. Your selection stays in place as you search or change pages. **Open source line** takes you back to the original paragraph. In a paged script, choose **Save** to commit your event edits and any new variables together. Rehearsal and export also save pending edits before using them.
+
+1. Choose **New event**, enter `train.arrival` and set **Event cooldown** to 5 seconds. Use **Add response** to link an announcement. To start from existing lines, choose **Use in reactive dialogue** in the paragraph menu, on the **Edit scene** toolbar in a paged script or on up to 500 selected rows in **Dialogue**.
 2. Add a special announcement for a late train. Give it a higher **Priority**, require an integer variable called Delay to be at least 10 and enable **Only once per session**. Keep the ordinary announcement available at priority 0. For a call and reply, arrange up to 16 lines in playback order. **One response per line** makes them independent alternatives.
 3. Choose **Rehearse**, set the delay to ten minutes and press **Fire event**. The late announcement wins. Fire again immediately to see the event cooldown, then set **Wait (seconds)** to 5 and fire again. The ordinary announcement now plays. **Why this response?** explains each decision. **Undo last event** lets you try a different input.
 

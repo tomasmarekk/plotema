@@ -1,6 +1,7 @@
 //! Literal paragraph search. One connection keeps a projection of at most one
 //! script. Only verified immutable groups can be reused after a scene save.
 mod dialogue;
+mod responses;
 mod structure;
 
 use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
@@ -517,13 +518,14 @@ impl TextIndex {
 
     // Locate stable line IDs without materializing every language. Paged
     // manifests always have one scene per group, even after a reorder.
-    pub(super) fn recording_positions(
+    pub(super) fn line_positions(
         &mut self,
         store: &Store,
         manifest: &Manifest,
         id: &str,
         revision: i64,
         wanted: &HashSet<&str>,
+        include_omitted: bool,
     ) -> Result<Vec<(usize, String)>> {
         self.prepare(store, manifest, id, revision, self.locale.clone())?;
         let mut locations = Vec::new();
@@ -531,7 +533,9 @@ impl TextIndex {
             let [scene] = self.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
                 return Err(Corrupt);
             };
-            if !scene.omitted && scene.blocks.iter().any(|b| wanted.contains(b.id.as_ref())) {
+            if (include_omitted || !scene.omitted)
+                && scene.blocks.iter().any(|b| wanted.contains(b.id.as_ref()))
+            {
                 locations.push((position, scene.id.clone()));
             }
         }

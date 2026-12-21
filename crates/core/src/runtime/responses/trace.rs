@@ -111,17 +111,35 @@ fn prepare_locale(p: &Project, trace: &Trace, locale: &str) -> Result<Prepared> 
     Ok(Prepared::Ready(Box::new(bank)))
 }
 
+pub(super) fn snapshot(
+    store: &Store,
+    id: &str,
+    revision: Option<i64>,
+    trace: &Trace,
+    locale: &str,
+) -> Result<Project> {
+    let keys: HashSet<_> = trace
+        .steps
+        .iter()
+        .map(|s| s.key.to_ascii_lowercase())
+        .collect();
+    store.response_snapshot(id, revision, locale, |event| {
+        keys.contains(&event.key.to_ascii_lowercase())
+    })
+}
+
 pub(super) fn replay(store: &Store, q: Request) -> Result<Value> {
-    let p = store.snapshot(&q.id, None, true)?;
-    if p.revision != q.revision {
-        return Err(Conflict);
-    }
+    store.check_response_revision(&q.id, q.revision)?;
     if q.trace.len() > INPUT_LIMIT {
         return Ok(json!({"issue":"rtLimit"}));
     }
     let Ok(trace) = Trace::from_json(q.trace.as_bytes()) else {
         return Ok(json!({"issue":"rtFormat"}));
     };
+    let p = snapshot(store, &q.id, None, &trace, "")?;
+    if p.revision != q.revision {
+        return Err(Conflict);
+    }
     let bank = match prepare(&p, &trace)? {
         Prepared::Ready(bank) => bank,
         Prepared::Blocked(issue) => return Ok(issue),
@@ -176,23 +194,24 @@ fn selections(rows: &[Outcome]) -> Vec<Selection<'_>> {
 }
 
 pub(super) fn capture(store: &Store, q: Request) -> Result<Value> {
-    let p = store.snapshot(&q.id, None, true)?;
-    if p.revision != q.revision {
-        return Err(Conflict);
-    }
+    store.check_response_revision(&q.id, q.revision)?;
     if q.trace.len() > CAPTURE_LIMIT {
         return Ok(json!({"issue":"rtLimit"}));
     }
     let Ok(capture) = Capture::parse(q.trace.as_bytes()) else {
         return Ok(json!({"issue":"glInvalid"}));
     };
-    if capture.header.project_id != p.id {
+    if capture.header.project_id != q.id {
         return Ok(json!({"issue":"glProject"}));
     }
     let mut result = json!({"header":capture.header, "stop":capture.stop, "trace":capture.trace,
         "recorded":selections(&capture.rows),"changes":[]});
     if capture.rows.is_empty() {
         return Ok(result);
+    }
+    let p = snapshot(store, &q.id, None, &capture.trace, &capture.header.locale)?;
+    if p.revision != q.revision {
+        return Err(Conflict);
     }
     let bank = match prepare_locale(&p, &capture.trace, &capture.header.locale)? {
         Prepared::Ready(bank) => bank,
@@ -244,7 +263,13 @@ fn previous_lines(
     if header.revision < 1 || header.revision >= current.revision {
         return Ok(Value::Null);
     }
-    let earlier = match store.snapshot(&current.id, Some(header.revision), true) {
+    let earlier = match snapshot(
+        store,
+        &current.id,
+        Some(header.revision),
+        trace,
+        &header.locale,
+    ) {
         Ok(p) => p,
         Err(crate::Error::NotFound) => return Ok(Value::Null),
         Err(e) => return Err(e),

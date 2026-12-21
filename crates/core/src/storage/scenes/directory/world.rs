@@ -59,8 +59,18 @@ struct Edit {
     continuity: Option<super::continuity::Changes>,
     chronology: Option<super::events::Changes>,
     variables: Option<variables::Changes>,
+    responses: Option<ResponseChanges>,
     objectives: Option<objectives::Changes>,
     breakdown: Option<super::breakdown::Changes>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResponseChanges {
+    #[serde(deserialize_with = "crate::response_model::read")]
+    changed: Option<Vec<crate::response_model::ResponseEvent>>,
+    removed: Vec<String>,
+    variables: variables::Changes,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -349,6 +359,7 @@ impl Store {
         let projections = u8::from(edit.chronology.is_some())
             + u8::from(edit.continuity.is_some())
             + u8::from(edit.variables.is_some())
+            + u8::from(edit.responses.is_some())
             + u8::from(edit.objectives.is_some())
             + u8::from(edit.breakdown.is_some());
         if projections > 0
@@ -386,6 +397,22 @@ impl Store {
             let verified = self.verified_paged(&id, revision, &head)?;
             objectives.apply(&mut next, &verified)?;
             crate::merge::approvals::on_save(&previous, &mut next);
+        } else if let Some(changes) = edit.responses.take() {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            let events = next.responses.get_or_insert_default();
+            patch(
+                events,
+                changes.changed.unwrap_or_default(),
+                &changes.removed,
+                |e| &e.id,
+            )?;
+            if events.is_empty() {
+                next.responses = None;
+            }
+            // New variables created inside a response rule are part of
+            // this revision. Validate against every choice and response.
+            changes.variables.apply(&mut next, &verified)?;
+            next.validate_responses(&next.validate_variables()?)?;
         } else if let Some(variables) = edit.variables.take() {
             let verified = self.verified_paged(&id, revision, &head)?;
             variables.apply(&mut next, &verified)?;

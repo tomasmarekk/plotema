@@ -709,3 +709,196 @@ fn capture_compares_live_prefixes_and_revised_scripts_without_writing() {
     assert_eq!(blocked["recorded"], out["recorded"]);
     assert!(blocked.get("current").is_none());
 }
+
+#[test]
+fn growing_in_place_retains_response_banks_tests_and_revision_bound_edits() {
+    let (mut db, mut p) = save();
+    let test = db.call("responseTestSave", response_check()).unwrap();
+    let original = db.call("responseRehearse", rehearsal()).unwrap();
+    for n in 0..520 {
+        p["scenes"].as_array_mut().unwrap().push(json!({
+        "id":format!("extra{n}"),"title":format!("Platform {n}"),"heading":"","synopsis":"",
+        "notes":format!("Westbound service {n} via North Station. ").repeat(480),"status":"final",
+        "productionNumber":format!("A{n}"),"omitted":n==518,"choices":[],
+        "blocks":[{"id":format!("cue{n}"),"kind":"dialogue","speaker":"ann","text":format!("Cafe\u{301} at dawn {n}.")}]
+    }));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    db.call("expandScript", json!({"id":"p","revision":1,"project":p}))
+        .unwrap();
+    let at = |mut q: Value| {
+        q["revision"] = json!(2);
+        q
+    };
+    let header = at(json!({"id":"p"}));
+    let config = db.call("scriptResponses", header.clone()).unwrap();
+    assert_eq!(config["responses"], p["responses"]);
+    assert_eq!(config["variables"], p["variables"]);
+    assert!(config.get("scenes").is_none() && config.get("characters").is_none());
+    let linked = db
+        .call("scriptResponses", at(json!({"id":"p","linked":true})))
+        .unwrap();
+    assert_eq!(linked["total"], 2);
+    let with_selection = db
+        .call(
+            "scriptResponses",
+            at(json!({"id":"p","linked":true,"lineIds":["a","cue519"]})),
+        )
+        .unwrap();
+    assert_eq!(with_selection["total"], 3);
+    assert_eq!(with_selection["rows"][2]["block"]["id"], "cue519");
+    assert_eq!(
+        linked["rows"][0]["block"]["meta"]["translations"]["fr"]["text"],
+        "Je l'entends."
+    );
+    assert!(!linked.to_string().contains("Hidden direction"));
+    let search = |q: &str, offset: usize| at(json!({"id":"p","query":q,"offset":offset}));
+    let page = db.call("scriptResponses", search("ANN", 0)).unwrap();
+    assert_eq!(page["total"], 521);
+    assert_eq!(page["rows"].as_array().unwrap().len(), 24);
+    assert_eq!(
+        db.call("scriptResponses", search("Café", 518)).unwrap()["rows"][0]["block"]["id"],
+        "cue519"
+    );
+    assert_eq!(
+        db.call("scriptResponses", search("platform 519", 0))
+            .unwrap()["rows"][0]["block"]["text"],
+        "Cafe\u{301} at dawn 519."
+    );
+    assert_eq!(
+        db.call("scriptResponses", search("cue518", 0)).unwrap()["total"],
+        0
+    );
+    assert_eq!(
+        db.call("responseRehearse", at(rehearsal())).unwrap(),
+        original
+    );
+    let mut small = project();
+    small["revision"] = json!(2);
+    for locale in ["", "fr"] {
+        let mut q = at(request());
+        q["options"]["locale"] = json!(locale);
+        q["options"]["allowFallback"] = json!(true);
+        assert_eq!(
+            db.call("responseBuild", q.clone()).unwrap(),
+            build(&small, &q["options"])
+        );
+        let out = db
+            .call(
+                "responseCapture",
+                at(json!({"id":"p","trace":recorded_play(locale)})),
+            )
+            .unwrap();
+        assert_eq!(out["recorded"], out["current"]);
+    }
+    let run = |revision| json!({"id":"p","revision":revision,"test":{"testId":test["testId"],"version":1}});
+    assert_eq!(
+        db.call("responseTestRun", run(2)).unwrap(),
+        json!({"changes":[],"initial":null})
+    );
+    let mut event = config["responses"][0].clone();
+    event["variants"][0]["lineIds"] = json!(["cue519", "a"]);
+    event["variants"][1]["logic"] =
+        json!({"mode":"all","tests":[],"effects":[{"variable":"signal","op":"set","value":1}]});
+    let signal =
+        json!({"id":"signal","name":"Signal","kind":"switch","initial":0,"description":""});
+    let mut edit = json!({"id":"p","revision":2,"templates":[],"entries":[],"removeTemplates":[],"removeEntries":[],"assets":[],
+    "responses":{"changed":[event],"removed":["other"],"variables":{"changed":[],"removed":[],"entries":[]}}});
+    edit["responses"]["variables"]["changed"] = json!([signal]);
+    let mut bad = edit.clone();
+    bad["responses"]["variables"]["removed"] = json!(["wait"]);
+    assert!(db.call("saveScriptWorld", bad).is_err());
+    let mut duplicate = edit.clone();
+    duplicate["responses"]["changed"][0]["variants"][0]["id"] = json!("plain");
+    assert!(db.call("saveScriptWorld", duplicate).is_err());
+    edit["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let receipt = db.call("saveScriptWorld", edit.clone()).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(db.call("saveScriptWorld", edit.clone()).unwrap(), receipt);
+    edit["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        db.call("saveScriptWorld", edit).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call("scriptResponses", header).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call("scriptResponses", json!({"id":"p","revision":3}))
+            .unwrap()["responses"],
+        json!([event])
+    );
+    let mut retype = json!({"id":"p","revision":3,"templates":[],"entries":[],"removeTemplates":[],"removeEntries":[],"assets":[],
+    "variables":{"changed":[signal],"removed":[],"entries":[]}});
+    retype["variables"]["changed"][0] = json!({"id":"signal","name":"Signal","kind":"number","initial":0,"min":0,"max":1,"description":""});
+    assert_eq!(
+        db.call("saveScriptWorld", retype).unwrap_err().to_string(),
+        "A referenced variable cannot change type"
+    );
+    let changed = db.call("responseTestRun", run(3)).unwrap();
+    assert!(!changed["changes"].as_array().unwrap().is_empty());
+    let mut detail = run(3);
+    detail["step"] = json!(0);
+    let comparison = db.call("responseTestRun", detail).unwrap();
+    assert_eq!(comparison["before"]["lines"][0]["text"], "All aboard.");
+    assert_eq!(
+        comparison["after"]["lines"][0]["text"],
+        "Cafe\u{301} at dawn 519."
+    );
+}
+
+#[test]
+fn paged_links_include_repairable_anchors_without_leaking_them_into_the_picker() {
+    let (mut db, mut p) = save();
+    let mut variants = Vec::new();
+    for n in 0..203 {
+        let line = format!("reply{n}");
+        p["scenes"][0]["blocks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id":line, "kind":"dialogue","speaker":"lee","text":format!("At platform {n}.")
+            }));
+        variants.push(
+            json!({"id":format!("v{n}"),"lineIds":[line],"priority":1,"once":false,"cooldownMs":0}),
+        );
+    }
+    p["scenes"].as_array_mut().unwrap().push(json!({
+        "id":"removed","title":"Lost platform","heading":"","synopsis":"","notes":"",
+        "productionNumber":"1A","omitted":true,"status":"final","choices":[],
+        "blocks":[{"id":"cut","kind":"dialogue","speaker":"lee","text":"Never called."}]
+    }));
+    variants.push(json!({"id":"repair","lineIds":["cut","d","missing"],"priority":0,"once":false,"cooldownMs":0}));
+    p["responses"][1]["variants"] = json!(variants);
+    db.call("expandScript", json!({"id":"p","revision":1,"project":p}))
+        .unwrap();
+    let linked = |offset| json!({"id":"p","revision":2,"linked":true,"offset":offset});
+    let head = db.call("scriptResponses", linked(0)).unwrap();
+    assert_eq!(head["total"], 207);
+    assert_eq!(head["rows"].as_array().unwrap().len(), 200);
+    assert_eq!(head["rows"][2]["block"]["kind"], "action");
+    let tail = db.call("scriptResponses", linked(200)).unwrap();
+    assert_eq!(tail["rows"].as_array().unwrap().len(), 7);
+    assert_eq!(tail["rows"][6]["scene"]["omitted"], true);
+    assert_eq!(
+        db.call(
+            "scriptResponses",
+            json!({"id":"p","revision":2,"query":"Never called."})
+        )
+        .unwrap()["total"],
+        0
+    );
+    let mut q = request();
+    q["revision"] = json!(2);
+    q["options"]["eventIds"] = json!(["other"]);
+    let blocked = db.call("responseBuild", q).unwrap();
+    assert!(blocked.get("content").is_none());
+    let codes: Vec<_> = blocked["report"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["rsOmitted", "rsNotDialogue", "rsGone"]);
+}

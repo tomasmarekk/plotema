@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, Modal } from "@heroui/react"
 import {
   Activity,
@@ -38,6 +38,7 @@ import {
   responseIndex,
   withEvent,
   type Index,
+  type LinkedLine,
 } from "./responseDeskModel"
 import { EventForm, ResponseForm } from "./ResponseForms"
 import { ResponseRehearsal } from "./ResponseRehearsal"
@@ -49,6 +50,10 @@ import { ResponseDelivery } from "./ResponseDelivery"
 import "./response-desk.css"
 
 type Props = {
+  source?: { index: Index; remember: (rows: LinkedLine[]) => void; failed: (error: unknown) => void }
+  controls?: ReactNode
+  busy?: boolean
+  save?: () => void
   project: Project
   change: (p: Project) => void
   close: () => void
@@ -188,6 +193,7 @@ function Inspector({
   )
 }
 export default function ResponseDesk({
+  source, controls, busy, save,
   project,
   change,
   close,
@@ -207,7 +213,23 @@ export default function ResponseDesk({
   const [recording, remember] = useState<Recording>()
   const [extension, extend] = useState<Recording>()
   const [seed, pending] = useState(initial.lineIds ?? [])
-  const index = useMemo(() => responseIndex(project), [project])
+  useLayoutEffect(() => {
+    if (!save || form) return
+    const handle = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.isComposing || e.defaultPrevented) return
+      if (!(e.target instanceof HTMLElement) || !e.target.closest('[role="dialog"]')?.matches(".rs-workspace")) return
+      if (e.key.toLowerCase() === "s") {
+        e.preventDefault()
+        if (!busy) save()
+      } else if (e.key.toLowerCase() === "z" && !testing && !e.target.closest("input,textarea")) {
+        e.preventDefault()
+        undo(e.shiftKey)
+      }
+    }
+    window.addEventListener("keydown", handle)
+    return () => window.removeEventListener("keydown", handle)
+  }, [busy, save, form, testing, undo])
+  const index = useMemo(() => source?.index ?? responseIndex(project), [source?.index, project])
   const events = project.responses ?? []
   const event = events.find((e) => e.id === active) ?? events[0]
   const current = event?.variants.find((v) => v.id === focus) ?? event?.variants[0]
@@ -271,7 +293,7 @@ export default function ResponseDesk({
     <>
       <Modal.Backdrop
         isOpen
-        isDismissable={!form}
+        isDismissable={!form && !busy}
         onOpenChange={(v) => {
           if (!v && !form) close()
         }}
@@ -285,10 +307,10 @@ export default function ResponseDesk({
                 {project.title} · {t("revision")} #{project.revision}
               </small>
               <span className="spacer" />
-              <Icon label={t("undo")} disabled={testing || !canUndo} run={() => undo(false)}>
+              <Icon label={t("undo")} disabled={busy || testing || !canUndo} run={() => undo(false)}>
                 <Undo2 />
               </Icon>
-              <Icon label={t("redo")} disabled={testing || !canRedo} run={() => undo(true)}>
+              <Icon label={t("redo")} disabled={busy || testing || !canRedo} run={() => undo(true)}>
                 <Redo2 />
               </Icon>
               <Button
@@ -312,12 +334,13 @@ export default function ResponseDesk({
                 <Download />
                 {t("rsRelease")}
               </Button>
-              <Icon label={t("close")} run={close}>
+              {controls}
+              <Icon label={t("close")} disabled={busy} run={close}>
                 <X />
               </Icon>
             </Modal.Header>
             <Modal.Body>
-              <aside className="rs-events">
+              <aside className="rs-events" inert={busy}>
                 <div className="rs-bar">
                   <h3>
                     {t("rsEvents")} <small>{events.length}</small>
@@ -373,7 +396,7 @@ export default function ResponseDesk({
                   {!hits.length && term && <small>{t("noResults")}</small>}
                 </div>
               </aside>
-              <div className="rs-content">
+              <div className="rs-content" inert={busy}>
                 {seed.length > 0 && (
                   <div className="rs-source rs-bar">
                     <MessageSquareText />
@@ -603,6 +626,8 @@ export default function ResponseDesk({
       )}
       {event && (form === "add" || form === "edit") && (
         <ResponseForm
+          rememberRows={source?.remember}
+          failed={source?.failed}
           project={project}
           event={event}
           index={index}

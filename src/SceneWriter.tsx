@@ -28,6 +28,7 @@ import {
   PanelRight,
   Parentheses,
   Plus,
+  Radio,
   Redo2,
   Save,
   Search,
@@ -1099,11 +1100,13 @@ function SceneEditor({
       ask("step")
     } else void exit(false, undefined, index)
   }
-  function tagPassage() {
+  function tagPassage(response = false) {
     if (!search || stepLocked || inOther || !line) return
     const input = document.getElementById("scene-write-" + line.id)
-    const request: WorldView = { initial: "breakdown", blockId: line.id }
-    if (input instanceof HTMLTextAreaElement && input.value === line.text) {
+    const request: WorldView = response
+      ? { initial: "rsTitle", responseLines: [line.id] }
+      : { initial: "breakdown", blockId: line.id }
+    if (!response && input instanceof HTMLTextAreaElement && input.value === line.text) {
       const start = input.selectionStart, end = input.selectionEnd
       const tag = { sceneId, blockId: line.id, start, quote: line.text.slice(start, end) }
       if (validTagAnchor(tag)) {
@@ -1492,8 +1495,13 @@ function SceneEditor({
                       <Tooltip.Content>{t("gmDirect")}</Tooltip.Content>
                     </Tooltip>
                   )}
+                  {search && line?.kind === "dialogue" && (
+                    <Icon label={t("rsLink")} disabled={stepLocked || inOther} run={() => tagPassage(true)}>
+                      <Radio />
+                    </Icon>
+                  )}
                   {search && (
-                    <Icon label={t("bdTagLine")} disabled={stepLocked || inOther || !line} run={tagPassage}>
+                    <Icon label={t("bdTagLine")} disabled={stepLocked || inOther || !line} run={() => tagPassage()}>
                       <Tags />
                     </Icon>
                   )}
@@ -1899,7 +1907,9 @@ function SceneEditor({
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
                         <>
-                          {confirm === "tag" && <strong>{t("bdTagLine")}</strong>}
+                          {confirm === "tag" && (
+                            <strong>{t(typeof pendingVisit === "object" && pendingVisit.initial === "rsTitle" ? "rsLink" : "bdTagLine")}</strong>
+                          )}
                           {confirm === "step" && typeof pendingVisit === "number" && (
                             <strong dir="auto">{schedule?.rows[pendingVisit]?.title}</strong>
                           )}

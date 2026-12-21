@@ -16,6 +16,9 @@ fn builder() -> Command {
     Command::new(env!("CARGO_BIN_EXE_plotema-build"))
 }
 fn pipe(input: &Value, args: &[&str]) -> Output {
+    pipe_bytes(input.to_string().as_bytes(), args)
+}
+fn pipe_bytes(input: &[u8], args: &[&str]) -> Output {
     let mut child = builder()
         .arg("-")
         .args(args)
@@ -24,12 +27,7 @@ fn pipe(input: &Value, args: &[&str]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.to_string().as_bytes())
-        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
     child.wait_with_output().unwrap()
 }
 
@@ -113,4 +111,235 @@ fn bad_project_or_ambiguous_mode_never_emits_a_package() {
         .unwrap();
     assert_eq!(ambiguous.status.code(), Some(2));
     assert!(ambiguous.stdout.is_empty());
+}
+
+fn transfer(extra: usize) -> (plotema_core::Store, Vec<u8>) {
+    let mut store = plotema_core::Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["revision"] = json!(0);
+    p["updatedAt"] = json!(0);
+    p["characters"] =
+        json!([{"id":"a","name":"Ari","color":"#12ccee","description":"Private profile"}]);
+    p["scenes"][0]["choices"][0]["target"] = json!("arrival");
+    p["scenes"][0]["choices"][0]["translations"]["fr"] = json!({"status":"final","text":"Au port"});
+    p["scenes"].as_array_mut().unwrap().push(json!({
+        "id":"arrival","title":"Arrival","status":"final","heading":"","synopsis":"","notes":"",
+        "blocks":[{"id":"end","kind":"dialogue","text":"Anchors down","speaker":"a",
+            "meta":{"translations":{"fr":{"status":"final","text":"À quai"},"de":{"status":"draft","text":"Private draft"}}}}],
+        "choices":[]
+    }));
+    p["responses"] = json!([{"id":"shipbell","key":"ship.bell","policy":"rotate","description":"Private event",
+        "cooldownMs":0,"variants":[{"id":"v","lineIds":["end"],"once":true,"priority":0,"cooldownMs":0}]}]);
+    let mut saved = store.call("save", json!({"project":p})).unwrap();
+    let scenes = saved["scenes"].as_array_mut().unwrap();
+    let last = scenes.pop().unwrap();
+    for i in 0..=extra {
+        let marker = i.wrapping_mul(2654435761);
+        let text = format!(
+            "Private deck {i} {marker:x} {}",
+            "夜の駅 · ميناء · ".repeat(i % 37)
+        );
+        let translation = format!("Départ {marker:x} {}", "Le soir arrive. ".repeat(i % 45));
+        scenes.push(
+            json!({"id":format!("off{i}"),"title":format!("Pier {i}"),"status":"draft",
+                "heading":"","synopsis":"","notes":"","choices":[],"blocks":[
+                {"id":format!("extra{i}"),"kind":"dialogue","text":text,"speaker":"a",
+                "meta":{"translations":{"fr":{"status":"review","text":translation}}}}
+            ]}),
+        );
+    }
+    scenes.push(last);
+    store
+        .call(
+            "expandScript",
+            json!({"id":"ship","revision":1,"project":saved}),
+        )
+        .unwrap();
+    let mut data = Vec::new();
+    assert_eq!(
+        store.export_paged("ship", Some(2), &mut data).unwrap(),
+        extra + 3
+    );
+    (store, data)
+}
+
+fn settings(responses: bool) -> Value {
+    if responses {
+        json!({"eventIds":["shipbell"],"locale":"FR","requireFinal":true,"allowFallback":false})
+    } else {
+        json!({"startSceneId":"","reachableOnly":true,"directions":false,"audio":false,
+          "locales":["FR"],"requireFinal":true,"allowFallback":false})
+    }
+}
+
+fn compare_transfer(extra: usize) {
+    let (mut store, bytes) = transfer(extra);
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("Script.JSONL");
+    let config = dir.path().join("options.json");
+    fs::write(&source, &bytes).unwrap();
+    if extra > 0 {
+        assert!(bytes.len() > 8 * 1024 * 1024);
+    }
+    for responses in [false, true] {
+        let options = settings(responses);
+        fs::write(&config, options.to_string()).unwrap();
+        let action = if responses {
+            "responseBuild"
+        } else {
+            "scriptRuntimeBuild"
+        };
+        let expected = store
+            .call(
+                action,
+                json!({"id":"ship","revision":2,"options":options,"emit":true}),
+            )
+            .unwrap();
+        let mut args = vec!["--options", config.to_str().unwrap(), "--revision", "2"];
+        if responses {
+            args.push("--responses");
+        }
+        let output = builder().arg(&source).args(&args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            expected["content"].as_str().unwrap().as_bytes()
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stderr).unwrap(),
+            expected["report"]
+        );
+        let content = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(content.contains("À quai") && !content.contains("Private"));
+        if responses {
+            let bank = plotema_runtime::responses::Bank::from_json(&output.stdout).unwrap();
+            assert_eq!(bank.fingerprint(), expected["report"]["sha256"]);
+        } else {
+            let story = plotema_runtime::Story::from_json(&output.stdout).unwrap();
+            let editor =
+                plotema_runtime::Story::from_json(expected["content"].as_str().unwrap().as_bytes())
+                    .unwrap();
+            let mut reader = editor.start();
+            reader.set_locale("fr").unwrap();
+            reader.choose("opt").unwrap();
+            let saved = reader.save().unwrap();
+            let resumed = story.resume(&saved).unwrap();
+            assert_eq!(resumed.scene().id, "arrival");
+            assert_eq!(resumed.text("end"), Some("À quai"));
+        }
+        args.extend(["--paged", "--check"]);
+        let check = pipe_bytes(&bytes, &args);
+        assert!(
+            check.status.success(),
+            "{}",
+            String::from_utf8_lossy(&check.stderr)
+        );
+        assert_eq!(check.stdout, output.stderr);
+        assert!(check.stderr.is_empty());
+    }
+}
+
+#[test]
+fn paged_file_and_stdin_match_editor_stories_checkpoints_and_response_banks() {
+    compare_transfer(0);
+    let (_, bytes) = transfer(0);
+    let anonymous = pipe_bytes(&bytes, &["--paged"]);
+    assert!(anonymous.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&anonymous.stdout).unwrap()["revision"],
+        0
+    );
+}
+
+#[test]
+#[ignore = "large multilingual transfer and disk-backed compilation"]
+fn paged_cli_compiles_the_final_selected_scene_beyond_full_limits() {
+    compare_transfer(10037);
+}
+
+#[test]
+fn paged_build_validates_hidden_input_and_never_publishes_invalid_or_blocked_output() {
+    let (_, bytes) = transfer(0);
+    let mut records: Vec<Value> = std::str::from_utf8(&bytes)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("options.json");
+    let output = dir.path().join("delivery.json");
+    let encode = |rows: &[Value]| {
+        rows.iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut damaged = records.clone();
+    damaged[2]["blocks"][0]["meta"]["translations"]["fr"]["status"] = json!("broken");
+    let mut duplicate = records.clone();
+    duplicate[2]["blocks"][0]["id"] = json!("end");
+    let mut header = records.clone();
+    header[0]["project"]["revision"] = json!(2);
+    records[3]["blocks"][0]["meta"]["translations"]["fr"]["status"] = json!("draft");
+    for responses in [false, true] {
+        fs::write(&config, settings(responses).to_string()).unwrap();
+        let mut args = vec![
+            "--paged",
+            "--options",
+            config.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ];
+        if responses {
+            args.push("--responses");
+        }
+        for invalid in [
+            encode(&damaged),
+            encode(&duplicate),
+            encode(&header),
+            encode(&records[..3]),
+            format!("{}\n{{}}", encode(&records)),
+        ] {
+            let result = pipe_bytes(invalid.as_bytes(), &args);
+            assert_eq!(result.status.code(), Some(2), "{:?}", result.stderr);
+            assert!(result.stdout.is_empty() && !output.exists());
+        }
+        let blocked = pipe_bytes(encode(&records).as_bytes(), &args);
+        assert_eq!(blocked.status.code(), Some(1));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&blocked.stderr).unwrap()["blocked"],
+            true
+        );
+        assert!(blocked.stdout.is_empty() && !output.exists());
+        fs::write(&output, "Existing package").unwrap();
+        let existing = pipe_bytes(&bytes, &args);
+        assert_eq!(existing.status.code(), Some(2));
+        assert_eq!(fs::read_to_string(&output).unwrap(), "Existing package");
+        fs::remove_file(&output).unwrap();
+    }
+}
+
+#[test]
+fn revision_override_is_positive_unique_and_only_for_paged_transfers() {
+    for args in [
+        vec!["--revision", "5"],
+        vec!["--paged", "--revision", "0"],
+        vec!["--paged", "--revision", "-1"],
+        vec!["--paged", "--revision", "1", "--revision", "2"],
+        vec!["--paged", "--revision", "2.7"],
+        vec!["--paged", "--revision"],
+    ] {
+        let out = builder()
+            .arg("-")
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
 }

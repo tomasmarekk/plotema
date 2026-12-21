@@ -11,6 +11,7 @@ use crate::{
     model::{Kind, PAGED_LINES, Project, valid_id},
     parse,
     response_model::ResponseEvent,
+    runtime::responses::{anchors, selected_scenes},
     timing::blank,
 };
 use serde::Deserialize;
@@ -30,17 +31,6 @@ struct Request {
     query: Option<String>,
     #[serde(default)]
     offset: usize,
-}
-
-fn anchors(project: &Project, include: impl Fn(&ResponseEvent) -> bool) -> HashSet<&str> {
-    project
-        .responses
-        .iter()
-        .flatten()
-        .filter(|e| include(e))
-        .flat_map(|e| &e.variants)
-        .flat_map(|v| v.line_ids.iter().map(String::as_str))
-        .collect()
 }
 
 impl Store {
@@ -70,60 +60,16 @@ impl Store {
             .text
             .borrow_mut()
             .line_positions(self, &manifest, id, rev, &wanted, true)?;
-        let mut seen = HashSet::new();
-        let mut projected = Vec::new();
-        let mut remaining = plotema_runtime::MAX_BYTES;
-        for (position, scene_id) in locations {
+        let scenes = locations.into_iter().map(|(position, scene_id)| {
             let req = SceneRequest {
                 id: id.to_owned(),
                 revision: rev,
                 position,
                 scene_id,
             };
-            let mut scene = self.read_member(&req, &manifest, position, 0)?;
-            let mut kept = Vec::new();
-            for mut block in scene
-                .blocks
-                .into_iter()
-                .filter(|b| wanted.contains(b.id.as_str()))
-            {
-                if !seen.insert(block.id.clone()) {
-                    return Err(Corrupt);
-                }
-                block.emphasis = vec![];
-                block.cue_extension = None;
-                block.dual_with = None;
-                let mut bytes = block.text.len();
-                if let Some(meta) = &mut block.meta {
-                    let mut translations = meta.translations.take();
-                    if let Some(map) = &mut translations {
-                        map.retain(|tag, _| tag.eq_ignore_ascii_case(locale));
-                        if let Some(t) = map.values().next().filter(|t| !blank(&t.text)) {
-                            bytes = t.text.len();
-                        }
-                    }
-                    *meta = crate::model::LineMeta {
-                        status: meta.status,
-                        translations,
-                        ..Default::default()
-                    };
-                }
-                remaining = remaining
-                    .checked_sub(bytes)
-                    .ok_or(Invalid("Response package exceeds 16 MiB"))?;
-                kept.push(block);
-            }
-            scene.blocks = kept;
-            scene.choices = vec![];
-            scene.shots = vec![];
-            scene.notes = String::new();
-            scene.synopsis = String::new();
-            scene.storyline_ids = None;
-            scene.cast_ids = None;
-            scene.asset_ids = None;
-            projected.push(scene);
-        }
-        p.scenes = projected;
+            self.read_member(&req, &manifest, position, 0)
+        });
+        p.scenes = selected_scenes(scenes, &wanted, locale)?;
         Ok(p)
     }
 

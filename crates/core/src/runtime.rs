@@ -402,6 +402,22 @@ fn compile(package: &Package<'_>) -> Result<(String, Story)> {
     Ok((content, story))
 }
 
+pub(super) fn build_paged(
+    input: impl std::io::BufRead,
+    revision: Option<i64>,
+    options: Value,
+    emit: bool,
+) -> Result<Value> {
+    let options = crate::parse(options)?;
+    let (source, original) = crate::storage::scenes::paged::read_delivery(input, revision)?;
+    let prepared = Prepared::paged(source, &options, original)?;
+    let mut result = json!({"report":prepared.report});
+    if emit && let Some((content, _)) = prepared.output {
+        result["content"] = Value::String(content);
+    }
+    Ok(result)
+}
+
 pub(super) fn build(request: Build) -> Result<Value> {
     request.project.validate()?;
     let (mut report, package) = project(&request.project, &request.options)?;

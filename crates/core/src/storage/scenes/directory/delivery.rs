@@ -51,25 +51,12 @@ impl Store {
         } else {
             paged::verify(&self.0, id, version, &blob, |_| Ok(()))?
         };
-        let mut input = checked.project;
-        let scope = options.delivery_scope(&input)?;
         let manifest = Manifest::open(&self.0, id, &blob)?
             .filter(|m| m.paged)
             .ok_or(Corrupt)?;
-        let mut remaining = plotema_runtime::MAX_BYTES;
-        for (position, (scene, included)) in input.scenes.iter_mut().zip(scope).enumerate() {
-            if !included {
-                scene.blocks.clear();
-                continue;
-            }
-            let mut original = self.read_member_at(id, &manifest, position, 0)?;
-            if original.id != scene.id {
-                return Err(Corrupt);
-            }
-            options.select_translations(&mut original, &mut remaining)?;
-            *scene = original;
-        }
-        let prepared = Arc::new(Prepared::new(&input, options)?);
+        let prepared = Arc::new(Prepared::paged(checked.project, options, |position| {
+            self.read_member_at(id, &manifest, position, 0)
+        })?);
         if let Some(directory) = current
             && let Some(cache) = self
                 .1

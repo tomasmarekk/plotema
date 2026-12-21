@@ -36,7 +36,7 @@ struct SavedPlay {
 
 pub(crate) struct Prepared {
     pub(crate) options: Options,
-    report: Report,
+    pub(super) report: Report,
     excerpts: Value,
     pub(super) output: Option<(String, Story)>,
 }
@@ -44,7 +44,7 @@ pub(crate) struct Prepared {
 impl Options {
     // Determine scope on the validated graph before loading translations.
     // The full timing pass still needs directions even when omitted from output.
-    pub(crate) fn delivery_scope(&self, source: &Project) -> Result<Vec<bool>> {
+    fn delivery_scope(&self, source: &Project) -> Result<Vec<bool>> {
         Catalog::new(self)?;
         let scenes = source.scenes.iter().collect::<Vec<_>>();
         let connected = reachable(self.entry(source), &scenes)?;
@@ -72,11 +72,7 @@ impl Options {
         Ok(scope)
     }
 
-    pub(crate) fn select_translations(
-        &self,
-        scene: &mut Scene,
-        remaining: &mut usize,
-    ) -> Result<()> {
+    fn select_translations(&self, scene: &mut Scene, remaining: &mut usize) -> Result<()> {
         let mut charge = |bytes: usize| -> Result<()> {
             *remaining = remaining
                 .checked_sub(bytes)
@@ -129,6 +125,30 @@ impl Options {
 }
 
 impl Prepared {
+    /// Resolve scope from the verified graph, then restore only original
+    /// records that can contribute to the runtime package.
+    pub(crate) fn paged(
+        mut input: Project,
+        options: &Options,
+        mut original_at: impl FnMut(usize) -> Result<Scene>,
+    ) -> Result<Self> {
+        let scope = options.delivery_scope(&input)?;
+        let mut remaining = plotema_runtime::MAX_BYTES;
+        for (position, (scene, included)) in input.scenes.iter_mut().zip(scope).enumerate() {
+            if !included {
+                scene.blocks.clear();
+                continue;
+            }
+            let mut original = original_at(position)?;
+            if original.id != scene.id {
+                return Err(crate::Error::Corrupt);
+            }
+            options.select_translations(&mut original, &mut remaining)?;
+            *scene = original;
+        }
+        Self::new(&input, options)
+    }
+
     pub(crate) fn new(source: &Project, options: &Options) -> Result<Self> {
         let (mut report, package) = project(source, options)?;
         let output = if report.blocked {

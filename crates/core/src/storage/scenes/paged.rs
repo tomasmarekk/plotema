@@ -337,7 +337,7 @@ fn read_header(input: &mut impl BufRead) -> Result<(Project, usize)> {
 
 // The offline runner and workspace importer must reject the same malformed
 // records, including translations in scenes the recorded paths never visit.
-// Only the importer consumes the full scene before its translations are dropped.
+// Import and delivery consume the original before translations are dropped.
 fn read_scenes(
     input: &mut impl BufRead,
     checked: &mut Checked,
@@ -359,6 +359,46 @@ fn read_scenes(
         return Err(Invalid("Unexpected data after the last scene"));
     }
     checked.project.validate_paged()
+}
+
+/// Validate the entire transfer exactly once, including excluded translations.
+/// Reachability is known only after the final record. Keep the original bytes
+/// in a bounded spool so a pipe and a file both compile the same immutable input.
+pub(crate) fn read_delivery(
+    mut input: impl BufRead,
+    revision: Option<i64>,
+) -> Result<(Project, impl FnMut(usize) -> Result<Scene>)> {
+    use std::io::{Seek, SeekFrom};
+
+    if revision.is_some_and(|r| r < 1) {
+        return Err(Invalid("Expected a positive source revision"));
+    }
+    let (project, count) = read_header(&mut input)?;
+    let size = project.encoded()?.len();
+    let mut checked = Checked::new(project, size)?;
+    let mut spool = tempfile::spooled_tempfile(SCENE);
+    let mut offsets = Vec::with_capacity(count);
+    let mut offset = 0u64;
+    read_scenes(&mut input, &mut checked, count, |_, data| {
+        spool
+            .write_all(data)
+            .map_err(|_| Invalid("Cannot buffer script for delivery"))?;
+        offsets.push((offset, data.len()));
+        offset += data.len() as u64;
+        Ok(())
+    })?;
+    checked.project.revision = revision.unwrap_or_default();
+    let mut buffer = Vec::new();
+    let original = move |position: usize| {
+        let &(start, len) = offsets.get(position).ok_or(Corrupt)?;
+        buffer.resize(len, 0);
+        spool
+            .seek(SeekFrom::Start(start))
+            .and_then(|_| spool.read_exact(&mut buffer))
+            .map_err(|_| Invalid("Cannot read buffered script for delivery"))?;
+        serde_json::from_slice(&buffer).map_err(|_| Corrupt)
+    };
+    Ok((checked.project, original))
 }
 
 pub(crate) fn read_source(mut input: impl BufRead) -> Result<Project> {

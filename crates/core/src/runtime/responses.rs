@@ -5,9 +5,9 @@ use crate::{
     Budget,
     Error::{Conflict, Invalid},
     Result, Store,
-    model::{Kind, Project, Status, check_locale},
+    model::{Kind, Project, Scene, Status, check_locale},
     parse,
-    response_model::{Policy, ResponseVariant},
+    response_model::{Policy, ResponseEvent, ResponseVariant},
     timing::blank,
 };
 use plotema_runtime::responses::{Bank, FORMAT};
@@ -297,6 +297,104 @@ fn build(p: &Project, options: Options, emit: bool) -> Result<Value> {
         result["content"] = Value::String(data);
     }
     Ok(result)
+}
+
+pub(crate) fn anchors(
+    project: &Project,
+    include: impl Fn(&ResponseEvent) -> bool,
+) -> HashSet<&str> {
+    project
+        .responses
+        .iter()
+        .flatten()
+        .filter(|e| include(e))
+        .flat_map(|e| &e.variants)
+        .flat_map(|v| v.line_ids.iter().map(String::as_str))
+        .collect()
+}
+
+/// Select the same source and translations for a stored revision and a
+/// verified transfer. An absent anchor must reach the normal build report.
+pub(crate) fn selected_scenes(
+    scenes: impl Iterator<Item = Result<Scene>>,
+    wanted: &HashSet<&str>,
+    locale: &str,
+) -> Result<Vec<Scene>> {
+    let mut seen = HashSet::new();
+    let mut projected = Vec::new();
+    let mut remaining = plotema_runtime::MAX_BYTES;
+    for scene in scenes {
+        let mut scene = scene?;
+        let mut kept = Vec::new();
+        for mut block in scene
+            .blocks
+            .into_iter()
+            .filter(|b| wanted.contains(b.id.as_str()))
+        {
+            if !seen.insert(block.id.clone()) {
+                return Err(crate::Error::Corrupt);
+            }
+            block.emphasis = vec![];
+            block.cue_extension = None;
+            block.dual_with = None;
+            let mut bytes = block.text.len();
+            if let Some(meta) = &mut block.meta {
+                let mut translations = meta.translations.take();
+                if let Some(map) = &mut translations {
+                    map.retain(|tag, _| tag.eq_ignore_ascii_case(locale));
+                    if let Some(t) = map.values().next().filter(|t| !blank(&t.text)) {
+                        bytes = t.text.len();
+                    }
+                }
+                *meta = crate::model::LineMeta {
+                    status: meta.status,
+                    translations,
+                    ..Default::default()
+                };
+            }
+            remaining = remaining
+                .checked_sub(bytes)
+                .ok_or(Invalid("Response package exceeds 16 MiB"))?;
+            kept.push(block);
+        }
+        scene.blocks = kept;
+        scene.choices = vec![];
+        scene.shots = vec![];
+        scene.notes = String::new();
+        scene.synopsis = String::new();
+        scene.storyline_ids = None;
+        scene.cast_ids = None;
+        scene.asset_ids = None;
+        projected.push(scene);
+    }
+    Ok(projected)
+}
+
+pub(crate) fn offline_paged(
+    input: impl std::io::BufRead,
+    revision: Option<i64>,
+    options: Value,
+    emit: bool,
+) -> Result<Value> {
+    let options: Options = parse(options)?;
+    let ids: HashSet<_> = options.event_ids.iter().collect();
+    let (mut project, mut original) =
+        crate::storage::scenes::paged::read_delivery(input, revision)?;
+    let wanted = anchors(&project, |e| ids.contains(&e.id));
+    let scenes = project
+        .scenes
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.blocks.iter().any(|b| wanted.contains(b.id.as_str())))
+        .map(|(position, scene)| {
+            let source = original(position)?;
+            if source.id != scene.id {
+                return Err(crate::Error::Corrupt);
+            }
+            Ok(source)
+        });
+    project.scenes = selected_scenes(scenes, &wanted, &options.locale)?;
+    build(&project, options, emit)
 }
 
 pub(crate) fn offline(payload: Value) -> Result<Value> {

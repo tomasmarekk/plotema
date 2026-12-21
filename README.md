@@ -2244,7 +2244,7 @@ Each route holds up to 128 comments of 2,000 characters each. Their paths may co
 
 ### Automated builds
 
-Build the two command-line programs from the repository root. Add `target/release` to your PATH or use the full executable paths. On Windows the executables end in `.exe`. Use a project JSON or portable project export and the settings saved in **Build**.
+Build the two command-line programs from the repository root. Add `target/release` to your PATH or use the full executable paths. On Windows the executables end in `.exe`. Use project JSON, a portable project or a paged JSON Lines export and the settings saved in **Build**.
 
 ```sh
 cargo build --locked --release -p plotema-core -p plotema-runtime --bins
@@ -2255,6 +2255,16 @@ plotema-runtime play story.runtime.json --interactive
 ```
 
 With `--check`, the compiler prints the JSON report on standard output. Otherwise it sends the report to standard error and writes the package to standard output or a new file. It refuses to overwrite an existing destination. Exit code 0 means success, 1 means a delivery check blocked the build and 2 means invalid input or an I/O failure. A dash in place of the project path reads standard input. Without an options file the default is connected scenes, dialogue and choice text in the source language, and no audio references.
+
+For a paged script, record the workspace revision, settings and SHA-256 from the same **Delivery** report when exporting the source. A JSON Lines transfer resets its revision to zero. Pass the original revision to reproduce that package, then compare the reported SHA-256 before reusing a saved position. The number alone cannot establish that the source and settings match. For example, for revision 42 use the following commands.
+
+```sh
+plotema-build story.jsonl --revision 42 --options story.options.json --check
+plotema-build story.jsonl --revision 42 --options story.options.json --output story.runtime.json
+plotema-build story.jsonl --revision 42 --responses --options story.responses.options.json --check
+```
+
+Files ending in `.jsonl` are detected automatically. Use `--paged` with other extensions or with `-` for standard input. The compiler checks every scene before writing output, including disconnected branches. Larger inputs use temporary storage for the scene records. Allow space for the transfer on the temporary volume. The runtime package limits still apply to the selected output.
 
 For a response bank, use the settings from **Reactive dialogue → Export responses**. The `--responses` option requires `--options`. Replay an [event trace](crates/runtime/README.md#reactive-dialogue) with keys from that bank and absolute times in milliseconds.
 

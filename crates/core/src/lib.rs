@@ -178,6 +178,27 @@ pub fn build_runtime(payload: Value) -> Result<Value> {
     runtime::build(parse(payload)?)
 }
 
+/// Compile a JSON Lines transfer with its optional original workspace revision.
+/// Transfers use revision zero unless the caller provides the source revision.
+pub fn build_paged_runtime(
+    input: impl std::io::BufRead,
+    revision: Option<i64>,
+    options: Value,
+    emit: bool,
+) -> Result<Value> {
+    runtime::build_paged(input, revision, options, emit)
+}
+
+/// Compile selected dialogue events directly from a paged JSON Lines transfer.
+pub fn build_paged_responses(
+    input: impl std::io::BufRead,
+    revision: Option<i64>,
+    options: Value,
+    emit: bool,
+) -> Result<Value> {
+    runtime::responses::offline_paged(input, revision, options, emit)
+}
+
 /// Compile explicitly selected dialogue events using the same checks as the editor.
 pub fn build_responses(payload: Value) -> Result<Value> {
     runtime::responses::offline(payload)

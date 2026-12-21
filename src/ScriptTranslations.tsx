@@ -5,6 +5,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
+  FileUp,
   Languages,
   ListFilter,
   Save,
@@ -26,6 +28,7 @@ import type { UnsentEdits } from "./sceneDraft"
 import { ProgressPicker, TargetLanguage, type Progress } from "./ScriptLineFilters"
 import type { SavedParagraph } from "./ScriptRewrite"
 import { Icon, Menu, StatusIcon } from "./ui"
+import { Xliff, type ScriptExchange } from "./Xliff"
 import "./script-translations.css"
 
 type Props = {
@@ -33,6 +36,7 @@ type Props = {
   position: number
   current: SceneContent
   paged?: boolean
+  exchange?: ScriptExchange
   initial?: string
   focus?: string
   unsentEdits?: UnsentEdits
@@ -54,6 +58,7 @@ export default function ScriptTranslations({
   position,
   current,
   paged,
+  exchange,
   initial,
   focus,
   unsentEdits,
@@ -71,6 +76,7 @@ export default function ScriptTranslations({
   const [query, find] = useState("")
   const [changes, update] = useState(new Map<string, Draft>())
   const [busy, wait] = useState(false)
+  const [job, openJob] = useState<"import" | "export">()
   const [confirm, ask] = useState(false)
   const [error, fail] = useState<Failure>()
   const [copy, showCopy] = useState<"done" | "manual">()
@@ -180,7 +186,7 @@ export default function ScriptTranslations({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy}
+      isKeyboardDismissDisabled={busy || !!job}
       onOpenChange={(open) => {
         if (!open) confirm ? ask(false) : cancel()
       }}
@@ -235,6 +241,28 @@ export default function ScriptTranslations({
             <strong>
               {t("locMatching")} · {rows.length}
             </strong>
+            {paged && exchange && (
+              <>
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  isDisabled={!valid || dirty || busy}
+                  onPress={() => openJob("export")}
+                >
+                  <Download size={15} />
+                  {t("locExport")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  isDisabled={!valid || dirty || busy}
+                  onPress={() => openJob("import")}
+                >
+                  <FileUp size={15} />
+                  {t("locImport")}
+                </Button>
+              </>
+            )}
             <span className="spacer" />
             {valid && (
               <small>
@@ -424,6 +452,15 @@ export default function ScriptTranslations({
               </>
             )}
           </footer>
+          {paged && exchange && job && (
+            <Xliff
+              mode={job}
+              locale={locale}
+              units={rows.map((r) => ({ kind: "label" in r.entry ? "choice" : "block", id: r.id }))}
+              paged={{ id, revision, position, ...exchange }}
+              close={() => openJob(undefined)}
+            />
+          )}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

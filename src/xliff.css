@@ -103,6 +103,14 @@
   padding: 9px 16px;
   border-top: var(--hair);
 }
+.xlf-selection {
+  display: grid;
+  gap: 12px;
+}
+.xlf-head small {
+  color: var(--secondary-text);
+  white-space: nowrap;
+}
 .xlf-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);

@@ -1,4 +1,4 @@
-//! Cast consolidation and selective renames change both the header and individual lines. Keep
+//! Cast, rename and translation batches can change the header and individual lines. Keep
 //! the original translations on disk and work on one complete scene at a
 //! time. Preview and commit use the same validated plan and size limits.
 use super::super::{INSERT, LOOKUP, encode_manifest, paged, put_group, read_scene};
@@ -30,7 +30,7 @@ struct Lines {
 // A plan sees the header separately from scene content. Read a complete
 // localized record only when needed and retain just its new digest and
 // validation projection. The entire edit shares one save transaction.
-pub(crate) struct CastScenes<'a> {
+pub(crate) struct RevisionScenes<'a> {
     store: &'a Store,
     id: &'a str,
     caller: Caller<'a>,
@@ -42,7 +42,7 @@ pub(crate) struct CastScenes<'a> {
     source: usize,
 }
 
-impl CastScenes<'_> {
+impl RevisionScenes<'_> {
     pub(crate) fn visit<T>(
         &mut self,
         plan: &mut T,
@@ -93,10 +93,10 @@ impl Store {
         apply: bool,
     ) -> Result<Value> {
         let request: Request = parse(payload)?;
-        self.revise_script_cast(
+        self.revise_script_records(
             &request.id,
             request.revision,
-            &request.keep_id,
+            Some(&request.keep_id),
             caller,
             apply,
             |previous, next, scenes| {
@@ -119,14 +119,14 @@ impl Store {
         )
     }
 
-    pub(crate) fn revise_script_cast(
+    pub(crate) fn revise_script_records(
         &self,
         id: &str,
         revision: i64,
-        character: &str,
+        character: Option<&str>,
         caller: Caller<'_>,
         apply: bool,
-        edit: impl FnOnce(&Project, &mut Project, &mut CastScenes<'_>) -> Result<Value>,
+        edit: impl FnOnce(&Project, &mut Project, &mut RevisionScenes<'_>) -> Result<Value>,
     ) -> Result<Value> {
         let (head, directory, previous, metadata) = self.script_metadata(id, revision)?;
         let Directory::Shared { manifest, .. } = directory else {
@@ -136,7 +136,7 @@ impl Store {
         let checked = paged::verify(db, id, revision, &head.blob, |_| Ok(()))?;
         let mut next = checked.project;
         let mut projection = std::mem::take(&mut next.scenes);
-        let mut pages = CastScenes {
+        let mut pages = RevisionScenes {
             store: self,
             id,
             caller,
@@ -148,7 +148,7 @@ impl Store {
             source: checked.source,
         };
         let mut view = edit(&previous, &mut next, &mut pages)?;
-        let CastScenes {
+        let RevisionScenes {
             keys,
             changed,
             size,
@@ -159,11 +159,14 @@ impl Store {
         next.validate_paged()?;
         self.require_media(&next, caller)?;
         let scenes = std::mem::take(&mut next.scenes);
-        let index = next
-            .characters
-            .iter()
-            .position(|c| c.id == character)
-            .ok_or(Corrupt)?;
+        let index = character
+            .map(|id| {
+                next.characters
+                    .iter()
+                    .position(|c| c.id == id)
+                    .ok_or(Corrupt)
+            })
+            .transpose()?;
         if apply {
             self.advance(&mut next)?;
         }
@@ -172,9 +175,12 @@ impl Store {
             || size + encoded.len() > paged::TOTAL
             || source > paged::SOURCE
         {
-            return Err(Invalid("Cast changes exceed the paged script limits"));
+            return Err(Invalid("Changes exceed the paged script limits"));
         }
-        let sheet = roster::sheet(&next, Some(index));
+        let sheet = match index {
+            Some(i) => roster::sheet(&next, Some(i)),
+            None => json!({"id":id,"revision":next.revision,"updatedAt":next.updated_at}),
+        };
         if !apply {
             if let Some(page) = view.get_mut("paged") {
                 page["assets"] = sheet["assets"].clone();
@@ -199,10 +205,11 @@ impl Store {
 
         // A display-only rename still changes the speaker/listener shown in
         // line history. Rewritten scenes get their combined event below.
-        if previous
-            .characters
-            .iter()
-            .any(|c| c.id == character && c.name != next.characters[index].name)
+        if let (Some(character), Some(index)) = (character, index)
+            && previous
+                .characters
+                .iter()
+                .any(|c| c.id == character && c.name != next.characters[index].name)
         {
             let untouched = scenes
                 .iter()

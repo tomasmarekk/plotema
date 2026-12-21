@@ -309,6 +309,7 @@ impl Store {
             "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
+            "applyScriptXliff" => self.apply_script_xliff(payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
             "saveScriptSetup" => self.save_script_setup(payload, caller),
             "saveScriptPresence" => self.save_script_presence(payload, caller),
@@ -384,6 +385,7 @@ impl Store {
                     | "applyScriptName"
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
+                    | "applyScriptXliff"
                     | "saveScriptCards"
                     | "saveScriptStoryline"
                     | "saveScriptSetup"
@@ -438,6 +440,7 @@ impl Store {
                         | "applyScriptCast"
                         | "applyScriptReview"
                         | "applyScriptWorkbook"
+                        | "applyScriptXliff"
                         | "saveScriptCards"
                         | "saveScriptSetup"
                         | "saveScriptPresence"

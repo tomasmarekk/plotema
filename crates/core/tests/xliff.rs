@@ -284,3 +284,317 @@ fn validates_unit_requests_and_lossless_xml_text() {
         "invalid"
     );
 }
+
+fn paged_request(revision: i64, scope: Value) -> Value {
+    json!({"id":"film","revision":revision,"scope":scope,"locale":"pt-BR","source":"en","context":false,"includePrivate":false})
+}
+
+fn returned(xml: &str) -> String {
+    xml.replace(
+        "<target>Oi, {name}.</target>",
+        "<target>Olá, {name}.</target>",
+    )
+    .replace(
+        "Stay</source><target></target>",
+        "Stay</source><target>Ficar</target>",
+    )
+    .replace(
+        "Find the lighthouse</source><target></target>",
+        "Find the lighthouse</source><target>O farol</target>",
+    )
+    .replace(
+        "Check the lamp.</source><target></target>",
+        "Check the lamp.</source><target>A luz.</target>",
+    )
+    .replace("state=\"initial\"", "state=\"final\"")
+}
+
+fn application(xml: &str) -> Value {
+    json!({"id":"film","revision":2,"locale":"PT-br","text":xml,
+        "requestId":uuid::Uuid::new_v4().to_string(),
+        "selected":[{"kind":"block","id":"same.id"},{"kind":"objective","id":"same.id"},
+                    {"kind":"choice","id":"route"},{"kind":"stage","id":"route"}],
+        "overrides":[{"kind":"block","id":"same.id"}]})
+}
+
+fn grow(db: &mut Store, p: &Value) {
+    db.call("save", json!({"project":p})).unwrap();
+    db.call("expandScript", json!({"id":"film","revision":1}))
+        .unwrap();
+}
+
+#[test]
+fn paged_export_matches_full_by_scope_and_import_preserves_typed_ids_history_and_retries() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = draft();
+    let issued = export(&mut db, &request(&p));
+    grow(&mut db, &p);
+    let summary = db
+        .call("scriptXliffScope", json!({"id":"film","revision":2}))
+        .unwrap();
+    assert_eq!(
+        summary,
+        json!({"revision":2,"counts":[5],"objectives":4,"restricted":2})
+    );
+    for context in [false, true] {
+        for share in [false, true] {
+            let mut large = paged_request(2, json!("project"));
+            let mut full = request(&p);
+            for req in [&mut full, &mut large] {
+                req["context"] = json!(context);
+                req["includePrivate"] = json!(share);
+            }
+            assert_eq!(
+                db.call("scriptXliffExport", large).unwrap(),
+                export(&mut db, &full)
+            );
+        }
+    }
+    let choice = json!({"kind":"choice","id":"route"});
+    let stage = json!({"kind":"stage","id":"route"});
+    let filtered = json!([stage, choice]);
+    let mut selected = request(&p);
+    selected["units"] = filtered.clone();
+    assert_eq!(
+        db.call(
+            "scriptXliffExport",
+            paged_request(2, json!({"selection":filtered}))
+        )
+        .unwrap(),
+        export(&mut db, &selected)
+    );
+    for scope in [
+        json!({"range":[0,1]}),
+        json!({"range":[1,2]}),
+        json!({"selection":[choice,choice]}),
+        json!({"selection":[{"kind":"stage","id":"none"}]}),
+    ] {
+        assert_eq!(
+            db.call("scriptXliffExport", paged_request(2, scope))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    let xml = returned(&issued);
+    let expected = preview(&mut db, &p, &xml);
+    let actual = db
+        .call(
+            "scriptXliffPreview",
+            json!({"id":"film","revision":2,"locale":"PT-br","text":xml}),
+        )
+        .unwrap();
+    assert_eq!(expected, actual);
+    let q = application(&xml);
+    for overrides in [
+        json!([]),
+        json!([choice]),
+        json!([stage, choice, q["overrides"][0]]),
+    ] {
+        let mut bad = q.clone();
+        bad["overrides"] = overrides;
+        assert_eq!(
+            db.call("applyScriptXliff", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    let mut mismatch = q.clone();
+    mismatch["text"] = json!(xml.replace("Stay</source>", "Elsewhere</source>"));
+    assert_eq!(
+        db.call("applyScriptXliff", mismatch).unwrap_err().code(),
+        "invalid"
+    );
+    let saved = db.call("applyScriptXliff", q.clone()).unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(db.call("applyScriptXliff", q.clone()).unwrap(), saved);
+    for id in ["route", "same.id"] {
+        let history = db
+            .call("lineHistory", json!({"id":"film","revision":3,"lineId":id}))
+            .unwrap();
+        assert_eq!(history["entries"][0]["revision"], 3);
+        assert!(
+            history["entries"][0]["locales"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tag| tag.as_str().unwrap().eq_ignore_ascii_case("pt-BR"))
+        );
+    }
+    let result = db
+        .call("compactScript", json!({"id":"film","revision":3}))
+        .unwrap();
+    let mut expected = p;
+    let target = |s: &str| json!({"text":s,"status":"draft"});
+    expected["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-br"] = target("Olá, {name}.");
+    expected["scenes"][0]["choices"][0]["translations"] = json!({"PT-br":target("Ficar")});
+    expected["objectives"][0]["translations"] = json!({"PT-br":target("O farol")});
+    expected["objectives"][0]["stages"][0]["translations"] = json!({"PT-br":target("A luz.")});
+    assert_eq!(result["scenes"], expected["scenes"]);
+    assert_eq!(result["objectives"], expected["objectives"]);
+    assert_eq!(
+        db.call("applyScriptXliff", q).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn cross_scene_xliff_rechecks_roles_locks_and_context_before_changing_any_record() {
+    use plotema_core::{Account, Role};
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = draft();
+    p["scenes"].as_array_mut().unwrap().push(
+        json!({"id":"late","title":"Late","heading":"","synopsis":"","notes":"","status":"draft",
+        "blocks":[{"id":"tail","kind":"action","speaker":"","text":"Later."}],"choices":[]}),
+    );
+    let xml = returned(&export(&mut db, &request(&p))).replace(
+        "Later.</source><target></target>",
+        "Later.</source><target>Depois.</target>",
+    );
+    let mut q = application(&xml);
+    q["selected"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"block","id":"tail"}));
+    grow(&mut db, &p);
+    db.enable_project_access().unwrap();
+    let accounts = [
+        ("Admin", Role::Admin),
+        ("Editor", Role::Editor),
+        ("Reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut call = |actor: usize, action: &str, payload: Value| {
+        db.managed_call(&accounts[actor], &accounts, action, payload)
+    };
+    call(
+        0,
+        "updateProjectAccess",
+        json!({"id":"film","owner":null,"version":0,"members":[
+        {"username":"Editor","access":"editor"},{"username":"Reader","access":"reviewer"}]}),
+    )
+    .unwrap();
+    for action in [
+        "scriptXliffScope",
+        "scriptXliffExport",
+        "scriptXliffPreview",
+        "applyScriptXliff",
+    ] {
+        assert_eq!(call(2, action, q.clone()).unwrap_err().code(), "forbidden");
+    }
+    call(
+        1,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"late","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(0, "applyScriptXliff", q.clone()).unwrap_err().code(),
+        "sceneReserved"
+    );
+    let unchanged = call(0, "scriptXliffExport", paged_request(2, json!("project"))).unwrap();
+    assert!(unchanged.as_str().unwrap().contains("Oi, {name}."));
+    assert!(!unchanged.as_str().unwrap().contains("Ficar"));
+    let mut too_large = q.clone();
+    too_large["text"] = json!(xml.replace("Depois.", &"a".repeat(65537)));
+    assert_eq!(
+        call(1, "applyScriptXliff", too_large).unwrap_err().code(),
+        "invalid"
+    );
+    assert_eq!(
+        call(1, "applyScriptXliff", q.clone()).unwrap()["revision"],
+        3
+    );
+    assert_eq!(
+        call(0, "applyScriptXliff", q.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    q["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        call(1, "applyScriptXliff", q).unwrap_err().code(),
+        "conflict"
+    );
+    let undo = call(
+        1,
+        "restoreScriptRevision",
+        json!({"id":"film","revision":3,"fromRevision":2}),
+    )
+    .unwrap();
+    assert_eq!(undo["revision"], 4);
+    assert_eq!(
+        call(1, "scriptXliffExport", paged_request(4, json!("project"))).unwrap(),
+        unchanged
+    );
+}
+
+#[test]
+#[ignore = "large multilingual source with per-scene translation tails"]
+fn paged_xliff_limits_each_file_and_can_translate_a_range_beyond_ten_thousand_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":draft()})).unwrap();
+    for i in 1..10_032u64 {
+        let marker = i.wrapping_mul(2_654_435_761);
+        let source = format!(
+            "Log {marker:x} {}",
+            "夜の駅 · باب · docks ".repeat((i % 57) as usize)
+        );
+        let target = format!(
+            "À quai {marker:x} {}",
+            "groupe suivant ".repeat((i % 72) as usize)
+        );
+        p["scenes"].as_array_mut().unwrap().push(json!({
+            "id":format!("s{i}"),"title":format!("Pier {i}"),"status":"draft","heading":"","synopsis":"","notes":"",
+            "choices":[],"blocks":[{"id":format!("b{i}"),"kind":"action","speaker":"","text":source,
+            "meta":{"translations":{"fr":{"status":"final","text":target},"de":{"status":"review","text":format!("Spät {i}")}}}}]}));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    let tail = p["scenes"][10031].clone();
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":p}),
+    )
+    .unwrap();
+    let mut whole = paged_request(2, json!("project"));
+    whole["locale"] = json!("fr");
+    let err = db.call("scriptXliffExport", whole).unwrap_err();
+    assert!(err.to_string().contains("8 MiB"), "{err}");
+    let xml = db
+        .call(
+            "scriptXliffExport",
+            paged_request(2, json!({"range":[10032,10032]})),
+        )
+        .unwrap();
+    let xml = xml.as_str().unwrap();
+    assert_eq!(xml.matches("<unit ").count(), 1);
+    assert!(xml.contains("block.b10031"));
+    assert!(!xml.contains("Spät"));
+    let text = xml.replace("<target></target>", "<target>Chegada.</target>");
+    let preview = db
+        .call(
+            "scriptXliffPreview",
+            json!({"id":"film","revision":2,"locale":"pt-BR","text":text}),
+        )
+        .unwrap();
+    assert_eq!(preview["rows"][0]["status"], "ready");
+    let receipt = db
+        .call(
+            "applyScriptXliff",
+            json!({"id":"film","revision":2,"locale":"pt-BR","text":text,
+        "selected":[{"kind":"block","id":"b10031"}],"overrides":[]}),
+        )
+        .unwrap();
+    assert_eq!(receipt["revision"], 3);
+    let mut expected = tail;
+    expected["blocks"][0]["meta"]["translations"]["pt-BR"] =
+        json!({"status":"draft","text":"Chegada."});
+    let scene = db
+        .call(
+            "scriptScene",
+            json!({"id":"film","revision":3,"sceneId":"s10031","position":10031}),
+        )
+        .unwrap();
+    assert_eq!(scene["scene"], expected);
+}

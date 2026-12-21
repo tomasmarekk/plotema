@@ -88,13 +88,14 @@ export function call<T>(action: string, payload: unknown = {}, signal?: AbortSig
 // Each supported revision action has a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "reviewUpdate",
+  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "applyScriptXliff" | "reviewUpdate",
   payload: { id: string; revision: number; requestId: string } & (
     { fromRevision?: number; project?: import("./model").Project } |
     { query: import("./findModel").Query; selection: import("./findModel").Selection } |
     { fields: import("./model").LineField[] } |
     { lineIds: string[]; change: import("./ScriptDialogueActions").DialogueChange } |
     { data: string; cells: string[]; overrides: string[] } |
+    { locale: string; text: string; selected: import("./localization").Unit[]; overrides: import("./localization").Unit[] } |
     import("./GridPaste").ScriptPaste |
     import("./ScriptWorld").WorldEdit |
     import("./castSheetModel").CastWrite |

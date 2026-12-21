@@ -237,7 +237,7 @@ export default function ScriptBrowser({
   const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup"
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -745,7 +745,7 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" | "spSetup" = "altTitle",
+    label: "altTitle" | "replace" | "spSetup" | "locImport" = "altTitle",
     origin = sceneId,
   ) {
     if (!mounted.current) return
@@ -757,6 +757,26 @@ export default function ScriptBrowser({
     remember(emptySteps)
     visit({ ...start, locate: origin, fallbackToStart: true })
     if (origin) placed.current = { sceneId: origin, previous: base, insert: false }
+  }
+
+  const exchange: import("./Xliff").ScriptExchange = {
+    saved(base, receipt, count) {
+      translate(false)
+      showDelivery(false)
+      list(false)
+      setThreadMode(false)
+      publishWording(base, receipt.revision, count, false, "locImport", sceneId)
+    },
+    refresh() {
+      translate(false)
+      showDelivery(false)
+      refreshDialogueReader()
+    },
+    denied() {
+      translate(false)
+      showDelivery(false)
+      onAccess?.(null)
+    },
   }
 
   async function revertWording() {
@@ -1959,6 +1979,7 @@ export default function ScriptBrowser({
             <Suspense>
               <ScriptTranslations
                 id={id}
+                exchange={exchange}
                 position={row.position}
                 current={current}
                 paged={entry.paged}
@@ -2161,6 +2182,7 @@ export default function ScriptBrowser({
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptDelivery
                 id={id}
+                exchange={exchange}
                 title={page.title}
                 revision={page.revision}
                 current={row.id}

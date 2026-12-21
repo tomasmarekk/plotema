@@ -9,9 +9,10 @@ use crate::{
     timing,
 };
 use roxmltree::{Document, Node, ParsingOptions};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt::Write;
 
 const NS: &str = "urn:oasis:names:tc:xliff:document:2.0";
@@ -105,35 +106,71 @@ pub(super) fn export(
     source: &str,
     include_private: bool,
 ) -> Result<String> {
-    let file = file_id(project, source, locale)?;
-    let mut out = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
+    let scenes = context.then(|| {
+        project
+            .scenes
+            .iter()
+            .map(|s| (s.id.as_str(), s.title.as_str()))
+            .collect()
+    });
+    let mut writer = Writer::new(project, locale, source, include_private, scenes)?;
+    for unit in selected(project, selection)? {
+        writer.push(unit)?;
+    }
+    writer.finish()
+}
+
+// The paged writer borrows context labels and consumes one scene at a time.
+// The exact XML, privacy switches and 8 MiB limit are common to both desks.
+pub(super) struct Writer<'a> {
+    out: String,
+    locale: &'a str,
+    include_private: bool,
+    cast: Names<'a>,
+    scenes: Option<Names<'a>>,
+    any: bool,
+}
+
+impl<'a> Writer<'a> {
+    pub(super) fn new(
+        project: &'a Project,
+        locale: &'a str,
+        source: &str,
+        include_private: bool,
+        scenes: Option<Names<'a>>,
+    ) -> Result<Self> {
+        let file = file_id(project, source, locale)?;
+        let out = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <xliff xmlns="{NS}" version="2.0" srcLang="{source}" trgLang="{locale}" xml:space="preserve">
 <file id="{file}" canResegment="no">
 "#
-    );
-    let mut cast = Names::new();
-    let mut scenes = Names::new();
-    if context {
-        cast.extend(
-            project
-                .characters
-                .iter()
-                .map(|c| (c.id.as_str(), c.name.as_str())),
         );
-        scenes.extend(
-            project
-                .scenes
-                .iter()
-                .map(|s| (s.id.as_str(), s.title.as_str())),
-        );
-    }
-    let mut any = false;
-    for unit in selected(project, selection)? {
-        if !include_private && unit.objective.is_some_and(|o| !o.published) {
-            continue;
+        let mut cast = Names::new();
+        if scenes.is_some() {
+            cast.extend(
+                project
+                    .characters
+                    .iter()
+                    .map(|c| (c.id.as_str(), c.name.as_str())),
+            );
         }
-        any = true;
+        Ok(Self {
+            out,
+            locale,
+            include_private,
+            cast,
+            scenes,
+            any: false,
+        })
+    }
+
+    pub(super) fn push(&mut self, unit: Unit<'_>) -> Result<()> {
+        if !self.include_private && unit.objective.is_some_and(|o| !o.published) {
+            return Ok(());
+        }
+        self.any = true;
+        let out = &mut self.out;
         let kind = match unit.kind {
             Kind::Block => "block",
             Kind::Choice => "choice",
@@ -141,10 +178,10 @@ pub(super) fn export(
             Kind::Stage => "stage",
         };
         write!(out, r#"<unit id="{kind}.{}">"#, unit.id).unwrap();
-        if context {
-            notes(&mut out, &unit, &cast, &scenes)?;
+        if let Some(scenes) = &self.scenes {
+            notes(out, &unit, &self.cast, scenes)?;
         }
-        let target = unit.target(locale);
+        let target = unit.target(self.locale);
         let state = match target {
             None => "initial",
             Some(t) if timing::blank(&t.text) => "initial",
@@ -157,23 +194,27 @@ pub(super) fn export(
             unit.context_hash()
         )
         .unwrap();
-        escape(&mut out, unit.source)?;
+        escape(out, unit.source)?;
         out.push_str("</source><target>");
         if let Some(t) = target {
-            escape(&mut out, &t.text)?;
+            escape(out, &t.text)?;
         }
         out.push_str("</target></segment></unit>\n");
+        Ok(())
     }
-    if !any {
-        return Err(Invalid("Select at least one translation unit for export"));
-    }
-    out.push_str("</file>\n</xliff>\n");
-    if out.len() > MAX_BYTES {
-        return Err(Invalid(LIMIT));
-    }
-    Ok(out)
-}
 
+    pub(super) fn finish(self) -> Result<String> {
+        let Self { mut out, any, .. } = self;
+        if !any {
+            return Err(Invalid("Select at least one translation unit for export"));
+        }
+        out.push_str("</file>\n</xliff>\n");
+        if out.len() > MAX_BYTES {
+            return Err(Invalid(LIMIT));
+        }
+        Ok(out)
+    }
+}
 fn element(node: Node<'_, '_>, name: &str) -> Result<()> {
     if !node.has_tag_name((NS, name))
         || node.children().any(|c| {
@@ -299,7 +340,68 @@ fn bound_markup(mut text: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Serialize)]
+pub(super) struct Row {
+    #[serde(flatten)]
+    pub(super) key: Key,
+    source: String,
+    #[serde(skip)]
+    hash: String,
+    before: String,
+    pub(super) after: String,
+    pub(super) status: &'static str,
+}
+
+#[derive(Serialize)]
+pub(super) struct Review {
+    locale: String,
+    source: String,
+    pub(super) rows: Vec<Row>,
+    #[serde(skip)]
+    index: HashMap<Key, usize>,
+    #[serde(skip)]
+    remaining: usize,
+}
+
+impl Review {
+    pub(super) fn compare(&mut self, units: Vec<Unit<'_>>) -> Result<()> {
+        for unit in units {
+            let Some(&index) = self.index.get(&unit.key()) else {
+                continue;
+            };
+            let row = &mut self.rows[index];
+            let before = unit.target(&self.locale).map_or("", |t| t.text.as_str());
+            self.remaining = self.remaining.checked_sub(before.len()).ok_or(Invalid(
+                "Existing translations exceed the preview limit. Review a smaller file.",
+            ))?;
+            row.before = before.to_owned();
+            row.status = if unit.source != row.source || unit.context_hash() != row.hash {
+                "stale"
+            } else if timing::blank(&row.after) {
+                "empty"
+            } else if before == row.after {
+                "unchanged"
+            } else if !timing::blank(before) {
+                "conflict"
+            } else {
+                "ready"
+            };
+        }
+        Ok(())
+    }
+
+    pub(super) fn value(&self) -> Result<Value> {
+        serde_json::to_value(self).map_err(|_| Invalid(BAD))
+    }
+}
+
 pub(super) fn preview(project: &Project, text: &str, locale: &str) -> Result<Value> {
+    let mut review = read(project, text, locale)?;
+    review.compare(units(project))?;
+    review.value()
+}
+
+pub(super) fn read(project: &Project, text: &str, locale: &str) -> Result<Review> {
     if text.len() > MAX_BYTES {
         return Err(Invalid(LIMIT));
     }
@@ -348,34 +450,32 @@ pub(super) fn preview(project: &Project, text: &str, locale: &str) -> Result<Val
             "XLIFF does not match this project and language pair",
         ));
     }
-    let lookup: HashMap<_, _> = units(project).into_iter().map(|u| (u.key(), u)).collect();
-    let mut seen = HashSet::new();
+    let mut index = HashMap::new();
     let mut rows = Vec::new();
     for node in file.children().filter(Node::is_element) {
         element(node, "unit")?;
         let key = key(node)?;
-        let unit = lookup.get(&key);
-        let kind = key.kind;
-        let id = key.id.clone();
-        if !seen.insert(key) {
+        if index.insert(key.clone(), rows.len()).is_some() {
             return Err(Invalid("Duplicate XLIFF translation unit"));
         }
         let row = segment(node, source, locale)?;
-        let before = unit
-            .and_then(|u| u.target(locale))
-            .map_or("", |t| t.text.as_str());
-        let status = match unit {
-            None => "unknown",
-            Some(u) if u.source != row.source || u.context_hash() != row.hash => "stale",
-            _ if timing::blank(row.target) => "empty",
-            _ if before == row.target => "unchanged",
-            _ if !timing::blank(before) => "conflict",
-            _ => "ready",
-        };
-        rows.push(json!({"kind":kind,"id":id,"source":row.source,"before":before,"after":row.target,"status":status}));
+        rows.push(Row {
+            key,
+            source: row.source.to_owned(),
+            before: String::new(),
+            after: row.target.to_owned(),
+            hash: row.hash.to_owned(),
+            status: "unknown",
+        });
     }
     if rows.is_empty() {
         return Err(Invalid("No XLIFF translation units"));
     }
-    Ok(json!({"locale":locale,"source":source,"rows":rows}))
+    Ok(Review {
+        locale: locale.to_owned(),
+        source: source.to_owned(),
+        rows,
+        index,
+        remaining: 2 * MAX_BYTES,
+    })
 }

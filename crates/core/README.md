@@ -331,6 +331,10 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `localizationCheck` | `project`, `locale`, optional `units`, `maxDialogue`, `maxChoice` and `maxReadingSpeed` | Quality issues, glossary matches, number checked and truncation flag |
 | `xliffExport` | `project`, `source`, `locale`, `context`, `includePrivate`, optional `units` | UTF-8 XLIFF 2.0 text |
 | `xliffPreview` | `project`, `locale`, `text` | Read-only translation preview with source and target languages |
+| `scriptXliffScope` | `id`, `revision` | Per-scene counts, objective units and private unit count |
+| `scriptXliffExport` | `id`, `revision`, `source`, `locale`, `context`, `includePrivate`, `scope` | UTF-8 XLIFF 2.0 from saved records |
+| `scriptXliffPreview` | `id`, `revision`, `locale`, `text` | Same typed comparison against the saved revision |
+| `applyScriptXliff` | `id`, `revision`, `locale`, `text`, `selected`, `overrides`, optional `requestId` | One draft revision and its receipt |
 | `assetLinks` | `project`, `links`, `target` with optional `source` or `source` with `detach: true` | Draft with the selected media links added, replaced or detached |
 | `putAsset` | `mime`, `base64` | Immutable file metadata with `hash`, `mime` and decoded `bytes` |
 | `getAsset` | `hash`, optional `waveform` boolean | Verified `mime` and `base64`. With `waveform` enabled, supported studio WAV files also return `waveform` with `durationMs`, `sampleRate`, `channels` and 256 peak levels from 0 to 255. Other files omit that field. |
@@ -1921,6 +1925,10 @@ The [placeholder scanner](src/localization/placeholders.rs) recognizes common li
 Compare exact source text in its original context before reusing wording. A block's context includes paragraph kind, speaker, listener and direction. A dialogue line also uses the immediately preceding trimmed parenthetical. Choices compare destinations and stages compare owning objectives. An ordinary save changes inherited final translations to `review` when their source or delivery context changes. A simple move preserves approval if that context stays the same. Restoring an entire revision preserves its approvals. See [the localization tests](tests/localization.rs).
 
 ### XLIFF 2.0 exchange
+
+For a saved paged project, the four script commands require editor access and the current revision. `scriptXliffScope` returns `counts` in manuscript order, `objectives` including stage text and `restricted` as the private subset of those objective units. For `scriptXliffExport` set `scope` to `"project"`, `"objectives"`, `{"range":[2,5]}` (one-based scene positions including both endpoints) or `{"selection":[{"kind":"choice","id":"answer"}]}`. The two privacy switches have the same meaning in each editor. The writer streams original scene records into a single size-limited file.
+
+After `scriptXliffPreview`, send the same XML in `text` with `applyScriptXliff`. Use arrays of typed keys in `selected` and `overrides`. The latter must contain exactly the selected conflicts. The store repeats the comparison, validates each target, checks scene reservations and records affected line history in one transaction. Retry an interrupted write with the identical request and UUID. Recheck a newer revision before making any more replacement decisions.
 
 1. Call `xliffExport` with different `source` and `locale` language tags. Set `context` to include relevant scene, speaker, listener, cue, direction, destination or objective names and wording in translator notes. Set `includePrivate` only when unpublished objectives may be shared. Both flags are required. The exporter omits internal stage titles and author notes.
 2. Keep the file, unit and segment IDs intact and edit only target text. This UTF-8 subset uses one plain-text segment per unit and excludes inline codes and DTDs. The file ID binds the project and language pair. The segment ID fingerprints source wording and context. Neither identifier authenticates the translator.

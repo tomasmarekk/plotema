@@ -1,6 +1,7 @@
 //! Translation units use stable, typed identities. This index borrows only
 //! the active draft. Import previews and checks never create a revision.
 mod glossary;
+mod paged;
 mod placeholders;
 mod quality;
 mod xliff;
@@ -133,54 +134,61 @@ impl<'a> Unit<'a> {
     }
 }
 
-fn units(project: &Project) -> Vec<Unit<'_>> {
+fn scene_units(scene: &Scene) -> Vec<Unit<'_>> {
     let mut list = Vec::new();
-    for scene in &project.scenes {
-        for (index, block) in scene.blocks.iter().enumerate() {
-            let meta = block.meta.as_ref();
-            list.push(Unit {
-                kind: Kind::Block,
-                id: &block.id,
-                source: &block.text,
-                targets: meta.and_then(|m| m.translations.as_ref()),
-                scene: Some(scene),
-                block: Some(block),
-                speaker: &block.speaker,
-                listener: meta.and_then(|m| m.listener.as_deref()).unwrap_or_default(),
-                direction: meta
-                    .and_then(|m| m.direction.as_deref())
-                    .unwrap_or_default(),
-                cue: scene.blocks[..index]
-                    .last()
-                    .filter(|b| {
-                        b.kind == BlockKind::Parenthetical && block.kind == BlockKind::Dialogue
-                    })
-                    .map_or("", |b| b.text.trim()),
-                ..Unit::default()
-            });
-        }
-        for choice in &scene.choices {
-            list.push(Unit {
-                kind: Kind::Choice,
-                id: &choice.id,
-                source: &choice.label,
-                targets: choice.translations.as_ref(),
-                scene: Some(scene),
-                destination: &choice.target,
-                ..Unit::default()
-            });
-        }
-    }
-    for objective in project.objectives.iter().flatten() {
+    for (index, block) in scene.blocks.iter().enumerate() {
+        let meta = block.meta.as_ref();
         list.push(Unit {
-            kind: Kind::Objective,
-            id: &objective.id,
-            source: &objective.title,
-            targets: objective.translations.as_ref(),
-            objective: Some(objective),
+            kind: Kind::Block,
+            id: &block.id,
+            source: &block.text,
+            targets: meta.and_then(|m| m.translations.as_ref()),
+            scene: Some(scene),
+            block: Some(block),
+            speaker: &block.speaker,
+            listener: meta.and_then(|m| m.listener.as_deref()).unwrap_or_default(),
+            direction: meta
+                .and_then(|m| m.direction.as_deref())
+                .unwrap_or_default(),
+            cue: scene.blocks[..index]
+                .last()
+                .filter(|b| b.kind == BlockKind::Parenthetical && block.kind == BlockKind::Dialogue)
+                .map_or("", |b| b.text.trim()),
             ..Unit::default()
         });
+    }
+    for choice in &scene.choices {
+        list.push(Unit {
+            kind: Kind::Choice,
+            id: &choice.id,
+            source: &choice.label,
+            targets: choice.translations.as_ref(),
+            scene: Some(scene),
+            destination: &choice.target,
+            ..Unit::default()
+        });
+    }
+    list.retain(|unit| !timing::blank(unit.source));
+    list
+}
+
+fn units(project: &Project) -> Vec<Unit<'_>> {
+    let mut list: Vec<_> = project.scenes.iter().flat_map(scene_units).collect();
+    for objective in project.objectives.iter().flatten() {
+        if !timing::blank(&objective.title) {
+            list.push(Unit {
+                kind: Kind::Objective,
+                id: &objective.id,
+                source: &objective.title,
+                targets: objective.translations.as_ref(),
+                objective: Some(objective),
+                ..Unit::default()
+            });
+        }
         for stage in &objective.stages {
+            if timing::blank(&stage.text) {
+                continue;
+            }
             list.push(Unit {
                 kind: Kind::Stage,
                 id: &stage.id,
@@ -192,7 +200,6 @@ fn units(project: &Project) -> Vec<Unit<'_>> {
             });
         }
     }
-    list.retain(|unit| !timing::blank(unit.source));
     list
 }
 

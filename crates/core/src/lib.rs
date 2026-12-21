@@ -315,6 +315,7 @@ impl Store {
             | "applyScriptName"
             | "applyScriptReview"
             | "applyScriptWorkbook"
+            | "applyScriptXliff"
             | "saveScriptCards"
             | "saveScriptSetup"
             | "saveScriptPresence"
@@ -467,6 +468,7 @@ impl Store {
             | "applyScriptName"
             | "applyScriptReview"
             | "applyScriptWorkbook"
+            | "applyScriptXliff"
             | "saveScriptCards"
             | "saveScriptSetup"
             | "saveScriptStoryline"
@@ -606,6 +608,9 @@ impl Store {
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptReferencePage" => self.script_reference_page(payload),
             "scriptWorld" => self.script_world(payload),
+            "scriptXliffScope" => self.script_xliff_scope(payload),
+            "scriptXliffExport" => self.script_xliff_export(payload),
+            "scriptXliffPreview" => self.script_xliff_preview(payload),
             "scriptRuntimeBuild" => self.script_runtime_build(payload),
             "scriptRuntimePlay" => self.script_runtime_play(payload),
             "scriptResponses" => self.script_responses(payload),

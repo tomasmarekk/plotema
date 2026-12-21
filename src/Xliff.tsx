@@ -1,23 +1,32 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Checkbox, Chip, Input, Label, Modal, Spinner, TextField } from "@heroui/react"
 import { ArrowRight, ChevronDown, Download, FileUp, FileText, LockKeyhole, X } from "lucide-react"
-import { call, download } from "./api"
+import { call, commitScriptRevision, download, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { unitKey, type Unit } from "./localization"
-import type { Project } from "./model"
+import { uid, type Project } from "./model"
+import type { SavedRevision } from "./ScriptRewrite"
 import { validRuntimeLocale } from "./runtimeText"
-import { Icon, Menu, SelectionMark } from "./ui"
+import { Icon, Menu, Picker, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import "./xliff.css"
 
+export type ScriptExchange = {
+  saved: (base: number, receipt: SavedRevision, count: number) => void
+  denied: () => void
+  refresh: () => void
+}
+type Paged = ScriptExchange & { id: string; revision: number; position: number }
+type Counts = { revision: number; counts: number[]; objectives: number; restricted: number }
 type Props = {
   mode: "import" | "export"
-  project: Project
   locale: string
   units: Unit[]
-  apply: (edits: (Unit & { text: string })[]) => Promise<void>
   close: () => void
-}
+} & (
+  | { paged: Paged; project?: never; apply?: never }
+  | { paged?: never; project: Project; apply: (edits: (Unit & { text: string })[]) => Promise<void> }
+)
 
 const kinds = { block: "line", choice: "choiceLabel", objective: "objTitle", stage: "objLog" } as const
 const labels = {
@@ -168,7 +177,7 @@ function Incoming({
   )
 }
 
-export function Xliff({ mode, project, locale, units, apply, close }: Props) {
+export function Xliff({ mode, project, locale, units, apply, close: dismiss, paged }: Props) {
   const t = useT()
   const exporting = mode === "export"
   const title = t(exporting ? "locExport" : "locImport")
@@ -182,13 +191,49 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
   const [preview, set] = useState<Preview>()
   const [selected, mark] = useState(new Set<string>())
   const input = useRef<HTMLInputElement>(null)
+  const [revision, version] = useState(paged?.revision)
+  const [conflict, outdated] = useState(false)
+  const [counts, summarize] = useState<Counts>()
+  const [scope, choose] = useState("project")
+  const [first, from] = useState(String((paged?.position ?? 0) + 1))
+  const [last, to] = useState(first)
+  const xml = useRef("")
+  const attempt = useRef<{ key: string; requestId: string } | null>(null)
   const stale =
+    conflict ||
     locale !== snapshot.locale ||
-    project.id !== snapshot.project.id ||
-    project.scenes !== snapshot.project.scenes ||
-    project.objectives !== snapshot.project.objectives ||
-    project.characters !== snapshot.project.characters
+    project?.id !== snapshot.project?.id ||
+    project?.scenes !== snapshot.project?.scenes ||
+    project?.objectives !== snapshot.project?.objectives ||
+    project?.characters !== snapshot.project?.characters
+  const id = paged?.id
+  const close = () => {
+    dismiss()
+    if (paged && (revision !== paged.revision || conflict)) paged.refresh()
+  }
+  function report(e: unknown) {
+    const code = (e as Failure)?.code
+    if (paged && code === "forbidden") return paged.denied()
+    if (paged && code === "conflict") outdated(true)
+    fail(failure(t, e))
+  }
+  useEffect(() => {
+    if (!id || !exporting) return
+    const task = new AbortController()
+    call<Counts>("scriptXliffScope", { id, revision }, task.signal)
+      .then((result) => {
+        if (task.signal.aborted) return
+        if (result.revision !== revision) throw { code: "conflict" }
+        summarize(result)
+      })
+      .catch((e) => {
+        if (!task.signal.aborted) report(e)
+      })
+    return () => task.abort()
+  }, [id, revision, exporting])
+
   const restricted = useMemo(() => {
+    if (!project) return scope === "project" || scope === "objectives" ? (counts?.restricted ?? 0) : 0
     const hidden = new Set<string>()
     for (const o of project.objectives ?? [])
       if (!o.published) {
@@ -196,8 +241,21 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
         for (const stage of o.stages) hidden.add(unitKey({ kind: "stage", id: stage.id }))
       }
     return units.filter((row) => hidden.has(unitKey(row))).length
-  }, [units, project.objectives])
-  const count = units.length - (includePrivate ? 0 : restricted)
+  }, [units, project?.objectives, counts, scope])
+  const rangeValid =
+    /^[1-9]\d*$/.test(first) &&
+    /^[1-9]\d*$/.test(last) &&
+    +first <= +last &&
+    +last <= (counts?.counts.length ?? 0)
+  const total = useMemo(() => {
+    if (!paged || scope === "selection") return units.length
+    if (!counts) return 0
+    if (scope === "objectives") return counts.objectives
+    if (scope === "range")
+      return rangeValid ? counts.counts.slice(+first - 1, +last).reduce((a, b) => a + b, 0) : 0
+    return counts.counts.reduce((a, b) => a + b, counts.objectives)
+  }, [!!paged, scope, units.length, counts, first, last, rangeValid])
+  const count = total - (includePrivate ? 0 : restricted)
   const tag = source.trim()
   const issue = !validRuntimeLocale(tag)
     ? "rsInvalid"
@@ -205,6 +263,36 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
       ? "xlPair"
       : undefined
   const enabled = !stale && !busy && (exporting ? count > 0 && !issue : !!preview && !!selected.size)
+
+  async function compare(text: string, base: number | undefined) {
+    const next = await call<Preview>(paged ? "scriptXliffPreview" : "xliffPreview", {
+      ...(paged ? { id, revision: base } : { project }),
+      locale,
+      text,
+    })
+    attempt.current = null
+    mark(new Set(next.rows.filter((r) => r.status === "ready").map(unitKey)))
+    set(next)
+  }
+
+  async function reload() {
+    if (!paged || busy) return
+    if (exporting) return close()
+    wait(true)
+    fail("")
+    set(undefined)
+    mark(new Set())
+    try {
+      const latest = await call<{ revision: number }>("scriptPage", { id })
+      version(latest.revision)
+      outdated(false)
+      await compare(xml.current, latest.revision)
+    } catch (e) {
+      report(e)
+    } finally {
+      wait(false)
+    }
+  }
 
   async function load(file: File) {
     if (busy) return
@@ -217,11 +305,11 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
     try {
       const data = await file.arrayBuffer()
       const text = new TextDecoder("utf-8", { fatal: true }).decode(data)
-      const next = await call<Preview>("xliffPreview", { project, locale, text })
-      mark(new Set(next.rows.filter((r) => r.status === "ready").map(unitKey)))
-      set(next)
+      xml.current = text
+      await compare(text, revision)
     } catch (error) {
-      fail(error instanceof TypeError ? t("xlImportHint") : failure(t, error))
+      if (error instanceof TypeError) fail(t("xlImportHint"))
+      else report(error)
     } finally {
       wait(false)
     }
@@ -233,13 +321,24 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
     fail("")
     try {
       if (exporting) {
-        const text = await call<string>("xliffExport", {
-          project,
+        const selection = units.map(({ kind, id }) => ({ kind, id }))
+        const text = await call<string>(paged ? "scriptXliffExport" : "xliffExport", {
+          ...(paged
+            ? {
+                id,
+                revision,
+                scope:
+                  scope === "selection"
+                    ? { selection }
+                    : scope === "range"
+                      ? { range: [+first, +last] }
+                      : scope,
+              }
+            : { project, units: selection }),
           locale,
           source: tag,
           context,
           includePrivate,
-          units: units.map(({ kind, id }) => ({ kind, id })),
         })
         if (!(await download(["Plotema", tag, locale].join(" - "), "xlf", text))) return
       } else if (preview) {
@@ -247,11 +346,32 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
           .filter((r) => selected.has(unitKey(r)) && (r.status === "ready" || r.status === "conflict"))
           .map(({ kind, id, after }) => ({ kind, id, text: after }))
         if (!edits.length) return
+        if (paged) {
+          if (!revision) throw { code: "invalid" }
+          const keys = edits.map(({ kind, id }) => ({ kind, id }))
+          const overrides = preview.rows
+            .filter((row) => row.status === "conflict" && selected.has(unitKey(row)))
+            .map(({ kind, id }) => ({ kind, id }))
+          const key = JSON.stringify([revision, keys, overrides])
+          if (attempt.current?.key !== key) attempt.current = { key, requestId: uid() }
+          const result = await commitScriptRevision<SavedRevision>("applyScriptXliff", {
+            id: paged.id,
+            revision,
+            locale,
+            text: xml.current,
+            selected: keys,
+            overrides,
+            requestId: attempt.current.requestId,
+          })
+          if (result.id !== id || result.revision !== revision + 1) throw { code: "conflict" }
+          paged.saved(revision, result, keys.length)
+          return
+        }
         await apply(edits)
       }
       close()
     } catch (error) {
-      fail(failure(t, error))
+      report(error)
     } finally {
       wait(false)
     }
@@ -275,6 +395,11 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
               {preview && preview.source + " → "}
               {locale}
             </span>
+            {paged && (
+              <small>
+                {t("revision")} {revision}
+              </small>
+            )}
             <Icon label={t("close")} disabled={busy} run={close}>
               <X />
             </Icon>
@@ -283,6 +408,42 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
             {exporting ? (
               <>
                 <p>{t("xlExportHint")}</p>
+                {paged &&
+                  (!counts ? (
+                    !error && <Spinner size="sm" aria-label={t("loading")} />
+                  ) : (
+                    <div className="xlf-selection" inert={busy || stale}>
+                      <Picker
+                        label={t("rsScope")}
+                        value={scope}
+                        change={(key) => {
+                          choose(key)
+                          share(false)
+                        }}
+                        options={{
+                          project: t("findAll"),
+                          selection: t("findHere") + " · " + t("locMatching") + " " + units.length,
+                          range: t("wrRange"),
+                          objectives: t("objectives"),
+                        }}
+                      />
+                      {scope === "range" && (
+                        <div className="xlf-pair">
+                          <TextField fullWidth value={first} onChange={from} isInvalid={!rangeValid}>
+                            <Label>{t("wrFirst")}</Label>
+                            <Input inputMode="numeric" maxLength={5} />
+                          </TextField>
+                          <ArrowRight size={16} />
+                          <TextField fullWidth value={last} onChange={to} isInvalid={!rangeValid}>
+                            <Label>
+                              {t("wrLast")} · {counts.counts.length}
+                            </Label>
+                            <Input inputMode="numeric" maxLength={5} />
+                          </TextField>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 <div className="xlf-pair">
                   <TextField
                     autoFocus
@@ -360,7 +521,12 @@ export function Xliff({ mode, project, locale, units, apply, close }: Props) {
           </Modal.Body>
           {(stale || error) && (
             <p className="xlf-error" role="alert">
-              {stale ? t("staleEdit") : error}
+              {conflict ? t("readerNewer") : stale ? t("staleEdit") : error}
+              {conflict && (
+                <Button size="sm" variant="tertiary" isDisabled={busy} onPress={() => void reload()}>
+                  {t("latest")}
+                </Button>
+              )}
             </p>
           )}
           <Modal.Footer className="xlf-foot">

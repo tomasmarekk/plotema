@@ -28,6 +28,7 @@ type Props = {
   title: string
   revision: number
   current: string
+  exchange: import("./Xliff").ScriptExchange
   settings?: BuildOptions
   update: (next: BuildOptions) => void
   playtest?: ReturnedPlaytest
@@ -212,6 +213,7 @@ export default function ScriptDelivery(props: Props) {
               <Suspense fallback={<Spinner aria-label={t("loading")} />}>
                 <ScriptTranslations
                   {...translation}
+                  exchange={props.exchange}
                   {...{ id, unsentEdits, search }}
                   paged
                   close={() => translate(undefined)}

@@ -127,10 +127,10 @@ impl Store {
         apply: bool,
     ) -> Result<Value> {
         let req = Request::read(payload, false)?;
-        self.revise_script_cast(
+        self.revise_script_records(
             &req.id,
             req.revision,
-            &req.character_id,
+            Some(&req.character_id),
             caller,
             apply,
             |previous, header, scenes| {

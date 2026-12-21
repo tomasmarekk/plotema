@@ -1259,6 +1259,37 @@ pub(crate) struct WordingSource<'a> {
 }
 
 impl WordingSource<'_> {
+    // A small export near the end of a large script only needs those records.
+    pub(crate) fn visit_range(
+        &self,
+        first: usize,
+        last: usize,
+        mut inspect: impl FnMut(Scene) -> Result<()>,
+    ) -> Result<()> {
+        if first == 0 || last < first || last > self.directory.count() {
+            return Err(Invalid("Select a valid scene range"));
+        }
+        let Directory::Shared { manifest, .. } = self.directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let mut lookup = self.db.prepare_cached(LOOKUP)?;
+        for key in manifest.keys().take(last).skip(first - 1) {
+            let raw =
+                read_scene(&mut lookup, &self.header.id, key, paged::SCENE)?.ok_or(Corrupt)?;
+            inspect(serde_json::from_slice(&raw).map_err(|_| Corrupt)?)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn scene_titles(&self) -> Result<Vec<(String, String)>> {
+        let mut titles = Vec::with_capacity(self.directory.count());
+        for page in 0..self.directory.count().div_ceil(PAGE) {
+            let entries = self.directory.page(self.db, &self.header.id, page)?;
+            titles.extend(entries.into_iter().map(|e| (e.id, e.title)));
+        }
+        Ok(titles)
+    }
+
     pub(crate) fn fits(&self, scene: &Scene) -> Result<bool> {
         Ok(serde_json::to_vec(scene).map_err(|_| Corrupt)?.len() <= paged::SCENE)
     }

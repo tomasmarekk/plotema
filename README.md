@@ -1219,7 +1219,7 @@ In **Structure**, choose **New group** to create an act, chapter, episode, seque
 
 Drag a row onto a group to put it inside, or to the upper or lower edge to place it beside that group. **Move to** lets you search for a parent and set the exact position. The synopsis, character list, incoming and outgoing scenes, dialogue count and word count in the details panel refer to the current selection. The fraction in the status column counts final scenes in each group.
 
-- **Read** opens the selected part. In either editor, **Read → Export** issues the entire group, including nested scenes, to Fountain, Final Draft, PDF or subtitles. The export keeps script order even when you are reading the last scene. Fountain and Final Draft keep issued numbers and omit contacts, choice notes and summaries. Subtitles skip omitted scenes. In a paged script, reopen the group if another editor changes the revision. For a different range, choose another group or use **File → Page preview**.
+- **Read** opens the selected part. In either editor, **Read → Export** issues the entire group, including nested scenes, to Fountain, Final Draft, PDF or subtitles. The export keeps script order even when you are reading the last scene. Fountain and Final Draft keep issued numbers and omit contacts, choice notes and summaries. Subtitles skip omitted scenes. In a paged script, reopen the group if another editor changes the revision. To read across groups in a paged script, choose **File → Read**.
 - **Story map** opens only the selected scenes. Follow a link across the boundary or use the path above the graph to go up a level. Use **Group view** to see the outline and [expand selected branches](#following-a-choice-across-chapters). Each connection shows the number of choices that lead to the next group. Click its row to find the original choices, see their conditions and edit one of them. The full graph, group views and individual scopes keep separate layouts.
 - **Set as start** changes where **Play** begins. Moving a chapter preserves the entry scene and all choice destinations. Deleting the entry scene makes the first remaining scene the new starting point.
 
@@ -1307,9 +1307,15 @@ In FDX, an unnumbered opening with text, no heading and the default title **Scen
 
 A screenplay section continues until another heading of the same or a higher rank. For example, a scene placed directly in an act after its last sequence would move into that sequence. Plotema leaves the headings option unavailable for such layouts. You can still export the script. Keep a portable project or JSON to preserve group types, exact structure and playable choices.
 
+## Reading a manuscript
+
+Choose **View → Read** in the Full editor or **File → Read** in a paged script. Select **Entire script**, a group or **Custom range**. The first and last scenes are included. Filter the outline by scene title, number, heading or section. Selecting a result moves your reading position and keeps the chosen range. **Edit** opens the selected scene.
+
+The paged reader loads neighboring scenes as you scroll. **Export** uses the entire selected range at the saved revision, including scenes you have yet to open. Choose Fountain, Final Draft, PDF or subtitles. To print, use **Page preview** with **Ctrl+P** or **Cmd+P**, then **Save PDF**. The browser's own print menu cannot assemble unloaded scenes. If another writer saves changes, reopen the reader to work from the latest revision.
+
 ## Rehearsing a script or a played path
 
-Choose **View → Read**, select a group or scene range, then open **Table read**. To hear a branch, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
+In the Full editor choose **View → Read**, select a group or scene range, then open **Table read**. To hear a branch, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
 
 In **The Last Signal**, turn off **Action**, open **Voices** and select the microphone beside Mara Vale. Go back to **Playback**, choose a local voice if available and press **Play**. After Eli calls North Point, playback waits for you. Try Mara's reply, then choose **Show my line** to check it. **Continue** takes you to the next cue. Turn off **Hide my lines** to keep your part visible. The cross beside the role returns you to listening to everyone.
 
@@ -1327,7 +1333,7 @@ Use **Start on new page** on a scene or **Insert page break** in a paragraph's a
 
 The **Title page** tab holds credits, authors, source, draft date, contact and notes. Anyone with project access can read these fields. The contact is excluded by default from PDF, Fountain and FDX output in the editor. Choose **Include contact details** for an individual export. Project backups include every field.
 
-Open **File → Page preview** with **Ctrl+P** or **Cmd+P**. In the paged reader, use **From scene** and **To scene** to look up both ends of a selection by number, title or heading. Use a smaller selection if the entire script exceeds the limit of 2,000 pages, 125,000 lines or 12 MiB of printed text. A new selection starts its own page count and keeps issued scene numbers. In the Full editor, **Read → Page preview** also supports a group, range or playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
+Open **File → Page preview** with **Ctrl+P** or **Cmd+P**. In the paged reader, use **From scene** and **To scene** to look up both ends of a selection by number, title or heading. Use a smaller selection if the entire script exceeds the limit of 2,000 pages, 125,000 lines or 12 MiB of printed text. A new selection starts its own page count and keeps issued scene numbers. In either editor, **Read → Page preview** supports a group or range. The Full editor also supports a playback path. Choose Letter or A4, then check **All pages**, **Title page only** or a **Page range** such as `1–3, 5`. A range uses script pages only and preserves their printed numbers. Select a scene in the preview outline, then use the pencil to open that scene in the editor. Use **Save PDF** for a searchable copy with scene bookmarks. If the embedded fonts cannot represent a character, print from a browser with a compatible local font.
 
 ### Updating dialogue from spreadsheet cells
 

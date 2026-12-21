@@ -1,5 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, ComboBox, Input, Label, ListBox, Modal } from "@heroui/react"
+import { lazy, Suspense, memo, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Button, ComboBox, Input, Label, ListBox, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
   AudioLines,
@@ -24,9 +24,21 @@ import { rangeLabel, ReadingExport } from "./ReadingExport"
 import { Icon, Picker } from "./ui"
 import "./reading.css"
 import { Chapter } from "./ReadingChapter"
+import { Windowed } from "./Windowed"
+import { Lookup } from "./KnowledgeEditor"
+import type { SavedRevision } from "./ScriptRewrite"
+import { PagedChapters, type ReadingNavigation } from "./PagedChapters"
+
+const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
+const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 
 interface Props {
   project: Project
+  source?: {
+    denied: () => void
+    saved: (receipt: SavedRevision, count: number) => void
+    refresh: () => void
+  }
   groupId?: string
   trail?: readonly string[]
   close: () => void
@@ -35,12 +47,14 @@ interface Props {
 
 const RangeBar = memo(function RangeBar({
   scenes,
+  paged,
   groups,
   selection,
   order,
   change,
 }: {
   scenes: Scene[]
+  paged: boolean
   groups: GroupEntry[]
   selection: ReadingSelection
   order: Scene[]
@@ -64,6 +78,10 @@ const RangeBar = memo(function RangeBar({
     [scenes, selection.kind],
   )
 
+  const choices = useMemo(
+    () => (paged ? endpoints.map(({ id, name }) => ({ id, label: name })) : []),
+    [paged, endpoints],
+  )
   function choose(id: string) {
     if (id === "all") change({ kind: "all" })
     else if (id === "range") {
@@ -76,33 +94,43 @@ const RangeBar = memo(function RangeBar({
     <div className="read-scope row">
       <Picker label={t("readScope")} value={value} options={options} change={choose} />
       {selection.kind === "range" &&
-        (["from", "to"] as const).map((end) => (
-          <ComboBox
-            key={end}
-            fullWidth
-            defaultItems={endpoints}
-            value={selection[end] || null}
-            onChange={(id) => change(moveEndpoint(scenes, selection, end, String(id ?? "")))}
-          >
-            <Label>{t(end === "from" ? "readFrom" : "readTo")}</Label>
-            <ComboBox.InputGroup>
-              <Input onFocus={(event) => event.target.select()} />
-              <ComboBox.Trigger>
-                <ChevronDown size={16} />
-              </ComboBox.Trigger>
-            </ComboBox.InputGroup>
-            <ComboBox.Popover>
-              <ListBox<{ id: string; name: string }>>
-                {(item) => (
-                  <ListBox.Item id={item.id} textValue={item.name}>
-                    {item.name}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                )}
-              </ListBox>
-            </ComboBox.Popover>
-          </ComboBox>
-        ))}
+        (["from", "to"] as const).map((end) =>
+          paged ? (
+            <Lookup
+              key={end}
+              label={t(end === "from" ? "readFrom" : "readTo")}
+              rows={choices}
+              selected={selection[end]}
+              choose={(id) => change(moveEndpoint(scenes, selection, end, id))}
+            />
+          ) : (
+            <ComboBox
+              key={end}
+              fullWidth
+              defaultItems={endpoints}
+              value={selection[end] || null}
+              onChange={(id) => change(moveEndpoint(scenes, selection, end, String(id ?? "")))}
+            >
+              <Label>{t(end === "from" ? "readFrom" : "readTo")}</Label>
+              <ComboBox.InputGroup>
+                <Input onFocus={(event) => event.target.select()} />
+                <ComboBox.Trigger>
+                  <ChevronDown size={16} />
+                </ComboBox.Trigger>
+              </ComboBox.InputGroup>
+              <ComboBox.Popover>
+                <ListBox<{ id: string; name: string }>>
+                  {(item) => (
+                    <ListBox.Item id={item.id} textValue={item.name}>
+                      {item.name}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  )}
+                </ListBox>
+              </ComboBox.Popover>
+            </ComboBox>
+          ),
+        )}
       <span className="spacer" />
       <span className="read-count" aria-live="polite">
         {t("scenes")} · {order.length}
@@ -115,7 +143,7 @@ export function Readthrough(props: Props) {
   return <Reader key={JSON.stringify([props.project.id, props.groupId, props.trail])} {...props} />
 }
 
-function Reader({ project, trail, groupId, close, jump }: Props) {
+function Reader({ project, source, trail, groupId, close, jump }: Props) {
   const t = useT()
   const mode = t(trail === undefined ? "outline" : "trace")
   const [rehearsal, rehearse] = useState(false)
@@ -129,6 +157,7 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
   )
   const [busy, setBusy] = useState(false)
   const [error, fail] = useState<unknown>()
+  const navigation = useRef<ReadingNavigation>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const chapters = useRef<HTMLDivElement>(null)
   const outline = useRef<HTMLElement>(null)
@@ -170,7 +199,27 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
   const selected = order[current]
   const production = trail === undefined && project.scenes.some((s) => s.productionNumber)
 
+  const scopeLabel =
+    selection.kind === "group"
+      ? (groups.find((entry) => entry.group.id === selection.id)?.path.join(" / ") ?? t("readScope"))
+      : t(scoped ? "readCustom" : "readAll")
+  const group = useMemo(
+    () =>
+      order.length
+        ? {
+            from: order[0].id,
+            to: order[order.length - 1].id,
+            label: rangeLabel(start, order.length) + " · " + scopeLabel,
+          }
+        : undefined,
+    [order, start, scopeLabel],
+  )
   function navigate(index: number) {
+    if (source) {
+      if (innerWidth <= 740) toggle(false)
+      navigation.current?.go(index)
+      return
+    }
     const target = chapters.current?.children[index] as HTMLElement | undefined
     if (!target || !viewport.current) return
     if (innerWidth <= 740) toggle(false)
@@ -210,20 +259,49 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
     fail(undefined)
   }, [selection, start, order.length, order[0]?.id, order.at(-1)?.id])
 
+  // Keep the shortcut active while a download finishes and focus returns
+  // from the export menu. Native browser printing only sees mounted scenes.
+  const printRange = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      !source || subtitles || preview || event.defaultPrevented || event.isComposing ||
+      event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey) ||
+      event.key.toLowerCase() !== "p"
+    ) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (selected) show(true)
+  })
+  useLayoutEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      printRange(event)
+    }
+    window.addEventListener("keydown", shortcut, true)
+    return () => window.removeEventListener("keydown", shortcut, true)
+  }, [])
+
   async function save(format: string) {
     if (busy || !order.length || (format !== "fountain" && format !== "fdx")) return
     fail(undefined)
     setBusy(true)
     try {
-      const content = await call<string>("export", {
-        project: readingCopy(project, order, trail !== undefined),
-        format,
-        ...(scoped && !production ? { firstSceneNumber: start + 1 } : {}),
-      })
+      const content = source
+        ? await call<string>("scriptReadingCopy", {
+            id: project.id,
+            revision: project.revision,
+            start,
+            end: start + order.length,
+            format,
+          })
+        : await call<string>("export", {
+            project: readingCopy(project, order, trail !== undefined),
+            format,
+            ...(scoped && !production ? { firstSceneNumber: start + 1 } : {}),
+          })
       const suffix = scoped ? rangeLabel(start, order.length) : mode
       await download(project.title.slice(0, 94) + " – " + suffix, format, content)
     } catch (e) {
-      fail(e)
+      if (source && (e as { code?: string })?.code === "forbidden") source.denied()
+      else fail(e)
     } finally {
       setBusy(false)
     }
@@ -241,7 +319,7 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
         }}
       />
     )
-  if (preview && order.length)
+  if (!source && preview && order.length)
     return (
       <PagePreview
         project={project}
@@ -299,7 +377,7 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                   <Pencil />
                   <span>{t("edit")}</span>
                 </Button>
-                {!busy && (
+                {!source && !busy && (
                   <Button size="sm" variant="ghost" aria-label={t("trTitle")} onPress={() => rehearse(true)}>
                     <AudioLines />
                     <span>{t("trTitle")}</span>
@@ -321,7 +399,34 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
               </>
             )}
           </div>
-          {subtitles && (
+          {source && selected && preview && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptScreenplay
+                id={project.id}
+                revision={project.revision}
+                mode="proof"
+                current={selected.id}
+                group={{ start, end: start + order.length, label: scopeLabel }}
+                saved={source.saved}
+                denied={source.denied}
+                close={(stale) => (stale ? source.refresh() : show(false))}
+                jump={jump}
+              />
+            </Suspense>
+          )}
+          {source && group && subtitles && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptSubtitles
+                id={project.id}
+                title={project.title}
+                revision={project.revision}
+                group={group}
+                denied={source.denied}
+                close={() => caption(false)}
+              />
+            </Suspense>
+          )}
+          {!source && subtitles && (
             <SubtitleExport
               project={project}
               scenes={order.filter((s) => !s.omitted)}
@@ -330,6 +435,7 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
           )}
           {trail === undefined && (
             <RangeBar
+              paged={!!source}
               scenes={project.scenes}
               groups={groups}
               selection={selection}
@@ -368,57 +474,79 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                     )}
                   </div>
                   <nav ref={outline} aria-label={mode}>
-                    {entries.map(({ scene, i, section }, j) => (
-                      <div key={i}>
-                        {section && section !== entries[j - 1]?.section && (
-                          <h2 className="ellipsis" title={section}>
-                            {section}
-                          </h2>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className={"scene-link" + (i === current ? " selected" : "")}
-                          aria-current={i === current ? "location" : undefined}
-                          onPress={() => navigate(i)}
-                        >
-                          <span className="ordinal">
-                            {production ? (scene.productionNumber ?? "–") : number(start + i)}
-                          </span>
-                          <span className="ellipsis" title={scene.omitted ? "OMITTED" : scene.title}>
-                            {scene.omitted ? "OMITTED" : scene.title}
-                          </span>
-                        </Button>
-                      </div>
-                    ))}
+                    <Windowed
+                      items={entries}
+                      label={t("scenes")}
+                      size={source ? 60 : Math.max(1, entries.length)}
+                      cursor={{
+                        index: entries.findIndex((e) => e.i === current),
+                        select: (entry) => navigate(entry.i),
+                      }}
+                    >
+                      {({ scene, i, section }, j) => (
+                        <div key={i}>
+                          {section && (section !== entries[j - 1]?.section || (source && j % 60 === 0)) && (
+                            <h2 className="ellipsis" title={section}>
+                              {section}
+                            </h2>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={"scene-link" + (i === current ? " selected" : "")}
+                            aria-current={i === current ? "location" : undefined}
+                            onPress={() => navigate(i)}
+                          >
+                            <span className="ordinal">
+                              {production ? (scene.productionNumber ?? "–") : number(start + i)}
+                            </span>
+                            <span className="ellipsis" title={scene.omitted ? "OMITTED" : scene.title}>
+                              {scene.omitted ? "OMITTED" : scene.title}
+                            </span>
+                          </Button>
+                        </div>
+                      )}
+                    </Windowed>
                     {!entries.length && <small>{t("noResults")}</small>}
                   </nav>
                 </aside>
               )}
-              <div
-                className="read-scroll"
-                role="region"
-                aria-label={t("script")}
-                ref={viewport}
-                onScroll={onScroll}
-                tabIndex={0}
-              >
-                <article className="read-page">
-                  <h1>{project.title}</h1>
-                  <div ref={chapters}>
-                    {order.map((scene, index) => (
-                      <Chapter
-                        key={index}
-                        scene={scene}
-                        index={start + index}
-                        cast={cast}
-                        numbered={production ? !!scene.productionNumber : scoped}
-                        visits={trail !== undefined}
-                      />
-                    ))}
-                  </div>
-                </article>
-              </div>
+              {source ? (
+                <PagedChapters
+                  key={JSON.stringify([project.revision, selection])}
+                  ref={navigation}
+                  id={project.id}
+                  revision={project.revision}
+                  denied={source.denied}
+                  refresh={source.refresh}
+                  {...{ order, start, production, scoped, select }}
+                />
+              ) : (
+                <div
+                  className="read-scroll"
+                  role="region"
+                  aria-label={t("script")}
+                  ref={viewport}
+                  onScroll={onScroll}
+                  tabIndex={0}
+                >
+                  <article className="read-page">
+                    <h1>{project.title}</h1>
+                    <div ref={chapters}>
+                      {order.map((scene, index) => (
+                        <Chapter
+                          key={index}
+                          scene={scene}
+                          index={start + index}
+                          cast={cast}
+                          numbered={production ? !!scene.productionNumber : scoped}
+                          visits={trail !== undefined}
+                        />
+                      ))}
+                    </div>
+                  </article>
+                </div>
+              )}
             </div>
           )}
         </Modal.Dialog>

@@ -137,8 +137,36 @@
 .read-chapter {
   padding: 2em 0;
 }
-.read-chapter + .read-chapter {
+.read-chapter + .read-chapter,
+.read-slot + .read-slot {
   border-top: var(--hair);
+}
+.read-print-help {
+  display: none;
+}
+.read-window {
+  overflow-anchor: none;
+}
+.read-window .read-page {
+  padding-bottom: calc(100dvh - 100px);
+}
+.read-wait {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 260px;
+  gap: 12px;
+  font: 13px/1.5 var(--font-sans);
+  color: var(--secondary-text);
+}
+.read-sidebar .play-pages {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+.read-sidebar .scene-link {
+  scroll-margin-top: 40px;
 }
 .read-reference {
   font: 520 13px/1.5 var(--font-sans);
@@ -255,6 +283,13 @@
 }
 
 @media print {
+  /* Do not send a partial window or its empty spacers to a printer. */
+  .read-window .read-page {
+    display: none;
+  }
+  .read-print-help {
+    display: block;
+  }
   @page screenplay {
     margin: 1in 1in 1in 1.5in;
     @top-right {

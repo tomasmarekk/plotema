@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Brain,
   BookCopy,
+  BookOpen,
   Boxes,
   CalendarRange,
   Target,
@@ -155,6 +156,7 @@ const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
+const ScriptReadthrough = lazy(() => import("./ScriptReadthrough"))
 const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
 const PagedEditions = lazy(() => import("./ScriptEditions").then((m) => ({ default: m.PagedEditions })))
 const ScriptDelivery = lazy(() => import("./ScriptDelivery"))
@@ -291,7 +293,7 @@ export default function ScriptBrowser({
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef(initialVisit?.dialogue)
   const dialogueHistory = useRef<import("./dialogueHistory").DialogueHistory | undefined>(undefined)
-  const [screenplay, showScreenplay] = useState<"setup" | "proof" | "editions">()
+  const [screenplay, showScreenplay] = useState<"setup" | "proof" | "editions" | "read">()
   const [delivery, showDelivery] = useState(false)
   const [deliveryOptions, configureDelivery] = useState<import("./deliveryModel").BuildOptions>()
   const [playtest, keepPlaytest] = useState<import("./PlaytestFeedback").ReturnedPlaytest>()
@@ -1026,6 +1028,31 @@ export default function ScriptBrowser({
     />
   )
   const writer = writing && manuscript && manuscriptPosition !== undefined && renderWriter(manuscript, manuscriptPosition)
+  const reader = canBranch && page && {
+    id,
+    title: page.title,
+    revision: page.revision,
+    denied() {
+      showScreenplay(undefined)
+      onAccess?.(null)
+    },
+    close(reload: boolean) {
+      showScreenplay(undefined)
+      if (reload) refreshDialogueReader()
+    },
+    saved(receipt: SavedRevision, count: number) {
+      showScreenplay(undefined)
+      publishWording(page.revision, receipt.revision, count, false, "spSetup", row?.id)
+    },
+    jump(scene: string) {
+      showScreenplay(undefined)
+      list(false)
+      setThreadMode(false)
+      companion.current = { scene, revision: page.revision }
+      revision.current = undefined
+      follow(scene)
+    },
+  }
   return (
     <Modal.Backdrop
       isOpen
@@ -1059,11 +1086,15 @@ export default function ScriptBrowser({
                 label={t("file")}
                 style="pg-arrange"
                 items={[
+                  { id: "read", label: t("read"), icon: <BookOpen />, disabled: busy || !page },
                   { id: "setup", label: t("spSetup"), icon: <FileCog />, disabled: busy || !page || !row },
                   { id: "proof", label: t("spPages"), icon: <Printer />, disabled: busy || !page || !row },
                   { id: "editions", label: t("edArchive"), icon: <BookCopy />, disabled: busy || !page },
                 ]}
-                select={(item) => showScreenplay(item === "editions" ? "editions" : item === "setup" ? "setup" : "proof")}
+                select={(item) => {
+                  if (item === "editions" || item === "read" || item === "proof" || item === "setup")
+                    showScreenplay(item)
+                }}
               >
                 <span>{t("file")}</span>
                 <ChevronDown size={14} />
@@ -2166,35 +2197,19 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
-          {screenplay && screenplay !== "editions" && canBranch && page && row && (
+          {screenplay === "read" && reader && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptReadthrough key={reader.revision} {...reader} />
+            </Suspense>
+          )}
+          {(screenplay === "proof" || screenplay === "setup") && reader && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptScreenplay
-                key={page.revision}
-                id={id}
+                key={reader.revision}
+                {...reader}
                 mode={screenplay}
                 current={row.id}
-                revision={page.revision}
                 unsentEdits={unsentEdits}
-                denied={() => {
-                  showScreenplay(undefined)
-                  onAccess?.(null)
-                }}
-                close={(refresh) => {
-                  showScreenplay(undefined)
-                  if (refresh) refreshDialogueReader()
-                }}
-                saved={(receipt, count) => {
-                  showScreenplay(undefined)
-                  publishWording(page.revision, receipt.revision, count, false, "spSetup", row.id)
-                }}
-                jump={(scene) => {
-                  showScreenplay(undefined)
-                  list(false)
-                  setThreadMode(false)
-                  companion.current = { scene, revision: page.revision }
-                  revision.current = undefined
-                  follow(scene)
-                }}
               />
             </Suspense>
           )}

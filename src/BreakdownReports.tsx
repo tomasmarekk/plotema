@@ -7,6 +7,7 @@ import { call, download } from "./api"
 import { failure, useT } from "./i18n"
 import { acceptTags, needsReview, type Index, type Row } from "./breakdownIndex"
 import { tagLimit } from "./breakdownModel"
+import { breakdownRequest } from "./scriptBreakdownModel"
 import type { Project, ProductionElement, TagAnchor } from "./model"
 
 type Report = { project: Project; rows: Row[]; close: () => void }
@@ -24,13 +25,14 @@ export function BreakdownReport({ project, rows, close }: Report) {
       button={t("export") + " · " + rows.length}
       disabled={!rows.length}
       submit={async () => {
-        const result = await call<{ count: number; content: string }>("breakdownReport", {
-          project,
+        const { action, payload } = breakdownRequest(project, {
+          kind: "breakdownReport",
           ids: rows.map((r) => r.tag.id),
           format,
           notes,
           quotes,
         })
+        const result = await call<{ count: number; content: string }>(action, payload)
         if (result.count !== rows.length) throw { code: "conflict" }
         if (
           await download(
@@ -71,7 +73,11 @@ export function BreakdownReport({ project, rows, close }: Report) {
     </Popup>
   )
 }
-type Suggestion = { matches: Required<TagAnchor>[]; truncated: boolean }
+type Suggestion = {
+  matches: Required<TagAnchor>[]
+  contexts?: { before: string; after: string; line: number }[]
+  truncated: boolean
+}
 type Propose = {
   project: Project
   item: ProductionElement
@@ -85,7 +91,7 @@ export function Mentions({ project, item, index, scope, omitted, apply, close }:
   const t = useT()
   const [phrase, edit] = useState("")
   const [busy, wait] = useState(false)
-  const [result, set] = useState<Suggestion>()
+  const [result, set] = useState<(Suggestion & { source: Project })>()
   const [error, fail] = useState("")
   const [marked, mark] = useState(new Set<number>())
   const [serial, reset] = useState(0)
@@ -103,13 +109,15 @@ export function Mentions({ project, item, index, scope, omitted, apply, close }:
     mark(new Set())
     set(undefined)
     try {
-      const data = await call<Suggestion>("breakdownSuggest", {
-        project,
+      const { action, payload } = breakdownRequest(project, {
+        kind: "breakdownSuggest",
         elementId: item.id,
         sceneIds: ids,
         phrase: phrase.trim() || undefined,
       })
-      set(data)
+      const data = await call<Suggestion>(action, payload)
+      if (project.paged && data.contexts?.length !== data.matches.length) throw { code: "invalid" }
+      set({ ...data, source: project })
       reset((n) => n + 1)
     } catch (error) {
       fail(failure(t, error))
@@ -129,6 +137,7 @@ export function Mentions({ project, item, index, scope, omitted, apply, close }:
           project,
           item.id,
           matches.filter((_, i) => marked.has(i)),
+          result,
         )
         if (next === project) throw { code: "conflict" }
         apply(next)
@@ -205,8 +214,10 @@ export function Mentions({ project, item, index, scope, omitted, apply, close }:
                 <Windowed items={matches} size={24} label={t("bdResults")}>
                   {(a, i) => {
                     const place = index.scenes.get(a.sceneId)!
-                    const b = place.scene.blocks[(index.lines.get(a.blockId) ?? 1) - 1]
-                    const label = place.label + " · " + place.scene.title + " / " + index.lines.get(a.blockId)
+                    const context = result.contexts?.[i]
+                    const line = context?.line ?? index.lines.get(a.blockId)
+                    const b = place.scene.blocks[(line ?? 1) - 1]
+                    const label = place.label + " · " + place.scene.title + " / " + line
                     return (
                       <Button
                         key={i}
@@ -225,9 +236,9 @@ export function Mentions({ project, item, index, scope, omitted, apply, close }:
                       >
                         <small>{label}</small>
                         <span dir="auto">
-                          {b.text.slice(Math.max(0, a.start - 55), a.start)}
+                          {context?.before ?? b.text.slice(Math.max(0, a.start - 55), a.start)}
                           <mark>{a.quote}</mark>
-                          {b.text.slice(a.start + a.quote.length, a.start + a.quote.length + 65)}
+                          {context?.after ?? b.text.slice(a.start + a.quote.length, a.start + a.quote.length + 65)}
                         </span>
                       </Button>
                     )

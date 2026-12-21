@@ -264,6 +264,11 @@ fn loses_anchor(before: &Project, after: &Project) -> bool {
 }
 
 impl Verified {
+    pub(super) fn line_position(&self, id: &str) -> Option<usize> {
+        self.lines
+            .get(id)
+            .and_then(|owner| self.positions.get(owner.as_ref()).copied())
+    }
     pub(super) fn dimensions(&self) -> (usize, usize) {
         (self.size, self.lines.len())
     }
@@ -659,11 +664,7 @@ impl Store {
         {
             return Ok(None);
         }
-        Ok(Some(read(&|line| {
-            base.lines
-                .get(line)
-                .and_then(|scene| base.positions.get(scene.as_ref()).copied())
-        })))
+        Ok(Some(read(&|line| base.line_position(line))))
     }
 
     pub(super) fn verified_paged(

@@ -21,16 +21,16 @@ use std::fmt::{self, Write};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
-    project: Project,
-    format: Format,
-    ids: Vec<String>,
-    notes: bool,
-    quotes: bool,
+    pub(super) project: Project,
+    pub(super) format: Format,
+    pub(super) ids: Vec<String>,
+    pub(super) notes: bool,
+    pub(super) quotes: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Format {
+pub(crate) enum Format {
     Csv,
     Sheets,
 }
@@ -50,8 +50,12 @@ impl<'a> Item<'a> {
 }
 
 pub(super) fn run(request: Request) -> Result<Value> {
+    request.project.validate()?;
+    render(request, None)
+}
+
+pub(super) fn render(request: Request, hits: Option<&anchors::Hits>) -> Result<Value> {
     let p = &request.project;
-    p.validate()?;
     let ids: HashSet<_> = request.ids.iter().collect();
     if ids.is_empty() || ids.len() != request.ids.len() || ids.len() > MAX_TAGS {
         return Err(Invalid("Select distinct production tags"));
@@ -68,7 +72,7 @@ pub(super) fn run(request: Request) -> Result<Value> {
         .flat_map(|w| &w.entries)
         .map(|e| (&e.id, e.name.as_str()))
         .collect();
-    let mut items: Vec<_> = anchors::resolve(p, |tag| ids.contains(&tag.id))
+    let mut items: Vec<_> = anchors::resolve(p, |tag| ids.contains(&tag.id), hits)
         .into_iter()
         .map(|row| {
             let (element, category) = &elements[&row.tag.element_id];

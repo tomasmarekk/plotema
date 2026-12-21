@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useContext } from "react"
+import { useMemo, useState, useEffect, useEffectEvent, useContext } from "react"
 import { Button, Input, Spinner } from "@heroui/react"
 import { BookOpen, ClipboardCheck, Download, GitCompare, List, Plus, RotateCw, Tags, X } from "lucide-react"
 import { call } from "./api"
@@ -7,7 +7,8 @@ import { Icon, Picker, Popup, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { useVisibleRecord } from "./useNavigation"
 import { groupIndex, outlineTree } from "./outline"
-import type { Project, ProductionElement, ProductionTag, TagAnchor } from "./model"
+import type { Project, ProductionElement, ProductionTag, Scene, TagAnchor } from "./model"
+import { breakdownRequest } from "./scriptBreakdownModel"
 import { Lookup } from "./KnowledgeEditor"
 import { ElementEditor, TagEditor } from "./BreakdownEditor"
 import { BreakdownSheet, TagRow, type Actions } from "./BreakdownSheet"
@@ -45,10 +46,11 @@ type Form =
   | { kind: "batch" }
   | { kind: "choose"; item: ProductionElement }
 type Props = Pick<Actions, "project" | "go"> & {
-  contentId: symbol
+  contentId: symbol | Project
+  onFailure?: (error: unknown) => void
   change: (next: Project) => void
   world: (id: string) => void
-  initial?: { sceneId?: string; blockId?: string; elementId?: string }
+  initial?: { sceneId?: string; blockId?: string; elementId?: string; tag?: TagAnchor }
   current: string
 }
 function usePositions(project: Project, revision: number) {
@@ -57,7 +59,8 @@ function usePositions(project: Project, revision: number) {
   useEffect(() => {
     if (!needed) return
     let cancelled = false
-    call<{ rows: Check[] }>("breakdownCheck", { project }).then(
+    const { action, payload } = breakdownRequest(project, { kind: "breakdownCheck" })
+    call<{ rows: Check[] }>(action, payload).then(
       ({ rows }) => {
         if (!cancelled) set({ project, revision, rows })
       },
@@ -74,15 +77,41 @@ function usePositions(project: Project, revision: number) {
   return { index, waiting: needed && !fresh, error: fresh?.error }
 }
 
-export default function BreakdownDesk({ project, contentId, go, change, initial, current, world }: Props) {
+// A revision-pinned directory row has no paragraphs. Load the selected scene
+// only while its sheet is open and ignore late answers after navigation.
+type Sheet = { scene?: Scene; error?: unknown }
+function useSheet(project: Project, scene: Scene, position: number, open: boolean, attempt: number): Sheet {
+  const { id, revision, paged, scenes } = project
+  const sceneId = scene.id
+  const [result, set] = useState<Sheet & { key: symbol }>()
+  // A tag-only receipt retains the same directory and cannot change the text.
+  const key = useMemo(() => Symbol(), [id, scenes, position, sceneId, attempt])
+  useEffect(() => {
+    if (!paged || !open || result?.key === key) return
+    const task = new AbortController()
+    void call<{ scene: Scene; revision: number }>("scriptScene", { id, revision, position, sceneId }, task.signal)
+      .then((data) => {
+        if (data.revision !== revision || data.scene.id !== sceneId) throw { code: "conflict" }
+        if (!task.signal.aborted) set({ key, scene: data.scene })
+      })
+      .catch((error) => {
+        if (!task.signal.aborted) set({ key, error })
+      })
+    return () => task.abort()
+  }, [paged, open, key, id, revision, position, sceneId, result?.key])
+  if (!paged || !open) return { scene }
+  return result?.key === key ? result : {}
+}
+
+export default function BreakdownDesk({ project, contentId, go, change, initial, current, world, onFailure }: Props) {
   const t = useT(),
     language = useContext(Language)
   const [revision, refresh] = useState(0)
   // A save receipt can arrive between selecting a passage and attaching it.
   // Keep the sheet mounted until the text or tags change. Writes below
   // still use the current project revision.
-  const content = useMemo(() => project, [contentId])
-  const { index, waiting, error } = usePositions(content, revision)
+  const content = useMemo(() => project, [contentId, revision])
+  const { index, waiting: checking, error: issue } = usePositions(content, revision)
   const [mode, setMode] = useState<Mode>(initial?.sceneId ? "scene" : "elements")
   const [focus, place] = useState({ sceneId: initial?.sceneId ?? current, blockId: initial?.blockId })
   const [picked, select] = useState(initial?.elementId)
@@ -134,6 +163,23 @@ export default function BreakdownDesk({ project, contentId, go, change, initial,
   const rows = useMemo(() => sortInventory(list, order.key, order.desc, t), [list, order, language])
   const show = rows.find((row) => row.item.id === picked) ?? rows[0]
   const scene = index.scenes.get(focus.sceneId)?.scene ?? project.scenes[0]
+  const page = useSheet(project, scene, index.scenes.get(scene.id)!.ordinal, mode === "scene", revision)
+  const error = issue ?? page.error
+  const waiting = !error && (checking || !page.scene)
+  const [requested, consume] = useState(initial?.tag)
+  useEffect(() => {
+    if (!requested || waiting || error) return
+    consume(undefined)
+    const line = page.scene?.blocks.find((b) => b.id === requested.blockId)
+    if (mode === "scene" && page.scene?.id === requested.sceneId && requested.quote &&
+        line?.text.startsWith(requested.quote, requested.start)) {
+      edit({ kind: "tag", anchor: requested })
+    }
+  }, [requested, mode, page.scene, waiting, error])
+  const notify = useEffectEvent((error: unknown) => onFailure?.(error))
+  useEffect(() => {
+    if (error) notify(error)
+  }, [error])
   const repairRow = repair && index.rows.find((r) => r.tag.id === repair.id)
   const grid = useGridLabels()
   const [markers, mark] = useState<Set<string>>(new Set())
@@ -255,7 +301,7 @@ export default function BreakdownDesk({ project, contentId, go, change, initial,
             <Button
               size="sm"
               variant="secondary"
-              isDisabled={!toExport.length || waiting}
+              isDisabled={!toExport.length || waiting || !!error}
               onPress={() => edit({ kind: "export", rows: toExport })}
             >
               <Download />
@@ -352,7 +398,7 @@ export default function BreakdownDesk({ project, contentId, go, change, initial,
         <BreakdownSheet
           key={JSON.stringify([scene.id, focus.blockId, repair?.id])}
           actions={actions}
-          scene={scene}
+          scene={page.scene!}
           initialBlock={focus.blockId}
           repair={repairRow}
           cancel={cancel}
@@ -437,6 +483,8 @@ export default function BreakdownDesk({ project, contentId, go, change, initial,
       {form?.kind === "tag" && (
         <TagEditor
           project={project}
+          sheet={project.paged ? page.scene : undefined}
+          resolved={project.paged && form.tag ? index.rows.find((row) => row.tag.id === form.tag?.id) : undefined}
           anchor={form.anchor}
           elementId={form.item}
           value={form.tag}

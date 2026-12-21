@@ -130,9 +130,9 @@ impl<'a> Snapshot<'a> {
 type Key<'a> = (&'a str, &'a str);
 type Tags<'a> = Vec<anchors::Row<'a>>;
 
-fn requirements(p: &Project) -> BTreeMap<Key<'_>, Tags<'_>> {
+fn requirements<'a>(p: &'a Project, hits: &anchors::Hits) -> BTreeMap<Key<'a>, Tags<'a>> {
     let mut groups = BTreeMap::<_, Tags>::new();
-    for row in anchors::resolve(p, |_| true) {
+    for row in anchors::resolve(p, |_| true, Some(hits)) {
         // Missing paragraphs with an existing scene still require review.
         // Removed or omitted scenes release the requirement as a whole.
         if let Some(scene) = row.scene_id
@@ -253,11 +253,11 @@ struct Comparison<'a> {
 }
 
 impl<'a> Comparison<'a> {
-    fn new(a: &'a Project, b: &'a Project) -> Self {
+    fn new(a: &'a Project, b: &'a Project, old: &anchors::Hits, new: &anchors::Hits) -> Self {
         let mut before = Snapshot::new(a);
         let mut after = Snapshot::new(b);
-        let left = requirements(a);
-        let right = requirements(b);
+        let left = requirements(a, old);
+        let right = requirements(b, new);
         let mut rows = Vec::new();
         let keys: BTreeSet<_> = left.keys().chain(right.keys()).copied().collect();
         for key @ (scene_id, element_id) in keys {
@@ -337,9 +337,9 @@ impl Store {
         if request.from_revision < 1 || request.to_revision <= request.from_revision {
             return Err(Invalid("Choose two saved revisions in chronological order"));
         }
-        let a = self.read(&request.id, Some(request.from_revision))?;
-        let b = self.read(&request.id, Some(request.to_revision))?;
-        let compared = Comparison::new(&a, &b);
+        let (a, old) = self.breakdown_revision(&request.id, request.from_revision)?;
+        let (b, new) = self.breakdown_revision(&request.id, request.to_revision)?;
+        let compared = Comparison::new(&a, &b, &old, &new);
         if let Some(export) = request.export {
             return export.run(&compared, &a, &b);
         }

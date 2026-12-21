@@ -92,42 +92,54 @@ fn relocate(text: &str, quote: &str, remaining: &mut usize) -> (State, Option<us
     }
 }
 
-pub(super) fn resolve(p: &Project, select: impl Fn(&Tag) -> bool) -> Vec<Row<'_>> {
-    let scenes: HashMap<_, _> = p
-        .scenes
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (&s.id, i))
-        .collect();
-    let mut paragraphs: HashMap<_, Vec<usize>> = HashMap::new();
-    let mut rows = Vec::new();
-    for tag in p.breakdown.iter().flatten().filter(|t| select(t)) {
-        if let Some(id) = &tag.anchor.block_id {
-            paragraphs.entry(id).or_default().push(rows.len());
+struct Hit {
+    scene: usize,
+    block: usize,
+    start: Option<usize>,
+    state: State,
+}
+
+#[derive(Default)]
+pub(crate) struct Hits(HashMap<String, Hit>);
+
+// Full and paged documents share the same relocation budget and UTF-16
+// offsets. Only retain the resolved coordinates when a scene is released.
+pub(crate) struct Scanner<'a> {
+    paragraphs: HashMap<&'a str, Vec<&'a Tag>>,
+    pub(crate) hits: Hits,
+    remaining: usize,
+}
+
+impl<'a> Scanner<'a> {
+    pub(crate) fn new(tags: impl Iterator<Item = &'a Tag>) -> Self {
+        let mut paragraphs: HashMap<&str, Vec<_>> = HashMap::new();
+        for tag in tags {
+            if let Some(id) = tag.anchor.block_id.as_deref() {
+                paragraphs.entry(id).or_default().push(tag);
+            }
         }
-        rows.push(Row::new(
-            tag,
-            scenes.get(&tag.anchor.scene_id).copied(),
-            &p.scenes,
-        ));
+        Self {
+            paragraphs,
+            hits: Hits::default(),
+            remaining: RESCAN_BYTES,
+        }
     }
-    let mut remaining = RESCAN_BYTES;
-    for (i, scene) in p.scenes.iter().enumerate() {
+
+    pub(crate) fn blocks(&self) -> impl Iterator<Item = &str> {
+        self.paragraphs.keys().copied()
+    }
+
+    pub(crate) fn observe(&mut self, i: usize, scene: &Scene) {
         for (j, block) in scene.blocks.iter().enumerate() {
-            let Some(indices) = paragraphs.get_mut(&block.id) else {
+            let Some(tags) = self.paragraphs.get_mut(block.id.as_str()) else {
                 continue;
             };
-            indices.sort_by_key(|&k| rows[k].tag.anchor.start);
+            tags.sort_by_key(|tag| tag.anchor.start);
             let mut relocated = HashMap::new();
             let text = &block.text;
             let (mut offset, mut byte) = (0, 0);
-            for &k in indices.iter() {
-                let row = &mut rows[k];
-                row.scene_id = Some(&scene.id);
-                row.scene = Some(i);
-                row.block = Some(j);
-                row.omitted = scene.omitted;
-                let anchor = &row.tag.anchor;
+            for tag in tags.iter() {
+                let anchor = &tag.anchor;
                 let start = anchor.start.unwrap();
                 let quote = anchor.quote.as_deref().unwrap();
                 while offset < start && byte < text.len() {
@@ -135,15 +147,72 @@ pub(super) fn resolve(p: &Project, select: impl Fn(&Tag) -> bool) -> Vec<Row<'_>
                     offset += ch.len_utf16();
                     byte += ch.len_utf8();
                 }
-                (row.state, row.start) = if offset == start && text[byte..].starts_with(quote) {
+                let (state, start) = if offset == start && text[byte..].starts_with(quote) {
                     (State::Exact, Some(start))
                 } else {
                     *relocated
                         .entry(quote)
-                        .or_insert_with(|| relocate(text, quote, &mut remaining))
+                        .or_insert_with(|| relocate(text, quote, &mut self.remaining))
                 };
+                self.hits.0.insert(
+                    tag.id.clone(),
+                    Hit {
+                        scene: i,
+                        block: j,
+                        start,
+                        state,
+                    },
+                );
             }
         }
     }
-    rows
+}
+
+impl Hits {
+    pub(crate) fn exact(&self, id: &str, scene: usize) -> bool {
+        self.0
+            .get(id)
+            .is_some_and(|hit| hit.scene == scene && hit.state == State::Exact)
+    }
+}
+
+pub(super) fn resolve<'a>(
+    p: &'a Project,
+    select: impl Fn(&Tag) -> bool,
+    scanned: Option<&Hits>,
+) -> Vec<Row<'a>> {
+    let scenes: HashMap<_, _> = p
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (&s.id, i))
+        .collect();
+    let tags = || p.breakdown.iter().flatten().filter(|t| select(t));
+    let full;
+    let hits = match scanned {
+        Some(hits) => hits,
+        None => {
+            let mut scanner = Scanner::new(tags());
+            for (i, scene) in p.scenes.iter().enumerate() {
+                scanner.observe(i, scene);
+            }
+            full = scanner.hits;
+            &full
+        }
+    };
+    tags()
+        .map(|tag| {
+            let hit = hits.0.get(&tag.id);
+            let scene = hit
+                .map(|h| h.scene)
+                .or_else(|| scenes.get(&tag.anchor.scene_id).copied());
+            let mut row = Row::new(tag, scene, &p.scenes);
+            if let Some(hit) = hit {
+                row.block = Some(hit.block);
+                row.state = hit.state;
+                row.start = hit.start;
+            }
+            row
+        })
+        .collect()
 }

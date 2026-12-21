@@ -12,6 +12,8 @@ import {
   type TagAnchor,
 } from "./model"
 import { validTitle } from "./outline"
+import type { Row } from "./breakdownIndex"
+import type { Scene } from "./model"
 import {
   categoryLabel,
   duplicateElement,
@@ -281,9 +283,18 @@ export function ElementEditor({
   )
 }
 
-function source(project: Project, anchor?: TagAnchor) {
+function source(project: Project, anchor?: TagAnchor, sheet?: Scene, resolved?: Row) {
   if (!anchor) return
+  if (resolved) {
+    if (!resolved.place) return
+    return { scene: resolved.place.scene, number: resolved.place.label, line: resolved.line }
+  }
   if (anchor.blockId) {
+    if (sheet && sheet.id === anchor.sceneId) {
+      const i = project.scenes.findIndex((s) => s.id === sheet.id)
+      const line = sheet.blocks.findIndex((b) => b.id === anchor.blockId)
+      if (line >= 0) return { scene: sheet, number: sceneLabel(sheet, i), line: line + 1 }
+    }
     for (const [i, scene] of project.scenes.entries()) {
       const line = scene.blocks.findIndex((b) => b.id === anchor.blockId)
       if (line >= 0) return { scene, number: sceneLabel(scene, i), line: line + 1 }
@@ -303,6 +314,8 @@ function elementOptions(elements: ProductionElement[] | undefined, t: Translate)
 
 export function TagEditor({
   project,
+  sheet,
+  resolved,
   value,
   anchor: requested,
   elementId,
@@ -311,13 +324,15 @@ export function TagEditor({
   remove,
 }: Props & {
   value?: ProductionTag
+  sheet?: Scene
+  resolved?: Row
   anchor?: TagAnchor
   elementId?: string
   save: (next: ProductionTag, element?: ProductionElement) => void
 }) {
   const t = useT()
   const anchor = requested ?? value?.anchor
-  const current = useMemo(() => source(project, anchor), [project, anchor])
+  const current = useMemo(() => source(project, anchor, sheet, resolved), [project, anchor, sheet, resolved])
   const [id] = useState(() => value?.id ?? uid())
   const [quantity, amount] = useState(String(value?.quantity ?? 1))
   const [notes, write] = useState(value?.notes ?? "")

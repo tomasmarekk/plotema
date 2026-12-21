@@ -92,9 +92,14 @@ export function BreakdownTable({
       className="bd-sheet"
       onKeyDownCapture={(e) => {
         if (e.key !== " " || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat) return
-        const row = e.target
-        if (!(row instanceof HTMLElement) || row.getAttribute("role") !== "row") return
-        const id = row.dataset.element
+        // A grid can move focus from the checkbox to its row between
+        // keydown and keyup. Resolve the original target before that happens.
+        const target = e.target
+        if (!(target instanceof HTMLElement)) return
+        const row = target.matches('input[type="checkbox"]')
+          ? target.closest<HTMLElement>("[data-element]")
+          : target.matches('[role="row"]') ? target : null
+        const id = row?.dataset.element
         if (!id) return
         e.preventDefault()
         e.stopPropagation()

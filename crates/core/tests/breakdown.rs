@@ -901,3 +901,302 @@ fn production_reports_use_only_ordered_rows_from_a_valid_pair_and_exclude_privat
     extra["project"] = p;
     assert!(db.call("breakdownChanges", extra).is_err());
 }
+
+fn draft() -> Value {
+    json!({"elements":[],"removeElements":[],"tags":[],"removeTags":[]})
+}
+fn preview(revision: i64, draft: &Value, query: Value) -> Value {
+    json!({"id":"p","revision":revision,"draft":draft,"query":query})
+}
+fn edit(revision: i64, draft: &Value) -> Value {
+    json!({"id":"p","revision":revision,"entries":[],"removeEntries":[],"templates":[],"removeTemplates":[],"assets":[],"breakdown":draft})
+}
+
+#[test]
+fn paged_drafts_share_selected_reports_mentions_and_offsets_with_full_breakdowns() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = sample();
+    p["scenes"][1]["section"] = json!("Second act");
+    let mut line = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+    line["text"] = json!("🌐🌐 🌊 A rope and a ROPE.");
+    p["scenes"][1]["blocks"].as_array_mut().unwrap().push(line);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let q = json!({"id":"p","revision":1,"breakdown":true});
+    let view = db.call("scriptWorld", q).unwrap();
+    assert_eq!(view["catalog"]["production"]["elements"], p["elements"]);
+    assert_eq!(view["catalog"]["production"]["breakdown"], p["breakdown"]);
+    assert_eq!(view["rows"][1]["section"], "Second act");
+    assert_eq!(view["rows"][1]["blocks"], json!([]));
+    for secret in [
+        "Hidden scene note",
+        "Private lore",
+        "A lamp.",
+        "rope and a ROPE",
+    ] {
+        assert!(!view.to_string().contains(secret));
+    }
+    let mut patch = draft();
+    p["revision"] = json!(1);
+    p["elements"][0]["owner"] = json!("Crew B");
+    p["breakdown"][0]["quantity"] = json!(7);
+    patch["elements"] = json!([p["elements"][0]]);
+    patch["tags"] = json!([p["breakdown"][0]]);
+    let mut rows = db
+        .call(
+            "scriptBreakdown",
+            preview(1, &patch, json!({"kind":"breakdownCheck"})),
+        )
+        .unwrap()["rows"]
+        .take();
+    assert_eq!(rows[0]["line"], 2);
+    rows[0].as_object_mut().unwrap().remove("line");
+    assert_eq!(rows, check(&p));
+    assert_eq!(rows[0]["state"], "shifted");
+    for format in ["csv", "sheets"] {
+        let q = json!({"kind":"breakdownReport","ids":["t1"],"format":format,"notes":true,"quotes":true});
+        let paged = db.call("scriptBreakdown", preview(1, &patch, q)).unwrap();
+        assert_eq!(paged, report(&p, format, json!(["t1"]), true, true));
+        assert!(!paged.to_string().contains("Key light"));
+    }
+    let full = db
+        .call(
+            "breakdownSuggest",
+            json!({"project":p,"elementId":"cord","sceneIds":["cabin"]}),
+        )
+        .unwrap();
+    let q = json!({"kind":"breakdownSuggest","elementId":"cord","sceneIds":["cabin"]});
+    let paged = db.call("scriptBreakdown", preview(1, &patch, q)).unwrap();
+    assert_eq!(paged["matches"], full["matches"]);
+    assert_eq!(paged["matches"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        paged["contexts"][0],
+        json!({"before":"A lamp. A ","after":". A ropeway.","line":1})
+    );
+    assert_eq!(paged["contexts"][1]["line"], 2);
+    let unchanged = db
+        .call(
+            "scriptWorld",
+            json!({"id":"p","revision":1,"breakdown":true}),
+        )
+        .unwrap();
+    assert_eq!(unchanged, view);
+    let mut receipt = edit(1, &patch);
+    receipt["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let committed = db.call("saveScriptWorld", receipt.clone()).unwrap();
+    assert_eq!(committed["revision"], 2);
+    assert_eq!(
+        db.call("saveScriptWorld", receipt.clone()).unwrap(),
+        committed
+    );
+    let mut repair = draft();
+    p["breakdown"][0]["anchor"]["sceneId"] = json!("cabin");
+    p["breakdown"][0]["anchor"]["start"] = json!(10);
+    repair["tags"] = json!([p["breakdown"][0]]);
+    db.call("saveScriptWorld", edit(2, &repair)).unwrap();
+    assert_eq!(
+        db.call("saveScriptWorld", receipt).unwrap_err().code(),
+        "conflict"
+    );
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    for field in ["scenes", "elements", "breakdown", "world"] {
+        assert_eq!(full[field], p[field], "{field}");
+    }
+}
+
+#[test]
+fn paged_tags_reject_wrong_passages_cross_scene_attachment_and_partial_deletions_atomically() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = sample();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for anchor in [
+        json!({"sceneId":"cabin","blockId":"rope","start":5,"quote":"rope"}),
+        json!({"sceneId":"port","blockId":"rope","start":4,"quote":"rope"}),
+        json!({"sceneId":"port","blockId":"rope","start":5,"quote":"ROPE"}),
+        json!({"sceneId":"port","blockId":"unknown","start":5,"quote":"rope"}),
+        json!({"sceneId":"unknown"}),
+    ] {
+        let mut delta = draft();
+        let mut changed = p["breakdown"][0].clone();
+        changed["anchor"] = anchor;
+        delta["tags"] = json!([changed]);
+        delta["removeTags"] = json!(["t2"]);
+        assert_eq!(
+            db.call("saveScriptWorld", edit(1, &delta))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    let mut delta = draft();
+    delta["removeElements"] = json!(["cord"]);
+    assert_eq!(
+        db.call("saveScriptWorld", edit(1, &delta))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    let mut linked = p["elements"][0].clone();
+    linked["entryId"] = json!("absent");
+    let mut invalid = draft();
+    invalid["elements"] = json!([linked]);
+    assert_eq!(
+        db.call("saveScriptWorld", edit(1, &invalid))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    let mut mixed = edit(1, &draft());
+    mixed["objectives"] = json!({"changed":[],"removed":[]});
+    assert_eq!(
+        db.call("saveScriptWorld", mixed).unwrap_err().code(),
+        "invalid"
+    );
+    let before = db
+        .call(
+            "scriptWorld",
+            json!({"id":"p","revision":1,"breakdown":true}),
+        )
+        .unwrap();
+    assert_eq!(before["catalog"]["production"]["breakdown"], p["breakdown"]);
+    delta["removeTags"] = json!(["t1"]);
+    db.call("saveScriptWorld", edit(1, &delta)).unwrap();
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert_eq!(full["elements"], json!([p["elements"][1]]));
+    assert_eq!(full["breakdown"], json!([p["breakdown"][1]]));
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn oversized_requirements_follow_the_live_paragraph_across_storage_boundaries() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, &sample());
+    let mut expected = p.clone();
+    let mut line = expected["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    line["text"] = json!("🎬 🌊 A rope and a ROPE.");
+    expected["scenes"][1]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(line);
+    p["scenes"] = expected["scenes"].clone();
+    let mut notes = Vec::new();
+    let mut seed = 739u64;
+    for i in 2..528 {
+        let id = format!("place-{i}");
+        let mut text = String::new();
+        for _ in 0..1500 {
+            use std::fmt::Write;
+            seed = (seed * 48271) % 2147483647;
+            write!(text, "{seed:08x} 港").unwrap();
+        }
+        let mut scene = json!({"id":id,"title":id,"heading":"","notes":text,"synopsis":"","status":"draft","blocks":[],"choices":[]});
+        if i == 527 {
+            scene["blocks"] = json!([{"id":"far","kind":"action","speaker":"","text":"🌊 Hawser"}]);
+        }
+        p["scenes"].as_array_mut().unwrap().push(scene);
+        notes.push(json!({"id":id,"before":text,"after":""}));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    db.call("expandScript", json!({"id":"p","revision":1,"project":p}))
+        .unwrap();
+    let page = db
+        .call(
+            "scriptWorld",
+            json!({"id":"p","revision":2,"breakdown":true,"offset":512}),
+        )
+        .unwrap();
+    assert_eq!(page["rows"].as_array().unwrap().len(), 16);
+    assert!(page.get("catalog").is_none());
+    let q = json!({"kind":"breakdownSuggest","elementId":"cord","sceneIds":["place-527"]});
+    let matches = db.call("scriptBreakdown", preview(2, &draft(), q)).unwrap();
+    let anchor = &matches["matches"][0];
+    assert_eq!(
+        anchor,
+        &json!({"sceneId":"place-527","blockId":"far","start":3,"quote":"Hawser"})
+    );
+    let mut delta = draft();
+    delta["tags"] = json!([{"id":"added","elementId":"cord","quantity":11,"notes":"Hidden supplier","anchor":anchor}]);
+    db.call("saveScriptWorld", edit(2, &delta)).unwrap();
+    let mut other = Store::open(":memory:").unwrap();
+    save(&mut other, &sample());
+    save(&mut other, &expected);
+    assert_eq!(compare(&mut db, 1, 2), compare(&mut other, 1, 2));
+    let report = compare(&mut db, 2, 3);
+    assert_eq!(report["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(report["rows"][0]["after"]["peak"], 11);
+    assert_eq!(report["rows"][0]["after"]["tags"][0]["paragraph"], 1);
+    let output = db
+        .call(
+            "breakdownChanges",
+            json!({"id":"p","fromRevision":2,"toRevision":3,"export":{"format":"csv","rows":[0]}}),
+        )
+        .unwrap();
+    assert!(!output.to_string().contains("Hidden supplier"));
+    db.call(
+        "saveScriptCards",
+        json!({"id":"p","revision":3,"notes":notes}),
+    )
+    .unwrap();
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":4}))
+        .unwrap();
+    assert_eq!(
+        compare(&mut db, 2, full["revision"].as_i64().unwrap()),
+        report
+    );
+    assert_eq!(compare(&mut db, 2, 3), report);
+}
+
+#[test]
+fn paged_breakdown_checks_and_saves_recheck_revision_and_access() {
+    let users = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call =
+        |who: usize, action: &str, body: Value| db.managed_call(&users[who], &users, action, body);
+    call(0, "createPagedScript", json!({"project":sample()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    call(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let q = json!({"kind":"breakdownCheck"});
+    call(1, "scriptBreakdown", preview(1, &draft(), q.clone())).unwrap();
+    let mut delta = draft();
+    delta["removeTags"] = json!(["t2"]);
+    call(0, "saveScriptWorld", edit(1, &delta)).unwrap();
+    assert_eq!(
+        call(1, "scriptBreakdown", preview(1, &draft(), q.clone()))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        call(1, "saveScriptWorld", edit(1, &delta))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    call(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, body) in [
+        (
+            "scriptWorld",
+            json!({"id":"p","revision":2,"breakdown":true}),
+        ),
+        ("scriptBreakdown", preview(2, &draft(), q)),
+        ("saveScriptWorld", edit(2, &draft())),
+        (
+            "breakdownChanges",
+            json!({"id":"p","fromRevision":1,"toRevision":2}),
+        ),
+    ] {
+        assert_eq!(call(1, action, body).unwrap_err().code(), "forbidden");
+    }
+}

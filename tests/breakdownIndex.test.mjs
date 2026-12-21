@@ -1,6 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
+import { readWorld } from "../src/scriptAtlasModel.ts"
+import { savedBreakdown, breakdownPatch, breakdownRequest } from "../src/scriptBreakdownModel.ts"
 import {
   inventory,
   indexBreakdown,
@@ -103,4 +105,60 @@ test("batch editing rejects stale selections and changes only the chosen element
   assert.equal(updateElements(p, ids, { owner: "bad\nname" }), p)
   assert.equal(updateElements(p, new Set(["missing", "work-coat"]), { owner: "Lead" }), p)
   assert.equal(updateElements(updated, ids, { owner: "Lead" }), updated)
+})
+
+test("paged headings retain category filters, linked records, totals and passage order", async () => {
+  const full = example()
+  const { id, title, revision, elements, breakdown, characters, outline, world } = full
+  const headers = full.scenes.map((s) => ({ ...s, blocks: [], choices: [] }))
+  const catalog = {
+    production: { elements, breakdown, characters, outline },
+    world, targets: [], references: {}, protected: [], assets: [],
+  }
+  const { project } = await readWorld(
+    id, title, revision, "breakdown",
+    async (offset) => ({
+      id, revision, total: headers.length, offset, rows: headers.slice(offset, offset + 4),
+      catalog: offset === 0 ? catalog : undefined,
+    }),
+    () => {},
+  )
+  const expected = index(full)
+  const actual = indexBreakdown(project, expected.rows.map(({ check, line }) => ({ ...check, line })))
+  const summary = (rows) => rows.map(({ item, tags, ...stats }) => ({
+    ...stats, item, uses: tags.map(({ tag, place, line }) => [tag, place.label, line]),
+  }))
+  for (const extra of [{}, { category: "props" }, { scope: new Set(["watch", "answer"]) }, { query: "art" }]) {
+    const view = (i) => summary(sortInventory(inventory(i, { ...filters, ...extra }, labels), "peak", true, labels))
+    assert.ok(view(expected).length > 0)
+    assert.deepEqual(view(actual), view(expected))
+  }
+  assert.deepEqual(summary(groupTags(actual.rows)), summary(groupTags(expected.rows)))
+  const base = savedBreakdown(project)
+  const updated = updateElements(base, new Set(["log-page"]), { owner: "Continuity" })
+  const tag = { ...breakdown[0], quantity: 11 }
+  const next = { ...updated, breakdown: [tag, ...breakdown.slice(2)] }
+  const draft = { elements: [updated.elements.find((e) => e.id === "log-page")], tags: [tag],
+    removeTags: [breakdown[1].id], removeElements: [] }
+  assert.deepEqual(breakdownPatch(base, next), draft)
+  const query = { kind: "breakdownCheck" }
+  assert.deepEqual(breakdownRequest(next, query), {
+    action: "scriptBreakdown", payload: { id, revision, draft, query },
+  })
+  assert.deepEqual(breakdownRequest(full, query), { action: query.kind, payload: { project: full } })
+  assert.throws(() => breakdownRequest(project, query), { code: "invalid" })
+})
+
+test("paged suggestions only accept matches from this preview on this draft", () => {
+  const p = example()
+  const a = passage(p.scenes[0], p.scenes[0].blocks[0].id, 0, 3)
+  const base = savedBreakdown({ ...p, paged: true, scenes: p.scenes.map((s) => ({ ...s, blocks: [] })) })
+  const preview = { source: base, matches: [a] }
+  const id = "fare-coins"
+  assert.equal(acceptTags(base, id, [a]), base)
+  assert.equal(acceptTags(base, id, [{ ...a }], preview), base)
+  assert.equal(acceptTags(base, id, [a, a], preview), base)
+  const next = acceptTags(base, id, [a], preview)
+  assert.equal(next.breakdown.length, p.breakdown.length + 1)
+  assert.equal(acceptTags(next, "work-coat", [a], preview), next)
 })

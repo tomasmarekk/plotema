@@ -251,7 +251,7 @@ function ScriptBody({
     >
       <div className="bd-slug">{scene.heading || scene.title}</div>
       <Windowed items={blocks} size={48} label={t("psParagraphs")} initialIndex={Math.max(0, initialIndex)}>
-        {(block) => {
+        {(block, position) => {
           const rows = index.byBlock.get(block.id) ?? []
           const runs = markedRuns(block.text, rows)
           return (
@@ -262,11 +262,11 @@ function ScriptBody({
               data-spot={initialBlock === block.id}
             >
               <div className="bd-line-header">
-                <small>{index.lines.get(block.id)}</small>
+                <small>{position + 1}</small>
                 <strong>{block.speaker ? cast.get(block.speaker) : t(block.kind)}</strong>
                 <span className="spacer" />
                 <Icon
-                  label={t("bdShow") + " · " + index.lines.get(block.id)}
+                  label={t("bdShow") + " · " + (position + 1)}
                   run={() => actions.go(scene.id, block.id)}
                 >
                   <ArrowUpRight />

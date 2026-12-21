@@ -10,6 +10,7 @@ export type Check = {
   state: "scene" | "exact" | "shifted" | "changed" | "ambiguous" | "missing" | "unchecked"
   start?: number
   omitted: boolean
+  line?: number
 }
 export const stateLabels = {
   scene: "bdScene",
@@ -47,6 +48,7 @@ export function indexBreakdown(project: Project, checks: Check[]) {
     const check = byId.get(tag.id)
     if (!item || !check) continue
     const place = check.sceneId ? scenes.get(check.sceneId) : undefined
+    if (tag.anchor.blockId && check.line) lines.set(tag.anchor.blockId, check.line)
     const line = tag.anchor.blockId ? lines.get(tag.anchor.blockId) : undefined
     rows.push({ tag, item, check, place, line })
   }
@@ -213,7 +215,12 @@ function anchorKey(a: TagAnchor) {
 }
 // Suggestions are a preview only. Revalidate source, duplicates and total size
 // before applying the entire selection as one undoable edit.
-export function acceptTags(project: Project, elementId: string, matches: TagAnchor[]): Project {
+export function acceptTags(
+  project: Project,
+  elementId: string,
+  matches: TagAnchor[],
+  preview?: { source: Project; matches: TagAnchor[] },
+): Project {
   const tags = project.breakdown ?? []
   if (
     !matches.length ||
@@ -225,16 +232,19 @@ export function acceptTags(project: Project, elementId: string, matches: TagAnch
   const blocks = new Map<string, { sceneId: string; text: string }>()
   for (const scene of project.scenes)
     for (const b of scene.blocks) blocks.set(b.id, { sceneId: scene.id, text: b.text })
+  // Paged previews are bound to this exact draft. The server verifies each
+  // new passage against the stored text again during the atomic save.
+  const allowed = project.paged && preview?.source === project ? new Set(preview.matches) : undefined
   for (const a of matches) {
     const b = blocks.get(a.blockId ?? "")
     const k = anchorKey(a)
     if (
-      !b ||
-      a.sceneId !== b.sceneId ||
       !validTagAnchor(a) ||
       !a.quote ||
       a.start === undefined ||
-      !b.text.startsWith(a.quote, a.start) ||
+      (project.paged
+        ? !allowed?.has(a)
+        : !b || a.sceneId !== b.sceneId || !b.text.startsWith(a.quote, a.start)) ||
       seen.has(k)
     )
       return project

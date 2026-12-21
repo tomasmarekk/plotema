@@ -48,7 +48,7 @@ impl Directory {
 }
 
 impl Entry {
-    fn menu(self, choices: Vec<Choice>) -> Scene {
+    pub(super) fn menu(self, choices: Vec<Choice>) -> Scene {
         Scene {
             id: self.id,
             title: self.title,

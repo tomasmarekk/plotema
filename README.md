@@ -1510,6 +1510,10 @@ Use **Export selection** for the marked entries or **Export table** for all filt
 
 ## Breaking down a script for production
 
+In a paged script, open **Breakdown** from the reader or use **Tag passage** in **Edit scene**. If the scene has unsaved changes, save it when prompted so the tag points to the exact words you selected. The scene sheet shows existing requirements in context. Save any changes to the breakdown and use the back arrow to resume writing at your selection. **Show passage** opens the tagged words in the editor.
+
+You can search, compare revisions and prepare a handoff without switching editors. Changes to the breakdown stay in the draft until you choose **Save**. **Changes** compares saved revisions, including revisions made before the project grew.
+
 1. In **The Last Signal**, press **Ctrl+G** and search for **Bus fare coins**. **Breakdown → Elements** shows the prop, its owner and the scenes that need it. Follow the linked **World** record for the story context. Use **Show in scene sheet** to see a tag alongside other requirements.
 2. Select words in one script paragraph and press **Ctrl+Alt+T** (⌘+Option+T on macOS). Choose an existing element or create one with a category such as Costume, Sound or Animation. Set the quantity needed in this scene. In **Scene sheets**, use **Add scene requirement** for work that the text never mentions.
 3. In **Elements**, select an item and choose **Find mentions**. Search by its name and linked record aliases or enter a phrase. Mark the passages you want and choose **Tag selected passages**. Each new tag starts at one unit. Undo removes the batch in one step.

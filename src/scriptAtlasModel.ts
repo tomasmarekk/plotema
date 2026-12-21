@@ -20,6 +20,7 @@ export type WorldPage = {
     atlas?: Atlas
     locationEvents?: Record<string, EventLink>
     state?: Pick<Project, "variables" | "responses">
+    production?: Pick<Project, "elements" | "breakdown" | "characters" | "outline">
     objectivePlan?: Pick<Project, "objectives" | "characters" | "locations" | "storylines" | "startSceneId">
     chronology?: Pick<Project, "characters" | "storylines" | "locations" | "events" | "calendarOrigin">
     continuity?: Pick<Project, "facts" | "worldTracks" | "characters" | "locations" | "startSceneId">
@@ -32,7 +33,7 @@ export async function readWorld(
   id: string,
   title: string,
   revision: number,
-  view: "world" | "locations" | "continuity" | "chronology" | "variables" | "objectives",
+  view: "world" | "locations" | "continuity" | "chronology" | "variables" | "objectives" | "breakdown",
   read: (offset: number) => Promise<WorldPage>,
   progress: (text: string) => void,
 ) {
@@ -52,6 +53,7 @@ export async function readWorld(
       Boolean(first.continuity) !== (view === "continuity") ||
       Boolean(first.chronology) !== (view === "chronology") ||
       Boolean(first.state) !== (view === "variables") ||
+      Boolean(first.production) !== (view === "breakdown") ||
       Boolean(first.objectivePlan) !== (view === "objectives") ||
       Array.isArray(part.locales) !== (view === "objectives") ||
       (part.offset > 0 && !!part.catalog) ||
@@ -94,6 +96,7 @@ export async function readWorld(
     ...first.chronology,
     ...first.state,
     ...first.objectivePlan,
+    ...first.production,
     worldCatalog: [...first.targets, ...names],
   }
   return {

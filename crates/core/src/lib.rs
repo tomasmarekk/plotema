@@ -576,6 +576,7 @@ impl Store {
             "scriptReferencePage" => self.script_reference_page(payload),
             "scriptWorld" => self.script_world(payload),
             "scriptEventCheck" => self.script_event_check(payload),
+            "scriptBreakdown" => self.script_breakdown(payload),
             "scriptContinuityCheck" => self.script_continuity_check(payload),
             "scriptContinuityLines" => self.script_continuity_lines(payload),
             "scriptWorldMentions" => self.script_world_mentions(payload),

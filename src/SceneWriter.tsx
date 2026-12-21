@@ -31,6 +31,7 @@ import {
   Redo2,
   Save,
   Search,
+  Tags,
   Trash2,
   Undo2,
   UsersRound,
@@ -42,6 +43,8 @@ import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
 import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
+import { validTagAnchor } from "./breakdownModel"
+import type { WorldView } from "./ScriptWorld"
 import { ScriptRows } from "./ScriptRows"
 import { Windowed } from "./Windowed"
 import { SceneChoices, SceneLineMenu } from "./SceneChoices"
@@ -118,7 +121,7 @@ type PairedReceipt = Receipt & { companion?: Receipt }
 type PairConflict = { main: PositionedScene; other: PositionedScene; mainDraft?: Scene }
 type Person = Pick<Character, "id" | "name" | "color">
 type Destination =
-  | { reference: import("./ScriptWorld").WorldView }
+  | { reference: WorldView }
   | { sceneId: string; blockId: string; swap?: ReferenceTab }
   | { match: Hit; revision: number }
   | { base: number; revision: number; changed: number }
@@ -283,8 +286,8 @@ function SceneEditor({
   const [uncertain, unconfirmed] = useState<SentScene | undefined>(rejoined?.uncertain)
   const inFlight = useRef<SentScene | undefined>(rejoined?.uncertain)
   const [notSaved, missed] = useState(false)
-  const [confirm, ask] = useState<"cut" | "exit" | "line" | "step">()
-  const [destinationIndex, advance] = useState<number>()
+  const [confirm, ask] = useState<"cut" | "exit" | "line" | "step" | "tag">()
+  const [pendingVisit, advance] = useState<number | WorldView>()
   const [lineTool, inspectLine] = useState<LineRequest | {
     kind: "find"
     replace: boolean
@@ -1012,11 +1015,12 @@ function SceneEditor({
         },
       })
     }
-    if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact" || tab.kind === "event" || tab.kind === "variable") {
+    if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact" || tab.kind === "event" || tab.kind === "variable" || tab.kind === "element") {
       if (dirty || swap || notice?.held) return
       return void exit(false, {
         reference: {
-          initial: tab.kind === "variable" ? "variables" : tab.kind === "event" ? "chronology" : tab.kind === "fact" ? "knowledge"
+          initial: tab.kind === "element" ? "breakdown" :
+            tab.kind === "variable" ? "variables" : tab.kind === "event" ? "chronology" : tab.kind === "fact" ? "knowledge"
             : tab.kind === "entry" ? "world" : "locations",
           targetId: tab.targetId,
         },
@@ -1095,13 +1099,32 @@ function SceneEditor({
       ask("step")
     } else void exit(false, undefined, index)
   }
+  function tagPassage() {
+    if (!search || stepLocked || inOther || !line) return
+    const input = document.getElementById("scene-write-" + line.id)
+    const request: WorldView = { initial: "breakdown", blockId: line.id }
+    if (input instanceof HTMLTextAreaElement && input.value === line.text) {
+      const start = input.selectionStart, end = input.selectionEnd
+      const tag = { sceneId, blockId: line.id, start, quote: line.text.slice(start, end) }
+      if (validTagAnchor(tag)) {
+        request.tag = tag
+        place.current = { sceneId, blockId: line.id, start, end, direction: input.selectionDirection }
+      }
+    }
+    if (dirty) {
+      advance(request)
+      ask("tag")
+    } else void exit(false, { reference: request })
+  }
   // Wait for the confirmed save, including any paragraph removal review.
   // A conflict or typing that overtakes the save must keep this scene open.
   useEffect(() => {
-    if (destinationIndex === undefined || confirm || saving || closing) return
+    if (pendingVisit === undefined || confirm || saving || closing) return
     advance(undefined)
-    if (!dirty && !stepLocked && !issue) void exit(false, undefined, destinationIndex)
-  }, [destinationIndex, confirm, saving, closing, dirty, stepLocked, issue])
+    if (dirty || stepLocked || issue) return
+    if (typeof pendingVisit === "number") void exit(false, undefined, pendingVisit)
+    else void exit(false, { reference: pendingVisit })
+  }, [pendingVisit, confirm, saving, closing, dirty, stepLocked, issue])
   function dismiss() {
     if (
       saving ||
@@ -1137,6 +1160,13 @@ function SceneEditor({
       e.preventDefault()
       e.stopPropagation()
       if (!e.repeat) moveInSet(schedule.index + (e.key === "PageUp" ? -1 : 1))
+      return
+    }
+    if (search && (e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.key.toLowerCase() === "t" &&
+        e.target instanceof HTMLTextAreaElement && e.target.id === "scene-write-" + active) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) tagPassage()
       return
     }
     toolbarKeys.handle(e)
@@ -1461,6 +1491,11 @@ function SceneEditor({
                       </Button>
                       <Tooltip.Content>{t("gmDirect")}</Tooltip.Content>
                     </Tooltip>
+                  )}
+                  {search && (
+                    <Icon label={t("bdTagLine")} disabled={stepLocked || inOther || !line} run={tagPassage}>
+                      <Tags />
+                    </Icon>
                   )}
                   {search && (
                     <Icon label={t("projectSearch")} disabled={saving || !!uncertain || !!notice?.held} run={() => findText(false)}>
@@ -1863,8 +1898,9 @@ function SceneEditor({
                     ) : (
                       uncertain ? t("swUnconfirmed") : (
                         <>
-                          {confirm === "step" && destinationIndex !== undefined && (
-                            <strong dir="auto">{schedule?.rows[destinationIndex]?.title}</strong>
+                          {confirm === "tag" && <strong>{t("bdTagLine")}</strong>}
+                          {confirm === "step" && typeof pendingVisit === "number" && (
+                            <strong dir="auto">{schedule?.rows[pendingVisit]?.title}</strong>
                           )}
                           {confirm === "line" && (
                             <strong>
@@ -1884,9 +1920,9 @@ function SceneEditor({
                       {t("wcKeep")}
                     </Button>
                     <Button
-                      variant={confirm === "line" || confirm === "step" ? "primary" : "danger-soft"}
+                      variant={confirm === "exit" || confirm === "cut" ? "danger-soft" : "primary"}
                       isDisabled={closing || (confirm === "cut" && !placements) ||
-                        ((confirm === "line" || confirm === "step") && !scene.title.trim())}
+                        (confirm !== "exit" && confirm !== "cut" && !scene.title.trim())}
                       onPress={() => (confirm === "exit" ? void exit() : void submit(confirm === "cut"))}
                     >
                       {t(confirm === "exit" ? "recDrop" : "accessSave")}

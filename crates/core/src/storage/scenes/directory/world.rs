@@ -32,6 +32,8 @@ struct Read {
     variables: bool,
     #[serde(default)]
     objectives: bool,
+    #[serde(default)]
+    breakdown: bool,
     anchor: Option<String>,
 }
 
@@ -58,6 +60,7 @@ struct Edit {
     chronology: Option<super::events::Changes>,
     variables: Option<variables::Changes>,
     objectives: Option<objectives::Changes>,
+    breakdown: Option<super::breakdown::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -225,13 +228,15 @@ impl Store {
             chronology,
             variables,
             objectives,
+            breakdown,
             anchor,
         } = parse(payload)?;
         let projections = u8::from(atlas)
             + u8::from(continuity)
             + u8::from(chronology)
             + u8::from(variables)
-            + u8::from(objectives);
+            + u8::from(objectives)
+            + u8::from(breakdown);
         if projections > 1 || (anchor.is_some() && !continuity) {
             return Err(Invalid("Invalid world view"));
         }
@@ -240,6 +245,9 @@ impl Store {
         const BATCH: usize = PAGE * 64;
         if (projections == 0 && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
             return Err(Invalid("Invalid world catalog offset"));
+        }
+        if breakdown {
+            return self.breakdown_page(&project, &directory, offset);
         }
         if variables || objectives {
             return self.rule_page(&project, &directory, offset, objectives);
@@ -341,7 +349,8 @@ impl Store {
         let projections = u8::from(edit.chronology.is_some())
             + u8::from(edit.continuity.is_some())
             + u8::from(edit.variables.is_some())
-            + u8::from(edit.objectives.is_some());
+            + u8::from(edit.objectives.is_some())
+            + u8::from(edit.breakdown.is_some());
         if projections > 0
             && (projections > 1
                 || edit.atlas.is_some()
@@ -352,7 +361,7 @@ impl Store {
                 || !edit.assets.is_empty())
         {
             return Err(Invalid(
-                "Save chronology, continuity, variables, objectives and world records separately",
+                "Save each production, world or story view separately",
             ));
         }
         if let Some(changes) = edit.continuity.take() {
@@ -370,7 +379,10 @@ impl Store {
         }
         let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
-        if let Some(objectives) = edit.objectives.take() {
+        if let Some(breakdown) = edit.breakdown.take() {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            breakdown.save(self, &previous, &mut next, &verified, &directory)?;
+        } else if let Some(objectives) = edit.objectives.take() {
             let verified = self.verified_paged(&id, revision, &head)?;
             objectives.apply(&mut next, &verified)?;
             crate::merge::approvals::on_save(&previous, &mut next);

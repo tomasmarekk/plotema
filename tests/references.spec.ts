@@ -2057,6 +2057,7 @@ for (const [name, selector] of [
   ["Read the last name", ".obj-sheet > header > h2"],
   ["Compare the names", ".obj-details h2"],
   ["Lamp lit", ".variable-inspector h2"],
+  ["Bus fare coins", ".bd-inspector h2"],
 ]) {
   test("paged writing opens the linked record and restores the selection · " + name, async ({
     page, signIn,

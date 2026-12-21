@@ -8,6 +8,7 @@ import {
   Brain,
   CalendarRange,
   Target,
+  Tags,
   Variable,
   AudioLines,
   Captions,
@@ -1151,6 +1152,11 @@ export default function ScriptBrowser({
               </Button>
             )}
             {!issue && canBranch && (
+              <Icon label={t("breakdown")} disabled={busy || !row || !page} run={() => showWorld({ initial: "breakdown" })}>
+                <Tags />
+              </Icon>
+            )}
+            {!issue && canBranch && (
               <Icon
                 className="pg-recording"
                 label={t("recordings")}
@@ -2093,6 +2099,7 @@ export default function ScriptBrowser({
                 {...worldOpen}
                 fromAssets={assets}
                 fromReference={!!worldOpen.returnTo}
+                fromWriter={worldOpen.initial === "breakdown" && !!worldOpen.blockId}
                 source={worldOpen.returnTo ? undefined : current?.scene}
                 sceneId={row?.id ?? ""}
                 id={id}
@@ -2106,9 +2113,15 @@ export default function ScriptBrowser({
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
-                close={(reload, scene, focus, choice, editChoice) => {
+                close={(reload, scene, focus, choice, editChoice, passage) => {
                   showWorld(false)
-                  if (scene) {
+                  if (scene && focus && passage) {
+                    browseAssets(false)
+                    openMatch({
+                      sceneId: scene, kind: "block", id: focus, field: "text",
+                      start: passage.start, end: passage.end,
+                    }, passage.revision)
+                  } else if (scene) {
                     browseAssets(false)
                     depart()
                     list(false)

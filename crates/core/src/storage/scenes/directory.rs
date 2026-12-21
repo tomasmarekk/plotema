@@ -5,6 +5,7 @@ mod actor_brief;
 mod arcs;
 mod atlas;
 mod boards;
+mod breakdown;
 mod cards;
 mod cast_table;
 mod characters;

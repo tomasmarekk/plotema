@@ -1257,6 +1257,27 @@ Walk from `witness` to 0 via `parent`, collecting each `choice`. Reverse this li
 
 Equal-length routes use author order. A proven `blocked` state keeps its witness on an incomplete traversal. A cutoff suppresses `noExit`, `neverAvailable` and `unreachable` conclusions. Unreachable scenes and editorial checks have no witness. The response omits `routes` if no issue needs one. Prefixes are shared and unrelated branches are excluded. The route table is bounded to 50,000 slots and 8 MiB of compact JSON. The longest path contains 49,999 choices, within the playback limit.
 
+## Production breakdown in paged scripts
+
+Call `scriptWorld` with `id`, `revision`, `offset` and `breakdown: true`. Advance the offset by the returned row count until it reaches `total`. Each page holds up to 512 scene headings. The first page includes `catalog.production` with the elements, tags, cast names and outline, plus `catalog.world` with display names and aliases. Use `scriptScene` for the text of an individual sheet. Keep all reads at one revision.
+
+Send unsaved changes to `scriptBreakdown` as a sparse draft. This example checks the positions of all stored tags.
+
+```json
+{
+  "id": "project-id",
+  "revision": 12,
+  "draft": { "elements": [], "removeElements": [], "tags": [], "removeTags": [] },
+  "query": { "kind": "breakdownCheck" }
+}
+```
+
+- `breakdownCheck` returns the current scene and one-based paragraph number (`line`) for surviving paragraphs. Text offsets are zero-based UTF-16 code units.
+- `breakdownSuggest` accepts `elementId`, optional `sceneIds` and an optional `phrase`. The parallel `matches` and `contexts` arrays hold up to 1,000 proposed anchors and surrounding excerpts. Review `truncated` before using the results.
+- `breakdownReport` takes tag `ids`, a `format` of `sheets` or `csv`, and explicit `notes` and `quotes` flags. It uses the proposed draft. `breakdownChanges` compares saved revisions across both storage formats.
+
+For a save, pass the draft object as `breakdown` to `saveScriptWorld` with the original revision, a unique `requestId` and empty world edits. Include complete changed elements and tags, and IDs for removals. Retry a lost reply with the same request. The server verifies each new or moved anchor against the stored scene and rejects the whole edit on a mismatch. A tag awaiting repair can still receive a new quantity or note. See the [breakdown tests](tests/breakdown.rs).
+
 ## Dialogue production
 
 ### Paged dialogue

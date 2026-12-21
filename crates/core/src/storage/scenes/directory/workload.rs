@@ -15,7 +15,7 @@ pub(crate) struct Source {
     manifest: Option<Manifest>,
 }
 impl Source {
-    fn load(db: &Store, id: &str, revision: i64, bytes: &[u8]) -> Result<Self> {
+    pub(super) fn load(db: &Store, id: &str, revision: i64, bytes: &[u8]) -> Result<Self> {
         if !paged::is_paged(bytes) {
             return Ok(Self {
                 project: db.snapshot(id, Some(revision), true)?,

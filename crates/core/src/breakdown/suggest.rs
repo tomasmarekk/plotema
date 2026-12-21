@@ -1,6 +1,10 @@
 //! Suggestions are fresh selections, never an implicit retagging operation.
 use super::{MAX_QUOTE, Project, anchors};
-use crate::{Error::Invalid, Result};
+use crate::{
+    Error::{Corrupt, Invalid},
+    Result,
+    model::Scene,
+};
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -9,10 +13,10 @@ use std::collections::HashSet;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Request {
-    project: Project,
-    element_id: String,
-    scene_ids: Option<Vec<String>>,
-    phrase: Option<String>,
+    pub(super) project: Project,
+    pub(super) element_id: String,
+    pub(super) scene_ids: Option<Vec<String>>,
+    pub(super) phrase: Option<String>,
 }
 
 fn pattern(project: &Project, id: &str, phrase: Option<&str>) -> Result<Regex> {
@@ -80,13 +84,21 @@ fn pattern(project: &Project, id: &str, phrase: Option<&str>) -> Result<Regex> {
 }
 
 pub(super) fn run(request: Request) -> Result<Value> {
+    request.project.validate()?;
+    scan(request, None, None)
+}
+
+pub(super) fn scan(
+    request: Request,
+    hits: Option<&anchors::Hits>,
+    mut read: Option<&mut dyn FnMut(usize) -> Result<Scene>>,
+) -> Result<Value> {
     let Request {
         project,
         element_id,
         scene_ids,
         phrase,
     } = request;
-    project.validate()?;
     let regex = pattern(&project, &element_id, phrase.as_deref())?;
     let mut selected = HashSet::new();
     if let Some(ids) = &scene_ids
@@ -104,7 +116,7 @@ pub(super) fn run(request: Request) -> Result<Value> {
     }
     let mut anchored = HashSet::new();
     let mut truncated = false;
-    for row in anchors::resolve(&project, |tag| tag.element_id == element_id) {
+    for row in anchors::resolve(&project, |tag| tag.element_id == element_id, hits) {
         let anchor = &row.tag.anchor;
         if let (Some(block), Some(start), Some(quote)) =
             (&anchor.block_id, row.start, &anchor.quote)
@@ -116,11 +128,22 @@ pub(super) fn run(request: Request) -> Result<Value> {
         }
     }
     let mut matches = Vec::new();
-    'script: for scene in &project.scenes {
+    let mut contexts = Vec::new();
+    'script: for (position, scene) in project.scenes.iter().enumerate() {
         if scene_ids.is_some() && !selected.contains(&scene.id) {
             continue;
         }
-        for block in &scene.blocks {
+        let loaded;
+        let scene = if let Some(load) = &mut read {
+            loaded = load(position)?;
+            if loaded.id != scene.id {
+                return Err(Corrupt);
+            }
+            &loaded
+        } else {
+            scene
+        };
+        for (line, block) in scene.blocks.iter().enumerate() {
             let (mut cursor, mut start) = (0, 0);
             for found in regex.find_iter(&block.text) {
                 start += block.text[cursor..found.start()].encode_utf16().count();
@@ -138,11 +161,27 @@ pub(super) fn run(request: Request) -> Result<Value> {
                     truncated = true;
                     continue;
                 }
+                if read.is_some() {
+                    let before: String = block.text[..found.start()]
+                        .chars()
+                        .rev()
+                        .take(55)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    let after: String = block.text[found.end()..].chars().take(65).collect();
+                    contexts.push(json!({"line":line + 1, "before":before, "after":after}));
+                }
                 matches.push(
                     json!({"sceneId":scene.id,"blockId":block.id,"start":start,"quote":quote}),
                 );
             }
         }
     }
-    Ok(json!({"matches":matches,"truncated":truncated}))
+    let mut result = json!({"matches":matches,"truncated":truncated});
+    if read.is_some() {
+        result["contexts"] = Value::Array(contexts);
+    }
+    Ok(result)
 }

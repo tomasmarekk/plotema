@@ -283,7 +283,7 @@ export function References(props: Props) {
   }
   const canNavigate =
     !paged ||
-    (paged.canLeave && paged.canEdit && ["entry", "fact", "location", "event", "variable", "objective", "stage"].includes(active.kind)) ||
+    (paged.canLeave && paged.canEdit && ["entry", "fact", "location", "event", "variable", "objective", "stage", "element"].includes(active.kind)) ||
     (active.kind === "character"
       ? paged.canEdit
       : !!scene &&

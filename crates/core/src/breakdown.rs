@@ -1,7 +1,8 @@
 //! Production elements are project data. Their occurrences survive rewrites,
 //! deletion and scene moves, so an editor can explicitly review or repair them.
-mod anchors;
+pub(crate) mod anchors;
 mod changes;
+pub(crate) mod paged;
 mod report;
 mod suggest;
 
@@ -59,7 +60,7 @@ pub(crate) struct Tag {
     pub anchor: Anchor,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Anchor {
     pub scene_id: String,
@@ -173,7 +174,7 @@ pub(super) fn run(action: &str, payload: Value) -> Result<Value> {
         _ => {
             let Check { project } = parse(payload)?;
             project.validate()?;
-            Ok(json!({"rows": anchors::resolve(&project, |_| true)}))
+            Ok(json!({"rows": anchors::resolve(&project, |_| true, None)}))
         }
     }
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Target as ObjectiveIcon, Undo2, Variable, Waypoints, X } from "lucide-react"
+import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Tags, Target as ObjectiveIcon, Undo2, Variable, Waypoints, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { uid, type Objective, type Project, type Scene } from "./model"
@@ -18,7 +18,9 @@ import type { ObjectiveFocus } from "./objectiveModel"
 import { delta, readWorld, savedObjectives, variablePatch, worldPatch, type WorldPage } from "./scriptAtlasModel"
 import { savedContinuity, continuityPatch } from "./scriptContinuityModel"
 import { chronologyPatch, savedChronology } from "./scriptChronologyModel"
+import { breakdownPatch, savedBreakdown } from "./scriptBreakdownModel"
 
+const BreakdownDesk = lazy(() => import("./BreakdownDesk"))
 const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Variables = lazy(() => import("./Variables").then((m) => ({ default: m.Variables })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
@@ -33,7 +35,8 @@ const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 
 export type WorldView = {
-  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives"
+  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives" | "breakdown"
+  tag?: import("./model").TagAnchor
   objective?: ObjectiveFocus
   link?: EventLink
   targetId?: string
@@ -42,10 +45,12 @@ export type WorldView = {
   inspectLine?: boolean
 }
 type View = WorldView & { sceneId: string }
-type Departure = { scene?: string; block?: string; choice?: string; editChoice?: boolean; view?: View }
+type Passage = { start: number; end: number }
+type Departure = { scene?: string; block?: string; passage?: Passage; choice?: string; editChoice?: boolean; view?: View }
 type Props = View & {
   fromAssets?: boolean
   fromReference?: boolean
+  fromWriter?: boolean
   source?: Scene
   id: string
   title: string
@@ -53,7 +58,10 @@ type Props = View & {
   username?: string
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
-  close: (reload: boolean, scene?: string, block?: string, choice?: string, editChoice?: boolean) => void
+  close: (
+    reload: boolean, scene?: string, block?: string, choice?: string, editChoice?: boolean,
+    passage?: Passage & { revision: number },
+  ) => void
   denied: () => void
 }
 export type WorldEdit = ReturnType<typeof worldPatch> & {
@@ -61,14 +69,16 @@ export type WorldEdit = ReturnType<typeof worldPatch> & {
   chronology?: ReturnType<typeof chronologyPatch>
   variables?: ReturnType<typeof variablePatch>
   objectives?: ReturnType<typeof delta<Objective>>
+  breakdown?: ReturnType<typeof breakdownPatch>
 }
 
 function changes(base: Project, next: Project, view: WorldView["initial"]): WorldEdit {
-  if (view === "variables" || view === "objectives") {
+  if (view === "variables" || view === "objectives" || view === "breakdown") {
     const edit: WorldEdit = {
       entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [], atlas: undefined,
     }
-    if (view === "objectives") edit.objectives = delta(base.objectives, next.objectives)
+    if (view === "breakdown") edit.breakdown = breakdownPatch(base, next)
+    else if (view === "objectives") edit.objectives = delta(base.objectives, next.objectives)
     else edit.variables = variablePatch(base, next)
     return edit
   }
@@ -145,6 +155,7 @@ function Related({
 export default function ScriptWorld(props: Props) {
   const [view, switchTo] = useState<View & { revision: number }>({
     initial: props.initial,
+    tag: props.tag,
     objective: props.objective,
     link: props.link,
     targetId: props.targetId,
@@ -159,6 +170,7 @@ export default function ScriptWorld(props: Props) {
       key={view.initial}
       {...props}
       {...view}
+      tag={view.tag}
       objective={view.objective}
       targetId={view.targetId}
       floorId={view.floorId}
@@ -172,7 +184,7 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, objective, link, targetId, floorId, fromAssets, fromReference, sceneId, switchTo, blockId, inspectLine, source,
+  initial, tag, objective, link, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
   const atlas = initial === "locations"
   const knowledge = initial === "knowledge"
@@ -180,10 +192,11 @@ function Editor({
   const timeline = initial === "chronology"
   const variables = initial === "variables"
   const objectives = initial === "objectives"
-  const toWorld = atlas || variables || objectives
+  const production = initial === "breakdown"
+  const toWorld = atlas || variables || objectives || production
   const [goal, selectGoal] = useState<ObjectiveFocus>(objective ?? {})
   const [running, setRunning] = useState(false)
-  const Glyph = objectives ? ObjectiveIcon : variables ? Variable : timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
+  const Glyph = production ? Tags : objectives ? ObjectiveIcon : variables ? Variable : timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
   const [ledger, showLedger] = useState(!!inspectLine)
   const [route, replay] = useState<{ path: string[]; blockId?: string; stageId?: string }>()
   function witness(path: string[], _name: string, blockId?: string) {
@@ -197,6 +210,7 @@ function Editor({
   const t = useT()
   const [base, setBase] = useState<Project>()
   const [draft, setDraft] = useState<Project>()
+  const breakdownContent = useMemo(() => Symbol(), [draft?.scenes, draft?.elements, draft?.breakdown])
   const [dependencies, index] = useState({
     locales: [] as string[],
     protected: new Set<string>(),
@@ -240,7 +254,7 @@ function Editor({
         signal?.throwIfAborted()
         return call<WorldPage>("scriptWorld", {
           id, revision: version, offset, ...(atlas && { atlas }), ...(continuity && { continuity, anchor: blockId }),
-          ...(timeline && { chronology: true }), ...(variables && { variables: true }), ...(objectives && { objectives: true }),
+          ...(production && { breakdown: true }), ...(timeline && { chronology: true }), ...(variables && { variables: true }), ...(objectives && { objectives: true }),
         }, signal)
       },
       (text) => { if (!signal?.aborted) update(text) },
@@ -248,7 +262,8 @@ function Editor({
     signal?.throwIfAborted()
     // Header edits do not change the reader's paragraph text. Keep that
     // scene available for the at-line inspectors, including unmarked lines.
-    const project = timeline ? savedChronology(snapshot) : continuity ? savedContinuity({
+    const project = production ? savedBreakdown(snapshot)
+      : timeline ? savedChronology(snapshot) : continuity ? savedContinuity({
       ...snapshot,
       scenes: source ? snapshot.scenes.map((s) => s.id === source.id ? source : s) : snapshot.scenes,
     }) : snapshot
@@ -333,7 +348,8 @@ function Editor({
         updatedAt: receipt.updatedAt,
         assets: [...(base.assets ?? []), ...edit.assets],
       }
-      const persisted = objectives ? savedObjectives(base, next)
+      const persisted = production ? savedBreakdown(next)
+        : objectives ? savedObjectives(base, next)
         : timeline ? savedChronology(next) : continuity ? savedContinuity(next) : next
       setDraft(persisted)
       setBase(persisted)
@@ -441,7 +457,8 @@ function Editor({
   }
   function depart(to: Departure, version = base?.revision ?? revision) {
     if (to.view) switchTo(to.view, version)
-    else close(changed || version !== revision, to.scene, to.block, to.choice, to.editChoice)
+    else close(changed || version !== revision, to.scene, to.block, to.choice, to.editChoice,
+      to.passage && { ...to.passage, revision: version })
   }
   function leave(to: Departure = {}) {
     if (saving.current) return
@@ -452,6 +469,8 @@ function Editor({
     inspect(undefined)
     const { kind, targetId } = target
     if (kind === "entry" && initial === "world") select({ id: targetId, key: jump.key + 1 })
+    else if (kind === "element" && production) select({ id: targetId, key: jump.key + 1 })
+    else if (kind === "element") leave({ view: { initial: "breakdown", targetId, sceneId: selected } })
     else if (kind === "objective" || kind === "stage") {
       const next = kind === "stage" ? { stageId: targetId } : { id: targetId }
       if (objectives) {
@@ -508,7 +527,7 @@ function Editor({
           >
             <header className="row">
               {(fromAssets || fromReference) && (
-                <Icon label={t("back") + " · " + t(fromAssets ? "assets" : "refPane")} disabled={busy} run={() => leave()}>
+                <Icon label={t("back") + " · " + t(fromAssets ? "assets" : fromWriter ? "pgWrite" : "refPane")} disabled={busy} run={() => leave()}>
                   <ArrowLeft />
                 </Icon>
               )}
@@ -606,7 +625,24 @@ function Editor({
                     paged,
                   }}
                 >
-                  {objectives ? (
+                  {production ? (
+                    <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                      <BreakdownDesk
+                        key={jump.key}
+                        project={draft}
+                        contentId={breakdownContent}
+                        current={selected}
+                        initial={jump.id ? { elementId: jump.id } : blockId ? { sceneId: selected, blockId, tag } : undefined}
+                        change={change}
+                        onFailure={paged.scanFailed}
+                        go={(scene, block, start, end) => leave({
+                          scene, block,
+                          passage: start !== undefined && end !== undefined ? { start, end } : undefined,
+                        })}
+                        world={(targetId) => visit({ kind: "entry", targetId })}
+                      />
+                    </Suspense>
+                  ) : objectives ? (
                     <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
                       <Objectives
                         focus={goal}

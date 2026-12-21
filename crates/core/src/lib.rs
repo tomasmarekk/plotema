@@ -585,6 +585,8 @@ impl Store {
             "referenceRead" | "referenceVersions" => self.references(action, payload),
             "scriptReferencePage" => self.script_reference_page(payload),
             "scriptWorld" => self.script_world(payload),
+            "scriptRuntimeBuild" => self.script_runtime_build(payload),
+            "scriptRuntimePlay" => self.script_runtime_play(payload),
             "scriptResponses" => self.script_responses(payload),
             "scriptEventCheck" => self.script_event_check(payload),
             "scriptBreakdown" => self.script_breakdown(payload),

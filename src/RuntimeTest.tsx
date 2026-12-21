@@ -24,7 +24,7 @@ import { PathChoices, PriorFailures, usePathChoices } from "./PathChoices"
 import { sceneStart } from "./outline"
 import { type Project, sceneLabel } from "./model"
 import { CopyText } from "./BuildReport"
-import { cueTime, type BuildOptions, type DeliveryIndex, type Step } from "./deliveryModel"
+import { cueTime, runtimeInput, type BuildOptions, type DeliveryIndex, type Step } from "./deliveryModel"
 
 export function RuntimeTest({
   project,
@@ -37,7 +37,9 @@ export function RuntimeTest({
   playtest,
   keepPlaytest,
   draft,
+  failed,
 }: {
+  failed?: (error: unknown) => void
   playtest?: ReturnedPlaytest
   keepPlaytest: (playtest?: ReturnedPlaytest) => void
   draft?: StartDiscussion
@@ -47,7 +49,7 @@ export function RuntimeTest({
   initial: string
   sha256: string
   go: (scene: string, id?: string) => void
-  localize: (locale: string, id: string) => void
+  localize: (locale: string, id: string, sceneId?: string) => void
 }) {
   const t = useT(),
     [locale, set] = useState(
@@ -69,7 +71,7 @@ export function RuntimeTest({
   const valid = result?.path === path && result.locale === locale && result.retry === retry
   const step = valid ? result.step : undefined
   const ready = new Set(step?.available)
-  const history = usePathChoices(project, path, step?.taken, locale, options.requireFinal)
+  const history = usePathChoices(project, path, step?.taken, locale, options.requireFinal, step?.choiceLabels)
   const vars = useMemo(() => variableIndex(project.variables), [project.variables])
   const trail = useMemo(
     () => [options.startSceneId || sceneStart(project), ...path.map((id) => index.choices.get(id)!.target)],
@@ -105,13 +107,16 @@ export function RuntimeTest({
     readRoute(file, sha256, options.locales)
       .then(async ({ path, locale, notes }) => {
         const feedback = notes ? { sha256, notes } : undefined
-        const step = await call<Step & { contexts?: Context[] }>("runtimePlay", {
-          project,
-          options,
-          path,
-          locale,
-          feedback,
-        })
+        const step = await call<Step & { contexts?: Context[] }>(
+          project.paged ? "scriptRuntimePlay" : "runtimePlay",
+          {
+            ...runtimeInput(project),
+            options,
+            path,
+            locale,
+            feedback,
+          },
+        )
         const contexts = step.contexts
         if (notes && contexts?.length !== notes.length) throw Error("invalid")
         if (active) {
@@ -123,6 +128,7 @@ export function RuntimeTest({
         }
       })
       .catch((e) => {
+        if (active) failed?.(e)
         if (active) warn(t(e instanceof Error && e.message === "mismatch" ? "rdWrong" : "rdInvalid"))
       })
       .finally(() => {
@@ -135,12 +141,19 @@ export function RuntimeTest({
   useEffect(() => {
     if (valid) return
     let active = true
-    call<Step>("runtimePlay", { project, options, path, locale })
+    call<Step>(project.paged ? "scriptRuntimePlay" : "runtimePlay", {
+      ...runtimeInput(project),
+      options,
+      path,
+      locale,
+    })
       .then((step) => {
         if (active) display({ path, locale, retry, step })
       })
       .catch((error) => {
-        if (active) display({ path, locale, retry, error })
+        if (!active) return
+        failed?.(error)
+        display({ path, locale, retry, error })
       })
     return () => {
       active = false
@@ -218,7 +231,7 @@ export function RuntimeTest({
                               size="sm"
                               variant="ghost"
                               className="dl-warn"
-                              onPress={() => localize(locale, line.id)}
+                              onPress={() => localize(locale, line.id, active.scene.id)}
                             >
                               <TriangleAlert />
                               {t("revSource")} · {t("runtimeText")}
@@ -320,7 +333,7 @@ export function RuntimeTest({
                               size="sm"
                               variant="ghost"
                               className="dl-warn"
-                              onPress={() => localize(locale, choice.id)}
+                              onPress={() => localize(locale, choice.id, active.scene.id)}
                             >
                               <TriangleAlert />
                               {t("revSource")} · {t("runtimeText")}

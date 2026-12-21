@@ -95,8 +95,14 @@ export type BuildReport = {
   truncated: boolean
   coverage: Coverage[]
 }
-export type Build = { report: BuildReport; content?: string }
+export type Excerpt = { id: string; sceneId: string; text: string; speaker: string }
+export type Build = { report: BuildReport; content?: string; excerpts?: Excerpt[] }
+
+export function runtimeInput(project: Project) {
+  return project.paged ? { id: project.id, revision: project.revision } : { project }
+}
 export type Step = {
+  choiceLabels?: Record<string, string>
   taken?: string[]
   journal?: JournalEntry[]
   sceneId: string
@@ -139,11 +145,12 @@ export function blocking(issue: BuildIssue, options: BuildOptions) {
     (!options.allowFallback && (issue.code === "missing" || issue.code === "unapproved"))
   )
 }
-export function deliveryIndex(project: Project) {
+export function deliveryIndex(project: Project, excerpts?: Excerpt[]) {
   const scenes = new Map(project.scenes.map((scene, index) => [scene.id, { scene, index }]))
   const cast = new Map(project.characters.map((c) => [c.id, c]))
   const choices = new Map(project.scenes.flatMap((s) => s.choices.map((c) => [c.id, c] as const)))
-  const blocks = new Map(project.scenes.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)))
+  const blocks = new Map<string, Pick<Excerpt, "text" | "speaker">>(project.scenes.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)))
+  for (const line of excerpts ?? []) blocks.set(line.id, line)
   const objectives = new Map(project.objectives?.map((o) => [o.id, o]))
   const stages = new Map(project.objectives?.flatMap((o) => o.stages.map((s) => [s.id, s] as const)))
   return { scenes, cast, choices, blocks, objectives, stages }

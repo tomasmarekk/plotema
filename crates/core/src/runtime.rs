@@ -1,6 +1,8 @@
 //! Compile a delivery package by projecting only fields needed by the player.
 //! The CLI, native app and remote workspace share this path, including preview.
 mod catalog;
+mod saved;
+pub(crate) use saved::Prepared;
 pub(crate) mod journal;
 pub(crate) mod responses;
 
@@ -17,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const MAX_PACKAGE: usize = 16 * 1024 * 1024;
+const MAX_PACKAGE: usize = plotema_runtime::MAX_BYTES;
+const TOO_LARGE: &str =
+    "Runtime package exceeds 16 MiB. Select a smaller reachable branch or fewer languages.";
 const MAX_FLAG: usize = 1_024;
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -30,9 +34,9 @@ enum AudioPolicy {
     Complete,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Options {
+pub(crate) struct Options {
     start_scene_id: String,
     reachable_only: bool,
     directions: bool,
@@ -80,7 +84,7 @@ struct Package<'a> {
 }
 
 #[derive(Serialize)]
-struct Variable<'a> {
+pub(crate) struct Variable<'a> {
     id: &'a str,
     name: &'a str,
     kind: VariableKind,
@@ -208,16 +212,23 @@ pub(crate) fn reachable<'a>(start: &'a str, scenes: &[&'a Scene]) -> Result<Hash
     Ok(known)
 }
 
+impl Options {
+    fn entry<'a>(&'a self, project: &'a Project) -> &'a str {
+        if self.start_scene_id.is_empty() {
+            project
+                .start_scene_id
+                .as_deref()
+                .unwrap_or(&project.scenes[0].id)
+        } else {
+            &self.start_scene_id
+        }
+    }
+}
+
+// Callers must validate the entire submitted snapshot or verify the stored
+// revision before passing the selected runtime input to this projection.
 fn project<'a>(project: &'a Project, options: &'a Options) -> Result<(Report, Package<'a>)> {
-    project.validate()?;
-    let start = if options.start_scene_id.is_empty() {
-        project
-            .start_scene_id
-            .as_deref()
-            .unwrap_or(&project.scenes[0].id)
-    } else {
-        &options.start_scene_id
-    };
+    let start = options.entry(project);
     let mut source = project.scenes.iter().collect::<Vec<_>>();
     let connected = reachable(start, &source)?;
     if options.reachable_only {
@@ -384,7 +395,7 @@ fn compile(package: &Package<'_>) -> Result<(String, Story)> {
     let content =
         serde_json::to_string(package).map_err(|_| Invalid("Cannot encode runtime package"))?;
     if content.len() > MAX_PACKAGE {
-        return Err(Invalid("Runtime package exceeds 16 MiB"));
+        return Err(Invalid(TOO_LARGE));
     }
     let story = Story::from_json(content.as_bytes())
         .map_err(|_| Invalid("Runtime rejected the compiled story"))?;
@@ -392,6 +403,7 @@ fn compile(package: &Package<'_>) -> Result<(String, Story)> {
 }
 
 pub(super) fn build(request: Build) -> Result<Value> {
+    request.project.validate()?;
     let (mut report, package) = project(&request.project, &request.options)?;
     if report.blocked {
         return Ok(json!({"report":report}));
@@ -423,32 +435,24 @@ impl crate::Store {
         if request.from_revision < 1 || request.from_revision >= request.revision {
             return Err(Invalid("Select an earlier saved revision"));
         }
-        let current = self.read(&request.id, None)?;
-        if current.revision != request.revision {
-            return Err(crate::Error::Conflict);
-        }
-        let (report, package) = project(&current, &request.options)?;
-        if report.blocked {
-            return Err(Invalid("Resolve blocking runtime issues before exporting"));
-        }
-        let (target, story) = compile(&package)?;
+        let current = self.saved_runtime(&request.id, request.revision, &request.options, false)?;
+        let (target, story) = current
+            .output
+            .as_ref()
+            .ok_or(Invalid("Resolve blocking runtime issues before exporting"))?;
         if story.fingerprint() != request.sha256 {
             return Err(crate::Error::Conflict);
         }
-        drop(story);
-        drop(package);
-        drop(current);
 
-        // Older revisions can lack the selected scene, languages or approvals.
-        // Never silently substitute different build settings for the baseline.
-        let previous = self.read(&request.id, Some(request.from_revision))?;
-        let baseline = project(&previous, &request.options).and_then(|(report, package)| {
-            if report.blocked {
-                return Err(Invalid("Base revision is blocked"));
-            }
-            compile(&package)
-        });
-        let Ok((base, story)) = baseline else {
+        // Recreate both exports with identical settings, even when the
+        // earlier revision uses a different storage format.
+        let previous =
+            match self.saved_runtime(&request.id, request.from_revision, &request.options, true) {
+                Ok(data) => data,
+                Err(Invalid(_)) => return Ok(json!({"status":"baseBlocked"})),
+                Err(e) => return Err(e),
+            };
+        let Some((base, story)) = previous.output.as_ref() else {
             return Ok(json!({"status":"baseBlocked"}));
         };
         let mut result = json!({
@@ -456,8 +460,6 @@ impl crate::Store {
             "baseSha256":story.fingerprint(), "sha256":request.sha256,
             "baseBytes":base.len(), "targetBytes":target.len()
         });
-        drop(previous);
-        drop(story);
         if let Some(data) = plotema_runtime::update::create(base.as_bytes(), target.as_bytes())
             .map_err(|_| Invalid("Cannot create a story update"))?
         {
@@ -480,20 +482,37 @@ pub(super) fn play(request: Play) -> Result<Value> {
     if request.path.len() > MAX_LINES {
         return Err(Invalid("Runtime playback exceeds the step limit"));
     }
+    request.project.validate()?;
     let (report, package) = project(&request.project, &request.options)?;
     if report.blocked {
         return Err(Invalid("Resolve blocking runtime issues before playback"));
     }
-    let locale = request.locale.to_ascii_lowercase();
-    if !locale.is_empty() && !package.translations.contains_key(&locale) {
+    let (_, story) = compile(&package)?;
+    replay(
+        &story,
+        &request.path,
+        &request.locale,
+        request.feedback,
+        false,
+    )
+}
+
+fn replay(
+    story: &Story,
+    path: &[String],
+    locale: &str,
+    feedback: Option<plotema_runtime::playtest::Feedback>,
+    paged: bool,
+) -> Result<Value> {
+    let locale = locale.to_ascii_lowercase();
+    if !locale.is_empty() && !story.locales().any(|tag| tag == locale) {
         return Err(Invalid("Select a locale included in the runtime package"));
     }
-    let (_, story) = compile(&package)?;
     let mut player = story.start();
     player
         .set_locale(&locale)
         .map_err(|_| Invalid("Unknown runtime locale"))?;
-    for choice in &request.path {
+    for choice in path {
         player
             .choose(choice)
             .map_err(|_| Invalid("Choice unavailable on this runtime path"))?;
@@ -525,7 +544,26 @@ pub(super) fn play(request: Play) -> Result<Value> {
         "sceneId":scene.id,"flags":player.flags(),"values":player.values(),
         "available":player.available(),"status":player.status(),"lines":lines,"choices":choices
     });
-    if let Some(feedback) = request.feedback {
+    if paged && !locale.is_empty() {
+        // A paged catalog carries source labels only. Resolve translated
+        // history and requirement labels against this exact runtime run.
+        let prior = scene
+            .choices
+            .iter()
+            .flat_map(|c| c.prior.iter())
+            .flat_map(|p| &p.tests)
+            .filter_map(|test| match test {
+                plotema_runtime::PriorTest::Choice { choice, .. } => Some(choice),
+                _ => None,
+            });
+        let labels: BTreeMap<_, _> = path
+            .iter()
+            .chain(prior)
+            .filter_map(|id| player.text(id).map(|t| (id, t)))
+            .collect();
+        result["choiceLabels"] = json!(labels);
+    }
+    if let Some(feedback) = feedback {
         let contexts = story
             .resolve_notes(&feedback.sha256, &feedback.notes)
             .map_err(|_| Invalid("Cannot replay the playtest notes"))?;

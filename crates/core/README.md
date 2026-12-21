@@ -286,6 +286,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `eventShift` | `project`, `ids`, `delta`, `cascade` | Proposed event starts in minutes |
 | `eventCsv` | `project`, `ids` | UTF-8 schedule in the requested order |
 | `runtimeBuild` | `project`, `options`, boolean `emit` | Delivery report and optional compiled JSON text |
+| `scriptRuntimeBuild` | `id`, current `revision`, `options`, boolean `emit` | Saved revision report, source excerpts for findings and optional compiled JSON text |
+| `scriptRuntimePlay` | `id`, current `revision`, `options`, `path`, `locale`, optional `feedback` | Resolved run with translated path labels and optional feedback contexts |
 | `runtimeUpdate` | `id`, `fromRevision`, current `revision`, current export `sha256`, `options`, boolean `emit` | Compare two saved exports. Returns `ready`, `baseBlocked` or `full`. Only a smaller verified update with `emit` enabled includes `content`. |
 | `runtimePlay` | `project`, `options`, `path`, `locale`, optional `feedback` | Resolved scene, choices, runtime state and optional feedback contexts |
 | `responseRehearse` | `id`, `revision`, `eventId`, `seed`, `steps` | Single-event history, last decision and variable values, or a blocking report |
@@ -447,6 +449,8 @@ For a fresh preview, use a zero-based inclusive `start` and exclusive `end` in m
 Start with `scriptCards` at offset zero, then advance by the actual number of rows until reaching `total`. Keep the same project and revision. The first page carries the outline, starting scene, storylines, character and location labels and file metadata. Each row has `stats` and a `scene` for display. The cast includes speaking and listening characters. The preview includes at most three nonempty blocks of up to 420 characters each. Use `scriptScene` to open a full scene. Never save preview blocks or inferred credits as authored content.
 
 For Structure and the scene table, request `structure: true` on every page. This includes the scene notes and counts words using the same whitespace boundaries as the Full outline. Ordinary card reads omit notes and use production word counts. To save a hierarchy, send a complete `outline` with `saveScriptCards`. Optional top-level fields are `startSceneId`, `notes` (an array of changes with `id`, `before` and `after`) and `continuations` (an array with `source`, a new choice `id` and `target`). A continuation requires a source without choices and a newly inserted target. Existing choices and translated text are preserved.
+
+For Delivery request `delivery: true` on every `scriptCards` read. Each row has a scene locator, choices with their rules and a list of language tags. The first page adds character labels, runtime variables, objective and stage labels, journal excerpts and objective language tags. Fetch a complete scene with `scriptScene` before editing a translation. The empty block lists in this catalog are placeholders.
 
 For Conversations use `conversation: true` on every `scriptCards` read. Each scene includes its menu with rules, the first nonblank excerpt (up to 420 characters), `sourceBlockCount` and `firstSpeaker`. The catalog includes character labels, variables and the outline. Fetch the complete reply with `scriptScene`. To find a speaker or a line beyond the excerpt, use `scriptStructureSearch` with the same project and revision, `conversation: true`, `query` and the usual `on` and `off` labels. Match prompt and scene titles locally.
 
@@ -1615,7 +1619,11 @@ See [graph tests](src/graph/regression/tests.rs) and [command and CLI tests](tes
 
 ## Runtime delivery
 
-Both delivery commands are read-only. They take a validated project snapshot and the same complete options object. The [command-line compiler](src/bin/plotema-build.rs) uses this contract offline.
+The read-only commands `runtimeBuild` and `runtimePlay` take a project snapshot and a complete options object. The [command-line compiler](src/bin/plotema-build.rs) uses the same compiler offline.
+
+For saved projects use `scriptRuntimeBuild` and `scriptRuntimePlay`. Replace `project` with `id` and the current `revision`. Both require editor access. A stale revision returns `conflict`. The workspace verifies the paged manuscript, resolves the branch and reads source scenes with their original translations for the selected scope. The report can return `excerpts` for line findings, each at most 420 characters. They stay outside the package. Localized playback adds `choiceLabels` for the path and prior-choice requirements.
+
+`runtimeUpdate` recompiles the earlier and current saved revisions with identical settings across either storage format. The supplied digest must match the current build. An earlier revision that cannot build under these settings returns `baseBlocked`. A `full` response means the complete package is the appropriate download.
 
 ```json
 {
@@ -1633,7 +1641,7 @@ An empty entry ID uses the project's start scene or the first scene. Connected s
 
 The optional `translations` field on a choice uses the same language-to-text-and-status mapping as a paragraph's `meta.translations`. Keep the original key spelling when editing. Locale matching ignores ASCII case. A build accepts up to 16 distinct tags and emits lowercase keys. Coverage counts all included nonblank source strings, including labeled choices. Unlabeled transitions do not need translations.
 
-The `runtimeBuild` response contains a `report` with counts, per-language coverage, `blocked`, `issues` and `truncated`. Invalid flag syntax blocks delivery. Missing or ineligible translations block delivery unless fallback is allowed. Omitted scenes, empty dialogue and missing speakers are warnings. The first 500 findings are returned. Counts and blocking status cover the entire selection. Successful builds include `bytes` and `sha256` for the UTF-8 package before transport encoding. Only a successful request with `emit: true` returns the JSON string in `content`. The package limit is 16 MiB.
+The `runtimeBuild` response contains a `report` with counts, per-language coverage, `blocked`, `issues` and `truncated`. Invalid flag syntax blocks delivery. Missing or ineligible translations block delivery unless fallback is allowed. Omitted scenes, empty dialogue and missing speakers are warnings. The first 500 findings are returned. Counts and blocking status cover the entire selection. Successful builds include `bytes` and `sha256` for the UTF-8 package before transport encoding. Only a successful request with `emit: true` returns the JSON string in `content`. The selected output is limited to 10,000 scenes, 100,000 lines and choices combined, and 16 MiB.
 
 For `runtimePlay`, send an ordered array of choice IDs in `path` and an included language tag or the empty source locale in `locale`. Every step must be available when taken. The response includes the resulting scene ID, resolved lines and choices, fallback markers, enabled IDs in `available`, flags, variable values and a status of `playing`, `blocked` or `ending`. See [runtime tests](tests/runtime.rs) and the [player contract](../runtime/README.md).
 

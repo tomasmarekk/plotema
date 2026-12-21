@@ -15,6 +15,7 @@ type Props = {
   project: Project
   options: BuildOptions
   sha256: string
+  failed?: (error: unknown) => void
   close: () => void
 }
 type Report =
@@ -30,7 +31,7 @@ type Report =
       content?: string
     }
 
-export function StoryUpdate({ project, options, sha256, close }: Props) {
+export function StoryUpdate({ project, options, sha256, close, failed }: Props) {
   const t = useT()
   const language = useContext(Language)
   const { full } = useDates()
@@ -78,7 +79,12 @@ export function StoryUpdate({ project, options, sha256, close }: Props) {
     const timer = setTimeout(() => {
       call<Report>("runtimeUpdate", { ...request, emit: false }).then(
         (data) => current && setPreview(data),
-        (e) => current && fail(e),
+        (e) => {
+          if (current) {
+            failed?.(e)
+            fail(e)
+          }
+        },
       )
     }, 120)
     return () => {
@@ -106,6 +112,9 @@ export function StoryUpdate({ project, options, sha256, close }: Props) {
         throw { code: "staleEdit" }
       await download(project.title + "-r" + fromRevision + "-r" + revision, "plotemaupdate", result.content)
       close()
+    } catch (e) {
+      failed?.(e)
+      throw e
     } finally {
       setSaving(false)
     }

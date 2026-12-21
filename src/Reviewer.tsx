@@ -376,6 +376,7 @@ export function PagedReview({
   entry,
   initial,
   initialThread,
+  initialNote,
   initialFilter,
   selection: rememberSelection,
   replyDrafts,
@@ -389,6 +390,7 @@ export function PagedReview({
   entry: Summary
   initial: SceneContent
   initialThread?: number
+  initialNote?: { target: ReviewTarget; body: string }
   initialFilter?: import("./reviewModel").ReviewFilter
   selection?: (id?: number) => void
   replyDrafts?: ReplyDrafts
@@ -450,6 +452,7 @@ export function PagedReview({
             project={project}
             position={current.position ?? position}
             initialThread={initialThread}
+            initialNote={initialNote}
             initialFilter={initialFilter}
             selection={rememberSelection}
             replyDrafts={replyDrafts}
@@ -504,6 +507,7 @@ function ReviewDesk({
   unsent,
   position,
   initialThread,
+  initialNote,
   initialFilter,
   selection: rememberSelection,
   replyDrafts,
@@ -520,6 +524,7 @@ function ReviewDesk({
   user?: TeamUser
   position?: number
   initialThread?: number
+  initialNote?: { target: ReviewTarget; body: string }
   initialFilter?: import("./reviewModel").ReviewFilter
   selection?: (id?: number) => void
   replyDrafts?: ReplyDrafts
@@ -580,6 +585,15 @@ function ReviewDesk({
   useLayoutEffect(() => {
     unsent.current = unsentText(reviews, t)
   }, [reviews.draft, reviews.replies, t, unsent])
+  // A returned playtest note is a draft. Open it once, never auto-post
+  // it or replace the author's edits when the discussion refreshes.
+  const seeded = useRef(false)
+  useLayoutEffect(() => {
+    if (!initialNote || seeded.current || readOnly) return
+    seeded.current = true
+    focus(initialNote.target)
+    reviews.start(initialNote.target, initialNote.body)
+  }, [initialNote, readOnly, reviews])
   const current = reviews.current?.jump
   useLayoutEffect(() => {
     rememberSelection?.(reviews.selected)

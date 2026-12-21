@@ -1,0 +1,257 @@
+import { createHash } from "node:crypto"
+import { readFile, writeFile } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
+import { expect, type Page, type Locator } from "@playwright/test"
+import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
+import { releaseDefaults, type Build } from "../src/deliveryModel"
+import { button, test, users } from "./accountServer"
+import { growCastProject } from "./castGrowth"
+
+test.use({
+  managed: true,
+  trace: "off",
+  screenshot: "off",
+  video: "off",
+  viewport: { width: 1510, height: 950 },
+})
+
+async function invoke<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+  const { origin } = new URL(page.url())
+  const res = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(res.status(), action).toBe(200)
+  return res.json()
+}
+async function download(page: Page, link: Locator) {
+  const request = page.waitForEvent("download")
+  await link.click()
+  return readFile(await (await request).path())
+}
+const title = "Night service"
+const source = "The train is arriving."
+const question = "Stay until dawn"
+const response = "The last ferry left without us."
+const target = "Attendre le matin"
+const translation = "Le dernier ferry est parti sans nous."
+function sample() {
+  const p = makeProject(title, "Signal box")
+  p.characters = [{ id: "keeper", name: "Lee", description: "PRIVATE biography", color: "#87aa99" }]
+  const hub = p.scenes[0]
+  hub.notes = "PRIVATE instructions"
+  const first = makeBlock("dialogue", source, "keeper")
+  first.meta = { translations: { fr: { text: "Le train arrive.", status: "final" } } }
+  hub.blocks = [makeBlock("action", "PRIVATE movement"), first]
+  const end = makeScene("After midnight")
+  const reply = makeBlock("dialogue", response, "keeper")
+  reply.meta = { translations: { fr: { text: translation, status: "final" } } }
+  end.blocks = [reply]
+  hub.choices = [{ ...makeChoice(end.id, question), translations: { fr: { text: target, status: "final" } } }]
+  p.scenes.push(end)
+  p.outline = p.scenes.map((s) => ({ type: "scene" as const, id: s.id }))
+  return p
+}
+async function open(page: Page) {
+  await button(page, "Refresh projects").click()
+  await button(page, title).click()
+  await button(page.locator(".pg-head"), "Delivery").click()
+  const modal = page.getByRole("dialog", { name: "Delivery", exact: true })
+  await expect(modal.locator(".dl-hash code")).toBeVisible()
+  return modal
+}
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
+
+test("deliver the same reachable story and a playable update across in-place growth and return", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const project = await invoke(page, "save", { project: sample() })
+  const { id } = project
+  const options = { ...releaseDefaults, locales: ["fr"] }
+  const full = await invoke<Build>(page, "runtimeBuild", { project, options, emit: true })
+  const notes = growCastProject(project)
+  // The second playable scene lands after two full directory pages.
+  project.scenes.push(...project.scenes.splice(1, 1))
+  project.outline!.push(...project.outline!.splice(1, 1))
+  await invoke(page, "expandScript", { id, revision: 1, project })
+  const calls: string[] = []
+  const sizes: number[] = []
+  page.on("request", (r) => {
+    if (!r.url().endsWith("/api/call")) return
+    const { action } = r.postDataJSON()
+    calls.push(action)
+    if (action.startsWith("scriptRuntime")) sizes.push(r.postDataBuffer()!.length)
+  })
+  const modal = await open(page)
+  await button(modal.locator(".dl-tags"), "fr").click()
+  const link = button(modal, "Download JSON")
+  await expect(modal.locator(".dl-coverage")).toContainText("fr")
+  const data = await download(page, link)
+  const pkg = JSON.parse(data.toString())
+  expect(pkg).toEqual({ ...JSON.parse(full.content!), revision: 2 })
+  expect(data.toString()).not.toContain("PRIVATE")
+  expect(data.toString()).not.toContain("Late station")
+  expect(await modal.locator(".dl-hash code").textContent()).toBe(digest(data))
+  const out = process.env.PLOTEMA_PAGE_SHOTS
+  if (out) await page.screenshot({ path: out + "/delivery-" + browserName + ".png" })
+  for (const engine of ["Unreal Engine", "Unity"]) {
+    await button(modal, "Game engine").click()
+    const bytes = await download(page, page.getByRole("menuitem", { name: new RegExp(engine) }))
+    expect(bytes).toEqual(data)
+  }
+  await button(modal, "Game engine").click()
+  await page.getByRole("menuitem", { name: "Story update" }).click()
+  const update = page.getByRole("dialog", { name: "Story update" })
+  await expect(update.locator(".dl-update-checks code")).toHaveText([full.report.sha256, digest(data)])
+  const file = await download(page, button(update, "Download update"))
+  expect(JSON.parse(file.toString()).format).toBe("plotema-update-1")
+  await expect(update).toHaveCount(0)
+  await button(modal, "Run test").click()
+  await button(modal.locator(".dl-test"), "Language").click()
+  await page.getByRole("menuitem", { name: "fr", exact: true }).click()
+  await button(modal, target).click()
+  await expect(modal.locator(".dl-transcript")).toContainText(translation)
+  if (out) await page.screenshot({ path: out + "/play-" + browserName + ".png" })
+  await button(modal, "Back").click()
+  await expect(button(modal, target)).toBeEnabled()
+  expect(calls.filter((s) => ["get", "save", "runtimeBuild", "runtimePlay"].includes(s))).toEqual([])
+  expect(calls.filter((s) => s === "scriptCards").length).toBeGreaterThanOrEqual(3)
+  expect(calls).toContain("scriptRuntimePlay")
+  expect(Math.max(...sizes)).toBeLessThan(1024)
+  await button(modal.locator("header").first(), "Close").click()
+  await invoke(page, "saveScriptCards", { id, revision: 2, notes })
+  const returned = await invoke(page, "compactScript", { id, revision: 3 })
+  expect(returned.id).toBe(id)
+  const after = await invoke<Build>(page, "runtimeBuild", { project: returned, options, emit: true })
+  expect(JSON.parse(after.content!)).toEqual({ ...pkg, revision: 4 })
+})
+
+test("resolve an unapproved line in place and stop exporting if another writer saves", async ({
+  page,
+  signIn,
+  browser,
+}) => {
+  await signIn(page, "editor")
+  const p = sample()
+  const block = p.scenes[1].blocks[0]
+  block.meta = { translations: { fr: { text: "PRIVATE draft", status: "draft" } } }
+  const { id } = await invoke(page, "createPagedScript", { project: p })
+  const modal = await open(page)
+  const link = button(modal, "Download JSON")
+  await button(modal.locator(".dl-tags"), "fr").click()
+  const issue = modal.locator(".dl-issue").filter({ hasText: response })
+  await expect(issue).toContainText("Translation needs approval")
+  await expect(link).toBeDisabled()
+  await button(issue, "Localize").click()
+  const edit = page.getByRole("dialog", { name: "Translate scene" })
+  const field = edit.getByLabel("Translation · " + block.id, { exact: true })
+  await expect(field).toHaveValue("PRIVATE draft")
+  await field.fill(translation)
+  await button(edit, "Translation status · " + block.id).click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  await button(edit, "Save changes · 1").click()
+  await expect(edit).toHaveCount(0)
+  await expect(modal.locator(".dl-hash code")).toBeVisible()
+  await expect(button(modal.locator(".dl-tags"), "fr")).toHaveAttribute("aria-pressed", "true")
+  const data = await download(page, link)
+  expect(JSON.parse(data.toString()).translations.fr[block.id]).toBe(translation)
+  expect(data.toString()).not.toContain("PRIVATE")
+  const { version } = await invoke<{ version: number }>(page, "projectAccess", { id })
+  await invoke(page, "updateProjectAccess", {
+    id,
+    version,
+    owner: users.editor.username,
+    members: [{ username: users.successor.username, access: "reviewer" }],
+  })
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "successor")
+    const { origin } = new URL(peer.url())
+    for (const [action, extra] of [
+      ["scriptRuntimeBuild", { emit: true }],
+      ["scriptRuntimePlay", { path: [], locale: "fr" }],
+    ] as const) {
+      const res = await peer.request.post(origin + "/api/call", {
+        headers: { Origin: origin },
+        data: {
+          username: users.successor.username,
+          action,
+          payload: { id, revision: 2, options: { ...releaseDefaults, locales: ["fr"] }, ...extra },
+        },
+      })
+      expect([403, 404]).toContain(res.status())
+      expect(await res.text()).not.toContain(translation)
+    }
+  } finally {
+    await peer.close()
+  }
+  await page.bringToFront()
+  await invoke(page, "saveScriptCards", {
+    id,
+    revision: 2,
+    notes: [{ id: p.scenes[0].id, before: p.scenes[0].notes, after: "Editorial note" }],
+  })
+  const files: string[] = []
+  page.on("download", (f) => files.push(f.suggestedFilename()))
+  await link.click()
+  await expect(modal.getByText("A newer revision is available.")).toBeVisible()
+  await expect(modal.locator(".dl-hash")).toHaveCount(0)
+  await button(modal, "Load latest").click()
+  await expect(modal).toHaveCount(0)
+  await button(page.locator(".pg-head"), "Delivery").click()
+  await expect(modal.locator(".dl-hash code")).toBeVisible()
+  expect(files).toEqual([])
+  expect(JSON.parse((await download(page, link)).toString()).revision).toBe(3)
+})
+test("deliver an offline reader and turn returned feedback into an unsent discussion at the exact line", async ({
+  page,
+  browser,
+  signIn,
+}, info) => {
+  await signIn(page, "editor")
+  const project = sample()
+  await invoke(page, "createPagedScript", { project })
+  const modal = await open(page)
+  const html = await download(page, button(modal, "Download HTML"))
+  const file = info.outputPath("story.html")
+  await writeFile(file, html)
+  const offline = await browser.newContext({ offline: true })
+  const reader = await offline.newPage()
+  const body = "Can the keeper see the pier from here?"
+  try {
+    await reader.goto(pathToFileURL(file).href)
+    await button(reader, question).click()
+    await expect(reader.locator("article")).toContainText(response)
+    await button(reader, "Feedback").click()
+    await button(reader, "Add comment · Line 1").click()
+    const form = reader.getByRole("dialog")
+    await form.getByRole("textbox").fill(body)
+    await button(form, "Save").click()
+    const result = await download(reader, reader.getByLabel("Save route", { exact: true }))
+    await button(modal, "Run test").click()
+    await modal
+      .locator(".dl-debug input[type=file]")
+      .setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: result })
+    const note = modal.locator(".dl-feedback-item")
+    await expect(note).toContainText(body)
+    await button(note, "Replay visit").click()
+    await expect(modal.locator(".dl-transcript [data-note]")).toContainText(response)
+    const posts: string[] = []
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/call")) posts.push(r.postDataJSON().action)
+    })
+    await button(note, "Draft comment").click()
+    const draft = page.getByRole("dialog").last()
+    await expect(draft.getByLabel("Comment", { exact: true })).toHaveValue(
+      new RegExp("last ferry.*" + body.slice(0, 20), "s"),
+    )
+    await expect(draft).toContainText(response)
+    expect(posts).not.toContain("reviewCreate")
+  } finally {
+    await offline.close()
+  }
+})

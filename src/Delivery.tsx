@@ -34,6 +34,7 @@ import { runtimeLocales } from "./runtimeText"
 import {
   changeLanguage,
   deliveryIndex,
+  runtimeInput,
   parseSettings,
   releaseDefaults,
   selectedLocales,
@@ -45,13 +46,10 @@ import {
 import "./delivery.css"
 
 type Props = {
-  initial?: { id: string; locale: string }
-  translate: (locale: string, id: string) => void
+  translate: (locale: string, id: string, sceneId?: string) => void
   objective: (focus: ObjectiveFocus) => void
   project: Project
-  change: (p: Project, key?: string) => void
   go: (scene: string, id?: string) => void
-  history: (lineId: string, locale?: string) => void
   flush: () => Promise<Project>
   state: "saved" | "saving" | "unsaved"
   playtest?: ReturnedPlaytest
@@ -59,8 +57,27 @@ type Props = {
   draft?: StartDiscussion
   settings?: BuildOptions
   update: (options: BuildOptions) => void
+} & (
+  | {
+      paged: { locales: string[]; failed: (error: unknown) => void; busy: (value: boolean) => void }
+      initial?: never
+      change?: never
+      history?: never
+    }
+  | {
+      paged?: never
+      initial?: { id: string; locale: string }
+      change: (p: Project, key?: string) => void
+      history: (lineId: string, locale?: string) => void
+    }
+)
+type Result = {
+  project: Project
+  options: BuildOptions
+  report?: Report
+  error?: unknown
+  excerpts?: Build["excerpts"]
 }
-type Result = { project: Project; options: BuildOptions; report?: Report; error?: unknown }
 
 function EntryScenes({
   index,
@@ -115,6 +132,7 @@ function EntryScenes({
 }
 export function Delivery({
   initial,
+  paged,
   translate,
   objective,
   project,
@@ -143,17 +161,20 @@ export function Delivery({
     [retry, again] = useState(0)
   const file = useRef<HTMLInputElement>(null)
   const checking = page !== "runtimeText"
-  const index = useMemo(() => (checking ? deliveryIndex(project) : undefined), [project, checking])
+  const excerpts = result?.project === project ? result.excerpts : undefined
+  const index = useMemo(
+    () => (checking ? deliveryIndex(project, excerpts) : undefined),
+    [project, checking, excerpts],
+  )
+  const missingStart = !!(settings?.startSceneId && index && !index.scenes.has(settings.startSceneId))
   const options = useMemo(() => {
     if (!settings) return releaseDefaults
-    return settings.startSceneId && index && !index.scenes.has(settings.startSceneId)
-      ? { ...settings, startSceneId: "" }
-      : settings
-  }, [settings, index])
+    return missingStart ? { ...settings, startSceneId: "" } : settings
+  }, [settings, missingStart])
   const start = index?.scenes.get(options.startSceneId || sceneStart(project))!
   const tags = useMemo(
-    () => (checking ? runtimeLocales(project) : []),
-    [project.scenes, project.objectives, checking],
+    () => (checking ? (paged?.locales ?? runtimeLocales(project)) : []),
+    [project.scenes, project.objectives, checking, paged?.locales],
   )
   const available = useMemo(() => selectedLocales(tags, options, locale), [tags, options, locale])
   const ready =
@@ -163,27 +184,35 @@ export function Delivery({
 
   useEffect(() => {
     if (!checking || state !== "saved") return
-    let active = true
+    const task = new AbortController()
     const timer = setTimeout(() => {
-      call<Build>("runtimeBuild", { project, options, emit: false })
-        .then(({ report }) => {
-          if (active) set({ project, options, report })
+      call<Build>(
+        project.paged ? "scriptRuntimeBuild" : "runtimeBuild",
+        { ...runtimeInput(project), options, emit: false },
+        task.signal,
+      )
+        .then(({ report, excerpts }) => {
+          if (!task.signal.aborted) set({ project, options, report, excerpts })
         })
         .catch((error) => {
-          if (active) set({ project, options, error })
+          if (task.signal.aborted) return
+          paged?.failed(error)
+          set({ project, options, error })
         })
     }, 175)
     return () => {
-      active = false
+      task.abort()
       clearTimeout(timer)
     }
   }, [checking, state, project, options, retry])
 
   function navigate(key: string) {
+    if (paged && key === "runtimeText") return localize(locale)
     reveal("")
     view(key)
   }
-  function localize(tag: string, id = "") {
+  function localize(tag: string, id = "", sceneId?: string) {
+    if (paged) return translate(tag || options.locales[0] || "", id, sceneId)
     setLocale(tag)
     reveal(id)
     view("runtimeText")
@@ -191,10 +220,15 @@ export function Delivery({
   async function exportPackage(target: "json" | "reader" | "unreal" | "unity" = "json") {
     if (!report || report.blocked || busy) return
     wait(true)
+    paged?.busy(true)
     try {
       const saved = await flush()
       if (saved.revision !== project.revision || saved.id !== project.id) throw { code: "staleEdit" }
-      const data = await call<Build>("runtimeBuild", { project: saved, options, emit: true })
+      const data = await call<Build>(saved.paged ? "scriptRuntimeBuild" : "runtimeBuild", {
+        ...runtimeInput(saved),
+        options,
+        emit: true,
+      })
       if (!data.content || report.sha256 !== data.report.sha256) throw { code: "staleEdit" }
       const name = project.title + "-r" + saved.revision
       if (target === "reader") {
@@ -214,8 +248,10 @@ export function Delivery({
         await download(name + ".runtime", "json", data.content)
       }
     } catch (e) {
+      paged?.failed(e)
       fail(e)
     } finally {
+      paged?.busy(false)
       wait(false)
     }
   }
@@ -276,7 +312,7 @@ export function Delivery({
         )}
       </Bar>
       {!index ? (
-        <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history, panelId }} />
+        !paged && <RuntimeStrings {...{ project, change, locale, setLocale, go, focus, history, panelId }} />
       ) : (
         <div className="dl-body" {...tabPanel(panelId, page)}>
           <h2 className="sr-only">{t(page === "runtimeBuild" ? "runtimeBuild" : "runtimeTest")}</h2>
@@ -332,7 +368,9 @@ export function Delivery({
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label={t("rtStart") + " · " + sceneLabel(start.scene, start.index) + " " + start.scene.title}
+                  aria-label={
+                    t("rtStart") + " · " + sceneLabel(start.scene, start.index) + " " + start.scene.title
+                  }
                   className="dl-entry"
                   onPress={() => choose(true)}
                 >
@@ -460,6 +498,7 @@ export function Delivery({
             ) : (
               <RuntimeTest
                 key={report.sha256}
+                failed={paged?.failed}
                 sha256={report.sha256}
                 playtest={playtest?.sha256 === report.sha256 ? playtest : undefined}
                 {...{ project, index, options, go, localize, keepPlaytest, draft }}
@@ -483,7 +522,11 @@ export function Delivery({
                   <Menu
                     label={t("rtEngineExport")}
                     items={[
-                      { id: "unreal", label: "Unreal Engine (.plotemastory)", disabled: busy || report.blocked },
+                      {
+                        id: "unreal",
+                        label: "Unreal Engine (.plotemastory)",
+                        disabled: busy || report.blocked,
+                      },
                       { id: "unity", label: "Unity (.json)", disabled: busy || report.blocked },
                       { id: "update", label: t("rtUpdate"), disabled: busy || report.blocked },
                     ]}
@@ -528,6 +571,7 @@ export function Delivery({
               {showUpdate && !report.blocked && (
                 <StoryUpdate
                   key={report.sha256}
+                  failed={paged?.failed}
                   {...{ project, options }}
                   sha256={report.sha256}
                   close={() => setShowUpdate(false)}

@@ -69,6 +69,12 @@ struct Coverage {
 }
 
 impl Report {
+    pub(super) fn affected_lines(&self) -> impl Iterator<Item = &str> {
+        self.issues
+            .iter()
+            .filter_map(|issue| issue.line_id.as_deref())
+    }
+
     pub fn issue(&mut self, code: &'static str, scene: &str, id: Option<&str>, blocking: bool) {
         self.add_issue(code, scene, id, None, None, blocking);
     }

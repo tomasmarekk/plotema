@@ -6,6 +6,7 @@ import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   Brain,
+  Boxes,
   CalendarRange,
   Target,
   Tags,
@@ -154,6 +155,7 @@ const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
+const ScriptDelivery = lazy(() => import("./ScriptDelivery"))
 const ScriptConversations = lazy(() => import("./ScriptConversations"))
 const ScriptCards = lazy(() => import("./ScriptCards"))
 const ScriptReviews = lazy(() => import("./ScriptReviews"))
@@ -288,6 +290,9 @@ export default function ScriptBrowser({
   const dialogueSession = useRef(initialVisit?.dialogue)
   const dialogueHistory = useRef<import("./dialogueHistory").DialogueHistory | undefined>(undefined)
   const [screenplay, showScreenplay] = useState<"setup" | "proof">()
+  const [delivery, showDelivery] = useState(false)
+  const [deliveryOptions, configureDelivery] = useState<import("./deliveryModel").BuildOptions>()
+  const [playtest, keepPlaytest] = useState<import("./PlaytestFeedback").ReturnedPlaytest>()
   const [conversations, showConversations] = useState(false)
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
@@ -313,7 +318,9 @@ export default function ScriptBrowser({
     filter: threadSearch === originalSearch && initialVisit?.reviews ? initialVisit.reviews.filter : reviewFilterFor(threadSearch),
     offset: threadSearch.offset,
   }
-  const [discussion, review] = useState<{ content: Content; position: number; threadId?: number }>()
+  const [discussion, review] = useState<{
+    content: Content; position: number; threadId?: number; note?: import("./ScriptDelivery").Discussion
+  }>()
   const [replyDrafts, keepDrafts] = useState(() => initialVisit?.replyDrafts)
   const [leaving, confirmLeave] = useState(false)
   const pending = replyDrafts?.(id, user?.username)
@@ -813,7 +820,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!screenplay || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
+    !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -863,6 +870,7 @@ export default function ScriptBrowser({
           entry={{ ...entry, title: page?.title ?? entry.title }}
           position={discussion.position}
           initialThread={discussion.threadId}
+          initialNote={discussion.note}
           replyDrafts={replyDrafts}
           initialFilter={discussion.threadId ? reviewPlace.filter : undefined}
           selection={(selected) => { threadSelection.current = { search: threadSearch, selected } }}
@@ -1155,6 +1163,11 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
                 <Columns3 />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("delivery")} disabled={busy || !row || !page} run={() => showDelivery(true)}>
+                <Boxes />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -2140,6 +2153,54 @@ export default function ScriptBrowser({
                   companion.current = { scene, revision: page.revision }
                   revision.current = undefined
                   follow(scene)
+                }}
+              />
+            </Suspense>
+          )}
+          {delivery && canBranch && page && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptDelivery
+                id={id}
+                title={page.title}
+                revision={page.revision}
+                current={row.id}
+                settings={deliveryOptions}
+                update={configureDelivery}
+                {...{ playtest, keepPlaytest, unsentEdits }}
+                denied={() => {
+                  showDelivery(false)
+                  onAccess?.(null)
+                }}
+                close={(refresh) => {
+                  showDelivery(false)
+                  if (refresh) refreshDialogueReader()
+                }}
+                saved={(previous, receipt) => updated?.(previous, receipt)}
+                go={(scene, line, choice) => {
+                  showDelivery(false)
+                  depart()
+                  list(false)
+                  setThreadMode(false)
+                  revision.current = undefined
+                  visit({ ...start, locate: scene, focus: choice ? undefined : line, choice: choice ? line : undefined })
+                  if (choice) requestedChoice.current = line
+                }}
+                objective={(objective) => {
+                  showDelivery(false)
+                  refreshDialogueReader()
+                  showWorld({ initial: "objectives", objective })
+                }}
+                review={(content, position, note) => {
+                  showDelivery(false)
+                  review({ content, position, note })
+                }}
+                search={(locale, query, translation) => {
+                  showDelivery(false)
+                  rememberLocale(locale)
+                  setThreadMode(false)
+                  depart()
+                  revision.current = undefined
+                  visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
                 }}
               />
             </Suspense>

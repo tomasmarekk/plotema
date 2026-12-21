@@ -71,7 +71,7 @@ export function BuildReport({
   report: Report
   options: BuildOptions
   edit: (issue: BuildIssue) => void
-  localize: (locale: string, id?: string) => void
+  localize: (locale: string, id?: string, sceneId?: string) => void
 }) {
   const t = useT(),
     [q, search] = useState(""),
@@ -266,7 +266,7 @@ export function BuildReport({
                   {text || issue.lineId || "—"}
                 </span>
                 {issue.locale && !issue.objectiveId ? (
-                  <Button size="sm" variant="tertiary" onPress={() => localize(issue.locale!, issue.lineId)}>
+                  <Button size="sm" variant="tertiary" onPress={() => localize(issue.locale!, issue.lineId, issue.sceneId)}>
                     {t("runtimeText")}
                     <ArrowUpRight />
                   </Button>

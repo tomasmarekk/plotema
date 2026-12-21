@@ -1026,3 +1026,245 @@ fn a_small_export_recommends_the_full_file_without_emitting_a_larger_update() {
     assert!(result["updateBytes"].as_u64().unwrap() >= result["targetBytes"].as_u64().unwrap());
     assert!(result.get("content").is_none());
 }
+
+fn script_export(db: &mut Store, revision: i64, opts: &Value) -> Value {
+    call(
+        db,
+        "scriptRuntimeBuild",
+        json!({"id":"p","revision":revision,"options":opts,"emit":true}),
+    )
+}
+
+#[test]
+fn paged_build_and_simulation_match_the_same_full_revision_in_every_scope() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = call(&mut db, "save", json!({"project":with_objectives()}));
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    p["revision"] = json!(2);
+    let list = call(
+        &mut db,
+        "scriptCards",
+        json!({"id":"p","revision":2,"offset":0,"delivery":true}),
+    );
+    let dock = &list["rows"][1];
+    assert_eq!(dock["scene"]["blocks"], json!([]));
+    assert!(dock["locales"].as_array().unwrap().contains(&json!("fr")));
+    for word in [
+        "PRIVATE notes",
+        "PRIVATE draft",
+        "PRIVATE performer",
+        "PRIVATE biography",
+        "PRIVATE name",
+        "PRIVATE switch",
+        "Ready?",
+        "Remain",
+    ] {
+        assert!(!list.to_string().contains(word), "{word}");
+    }
+    let opts = options();
+    for (field, setting) in [
+        ("directions", true),
+        ("reachableOnly", false),
+        ("requireFinal", false),
+        ("allowFallback", false),
+        ("directions", false),
+    ] {
+        let mut o = opts.clone();
+        o[field] = json!(setting);
+        let expected = build(&p, &o);
+        let preview = call(
+            &mut db,
+            "scriptRuntimeBuild",
+            json!({"id":"p","revision":2,"options":o,"emit":false}),
+        );
+        assert_eq!(preview["report"], expected["report"]);
+        assert!(preview.get("content").is_none());
+        let actual = script_export(&mut db, 2, &o);
+        assert_eq!(actual["content"], expected["content"], "{field}");
+        if !setting && field == "allowFallback" {
+            assert_eq!(actual["report"]["blocked"], true);
+            invalid(
+                &mut db,
+                "scriptRuntimePlay",
+                json!({"id":"p","revision":2,"options":o,"path":[],"locale":""}),
+            );
+        }
+    }
+    let report = script_export(&mut db, 2, &opts);
+    assert!(!report["content"].as_str().unwrap().contains("PRIVATE"));
+    assert!(
+        report["excerpts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["text"] == "Ready?" && b["sceneId"] == "dock")
+    );
+    for locale in ["", "pt-br", "fr"] {
+        for path in [
+            json!([]),
+            json!(["stay"]),
+            json!(["stay", "leave"]),
+            json!(["alternate"]),
+        ] {
+            let expected = call(
+                &mut db,
+                "runtimePlay",
+                json!({"project":p,"options":opts,"path":path,"locale":locale}),
+            );
+            let mut actual = call(
+                &mut db,
+                "scriptRuntimePlay",
+                json!({"id":"p","revision":2,"options":opts,"path":path,"locale":locale}),
+            );
+            let labels = actual.as_object_mut().unwrap().remove("choiceLabels");
+            if locale == "pt-br" && path == json!(["stay"]) {
+                assert_eq!(labels.unwrap()["stay"], "Remain");
+            }
+            assert_eq!(actual, expected);
+        }
+    }
+    let request = json!({"id":"p","revision":2,"options":opts,"path":["stay"],"locale":"pt-br",
+    "feedback":{"sha256":report["report"]["sha256"],"notes":[
+        {"path":[],"locale":"pt-br","kind":"line","target":"line","tag":"question","body":"Where?"}
+    ]}});
+    let accepted = call(&mut db, "scriptRuntimePlay", request.clone());
+    assert_eq!(accepted["contexts"].as_array().unwrap().len(), 1);
+    let mut invalid_note = request.clone();
+    invalid_note["feedback"]["notes"][0]["target"] = json!("secret");
+    invalid(&mut db, "scriptRuntimePlay", invalid_note);
+    let mut payload = json!({"id":"p","revision":2,"options":opts,"emit":true});
+    payload["project"] = p;
+    invalid(&mut db, "scriptRuntimeBuild", payload);
+    call(
+        &mut db,
+        "saveScriptCards",
+        json!({"id":"p","revision":2,"edits":[{"id":"dock","title":"Departure tomorrow"}]}),
+    );
+    for (action, body) in [
+        ("scriptRuntimePlay", request),
+        (
+            "scriptRuntimeBuild",
+            json!({"id":"p","revision":2,"options":opts,"emit":false}),
+        ),
+    ] {
+        assert_eq!(db.call(action, body).unwrap_err().code(), "conflict");
+    }
+    assert_eq!(
+        package(&script_export(&mut db, 3, &opts))["scenes"][0]["title"],
+        "Departure tomorrow"
+    );
+}
+
+#[test]
+fn a_package_update_crosses_both_storage_boundaries_without_replaying_effects() {
+    use plotema_runtime::Story;
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = with_objectives();
+    p["scenes"][1]["choices"][0]["once"] = json!(true);
+    let first = call(&mut db, "save", json!({"project":p}));
+    let opts = options();
+    let mut previous = build(&first, &opts);
+    for revision in 2..=4 {
+        let next = match revision {
+            2 => {
+                call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+                script_export(&mut db, 2, &opts)
+            }
+            3 => {
+                call(
+                    &mut db,
+                    "saveScriptCards",
+                    json!({"id":"p","revision":2,"edits":[{"id":"dock","title":"Morning ferry"}]}),
+                );
+                script_export(&mut db, 3, &opts)
+            }
+            _ => {
+                let full = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+                build(&full, &opts)
+            }
+        };
+        let report = call(
+            &mut db,
+            "runtimeUpdate",
+            json!({"id":"p","fromRevision":revision-1,"revision":revision,"options":opts,"sha256":next["report"]["sha256"],"emit":true}),
+        );
+        assert_eq!(report["status"], "ready");
+        assert_eq!(report["baseSha256"], previous["report"]["sha256"]);
+        let base = previous["content"].as_str().unwrap().as_bytes();
+        let data = report["content"].as_str().unwrap();
+        assert!(!data.contains("PRIVATE"));
+        let (bytes, story) = plotema_runtime::update::apply(base, data.as_bytes()).unwrap();
+        assert_eq!(bytes, next["content"].as_str().unwrap().as_bytes());
+        let old = Story::from_json(base).unwrap();
+        let mut player = old.start();
+        player.set_locale("pt-br").unwrap();
+        player.choose("stay").unwrap();
+        let checkpoint = player.save().unwrap();
+        assert!(story.resume(&checkpoint).is_err());
+        let resumed = old.resume(&checkpoint).unwrap();
+        let mut migrated = resumed.migrate(&story).unwrap();
+        assert_eq!(migrated.values(), player.values());
+        assert_eq!(migrated.taken(), player.taken());
+        assert_eq!(migrated.flags(), player.flags());
+        assert_eq!(migrated.locale(), player.locale());
+        assert_eq!(json!(migrated.journal()), json!(player.journal()));
+        assert_eq!(migrated.available(), player.available());
+        migrated.choose("leave").unwrap();
+        assert_eq!(migrated.scene().id, "end");
+        assert_eq!(player.save().unwrap(), checkpoint);
+        previous = next;
+    }
+}
+
+#[test]
+#[ignore = "large paged manuscript with variable multilingual source and translations"]
+fn paged_delivery_above_full_limits_uses_the_selected_branch_and_its_original_translations() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = call(&mut db, "save", json!({"project":with_objectives()}));
+    let mut expected = p.clone();
+    expected["revision"] = json!(2);
+    let scenes = p["scenes"].as_array_mut().unwrap();
+    for i in scenes.len()..10_037 {
+        let marker = (i as u64).wrapping_mul(2654435761);
+        let text = format!(
+            "{} · {marker:x} {}",
+            i,
+            "岸辺, teatro, محطة. ".repeat(i % 41)
+        );
+        let fr = format!("Arrivée {marker:x} {}", "à la gare. ".repeat(i % 61));
+        scenes.push(json!({
+            "id":format!("s{i}"),"title":format!("Platform {i}"),"heading":"","synopsis":"",
+            "notes":"","status":"draft","choices":[],"blocks":[{
+                "id":format!("b{i}"),"kind":"dialogue","text":text,"speaker":"a",
+                "meta":{"translations":{"fr":{"status":"final","text":fr}}}
+            }]
+        }));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    let last = p["scenes"][10036]["blocks"][0].clone();
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":p}),
+    );
+    let mut opts = options();
+    let first = script_export(&mut db, 2, &opts);
+    assert_eq!(first["content"], build(&expected, &opts)["content"]);
+    opts["startSceneId"] = json!("s10036");
+    let story = package(&script_export(&mut db, 2, &opts));
+    assert_eq!(story["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(story["strings"]["b10036"], last["text"]);
+    assert_eq!(
+        story["translations"]["fr"]["b10036"],
+        last["meta"]["translations"]["fr"]["text"]
+    );
+    opts["reachableOnly"] = json!(false);
+    let error = db
+        .call(
+            "scriptRuntimeBuild",
+            json!({"id":"p","revision":2,"options":opts,"emit":true}),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "invalid");
+    assert!(error.to_string().contains("10,000 scenes"), "{error}");
+}

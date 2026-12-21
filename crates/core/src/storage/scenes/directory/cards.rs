@@ -29,9 +29,11 @@ struct Read {
     structure: bool,
     #[serde(default)]
     conversation: bool,
+    #[serde(default)]
+    delivery: bool,
 }
 
-fn row(scene: &Scene, structure: bool, conversation: bool) -> Value {
+fn row(scene: &Scene, structure: bool, conversation: bool, delivery: bool) -> Value {
     let choices: Vec<_> = scene
         .choices
         .iter()
@@ -55,6 +57,20 @@ fn row(scene: &Scene, structure: bool, conversation: bool) -> Value {
             item
         })
         .collect();
+    if delivery {
+        let locales = scene
+            .blocks
+            .iter()
+            .filter_map(|b| b.meta.as_ref()?.translations.as_ref())
+            .chain(scene.choices.iter().filter_map(|c| c.translations.as_ref()))
+            .flat_map(|t| t.keys())
+            .collect::<std::collections::BTreeSet<_>>();
+        return json!({"stats":{"id":scene.id},"locales":locales,"scene":{
+            "id":scene.id, "title":scene.title,"heading":scene.heading,
+            "productionNumber":scene.production_number,"omitted":scene.omitted,
+            "blocks":[],"choices":choices
+        }});
+    }
     if conversation {
         // Only a short sample is needed in the topic list. The inspector
         // reads the chosen destination at the same revision.
@@ -339,8 +355,9 @@ impl Store {
             offset,
             structure,
             conversation,
+            delivery,
         } = parse(payload)?;
-        let structure = structure || conversation;
+        let structure = structure || conversation || delivery;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
@@ -356,6 +373,7 @@ impl Store {
                 &self.read_member_at(&id, manifest, at, 0)?,
                 structure,
                 conversation,
+                delivery,
             );
             bytes += serde_json::to_vec(&card).map_err(|_| Corrupt)?.len();
             if !rows.is_empty() && bytes > 1024 * 1024 {
@@ -371,6 +389,29 @@ impl Store {
                 .iter()
                 .map(|p| json!({"id":p.id,"name":p.name,"color":p.color}))
                 .collect();
+            if delivery {
+                let mut tags = std::collections::BTreeSet::new();
+                let objectives = project.objectives.iter().flatten().map(|o| {
+                    tags.extend(o.translations.iter().flat_map(|m|m.keys()));
+                    let stages = o.stages.iter().map(|s| {
+                        tags.extend(s.translations.iter().flat_map(|m|m.keys()));
+                        json!({"id":s.id,"title":s.title,"text":s.text.chars().take(420).collect::<String>()})
+                    }).collect::<Vec<_>>();
+                    json!({"id":o.id,"title":o.title,"stages":stages})
+                }).collect::<Vec<_>>();
+                let variables = project
+                    .variables
+                    .iter()
+                    .flatten()
+                    .map(crate::runtime::Variable::from)
+                    .collect::<Vec<_>>();
+                page["locales"] = json!(tags);
+                page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
+                    "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
+                    "characters":characters,"variables":variables,"objectives":objectives
+                });
+                return Ok(page);
+            }
             if conversation {
                 page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
                     "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,

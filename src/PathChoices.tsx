@@ -25,6 +25,7 @@ export function usePathChoices(
   taken?: string[],
   locale = "",
   finalOnly = true,
+  labels?: Record<string,string>,
 ) {
   const fallback = useT()("continue")
   const names = useMemo(
@@ -32,9 +33,9 @@ export function usePathChoices(
       choiceNames(
         project,
         () => fallback,
-        (choice) => wording(choice, locale, finalOnly),
+        (choice) => labels && Object.hasOwn(labels,choice.id) ? labels[choice.id] : wording(choice, locale, finalOnly),
       ),
-    [project.scenes, fallback, locale, finalOnly],
+    [project.scenes, fallback, locale, finalOnly, labels],
   )
   return useMemo(() => indexPathChoices(names, path, taken), [names, path, taken])
 }

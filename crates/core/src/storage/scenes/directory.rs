@@ -12,6 +12,7 @@ mod characters;
 mod choices;
 mod continuity;
 mod cues;
+mod delivery;
 mod dialogue_edit;
 mod edit;
 mod events;

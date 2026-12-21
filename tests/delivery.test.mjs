@@ -13,6 +13,7 @@ import {
   issueContext,
   parseSettings,
   releaseDefaults,
+  runtimeInput,
   selectedLocales,
 } from "../src/deliveryModel.ts"
 
@@ -185,4 +186,22 @@ test("feedback files preserve alternate visits and reject untrusted fields or ex
     { body: "" }, { body: " " }, { body: "x".repeat(2001) }, { body: "\ud800" }, { context: {} },
     { author: "Impersonation" }, { flags: [] },
   ]) await assert.rejects(read({ notes: [{ ...note, ...patch }] }), /invalid/)
+})
+
+test("paged runtime requests send a revision pointer and use only issue samples for line context", () => {
+  const full = example()
+  assert.deepEqual(runtimeInput(full), { project: full })
+  const p = { ...full, paged: true, scenes: full.scenes.map((s) => ({ ...s, blocks: [] })) }
+  assert.deepEqual(runtimeInput(p), { id: p.id, revision: p.revision })
+  const sample = {
+    id: "distant",
+    sceneId: p.scenes.at(-1).id,
+    text: "A distant station",
+    speaker: p.characters[0].id,
+  }
+  assert.deepEqual(issueContext(deliveryIndex(p, [sample]), { lineId: sample.id }), {
+    text: sample.text,
+    speaker: p.characters[0].name,
+  })
+  assert.equal(p.scenes.at(-1).blocks.length, 0)
 })

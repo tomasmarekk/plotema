@@ -48,7 +48,11 @@ import { Icon, Popup, renderTab, tabPanel } from "./ui"
 import { Pager, RosterList, RosterFiles, useDuplicate, type Roster } from "./ScriptRoster"
 import { ActorBrief } from "./ActorBrief"
 import { CastBreakdown } from "./CastBreakdown"
+import { ScriptCastLinks } from "./ScriptCastLinks"
+import type { WorldView } from "./ScriptWorld"
 import "./script-cast.css"
+
+const ScriptWorld = lazy(() => import("./ScriptWorld"))
 
 type Receipt = Pick<Project, "id" | "revision" | "updatedAt"> & {
   character: Character
@@ -60,7 +64,7 @@ type Destination = {
   listening: number
   listed: boolean
 }
-type Target = Pick<Destination, "scene" | "first">
+type Target = { scene: Pick<SceneRow, "id" | "title">; first?: string; choice?: string; editChoice?: boolean }
 type Person = Pick<Character, "id" | "name">
 type Appearances = { rows: Destination[]; total: number; lines: number; listening: number; pageSize: number }
 type Props = {
@@ -71,6 +75,7 @@ type Props = {
   create?: string
   unsentEdits?: UnsentEdits
   saved: (r: Receipt) => void
+  denied?: () => void
   dialogue?: (speaker: Person, listener?: Person) => void
   close: (reload: boolean, target?: Target) => void
 }
@@ -207,6 +212,7 @@ export default function ScriptCast({
   initial,
   create,
   unsentEdits,
+  denied,
   saved,
   dialogue,
   close,
@@ -215,6 +221,7 @@ export default function ScriptCast({
   const panelId = useId()
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
+  const [world, navigate] = useState<WorldView & { revision: number }>()
   const [brief, preview] = useState(false)
   const [presence, matrix] = useState(false)
   const [breakdown, compare] = useState(false)
@@ -236,6 +243,9 @@ export default function ScriptCast({
   const [listOnly, list] = useState(false)
   const [stored, mark] = useState(false)
   const [detailBackup] = useState<{ current?: object }>({})
+  // A related editor may be dirty at the same time as the profile. Give
+  // it a separate export slot so cleanup in either editor preserves both.
+  const [linkedDraft] = useState<UnsentEdits>({ current: undefined })
   const [base, origin] = useState<Character>()
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(base)
   const stale = (issue as Failure)?.code === "conflict"
@@ -343,7 +353,7 @@ export default function ScriptCast({
 
   useLayoutEffect(() => {
     function guard(e: Event) {
-      if (!dirty && !busy && !detailBackup.current) return
+      if (linkedDraft.current || (!dirty && !busy && !detailBackup.current)) return
       e.preventDefault()
       if (!busy && !detailBackup.current && e.type === "plotema:before-close") ask({ kind: "close" })
     }
@@ -353,7 +363,7 @@ export default function ScriptCast({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, busy, detailBackup])
+  }, [dirty, busy, detailBackup, linkedDraft])
 
   // Do not include unrelated biographies, file contents or the source script
   // in a draft kept by a writer whose access has just been withdrawn.
@@ -372,13 +382,16 @@ export default function ScriptCast({
   }
   useLayoutEffect(() => {
     const profileChanged = dirty || !!(assigning && draft?.name)
-    if (!unsentEdits || (!profileChanged && tab !== "caTitle" && tab !== "castRelationships")) return
+    if (!unsentEdits || (!profileChanged && !world && tab !== "caTitle" && tab !== "castRelationships")) return
     const scene = unsentEdits.current
     unsentEdits.current = () => {
-      if (!profileChanged && !detailBackup.current) return scene?.() ?? ""
+      const linked = linkedDraft.current?.()
+      const prior = scene?.()
+      if (!profileChanged && !detailBackup.current && !linked) return prior ?? ""
       return JSON.stringify(
         {
-          ...(scene ? { scene: JSON.parse(scene()) } : {}),
+          scene: prior ? JSON.parse(prior) : undefined,
+          world: linked ? JSON.parse(linked) : undefined,
           character: profileChanged ? changes() : undefined,
           [tab === "castRelationships" ? "relationship" : "arc"]: detailBackup.current,
         },
@@ -525,7 +538,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown || presence}
+      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown || presence || !!world}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -681,6 +694,15 @@ export default function ScriptCast({
                         <TextArea rows={3} dir="auto" placeholder={t("characterHint")} />
                       </TextField>
                       {field("arc", "castArc", 4)}
+                      {!assigning && !!draft.id && !stale && (
+                        <ScriptCastLinks
+                          key={JSON.stringify([book.revision, draft.id])}
+                          id={id}
+                          revision={book.revision}
+                          characterId={draft.id}
+                          open={(view) => navigate({ ...view, revision: book.revision })}
+                        />
+                      )}
                       <div className="row sk-color">
                         <strong>{t("color")}</strong>
                         <ColorSwatchPicker
@@ -925,6 +947,28 @@ export default function ScriptCast({
                   openAction(undefined)
                   remember({ previous: book, requestId: uid(), operation })
                   displayTransfer(next)
+                }}
+              />
+            </Suspense>
+          )}
+          {world && book && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptWorld
+                {...world}
+                fromCast
+                id={id}
+                title={book.title}
+                sceneId={current?.id ?? ""}
+                unsentEdits={linkedDraft}
+                saved={details.saved}
+                denied={denied ?? (() => fail({ code: "forbidden" }))}
+                close={(reload, scene, first, choice, editChoice) => {
+                  navigate(undefined)
+                  if (reload && book.revision === world.revision) {
+                    fail({ code: "conflict" })
+                  } else if (scene) {
+                    request({ kind: "visit", target: { scene: { id: scene, title: scene }, first, choice, editChoice } })
+                  }
                 }}
               />
             </Suspense>

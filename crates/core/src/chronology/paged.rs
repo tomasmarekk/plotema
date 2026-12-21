@@ -25,6 +25,21 @@ pub(crate) enum Query {
 
 // The atlas only needs the count and an initial target, preferring a dated
 // event in manuscript insertion order just like the full workspace.
+pub(crate) fn character_link(project: &Project, id: &str) -> Option<Value> {
+    let events = project
+        .events
+        .iter()
+        .flatten()
+        .filter(|event| event.character_ids.iter().any(|key| key == id));
+    // Match the Full timeline. Prefer the first dated event, falling back
+    // to the first unscheduled event when the character has no dates yet.
+    let first = events
+        .clone()
+        .find(|event| event.start.is_some())
+        .or_else(|| events.clone().next())?;
+    Some(serde_json::json!({"field":"character","id":id,"count":events.count(),"first":first.id}))
+}
+
 pub(crate) fn location_links(project: &Project) -> Value {
     let mut links = HashMap::new();
     for event in project.events.iter().flatten() {

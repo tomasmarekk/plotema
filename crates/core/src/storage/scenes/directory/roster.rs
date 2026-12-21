@@ -45,6 +45,10 @@ enum View {
     Profile {
         character_id: Option<String>,
     },
+    Links {
+        character_id: String,
+        offset: usize,
+    },
     Create,
     Name {
         name: String,
@@ -183,6 +187,59 @@ pub(super) fn sheet(project: &Project, index: Option<usize>) -> Value {
         "duplicate":person.is_some_and(|c|duplicate(project,&c.name,Some(&c.id)))})
 }
 
+fn character_links(project: &Project, id: &str, offset: usize) -> Result<Value> {
+    const STEP: usize = 6;
+    if !project.characters.iter().any(|person| person.id == id) {
+        return Err(NotFound);
+    }
+    if !offset.is_multiple_of(STEP) {
+        return Err(Invalid("Invalid character link offset"));
+    }
+    let mut total = 0;
+    let mut rows = Vec::new();
+    let mut count = 0;
+    if let Some(world) = &project.world {
+        count = world.entries.len();
+        for entry in &world.entries {
+            let Some(link) = entry
+                .links
+                .iter()
+                .find(|edge| edge.kind == crate::world::Target::Character && edge.target == id)
+            else {
+                continue;
+            };
+            if total >= offset && rows.len() < STEP {
+                let template = world
+                    .templates
+                    .iter()
+                    .find(|t| t.id == entry.template_id)
+                    .map(|t| t.name.as_str())
+                    .unwrap_or_default();
+                rows.push(
+                    json!({"id":entry.id,"name":entry.name,"template":template,"label":link.label}),
+                );
+            }
+            total += 1;
+        }
+    }
+    if offset != 0 && offset >= total {
+        return Err(Invalid("Invalid character link offset"));
+    }
+    let mut goals = project
+        .objectives
+        .iter()
+        .flatten()
+        .filter(|objective| objective.character_id.as_deref() == Some(id));
+    let objective = goals
+        .next()
+        .map(|first| json!({"id":first.id,"count":1+goals.count()}));
+    Ok(json!({
+        "rows":rows,"offset":offset,"total":total,"pageSize":STEP,"entries":count,
+        "chronology":crate::chronology::paged::character_link(project,id),
+        "objective":objective
+    }))
+}
+
 fn present(scene: &Scene) -> HashSet<String> {
     let mut people: HashSet<_> = scene.cast_ids.iter().flatten().cloned().collect();
     for block in &scene.blocks {
@@ -285,6 +342,10 @@ impl Store {
             }
             Some(View::Speakers { .. }) => unreachable!(),
             Some(View::Create) => Ok(sheet(&project, None)),
+            Some(View::Links {
+                character_id,
+                offset,
+            }) => character_links(&project, &character_id, offset),
             Some(View::Profile { character_id }) => {
                 let index = match character_id {
                     Some(key) => Some(

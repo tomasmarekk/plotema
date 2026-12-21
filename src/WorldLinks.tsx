@@ -257,6 +257,26 @@ export function WorldEdge({
   edit: () => void
 }) {
   const { project, change, open } = useWorldRecords()
+  return (
+    <WorldEdgeRow
+      name={name}
+      label={edge.label}
+      detail={detail}
+      visit={() => (reverse ? open("entry", source.id) : open(edge.kind, edge.target))}
+      edit={edit}
+      detach={() => change(setWorldLink(project, source, edge, true))}
+    />
+  )
+}
+
+export function WorldEdgeRow({ name, label, detail, visit, edit, detach }: {
+  name: string
+  label: string
+  detail: string
+  visit: () => void
+  edit: () => void
+  detach: () => void
+}) {
   const t = useT()
   return (
     <div className="row world-edge">
@@ -264,14 +284,14 @@ export function WorldEdge({
         size="sm"
         variant="ghost"
         aria-label={t("open") + " · " + name}
-        onPress={() => (reverse ? open("entry", source.id) : open(edge.kind, edge.target))}
+        onPress={visit}
       >
         <span>
           <span className="ellipsis" title={name}>
             {name}
           </span>
-          <small className="ellipsis" title={edge.label}>
-            {[detail, edge.label].filter(Boolean).join(" · ")}
+          <small className="ellipsis" title={label}>
+            {[detail, label].filter(Boolean).join(" · ")}
           </small>
         </span>
         <ArrowUpRight />
@@ -279,7 +299,7 @@ export function WorldEdge({
       <Icon label={t("worldEditLink") + " · " + name} run={edit}>
         <Pencil />
       </Icon>
-      <Icon label={t("detach") + " · " + name} run={() => change(setWorldLink(project, source, edge, true))}>
+      <Icon label={t("detach") + " · " + name} run={detach}>
         <Unlink />
       </Icon>
     </div>

@@ -2222,6 +2222,7 @@ export default function ScriptBrowser({
           {characters && current && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptCast
+                denied={onAccess ? () => onAccess(null) : undefined}
                 id={id}
                 revision={current.revision}
                 current={row}
@@ -2253,7 +2254,8 @@ export default function ScriptBrowser({
                   if (target) depart()
                   list(false)
                   revision.current = undefined
-                  visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first })
+                  visit({ ...start, locate: target?.scene.id ?? current.scene.id, focus: target?.first, choice: target?.choice })
+                  if (target?.editChoice) requestedChoice.current = target.choice
                 }}
               />
             </Suspense>

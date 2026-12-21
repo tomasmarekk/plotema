@@ -1808,6 +1808,7 @@ function SceneEditor({
           {creating && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptCast
+                denied={denied}
                 id={id}
                 revision={revision}
                 initial={creating.initial}

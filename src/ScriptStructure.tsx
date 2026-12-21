@@ -125,6 +125,7 @@ export default function ScriptStructure(props: Props) {
         )}
         {profile && (
           <ScriptCast
+            denied={denied}
             id={project.id}
             revision={project.revision}
             initial={profile}

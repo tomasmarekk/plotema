@@ -958,6 +958,12 @@ Open a profile and choose **Actor brief** to prepare a text file. The character 
 - **Only final lines** is on by default. A line’s own status takes precedence over its scene status. Clear the option to include working dialogue, or clear **Lines** for a profile-only handoff. The count shows included lines out of all nonblank lines spoken in active scenes.
 - Check every selected field for spoilers. Use the arrows to preview long scripts. **Export .txt** includes all matching pages. If another editor changes a paged script during export, reopen the latest revision and review the selection again.
 
+## Following links from a character profile
+
+Open **Characters → Profile**. The **World** section lists entries that refer to this person, with the type and relationship for each one. Open a row to inspect the entry. Use **Link entry** to add a reference, the pencil to change its label or **Detach** to remove just this link. Linked **Chronology** and **Objectives** buttons open the corresponding filtered views.
+
+In a paged script, make and save link changes in **World**. You can undo or redo before saving. Choose **Back → Characters** to return to the profile. A draft in the profile stays separate until you save it.
+
 ## Editing several character profiles
 
 Open **Characters → Character table**. Each row represents one character. Select their name to open the full profile. Use **Views** to switch between voice, profile and biography columns. **Arrange columns** lets you reorder fields, show private notes or add a custom column such as *Recording unit*. A new column adds data to a profile only when you enter a value. Removing a column from the view keeps that data.

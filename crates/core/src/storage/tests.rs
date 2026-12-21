@@ -227,6 +227,58 @@ fn anchor_removal_and_number_changes_are_validated_against_the_complete_script()
 }
 
 #[test]
+fn character_links_page_header_records_without_reading_scene_groups() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut book = script();
+    let entries:Vec<_> = (0..15).map(|i|json!({
+        "id":format!("entry{i}"),"templateId":"type","name":format!("Entry {i}"),
+        "description":"Unrelated material","aliases":"","tags":"","status":"draft","values":{},
+        "links":[{"kind":if i==2 {"scene"} else {"character"},"target":if i==2 {"s0"} else {"lee"},"label":format!("Credit {i}")}],
+        "assetIds":[]
+    })).collect();
+    book["world"] = json!({"templates":[{"id":"type","name":"Sources","color":"#556677","fields":[]}],"entries":entries});
+    book["events"] = json!([
+        {"id":"a","title":"Later","description":"","color":"#556677","status":"draft","duration":5,
+        "branch":"","characterIds":["lee"],"storylineIds":[],"after":[]},
+        {"id":"b","title":"First","description":"","color":"#556677","status":"draft","duration":5,"start":5,
+        "branch":"","characterIds":["lee"],"storylineIds":[],"after":[]}
+    ]);
+    book["objectives"] = json!([{"id":"rescue","title":"Find the key","notes":"Unused notes","published":false,
+       "characterId":"lee","stages":[{"id":"done","title":"Find","text":"","notes":"","outcome":"completed","mode":"all","requires":[]}]}]);
+    store
+        .call("createPagedScript", json!({"project":book}))
+        .unwrap();
+    let query = |revision, character: &str, offset| json!({"id":"p","revision":revision,"view":{"kind":"links","characterId":character,"offset":offset}});
+    super::scenes::GROUP_READS.set(0);
+    let first = store.call("scriptCharacters", query(1, "lee", 0)).unwrap();
+    assert_eq!(first["total"], 14);
+    assert_eq!(first["entries"], 15);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(first["rows"][2]["id"], "entry3");
+    assert_eq!(
+        first["chronology"],
+        json!({"first":"b","count":2,"field":"character","id":"lee"})
+    );
+    assert_eq!(first["objective"], json!({"id":"rescue","count":1}));
+    assert!(!first.to_string().contains("Unrelated material"));
+    let last = store.call("scriptCharacters", query(1, "lee", 12)).unwrap();
+    assert_eq!(last["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        last["rows"][1],
+        json!({"id":"entry14","name":"Entry 14","template":"Sources","label":"Credit 14"})
+    );
+    for args in [
+        query(1, "lee", 1),
+        query(1, "lee", 18),
+        query(1, "missing", 0),
+        query(2, "lee", 0),
+    ] {
+        assert!(store.call("scriptCharacters", args).is_err());
+    }
+    assert_eq!(super::scenes::GROUP_READS.get(), 0);
+}
+
+#[test]
 fn dialogue_filters_follow_cues_not_names_and_share_the_search_projection() {
     use super::scenes::GROUP_READS;
     for paged in [false, true] {

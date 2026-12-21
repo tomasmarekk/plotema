@@ -11,6 +11,7 @@ import type { UnsentEdits } from "./sceneDraft"
 import type { SavedRevision } from "./ScriptRewrite"
 import { Icon, Popup } from "./ui"
 import { World } from "./World"
+import { CastLinkAction, type CastLink } from "./ScriptCastLinks"
 import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
 import type { Receipt } from "./worldCopyModel"
 import { WorldContext, eventLink, type EventLink, type WorldReferences } from "./WorldLinks"
@@ -38,6 +39,7 @@ export type WorldView = {
   initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives" | "breakdown"
   tag?: import("./model").TagAnchor
   objective?: ObjectiveFocus
+  castLink?: CastLink
   link?: EventLink
   targetId?: string
   floorId?: string
@@ -49,6 +51,7 @@ type Passage = { start: number; end: number }
 type Departure = { scene?: string; block?: string; passage?: Passage; choice?: string; editChoice?: boolean; view?: View }
 type Props = View & {
   fromAssets?: boolean
+  fromCast?: boolean
   fromReference?: boolean
   fromWriter?: boolean
   source?: Scene
@@ -157,6 +160,7 @@ export default function ScriptWorld(props: Props) {
     initial: props.initial,
     tag: props.tag,
     objective: props.objective,
+    castLink: props.castLink,
     link: props.link,
     targetId: props.targetId,
     floorId: props.floorId,
@@ -172,6 +176,7 @@ export default function ScriptWorld(props: Props) {
       {...view}
       tag={view.tag}
       objective={view.objective}
+      castLink={view.castLink}
       targetId={view.targetId}
       floorId={view.floorId}
       blockId={view.blockId}
@@ -184,8 +189,9 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, tag, objective, link, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
+  initial, tag, objective, link, fromCast, castLink, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
+  const [connection, connect] = useState(castLink)
   const atlas = initial === "locations"
   const knowledge = initial === "knowledge"
   const continuity = knowledge || initial === "wctTitle"
@@ -526,8 +532,8 @@ function Editor({
             }}
           >
             <header className="row">
-              {(fromAssets || fromReference) && (
-                <Icon label={t("back") + " · " + t(fromAssets ? "assets" : fromWriter ? "pgWrite" : "refPane")} disabled={busy} run={() => leave()}>
+              {(fromAssets || fromReference || fromCast) && (
+                <Icon label={t("back") + " · " + t(fromCast ? "characters" : fromAssets ? "assets" : fromWriter ? "pgWrite" : "refPane")} disabled={busy} run={() => leave()}>
                   <ArrowLeft />
                 </Icon>
               )}
@@ -573,7 +579,7 @@ function Editor({
                 {busy ? <Spinner size="sm" /> : <Save />}
                 {t("save")}
               </Button>
-              {!fromAssets && !fromReference && (
+              {!fromAssets && !fromReference && !fromCast && (
                 <Icon label={t("close")} disabled={busy} run={() => leave()}>
                   <X />
                 </Icon>
@@ -766,6 +772,9 @@ function Editor({
                       initial={jump.id}
                       remember={(id) => select((old) => ({ ...old, id }))}
                     />
+                  )}
+                  {connection && (
+                    <CastLinkAction link={connection} sourceId={targetId} close={() => connect(undefined)} />
                   )}
                 </WorldContext.Provider>
               </div>

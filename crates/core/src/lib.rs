@@ -502,6 +502,7 @@ impl Store {
             "scriptPresenceCatalog" => self.script_presence_catalog(payload),
             "scriptProof" => self.script_proof(payload, false),
             "scriptProofPdf" => self.script_proof(payload, true),
+            "scriptReadingCopy" => self.script_reading_copy(payload),
             "scriptCards" => self.script_cards(payload),
             "scriptCopyTarget" => self.script_copy_target(payload),
             "castCopyApply" | "worldCopyApply" if payload["paged"] == true => {

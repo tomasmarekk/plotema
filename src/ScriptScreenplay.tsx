@@ -9,6 +9,7 @@ import type { SetupBook } from "./screenplaySetup"
 import { collectSetup, type SetupPage, type SetupWrite } from "./scriptSetupModel"
 import { Lookup } from "./KnowledgeEditor"
 import { Popup } from "./ui"
+import { rangeLabel } from "./ReadingExport"
 import { PagePreview } from "./PagePreview"
 import { SetupForm } from "./ScreenplaySetup.tsx"
 
@@ -17,6 +18,7 @@ type Props = {
   revision: number
   current: string
   mode: "setup" | "proof"
+  group?: { start: number; end: number; label: string }
   unsentEdits?: UnsentEdits
   close: (refresh: boolean) => void
   denied: () => void
@@ -26,26 +28,38 @@ type Props = {
 
 function ScriptProof({
   book,
+  group,
   close,
   jump,
   denied,
-}: Pick<Props, "close" | "jump" | "denied"> & { book: SetupBook }) {
+}: Pick<Props, "close" | "jump" | "denied" | "group"> & { book: SetupBook }) {
   const t = useT()
   const total = book.scenes.length
-  const [{ start, end }, select] = useState({ start: 0, end: total })
+  const [range, select] = useState({ start: 0, end: total })
+  const { start, end } = group ?? range
   const omitted = t("spOmitted")
   const options = useMemo(
     () =>
-      book.scenes.map((s, i) => ({
-        id: s.id,
-        label: (s.productionNumber ?? number(i)) + " · " + (s.omitted ? omitted : s.title),
-        detail: s.omitted ? "" : s.heading,
-      })),
-    [book, omitted],
+      group
+        ? []
+        : book.scenes.map((s, i) => ({
+            id: s.id,
+            label: (s.productionNumber ?? number(i)) + " · " + (s.omitted ? omitted : s.title),
+            detail: s.omitted ? "" : s.heading,
+          })),
+    [book, omitted, group],
   )
   // Keep the endpoints accessible even if the whole script exceeds the
   // pagination budget. Page numbers are local to the selected proof.
-  const controls = (
+  const controls = group ? (
+    <div className="proof-fields">
+      <div className="row spread">
+        <small>{t("readScope")}</small>
+        <strong>{rangeLabel(start, end - start)}</strong>
+      </div>
+      <bdi className="ellipsis" title={group.label}>{group.label}</bdi>
+    </div>
+  ) : (
     <div className="proof-fields">
       {(["from", "to"] as const).map((side) => (
         <Lookup
@@ -91,6 +105,7 @@ export default function ScriptScreenplay({
   revision,
   current,
   mode,
+  group,
   close,
   jump,
   denied,
@@ -175,7 +190,7 @@ export default function ScriptScreenplay({
         )}
       </Popup>
     )
-  if (proof) return <ScriptProof book={book} close={close} jump={jump} denied={denied} />
+  if (proof) return <ScriptProof book={book} group={group} close={close} jump={jump} denied={denied} />
   return (
     <SetupForm
       project={book}

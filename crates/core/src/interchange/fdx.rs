@@ -519,7 +519,9 @@ fn write_body(out: &mut String, scene: &Scene, names: &Names) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn write(
+pub(super) fn write<S: std::borrow::Borrow<Scene>>(
+    scenes: impl Iterator<Item = Result<S>>,
+    title_page: Option<&TitlePage>,
     project: &Project,
     names: &Names,
     first_scene_number: Option<usize>,
@@ -532,7 +534,9 @@ pub(super) fn write(
     let variables = project.variables();
     let labels = topic_labels(project);
     let mut headings = sections::Headings::new(project, options)?;
-    for (i, scene) in project.scenes.iter().enumerate() {
+    for (i, item) in scenes.enumerate() {
+        let saved = item?;
+        let scene = saved.borrow();
         write_sections(&mut out, &mut headings, i, options)?;
         // The importer groups a cold open under an editable default title.
         // Keep that placeholder off the page only when a heading carries
@@ -615,7 +619,7 @@ pub(super) fn write(
     const GAP: &str = "<Paragraph Alignment=\"Center\"><Text/></Paragraph>\n";
     out.push_str(&GAP.repeat(12));
     title_field(&mut out, "Title", &project.title);
-    if let Some(page) = &project.title_page {
+    if let Some(page) = title_page {
         let mut footer = false;
         for (kind, value) in page.fields() {
             if !value.is_empty() {

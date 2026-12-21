@@ -360,14 +360,16 @@ fn write_sections(
     Ok(())
 }
 
-pub(super) fn write(
+pub(super) fn write<S: std::borrow::Borrow<Scene>>(
+    scenes: impl Iterator<Item = Result<S>>,
+    title_page: Option<&TitlePage>,
     project: &Project,
     names: &Names,
     first_scene_number: Option<usize>,
     options: &ScreenplayOptions,
 ) -> Result<String> {
     let mut out = format!("Title: {}\n", project.title);
-    if let Some(page) = &project.title_page {
+    if let Some(page) = title_page {
         for (key, value) in page.fields() {
             if value.is_empty() {
                 continue;
@@ -386,7 +388,9 @@ pub(super) fn write(
     let variables = project.variables();
     let labels = topic_labels(project);
     let mut headings = sections::Headings::new(project, options)?;
-    for (i, scene) in project.scenes.iter().enumerate() {
+    for (i, item) in scenes.enumerate() {
+        let saved = item?;
+        let scene = saved.borrow();
         write_sections(&mut out, &mut headings, i, options)?;
         if scene.page_break_before {
             out.push_str("\n===\n");

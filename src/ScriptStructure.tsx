@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react"
 import { Button, Spinner } from "@heroui/react"
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react"
-import { call, type Failure } from "./api"
+import { call, download, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Project, Scene } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
@@ -12,10 +12,13 @@ import type { Stat } from "./cardModel"
 import { GroupDialog, type OutlineDialog } from "./GroupDialogs"
 import { Outline } from "./OutlinePanel"
 import { groupIndex, outlineTree, type GroupEntry } from "./outline"
+import { rangeLabel, ReadingExport } from "./ReadingExport"
 import { Chapter } from "./ReadingChapter"
 import { Icon, Popup } from "./ui"
 
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
+const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
+const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Props = {
@@ -95,7 +98,14 @@ export default function ScriptStructure(props: Props) {
         />
       )}
       {reading && (
-        <GroupReader project={project} group={reading} go={go} close={() => read(undefined)} denied={denied} />
+        <GroupReader
+          project={project}
+          group={reading}
+          go={go}
+          close={() => read(undefined)}
+          denied={denied}
+          saved={props.saved}
+        />
       )}
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
         {playing && (
@@ -131,18 +141,23 @@ export default function ScriptStructure(props: Props) {
 function GroupReader({
   project,
   group,
+  saved,
   go,
   close,
   denied,
 }: {
   project: Project
   group: GroupEntry
+  saved: Props["saved"]
   go: (id: string) => void
   close: () => void
   denied: () => void
 }) {
   const t = useT()
   const [index, select] = useState(0)
+  const [format, preview] = useState<"pdf" | "subtitles">()
+  const [busy, working] = useState(false)
+  const [exportError, warn] = useState<unknown>()
   const [content, show] = useState<SceneContent>()
   const [error, fail] = useState<unknown>()
   const [attempt, retry] = useState(0)
@@ -165,9 +180,57 @@ function GroupReader({
       })
     return () => task.abort()
   }, [id, revision, position, sceneId, attempt])
+  const { start, count } = group
+  const end = start + count
+  const label = group.path.join(" / ")
+  async function save(kind: "fountain" | "fdx") {
+    if (busy) return
+    working(true)
+    warn(undefined)
+    try {
+      const content = await call<string>("scriptReadingCopy", { id, revision, start, end, format: kind })
+      await download(project.title.slice(0, 94) + " – " + rangeLabel(start, count), kind, content)
+    } catch (reason) {
+      if ((reason as Failure)?.code === "forbidden") denied()
+      else warn(reason)
+    } finally {
+      working(false)
+    }
+  }
+  if (format)
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        {format === "pdf" ? (
+          <ScriptScreenplay
+            id={id}
+            revision={revision}
+            mode="proof"
+            current={sceneId}
+            group={{ start, end, label }}
+            denied={denied}
+            saved={saved}
+            jump={go}
+            close={(stale) => (stale ? close() : preview(undefined))}
+          />
+        ) : (
+          <ScriptSubtitles
+            id={id}
+            title={project.title}
+            revision={revision}
+            group={{
+              from: project.scenes[start].id,
+              to: project.scenes[end - 1].id,
+              label: rangeLabel(start, count) + " · " + label,
+            }}
+            denied={denied}
+            close={() => preview(undefined)}
+          />
+        )}
+      </Suspense>
+    )
   return (
-    <Popup title={group.path.join(" / ")} close={close} wide>
-      <div className="row">
+    <Popup title={group.path.join(" / ")} close={busy ? undefined : close} wide>
+      <div className="row wrap">
         <Icon label={t("previous")} disabled={!index} run={() => select(index - 1)}>
           <ChevronLeft />
         </Icon>
@@ -176,11 +239,16 @@ function GroupReader({
           <ChevronRight />
         </Icon>
         <span className="spacer" />
-        <Button size="sm" variant="secondary" onPress={() => go(sceneId)}>
+        <ReadingExport
+          busy={busy}
+          select={(kind) => (kind === "pdf" || kind === "subtitles" ? preview(kind) : void save(kind))}
+        />
+        <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => go(sceneId)}>
           <ArrowUpRight />
           {t("cbOpen")}
         </Button>
       </div>
+      {!!exportError && <p role="alert">{failure(t, exportError)}</p>}
       {error ? (
         <div role="alert">
           {failure(t, error)}

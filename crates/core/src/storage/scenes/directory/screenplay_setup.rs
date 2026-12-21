@@ -4,7 +4,7 @@ use super::{Directory, LOOKUP, PAGE, paged, read_scene};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
-    Result, Store,
+    Result, Store, interchange,
     model::{PAGED_SCENES, valid_id},
     pagination, parse, pdf,
     screenplay::TitlePage,
@@ -68,6 +68,16 @@ struct Proof {
     end: usize,
     options: pagination::ProofOptions,
     pages: Option<Vec<usize>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadingCopy {
+    id: String,
+    revision: i64,
+    start: usize,
+    end: usize,
+    format: interchange::ReadingFormat,
 }
 
 impl Store {
@@ -169,6 +179,41 @@ impl Store {
         })
     }
 
+    fn has_production_numbers(&self, id: &str, directory: &Directory) -> Result<bool> {
+        // A selected range with no issued numbers must not invent new ones
+        // when there are production numbers elsewhere in the script.
+        for i in 0..directory.count().div_ceil(PAGE) {
+            if directory
+                .page(&self.0, id, i)?
+                .iter()
+                .any(|e| e.number.is_some())
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub(crate) fn script_reading_copy(&self, payload: Value) -> Result<Value> {
+        let ReadingCopy {
+            id,
+            revision,
+            start,
+            end,
+            format,
+        } = parse(payload)?;
+        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        if start >= end || end > directory.count() {
+            return Err(Invalid("Invalid screenplay range"));
+        }
+        let first = (!self.has_production_numbers(&id, &directory)?).then_some(start + 1);
+        let scenes = (start..end).map(|pos| self.read_member_at(&id, manifest, pos, 0));
+        interchange::reading_copy(&project, format, first, scenes).map(Value::String)
+    }
+
     pub(crate) fn script_proof(&self, payload: Value, export: bool) -> Result<Value> {
         let Proof {
             id,
@@ -185,19 +230,7 @@ impl Store {
         if start >= end || end > directory.count() || (!export && pages.is_some()) {
             return Err(Invalid("Invalid screenplay range"));
         }
-        // A selected range with no issued numbers must not invent new ones
-        // when there are production numbers elsewhere in the script.
-        let mut numbered = false;
-        for i in 0..directory.count().div_ceil(PAGE) {
-            if directory
-                .page(&self.0, &id, i)?
-                .iter()
-                .any(|e| e.number.is_some())
-            {
-                numbered = true;
-                break;
-            }
-        }
+        let numbered = self.has_production_numbers(&id, &directory)?;
         let scenes = (start..end).map(|pos| self.read_member_at(&id, manifest, pos, 0));
         let layout = pagination::saved_proof(&project, options, start + 1, numbered, scenes)?;
         if export {

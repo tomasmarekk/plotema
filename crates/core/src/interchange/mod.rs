@@ -209,10 +209,57 @@ pub fn export(
     let names = cast(project);
     match format {
         "json" => serde_json::to_string(project).map_err(|_| Invalid("Cannot encode JSON")),
-        "fountain" => fountain::write(project, &names, first_scene_number, &options),
-        "fdx" => fdx::write(project, &names, first_scene_number, &options),
+        "fountain" => fountain::write(
+            project.scenes.iter().map(Ok),
+            project.title_page.as_ref(),
+            project,
+            &names,
+            first_scene_number,
+            &options,
+        ),
+        "fdx" => fdx::write(
+            project.scenes.iter().map(Ok),
+            project.title_page.as_ref(),
+            project,
+            &names,
+            first_scene_number,
+            &options,
+        ),
         "csv" => csv(project, &names, line_ids, locale),
         _ => Err(Invalid("Unknown export format")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ReadingFormat {
+    Fountain,
+    Fdx,
+}
+
+// A reading copy carries screenplay text and issued numbers, never branch
+// notes, summaries, contact details or the enclosing outline. Keep just one
+// saved scene alive at a time, even when the chapter exceeds the editor limit.
+pub(crate) fn reading_copy(
+    project: &Project,
+    format: ReadingFormat,
+    first: Option<usize>,
+    scenes: impl Iterator<Item = Result<Scene>>,
+) -> Result<String> {
+    let names = cast(project);
+    let mut title = project.title_page.clone();
+    if let Some(page) = &mut title {
+        page.contact.clear();
+    }
+    let options = ScreenplayOptions {
+        branch_notes: false,
+        ..Default::default()
+    };
+    match format {
+        ReadingFormat::Fountain => {
+            fountain::write(scenes, title.as_ref(), project, &names, first, &options)
+        }
+        ReadingFormat::Fdx => fdx::write(scenes, title.as_ref(), project, &names, first, &options),
     }
 }
 

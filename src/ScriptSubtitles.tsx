@@ -14,6 +14,7 @@ type Props = {
   revision: number
   current?: SceneRow
   trail?: readonly string[]
+  group?: { from: string; to: string; label: string }
   denied: () => void
   close: () => void
 }
@@ -46,7 +47,7 @@ function selection(data: Summary) {
   }
 }
 
-export default function ScriptSubtitles({ id, title, revision, current, trail, denied, close }: Props) {
+export default function ScriptSubtitles({ id, title, revision, current, trail, group, denied, close }: Props) {
   const t = useT()
   const [custom, changeScope] = useState(false)
   const [exported, progress] = useState<number>()
@@ -54,6 +55,7 @@ export default function ScriptSubtitles({ id, title, revision, current, trail, d
   const [lookup, choose] = useState<"from" | "to">()
   const [attempt, retry] = useState(0)
   const request = useMemo(() => {
+    if (group) return { id, revision, scope: { kind: "range", from: group.from, to: group.to } }
     if (trail) return { id, revision, scope: { kind: "path", sceneIds: trail } }
     if (!custom) return { id, revision, scope: { kind: "all" } }
     if (!range.from || !range.to) return
@@ -62,7 +64,7 @@ export default function ScriptSubtitles({ id, title, revision, current, trail, d
       revision,
       scope: { kind: "range", from: range.from.id, to: range.to.id },
     }
-  }, [id, revision, trail, custom, range])
+  }, [id, revision, trail, group?.from, group?.to, custom, range])
   const [response, receive] = useState<{
     request: typeof request
     data?: ReturnType<typeof selection>
@@ -135,6 +137,8 @@ export default function ScriptSubtitles({ id, title, revision, current, trail, d
             <Spinner size="sm" aria-label={t("export")} />
             {t("lines")} {exported} / {result?.data?.spoken}
           </div>
+        ) : group ? (
+          <strong className="ellipsis" title={group.label}>{group.label}</strong>
         ) : trail ? (
           <strong>
             {t("trace")} · {trail.length}

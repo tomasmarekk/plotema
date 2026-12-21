@@ -1,13 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, ComboBox, Input, Label, ListBox, Modal, Spinner } from "@heroui/react"
+import { Button, ComboBox, Input, Label, ListBox, Modal } from "@heroui/react"
 import {
   ArrowLeft,
   AudioLines,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Download,
-  FileText,
   PanelLeft,
   Pencil,
   Printer,
@@ -22,7 +20,8 @@ import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Scene } from "./model"
 import { groupIndex, outlineTree, type GroupEntry } from "./outline"
 import { moveEndpoint, readingCopy, readingScope, type ReadingSelection } from "./reading"
-import { Icon, Menu, Picker } from "./ui"
+import { rangeLabel, ReadingExport } from "./ReadingExport"
+import { Icon, Picker } from "./ui"
 import "./reading.css"
 import { Chapter } from "./ReadingChapter"
 
@@ -32,10 +31,6 @@ interface Props {
   trail?: readonly string[]
   close: () => void
   jump: (sceneId: string, block?: string) => void
-}
-
-function rangeLabel(start: number, count: number) {
-  return count === 1 ? number(start) : number(start) + "–" + number(start + count - 1)
 }
 
 const RangeBar = memo(function RangeBar({
@@ -317,22 +312,12 @@ function Reader({ project, trail, groupId, close, jump }: Props) {
                   </Button>
                 )}
 
-                <Menu
-                  style="read-export"
-                  label={t("export")}
+                <ReadingExport
+                  busy={busy}
                   select={(id) =>
                     id === "pdf" ? show(true) : id === "subtitles" ? caption(true) : void save(id)
                   }
-                  items={[
-                    { id: "pdf", label: "PDF (.pdf)", icon: <FileText /> },
-                    { id: "fountain", label: "Fountain (.fountain)", icon: <FileText /> },
-                    { id: "fdx", label: "Final Draft (.fdx)", icon: <FileText /> },
-                    { id: "subtitles", label: t("tmSubtitles"), icon: <FileText /> },
-                  ]}
-                >
-                  {busy ? <Spinner aria-label={t("export")} size="sm" /> : <Download />}
-                  <span>{t("export")}</span>
-                </Menu>
+                />
               </>
             )}
           </div>

@@ -568,6 +568,7 @@ fn setup_checks_global_numbers_omissions_title_limits_and_stale_revisions() {
         ("scriptSetup", setup_read(1)),
         ("scriptProof", paged_proof(1, "a4")),
         ("scriptProofPdf", paged_proof(1, "letter")),
+        ("scriptReadingCopy", reading_request(0, 1, "fdx")),
         ("saveScriptSetup", json!({"id":"p","revision":1,"rows":[a]})),
     ] {
         assert_eq!(db.call(action, data).unwrap_err().code(), "conflict");
@@ -671,6 +672,7 @@ fn screenplay_requests_observe_roles_reservations_and_user_bound_receipts() {
             ("scriptSetup", setup_read(1)),
             ("scriptProof", paged_proof(1, "a4")),
             ("scriptProofPdf", paged_proof(1, "letter")),
+            ("scriptReadingCopy", reading_request(0, 1, "fdx")),
             ("saveScriptSetup", request.clone()),
         ] {
             assert_eq!(
@@ -740,6 +742,18 @@ fn proof_can_print_a_scene_range_past_the_full_editor_limit() {
     let proof = db.call("scriptProof", read.clone()).unwrap().to_string();
     assert!(proof.contains("10036") && proof.contains("10037") && proof.contains("INT. CAR 10035"));
     assert!(!proof.contains("INT. CAR 10034"));
+    for format in ["fdx", "fountain"] {
+        let copy = db
+            .call(
+                "scriptReadingCopy",
+                reading_request(count - 2, count, format),
+            )
+            .unwrap();
+        let text = copy.as_str().unwrap();
+        assert!(text.contains("10036") && text.contains("10037"));
+        assert!(text.contains("INT. CAR 10035") && text.contains("INT. CAR 10036"));
+        assert!(!text.contains("INT. CAR 10034") && !text.contains("Log "));
+    }
     let changes: Vec<_> = (0..count)
         .map(|i| {
             setup_row(
@@ -761,4 +775,81 @@ fn proof_can_print_a_scene_range_past_the_full_editor_limit() {
         updated.contains("S10035") && updated.contains("S10036") && updated.contains("OMITTED")
     );
     assert!(!updated.contains("INT. CAR 10035"));
+}
+
+fn reading_request(start: usize, end: usize, format: &str) -> Value {
+    json!({"id":"p","revision":1,"start":start,"end":end,"format":format})
+}
+
+#[test]
+fn saved_reading_copy_matches_the_clean_full_script_at_the_same_position() {
+    for issued in [false, true] {
+        let mut p = project();
+        p["titlePage"] = page();
+        p["scenes"][0]["notes"] = json!("PRIVATE BLOCKING");
+        p["scenes"][0]["synopsis"] = json!("PRIVATE SYNOPSIS");
+        p["scenes"][0]["choices"][0]["label"] = json!("PRIVATE BRANCH");
+        p["scenes"][0]["blocks"][2]["cueExtension"] = json!("(V.O.)");
+        p["scenes"][1]["pageBreakBefore"] = json!(true);
+        if issued {
+            p["scenes"][0]["productionNumber"] = json!("42B");
+        }
+        let mut db = Store::open(":memory:").unwrap();
+        db.call("createPagedScript", json!({"project":p})).unwrap();
+        for (start, end) in [(0, 2), (0, 1), (1, 2)] {
+            let mut projected = p.clone();
+            projected["titlePage"]
+                .as_object_mut()
+                .unwrap()
+                .remove("contact");
+            projected["scenes"][0]["choices"] = json!([]);
+            projected["scenes"][0]["notes"] = json!("");
+            projected["scenes"][0]["synopsis"] = json!("");
+            projected["scenes"] = json!(&projected["scenes"].as_array().unwrap()[start..end]);
+            for format in ["fdx", "fountain"] {
+                let actual = db
+                    .call("scriptReadingCopy", reading_request(start, end, format))
+                    .unwrap();
+                let mut expected = json!({"project":projected,"format":format});
+                if !issued {
+                    expected["firstSceneNumber"] = json!(start + 1);
+                }
+                assert_eq!(actual, db.call("export", expected).unwrap());
+                let text = actual.as_str().unwrap();
+                assert!(!text.contains("PRIVATE") && !text.contains("writer@example.org"));
+                assert_eq!(text.contains("Wake."), start == 0);
+                assert_eq!(text.contains("EXT. BRIDGE"), end == 2);
+            }
+        }
+    }
+}
+
+#[test]
+fn reading_copy_fails_closed_and_withholds_omitted_scene_text() {
+    let mut p = project();
+    p["scenes"][0]["productionNumber"] = json!("42B");
+    p["scenes"][0]["omitted"] = json!(true);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for format in ["fdx", "fountain"] {
+        let value = db
+            .call("scriptReadingCopy", reading_request(0, 1, format))
+            .unwrap();
+        let text = value.as_str().unwrap();
+        assert!(text.contains("42B") && text.contains("OMITTED"));
+        for fragment in ["Wake.", "Dawn", "INT. BOAT", "Wait.", "EXT. BRIDGE"] {
+            assert!(!text.contains(fragment));
+        }
+    }
+    let mut extra = reading_request(0, 1, "fdx");
+    extra["contact"] = json!(true);
+    for bad in [
+        extra,
+        reading_request(0, 1, "json"),
+        reading_request(1, 1, "fdx"),
+        reading_request(0, 3, "fountain"),
+        reading_request(2, 1, "fdx"),
+    ] {
+        assert!(db.call("scriptReadingCopy", bad).is_err());
+    }
 }

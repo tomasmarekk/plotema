@@ -53,6 +53,7 @@ import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
 
 type PagedTools = {
+  travel: import("./RecordingHistory").RecordingTravel
   leave: React.RefObject<(() => void) | null>
   prepare: (item: Pick<Draft, "speaker" | "plan">) => Promise<void>
   select: (
@@ -434,7 +435,7 @@ function RecordingRoom({
               {session.packet.alias} · {session.packet.role}
             </span>
             <small>
-              {t("revision")} {session.packet.revision}
+              {t("recIssued")} · {t("revision")} {session.packet.revision}
             </small>
             <span className="spacer" />
             <Icon label={t("recReload")} disabled={busy} run={() => void run(refresh)}>
@@ -570,6 +571,7 @@ function RecordingRoom({
             project={project}
             link={applyAudio}
             undo={undo}
+            travel={paged && { ...paged.travel, run }}
             session={session}
             initial={
               initial?.item && "sessionId" in initial.item && initial.item.sessionId === activeSession

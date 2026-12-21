@@ -35,10 +35,12 @@ import { ReadAudio, type AudioPlace } from "./ReadAudio"
 import { ReadTarget } from "./ReadTarget"
 import { WaveIntake } from "./WaveIntake"
 import { audioCsv, concerns, ready, type ApplyAudio } from "./wav"
+import { RecordingHistory, type RecordingTravel } from "./RecordingHistory"
 import "./take-desk.css"
 import "./sessionAudio.css"
 
 interface Props {
+  travel?: RecordingTravel & { run: (task: () => Promise<void>) => void }
   id: string
   visible: boolean
   project: RecordingSource
@@ -278,6 +280,7 @@ function Desk({
   project,
   link,
   undo,
+  travel,
   initial,
   remember,
 }: Props) {
@@ -618,7 +621,16 @@ function Desk({
             <MoreHorizontal />
           </Menu>
         </div>
-        {linkedNow && (
+        {travel && (
+          <RecordingHistory
+            {...travel}
+            id={id}
+            revision={project.revision}
+            session={summary}
+            disabled={!visible || saving || !!modal}
+          />
+        )}
+        {!travel && linkedNow && (
           <div className="wa-row wa-notice" role="status">
             <CheckCircle2 className="wa-ok" size={15} />
             {t("waLink")} · {linked.count} · {t("revision")} {project.revision}

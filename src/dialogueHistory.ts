@@ -2,7 +2,8 @@ import type { DialogueSession } from "./ScriptDialogue"
 import type { SavedRevision } from "./ScriptRewrite"
 
 type Scope = DialogueSession["scope"]
-type Step = { revision: number; scope?: Scope }
+export type RecordingEdit = { label: "recApply" | "waLink"; count: number; sessionId: string; version: number }
+type Step = { revision: number; scope?: Scope; recording?: RecordingEdit }
 export type Direction = "undo" | "redo"
 export type DialogueHistory = {
   id: string
@@ -34,6 +35,7 @@ export function recordEdit(
   history: DialogueHistory,
   receipt: SavedRevision,
   schemaScope?: Scope,
+  recording?: RecordingEdit,
 ): DialogueHistory | undefined {
   if (
     receipt.id === history.id &&
@@ -45,7 +47,7 @@ export function recordEdit(
   return {
     id: history.id,
     revision: receipt.revision,
-    undo: [...history.undo.slice(-39), { revision: history.revision, scope: schemaScope }],
+    undo: [...history.undo.slice(-39), { revision: history.revision, scope: schemaScope, recording }],
     redo: [],
   }
 }
@@ -56,7 +58,7 @@ export function recordRestore(
   history: DialogueHistory,
   direction: Direction,
   receipt: SavedRevision,
-  scope: Scope,
+  scope?: Scope,
 ): DialogueHistory {
   const target = history[direction].at(-1)
   if (!target || !consecutive(history, receipt)) throw { code: "conflict" }
@@ -65,7 +67,10 @@ export function recordRestore(
     ...history,
     revision: receipt.revision,
     [direction]: history[direction].slice(0, -1),
-    [other]: [...history[other], { revision: history.revision, scope: target.scope ? scope : undefined }],
+    [other]: [
+      ...history[other],
+      { revision: history.revision, scope: target.scope ? scope : undefined, recording: target.recording },
+    ],
     focus: history[direction].length > 1 ? direction : other,
   }
 }

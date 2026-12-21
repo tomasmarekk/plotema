@@ -136,8 +136,19 @@ test("apply selected recording outcomes as a single undoable status edit", async
   await expect(held).not.toBeChecked()
   if (process.env.PLOTEMA_RECORDING_SHOTS)
     await page.screenshot({ path: "target/recording-apply.png", animations: "disabled" })
+  const requests: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "recordingApply") return route.continue()
+    requests.push(payload.requestId)
+    if (requests.length > 1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort("failed")
+  })
   await button(dialog, "Apply changes").click()
   await expect(dialog).toHaveCount(0)
+  expect(requests[0]).toBeTruthy()
+  expect(requests).toEqual([requests[0], requests[0]])
 
   const expected = structuredClone(before.scenes)
   expected[0].blocks[0].meta!.voice = "recorded"

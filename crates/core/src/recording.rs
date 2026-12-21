@@ -411,6 +411,10 @@ fn get_draft(db: &Connection, id: &str, key: &str) -> Result<Value> {
     Ok(json!(draft))
 }
 
+pub(crate) fn issued_plan(db: &Connection, id: &str, session: &str) -> Result<Plan> {
+    Ok(load(db, id, &uuid(session)?)?.ok_or(NotFound)?.issue.plan)
+}
+
 fn load(db: &Connection, id: &str, key: &str) -> Result<Option<Session>> {
     let Some((revision, summary, body)) = db.query_row(
         "SELECT revision,summary,body FROM recording_sessions WHERE project_id=?1 AND session_id=?2",

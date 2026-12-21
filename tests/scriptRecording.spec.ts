@@ -2,7 +2,8 @@ import { expect, type Page } from "@playwright/test"
 import { wave } from "./wave"
 import { asRead, blankDraft, type Draft, type DraftSummary, type Session } from "../src/recordingModel"
 import { readFile } from "node:fs/promises"
-import { makeBlock, makeProject, makeScene, uid } from "../src/model"
+import { makeBlock, makeProject, makeScene, uid, type Project } from "../src/model"
+import { growCastProject } from "./castGrowth"
 import { button, test, users } from "./accountServer"
 
 function script(withSlates = false) {
@@ -187,6 +188,7 @@ test("review access keeps the recording library private", async ({ page, signIn 
 
 test("export privately, then link audio and apply a voice decision to the same script", async ({
   page,
+  browserName,
   signIn,
 }) => {
   await signIn(page, "editor")
@@ -239,6 +241,19 @@ test("export privately, then link audio and apply a voice decision to the same s
   }
   const before = await source(1)
   expect(before.timing).toBeUndefined()
+  // Lose each first reply after the server has committed the edit.
+  const requests = new Map<string, string[]>()
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (!["recordingAudioLink", "recordingApply", "restoreScriptRevision"].includes(action)) return route.continue()
+    expect(payload.requestId).toBeTruthy()
+    const attempts = requests.get(payload.requestId) ?? []
+    attempts.push(JSON.stringify([action, payload]))
+    requests.set(payload.requestId, attempts)
+    if (attempts.length > 1) return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort("failed")
+  })
   await btn("Audio delivery").click()
   await page.getByRole("menuitem", { name: "Link to script" }).click()
   await button(page, "Link to script · 1").click()
@@ -252,9 +267,83 @@ test("export privately, then link audio and apply a voice decision to the same s
   await expect(review.getByRole("checkbox", { name: "Still waiting 83" })).toBeChecked()
   await button(review, "Apply changes").click()
   await expect(review).toHaveCount(0)
-  expect(await source(3)).toEqual({ ...linked, meta: { ...before.meta, voice: "recorded" } })
+  const recorded = { ...linked, meta: { ...before.meta, voice: "recorded" } }
+  expect(await source(3)).toEqual(recorded)
+  const notice = desk.locator(".wa-notice")
+  await expect(notice).toContainText("Script · Revision 3")
+  await expect(desk.locator(".rec-header")).toContainText("Issued · Revision 1")
+  await button(notice, "Undo").press("Control+z")
+  await expect(notice).toContainText("Revision 4")
+  expect(await source(4)).toEqual(linked)
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({ path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-history.png", animations: "disabled" })
+  await button(notice, "Undo").click()
+  await expect(notice).toContainText("Revision 5")
+  expect(await source(5)).toEqual(before)
+  await button(notice, "Redo").press("Control+Shift+z")
+  await expect(notice).toContainText("Revision 6")
+  expect(await source(6)).toEqual(linked)
+  await expect(btn("Unselect take 1")).toBeVisible()
   await button(desk.locator(".rec-header"), "Close").click()
-  await expect(reader(page).locator("header").first()).toContainText("Revision 3")
+  const bar = reader(page).locator(".pg-wording")
+  await expect(bar).toContainText("Revision 6")
+  await button(bar, "Redo").click()
+  await expect(reader(page).locator("header").first()).toContainText("Revision 7")
+  expect(await source(7)).toEqual(recorded)
+  await expect(reader(page).locator(".read-chapter")).toContainText("Is anyone there?")
+  expect(requests.size).toBe(6)
+  for (const attempts of requests.values()) expect(attempts).toEqual([attempts[0], attempts[0]])
+})
+
+test("return an applied recording to the checked dialogue row and undo it from the table", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const book = await studioCall<Project>(page, "compactScript", { revision: 1 })
+  book.outline = book.scenes.map(({ id }) => ({ type: "scene", id }))
+  // The starting 84 scenes are shorter than the ones added by growCastProject.
+  for (const [index, scene] of book.scenes.entries()) {
+    scene.notes = Array.from({ length: 60 + index }, (_, n) =>
+      `Channel ${index + 1} · ${n + 1} · Monitor ${scene.title} at ${(n * 53 + index) % 1200} ms · 港`,
+    ).join("\n")
+  }
+  growCastProject(book)
+  await studioCall(page, "expandScript", { revision: 2, project: book })
+  await page.reload()
+  await page.getByRole("button", { name: /^Night Watch Paged script/ }).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  const table = page.getByRole("dialog", { name: "Dialogue", exact: true })
+  const line = table.locator('[data-line-id="line83"]')
+  await table.getByRole("searchbox").fill("waiting 83")
+  await line.getByRole("checkbox").press("Space")
+  await button(table, "Prepare recording · 1").click()
+  const desk = studio(page)
+  const btn = (name: string) => button(desk, name)
+  await desk.getByLabel("Public title").fill("Night watch")
+  await desk.getByLabel("Public role").fill("The keeper")
+  await btn("Preview sides").click()
+  await desk.getByText("I have checked the content for this recipient.").click()
+  await btn("Issue session").click()
+  await btn("Log take").click()
+  await btn("Select take 1").click()
+  await expect(btn("Unselect take 1")).toBeVisible()
+  await btn("More actions").click()
+  await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
+  const review = page.getByRole("dialog", { name: "Update dialogue status" })
+  await button(review, "Apply changes").click()
+  await expect(desk.locator(".wa-notice")).toContainText("Revision 4")
+  await button(desk.locator(".rec-header"), "Close").click()
+  await expect(table.locator("header")).toContainText("Revision 4")
+  await expect(line.getByRole("checkbox")).toBeChecked()
+  await expect(line).toContainText("Recorded")
+  await button(table, "Undo").click()
+  await expect(table.locator("header")).toContainText("Revision 5")
+  await expect(line).toContainText("Pending")
+  await expect(line.getByRole("checkbox")).toBeChecked()
+  await button(table, "Close").click()
+  await button(reader(page).locator(".pg-wording"), "Redo").press("Control+y")
+  await expect(reader(page).locator("header").first()).toContainText("Revision 6")
 })
 
 async function changeEditor(page: Page, toPaged: boolean) {

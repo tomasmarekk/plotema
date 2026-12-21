@@ -176,9 +176,21 @@ fn managed_project_grants_access_to_the_linked_media_only() {
             .managed_call(&actors[2], &actors, "recordingAudioLink", request(1, true))
             .is_err()
     );
+    let mut link = request(1, true);
+    link["requestId"] = json!(uuid::Uuid::new_v4().to_string());
     let saved = store
-        .managed_call(&actors[1], &actors, "recordingAudioLink", request(1, true))
+        .managed_call(&actors[1], &actors, "recordingAudioLink", link.clone())
         .unwrap();
+    assert!(
+        store
+            .managed_call(&actors[0], &actors, "recordingAudioLink", link.clone())
+            .is_err()
+    );
+    assert!(
+        store
+            .managed_call(&actors[2], &actors, "recordingAudioLink", link)
+            .is_err()
+    );
     let args = json!({"hash":saved["assets"][0]["hash"]});
     assert!(
         store
@@ -190,4 +202,107 @@ fn managed_project_grants_access_to_the_linked_media_only() {
             .managed_call(&actors[2], &actors, "getAsset", args)
             .is_err()
     );
+}
+
+#[test]
+fn recording_receipts_recover_current_edits_only_in_both_editors() {
+    for paged in [false, true] {
+        let mut store = setup("");
+        let base = if paged {
+            let project = store.call("get", json!({"id":"p"})).unwrap();
+            store
+                .call(
+                    "expandScript",
+                    json!({"id":"p","revision":1,"project":project}),
+                )
+                .unwrap();
+            2
+        } else {
+            1
+        };
+        let token = || uuid::Uuid::new_v4().to_string();
+        let mut link = request(base, true);
+        link["requestId"] = json!(token());
+        let linked = store.call("recordingAudioLink", link.clone()).unwrap();
+        assert_eq!(linked["revision"], base + 1);
+        assert_eq!(linked.get("positions").is_some(), paged);
+        assert_eq!(
+            store.call("recordingAudioLink", link.clone()).unwrap(),
+            linked
+        );
+        let mut altered = link.clone();
+        altered["fit"] = json!(false);
+        assert!(store.call("recordingAudioLink", altered).is_err());
+        let mut repeat = request(base + 1, true);
+        repeat["requestId"] = json!(token());
+        for _ in 0..2 {
+            assert_eq!(
+                store.call("recordingAudioLink", repeat.clone()).unwrap(),
+                linked
+            );
+        }
+
+        let apply = json!({"id":"p","sessionId":SESSION,"version":5,"revision":base+1,
+            "lineIds":["b"],"requestId":token()});
+        let recorded = store.call("recordingApply", apply.clone()).unwrap();
+        assert_eq!(recorded["revision"], base + 2);
+        assert_eq!(
+            recorded["scenes"][0]["blocks"][0]["meta"]["voice"],
+            "recorded"
+        );
+        assert!(!recorded.to_string().contains("PRIVATE"));
+        assert_eq!(
+            store.call("recordingApply", apply.clone()).unwrap(),
+            recorded
+        );
+        assert!(store.call("recordingAudioLink", link).is_err());
+        if !paged {
+            continue;
+        }
+
+        let undo = json!({"id":"p","revision":4,"fromRevision":3,"requestId":token(),"recordingSessionId":SESSION});
+        let mut missing = undo.clone();
+        missing["recordingSessionId"] = json!(token());
+        assert!(store.call("restoreScriptRevision", missing).is_err());
+        let restored = store.call("restoreScriptRevision", undo.clone()).unwrap();
+        assert_eq!(restored["revision"], 5);
+        assert_eq!(restored["scenes"], linked["scenes"]);
+        assert_eq!(restored["positions"], json!([0]));
+        assert_eq!(restored["ordinals"], linked["ordinals"]);
+        assert_eq!(
+            store.call("restoreScriptRevision", undo.clone()).unwrap(),
+            restored
+        );
+        assert!(store.call("recordingApply", apply).is_err());
+
+        let original = store
+            .call(
+                "restoreScriptRevision",
+                json!({"id":"p","revision":5,"fromRevision":2,
+            "requestId":token(),"recordingSessionId":SESSION}),
+            )
+            .unwrap();
+        assert_eq!(
+            original["scenes"][0]["blocks"][0]["timing"],
+            json!({"gapMs":175,"durationMs":940})
+        );
+        assert_eq!(original["assets"], json!([]));
+        assert!(store.call("restoreScriptRevision", undo).is_err());
+        let redo = store
+            .call(
+                "restoreScriptRevision",
+                json!({"id":"p","revision":6,"fromRevision":4,
+            "requestId":token(),"recordingSessionId":SESSION}),
+            )
+            .unwrap();
+        assert_eq!(redo["scenes"], recorded["scenes"]);
+        assert_eq!(redo["assets"], recorded["assets"]);
+        let full = store
+            .call("compactScript", json!({"id":"p","revision":7}))
+            .unwrap();
+        let block = &full["scenes"][0]["blocks"][0];
+        assert_eq!(block["timing"]["durationMs"], 250);
+        assert_eq!(block["meta"]["translations"]["fr"]["status"], "final");
+        assert_eq!(full["assets"], recorded["assets"]);
+    }
 }

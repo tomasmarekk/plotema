@@ -293,6 +293,20 @@ impl Store {
         self.store_paged(Plan::regular(project)?, caller, None)
     }
 
+    // Use the immutable issue to rebuild the bounded view. The take log
+    // may have moved on by the time the client recovers its receipt.
+    fn recording_result(&self, id: &str, revision: i64, session: &Value) -> Result<Value> {
+        let plan = crate::recording::issued_plan(
+            &self.0,
+            id,
+            session
+                .as_str()
+                .ok_or(Invalid("Expected a recording session"))?,
+        )?;
+        let (project, positions, ordinals) = self.recording_plan(id, revision, &plan)?;
+        Self::recording_view(&project, &positions, &ordinals, None)
+    }
+
     // A disconnected client can safely submit the same frozen draft again.
     // The receipt is committed with the revision and never stores draft text.
     pub(crate) fn commit_script_revision(
@@ -302,7 +316,23 @@ impl Store {
         caller: Caller<'_>,
     ) -> Result<Value> {
         let paged_result = action != "compactScript";
-        let apply = |payload| match action {
+        let recording = matches!(action, "recordingApply" | "recordingAudioLink");
+        let session_restore =
+            action == "restoreScriptRevision" && payload.get("recordingSessionId").is_some();
+        let apply = |mut payload: Value| match action {
+            "recordingApply" | "recordingAudioLink" => self.recording(action, payload, caller),
+            "restoreScriptRevision" if session_restore => {
+                let session = payload
+                    .as_object_mut()
+                    .and_then(|obj| obj.remove("recordingSessionId"))
+                    .ok_or(Invalid("Expected a recording session"))?;
+                let restored = self.restore_script_revision(payload, caller)?;
+                self.recording_result(
+                    restored["id"].as_str().ok_or(Corrupt)?,
+                    restored["revision"].as_i64().ok_or(Corrupt)?,
+                    &session,
+                )
+            }
             "alternateApply" => self.alternates(action, payload, caller),
             "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
@@ -370,7 +400,11 @@ impl Store {
             )
             .optional()?;
         if let Some((actor, stored, committed, revision)) = saved {
-            if actor != principal || stored != digest || revision < committed {
+            if actor != principal
+                || stored != digest
+                || revision < committed
+                || ((recording || session_restore) && revision != committed)
+            {
                 return Err(Conflict);
             }
             // The reader can undo exactly its own edit. Never let a retry
@@ -411,6 +445,16 @@ impl Store {
             let head = self
                 .load_head(&id, revision, Commit::Save)?
                 .ok_or(NotFound)?;
+            if recording {
+                return if paged::is_paged(&head.blob) {
+                    self.recording_result(&id, revision, &payload["sessionId"])
+                } else {
+                    Ok(json!(self.read(&id, None)?))
+                };
+            }
+            if session_restore {
+                return self.recording_result(&id, revision, &payload["recordingSessionId"]);
+            }
             if paged_result != paged::is_paged(&head.blob) {
                 return Err(Conflict);
             }

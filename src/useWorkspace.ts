@@ -9,7 +9,7 @@ import {
   workspaceChange,
   type SaveReceipt,
 } from "./workspaceChange"
-import { call, desktop, commitScriptRevision } from "./api"
+import { call, desktop, commitScriptRevision, recordingCommitter } from "./api"
 import { invoke } from "@tauri-apps/api/core"
 import { draftJournal } from "./draftJournal"
 import { compactHistory, expandHistory, type WritingTimeline } from "./writingHistory"
@@ -83,6 +83,7 @@ export function useWorkspace(
 ) {
   const closeGate = useRef(interceptClose)
   closeGate.current = interceptClose
+  const [saveRecording] = useState(recordingCommitter)
   const [view, render] = useState(() => localEdit(initial))
   const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
   const [error, setError] = useState<unknown>(null)
@@ -446,7 +447,9 @@ export function useWorkspace(
           ? result.project
           : action === "reviewUpdate" || action === "castCopyApply"
             ? (await call<{ project: Project }>(action, payload)).project
-            : await call<Project>(action, payload)
+            : action === "recordingApply" || action === "recordingAudioLink"
+              ? await saveRecording<Project>(action, { id: head.id, revision, ...data })
+              : await call<Project>(action, payload)
         if (
           (action === "recordingAudioLink" || action === "cutSave" || action === "sceneReviewApply") &&
           saved.revision === revision

@@ -76,6 +76,7 @@ import { unsentText } from "./useReviews"
 import { SceneUpdates } from "./SceneUpdates"
 import { ScriptRewrite, type SavedParagraph, type SavedRevision } from "./ScriptRewrite"
 import { Chapter } from "./ReadingChapter"
+import { RecordingHistory } from "./RecordingHistory"
 import {
   ScriptLineFilters,
   RecordingStatus,
@@ -1395,6 +1396,29 @@ export default function ScriptBrowser({
               <Icon label={t("close")} disabled={busy} run={() => markWording(undefined)}><X /></Icon>
             </div>
           )}
+          {!issue && canBranch && page && !studio && !dialogueOpen && (
+            <RecordingHistory
+              id={id}
+              revision={page.revision}
+              history={dialogueHistory}
+              disabled={locked || !!discussion}
+              run={async (task) => {
+                if (locked || discussion) return
+                wait(true)
+                try {
+                  await task()
+                } catch (error) {
+                  if (mounted.current) fail(error)
+                } finally {
+                  if (mounted.current) wait(false)
+                }
+              }}
+              restored={(receipt) => {
+                updated?.(page.revision, { id, revision: receipt.revision, updatedAt: receipt.updatedAt })
+                refreshDialogueReader()
+              }}
+            />
+          )}
           {issue ? (
             <div className="pg-message" role="alert">
               <p>{stale ? t("pgChanged") : failure(t, issue)}</p>
@@ -1989,6 +2013,11 @@ export default function ScriptBrowser({
               <ScriptRecording
                 position={recordingLocation}
                 dialogue={handoff}
+                history={dialogueHistory}
+                saved={(previous, receipt) => {
+                  updated?.(previous, receipt)
+                  if (handoff) setDialogueRevision(receipt.revision)
+                }}
                 id={id}
                 revision={handoff?.source.revision ?? page.revision}
                 current={handoff ? undefined : current}
@@ -1997,12 +2026,7 @@ export default function ScriptBrowser({
                 locale={handoff ? handoff.seed.locale : language}
                 close={(changed) => {
                   setStudio(false)
-                  if (changed && handoff) return refreshDialogueReader()
-                  if (changed) {
-                    revision.current = undefined
-                    committed.current = undefined
-                    visit({ ...place, index })
-                  }
+                  if (changed && !handoff) refreshDialogueReader()
                 }}
               />
             </Suspense>

@@ -271,7 +271,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingList` | `id` | Issued session summaries, newest first |
 | `recordingGet` | `id`, `sessionId` | Session including changes since issue |
 | `recordingLog` | `id`, `sessionId`, session `version`, `readId`, `action` and its arguments | Updated session |
-| `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds` | Saved project with updated source recording statuses |
+| `recordingApply` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `lineIds`, optional `requestId` | Saved project or paged recording selection with updated source recording statuses |
+| `recordingAudioLink` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `readIds`, `fit`, optional `requestId` | Saved project or paged recording selection with the chosen clips and optional duration changes |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` and `continuity` | Last playable visit, first interruption, choice menu and optional narrative state at a visit |
@@ -1450,7 +1451,11 @@ Use `recordingExport` with `format: "log"` only for the production team. This CS
 
 #### Updating the script after recording
 
-Only `recordingApply` writes to the screenplay. Review the saved source session and submit the selected dialogue line IDs once each. The command checks project access, current script revision and session version in one write transaction. Refresh both views on `conflict`. Translated sessions cannot update the source recording status.
+For `recordingApply` and `recordingAudioLink`, send a fresh UUID as `requestId` for each new action. Repeat an interrupted request with the identical payload and account. A receipt can recover only the exact current revision. Linking already matching audio can return the unchanged revision. Keep the current undo history in that case.
+
+For a paged script, these actions return a bounded selection for the issued plan. To receive that same shape after undo or redo, include `recordingSessionId` with `restoreScriptRevision`. The selection uses the restored script and original read IDs. A missing session or failed projection rolls back the restore. The session, log and choice of takes remain independent of script revisions.
+
+To update voice statuses with `recordingApply`, review the saved source session and submit the selected dialogue line IDs once each. The command checks project access, current script revision and session version in one write transaction. Refresh both views on `conflict`. Translated sessions cannot update the source recording status.
 
 Every selected line must still match its original words and speaker, with no change reasons on any variant. The `direction` comparison includes the trimmed text of the immediately preceding parenthetical in that scene. A pickup request on any variant sets `meta.voice` to `pickup`. Otherwise every variant needs a chosen take to set `recorded`. An unknown, duplicate, ineligible or already up-to-date line rejects the entire request without adding history. Unselected lines do not block the operation.
 

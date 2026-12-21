@@ -1,7 +1,9 @@
 import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import { ChevronDown, ChevronLeft, ChevronRight, Mic, UserRound } from "lucide-react"
-import { call, type Failure } from "./api"
+import { call, recordingCommitter, type Failure } from "./api"
+import { historyAt, recordEdit, type DialogueHistory } from "./dialogueHistory"
+import type { SavedRevision } from "./ScriptRewrite"
 import type { SceneContent } from "./draftJournal"
 import { failure, useGridLabels, useT } from "./i18n"
 import type { Voice } from "./model"
@@ -26,6 +28,8 @@ type Props = {
   speaker?: string
   voice?: Voice
   locale?: string
+  history: React.RefObject<DialogueHistory | undefined>
+  saved: (previous: number, receipt: SavedRevision) => void
   close: (changed: boolean) => void
 }
 type Filters = {
@@ -40,7 +44,8 @@ type Filters = {
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
-export default function ScriptRecording({ position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, close }: Props) {
+export default function ScriptRecording({ position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, history, saved, close }: Props) {
+  const [saveRecording] = useState(recordingCommitter)
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
   const [place, inspect] = useState<Place>()
@@ -92,17 +97,33 @@ export default function ScriptRecording({ position, dialogue, id, revision: init
     return () => window.removeEventListener("plotema:before-close", guard)
   }, [dirty, place])
 
+  function publish(result: SavedRevision & RecordingSource) {
+    saved(revision, { id, revision: result.revision, updatedAt: result.updatedAt })
+    load(result)
+  }
+
   async function commit(
     action: "recordingAudioLink" | "recordingApply",
     sessionId: string,
     version: number,
     expected: number,
-    fields: object,
+    fields: { lineIds: string[] } | { readIds: string[]; fit: boolean },
   ) {
     if (expected !== revision) throw { code: "conflict" }
-    const saved = await call<RecordingSource>(action, { id, sessionId, version, revision, ...fields })
-    load(saved)
-    return saved
+    const result = await saveRecording<SavedRevision & RecordingSource>(action, {
+      id, sessionId, version, revision, ...fields,
+    })
+    const next = recordEdit(historyAt(history.current, id, revision), result, undefined, {
+      sessionId, version,
+      label: action === "recordingApply" ? "recApply" : "waLink",
+      count: "lineIds" in fields ? fields.lineIds.length : fields.readIds.length,
+    })
+    if (!next) throw { code: "conflict" }
+    if (revision !== result.revision) {
+      history.current = next
+      publish(result)
+    }
+    return result
   }
 
   async function prepare({ speaker, plan }: Pick<Draft, "speaker" | "plan">) {
@@ -148,6 +169,7 @@ export default function ScriptRecording({ position, dialogue, id, revision: init
             paged={{
               leave,
               prepare,
+              travel: { history, restored: publish },
               close: () => close(revision !== initialRevision),
               select: (start, busy, catalog, count) => (
                 <Selection

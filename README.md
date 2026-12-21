@@ -205,6 +205,8 @@ Open **Recording** in the script toolbar as an editor. The **Sessions** tab hold
 
 A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. For a source-language session, choose **Audio delivery → Link to script** to attach selected takes and optionally fit their durations. Use **More actions → Update dialogue status** to review and apply recording decisions. Each operation saves a single revision across the selected scenes. A reservation can block the whole operation. Translated sessions keep their own recording outcomes separate from the source. The microphone in the reader changes a single line.
 
+In a paged script, **Undo** and **Redo** in the recording room follow the current issued session and its take log version. Link audio and update dialogue status separately to be able to undo either step in order. Closing the room returns to the reader or the checked rows in **Dialogue**. Both share the same history for this visit. A new script revision from someone else stops that history. Undoing a script change leaves the issued session and selected takes intact.
+
 ### Checking media against local files
 
 Open **Check external files** from the paged toolbar or the **Assets** tab in the full editor. Select files or a folder. The comparison checks SHA-256 hashes on your device. The filenames, file contents and folder paths in your selection stay local. Opening an asset preview loads the stored project version.

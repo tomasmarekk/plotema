@@ -56,3 +56,23 @@ test("the session keeps at most forty revisions and no saved scene payloads", ()
   assert.equal(head.undo[0].revision, 60)
   assert.ok(!JSON.stringify(head).includes("private draft"))
 })
+
+test("recording undo moves the original decision and cannot cross a newer dialogue edit", () => {
+  const link = { label: "waLink", count: 2, sessionId: "session", version: 5 }
+  const status = { ...link, label: "recApply", count: 1 }
+  const linked = recordEdit(saved, receipt(12), undefined, link)
+  assert.equal(recordEdit(linked, receipt(12), undefined, status), linked)
+  const applied = recordEdit(linked, receipt(13), undefined, status)
+  const first = recordRestore(applied, "undo", receipt(14))
+  assert.equal(first.undo.at(-1).recording, link)
+  assert.equal(first.redo.at(-1).recording, status)
+  const second = recordRestore(first, "undo", receipt(15))
+  assert.equal(second.undo.at(-1).recording, undefined)
+  const again = recordRestore(second, "redo", receipt(16))
+  assert.equal(again.undo.at(-1).recording, link)
+  assert.equal(again.redo.at(-1).recording, status)
+  assert.deepEqual(historyAt(again, "a", 17).redo, [])
+  const edited = recordEdit(again, receipt(17))
+  assert.equal(edited.undo.at(-1).recording, undefined)
+  assert.deepEqual(edited.redo, [])
+})

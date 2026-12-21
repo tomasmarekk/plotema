@@ -455,7 +455,9 @@ impl Store {
             "alternateApply" if payload["paged"] == true => {
                 self.commit_script_revision(action, payload, caller)
             }
-            "expandScript"
+            "recordingApply"
+            | "recordingAudioLink"
+            | "expandScript"
             | "compactScript"
             | "restoreScriptRevision"
             | "saveScriptAsset"

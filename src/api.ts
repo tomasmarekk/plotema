@@ -88,9 +88,11 @@ export function call<T>(action: string, payload: unknown = {}, signal?: AbortSig
 // Each supported revision action has a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "applyScriptInsert" | "applyScriptRoute" | "applyScriptXliff" | "applyScriptTranslationCsv" | "reviewUpdate",
+  action: "recordingApply" | "recordingAudioLink" | "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "applyScriptInsert" | "applyScriptRoute" | "applyScriptXliff" | "applyScriptTranslationCsv" | "reviewUpdate",
   payload: { id: string; revision: number; requestId: string } & (
-    { fromRevision?: number; project?: import("./model").Project } |
+    { fromRevision?: number; recordingSessionId?: string; project?: import("./model").Project } |
+    { sessionId: string; version: number; lineIds: string[] } |
+    { sessionId: string; version: number; readIds: string[]; fit: boolean } |
     { query: import("./findModel").Query; selection: import("./findModel").Selection } |
     { fields: import("./model").LineField[] } |
     { lineIds: string[]; change: import("./ScriptDialogueActions").DialogueChange } |
@@ -122,6 +124,20 @@ export async function commitScriptRevision<T>(
   } catch (error) {
     if (desktop || !(error instanceof Error) || username !== actor) throw error
     return call<T>(action, payload)
+  }
+}
+
+// Keep the same receipt if the user retries after both replies were lost.
+// A different version, selection, timing option or actor starts a new edit.
+export function recordingCommitter() {
+  let pending: { key: string; requestId: string } | undefined
+  return function submit<T>(
+    action: "recordingApply" | "recordingAudioLink",
+    payload: { id: string; revision: number } & Record<string, unknown>,
+  ) {
+    const key = JSON.stringify([actor, action, payload])
+    if (pending?.key !== key) pending = { key, requestId: crypto.randomUUID() }
+    return commitScriptRevision<T>(action, { ...payload, requestId: pending.requestId })
   }
 }
 

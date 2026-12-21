@@ -1,10 +1,23 @@
-import type { Scene } from "./model"
+import type { Asset, Block, Character, Scene } from "./model"
 
 export type Part = { block: number | null; text: string; ms: number; missing: boolean }
 export type Visit = { index: number; page: number; first: number }
-export type ReadPlan = {
+export type CueMark = { block: number | null; role?: string; recorded?: boolean }
+export type Performance = {
+  id: string
+  revision: number
+  sceneId: string
+  cues: (Part & { line?: Omit<Block, "text"> })[]
+  assets: Asset[]
+}
+export type SavedPlan = ReadPlan<CueMark> & {
+  characters: Character[]
+  assets: Asset[]
+  languages: string[]
+}
+export type ReadPlan<T = Part> = {
   visits: Visit[]
-  pages: { cues: Part[]; ms: number; missing: number }[]
+  pages: { cues: T[]; ms: number; missing: number }[]
   missing: number
   durationMs: number
   total: number
@@ -25,7 +38,7 @@ function lowerBound<T>(items: T[], test: (item: T) => boolean) {
   return lo
 }
 
-export function readIndex(plan: ReadPlan, order: Scene[]) {
+export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[]) {
   const { visits, pages, total } = plan
   const byPage = pages.map(() => new Map<string, number[]>())
   const repeats = new Map<number, { count: number; scene: Scene }>()
@@ -39,12 +52,13 @@ export function readIndex(plan: ReadPlan, order: Scene[]) {
   for (const [page, { count, scene }] of repeats) {
     pages[page].cues.forEach((part, i) => {
       const b = part.block === null ? undefined : scene.blocks[part.block]
-      if (b?.timing?.audioId) clips += count
-      if (b?.kind !== "dialogue" || !b.speaker) return
-      const points = byPage[page].get(b.speaker)
+      if (b?.timing?.audioId || ("recorded" in part && part.recorded)) clips += count
+      const speaker = "role" in part ? part.role : b?.kind === "dialogue" ? b.speaker : undefined
+      if (!speaker) return
+      const points = byPage[page].get(speaker)
       if (points) points.push(i)
-      else byPage[page].set(b.speaker, [i])
-      lines.set(b.speaker, (lines.get(b.speaker) ?? 0) + count)
+      else byPage[page].set(speaker, [i])
+      lines.set(speaker, (lines.get(speaker) ?? 0) + count)
     })
   }
   function position(anchor: Anchor) {
@@ -59,14 +73,30 @@ export function readIndex(plan: ReadPlan, order: Scene[]) {
   function visitOf(n: number) {
     return lowerBound(visits, (v) => v.first > n) - 1
   }
-  function at(n: number) {
+  function mark(n: number) {
     const visit = visitOf(n)
     const v = visits[visit]
     if (!v || n >= total) return
-    const scene = order[v.index],
-      cue = pages[v.page].cues[n - v.first]
+    const scene = order[v.index]
+    const offset = n - v.first
+    const cue = pages[v.page].cues[offset]
     const block = cue.block === null ? undefined : scene.blocks[cue.block]
-    return { scene, visit, index: v.index, cue, block, role: block?.kind === "dialogue" ? block.speaker : "" }
+    const role = "role" in cue ? (cue.role ?? "") : block?.kind === "dialogue" ? block.speaker : ""
+    return { scene, visit, index: v.index, page: v.page, offset, role, block: cue.block }
+  }
+  function at(n: number, performance?: Performance) {
+    const point = mark(n)
+    if (!point) return
+    const { scene, visit, index, page, offset, role } = point
+    if ("characters" in plan) {
+      if (!performance || performance.sceneId !== scene.id) return
+      const cue = performance.cues[offset]
+      const block = cue.line && { ...cue.line, text: cue.text }
+      return { scene, visit, index, cue, block, role }
+    }
+    const cue = plan.pages[page].cues[offset]
+    const block = cue.block === null ? undefined : scene.blocks[cue.block]
+    return { scene, visit, index, cue, block, role }
   }
   function roleCue(role: string, n: number, direction: 1 | -1) {
     if (!lines.has(role)) return
@@ -81,7 +111,7 @@ export function readIndex(plan: ReadPlan, order: Scene[]) {
       if (hits[p] !== undefined) return hits[p] + v.first
     }
   }
-  return { position, at, roleCue, lines, clips }
+  return { position, at, mark, roleCue, lines, clips }
 }
 
 export type ReadingIndex = ReturnType<typeof readIndex>

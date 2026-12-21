@@ -263,7 +263,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
   // from the export menu. Native browser printing only sees mounted scenes.
   const printRange = useEffectEvent((event: KeyboardEvent) => {
     if (
-      !source || subtitles || preview || event.defaultPrevented || event.isComposing ||
+      !source || subtitles || preview || rehearsal || event.defaultPrevented || event.isComposing ||
       event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey) ||
       event.key.toLowerCase() !== "p"
     ) return
@@ -311,6 +311,8 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
     return (
       <TableRead
         {...{ project, order, start, current, jump }}
+        denied={source?.denied}
+        refresh={source?.refresh}
         visits={trail !== undefined}
         back={(index) => {
           select(index)
@@ -377,7 +379,7 @@ function Reader({ project, source, trail, groupId, close, jump }: Props) {
                   <Pencil />
                   <span>{t("edit")}</span>
                 </Button>
-                {!source && !busy && (
+                {!busy && (
                   <Button size="sm" variant="ghost" aria-label={t("trTitle")} onPress={() => rehearse(true)}>
                     <AudioLines />
                     <span>{t("trTitle")}</span>

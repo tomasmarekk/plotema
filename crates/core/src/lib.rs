@@ -528,6 +528,7 @@ impl Store {
             "scriptProof" => self.script_proof(payload, false),
             "scriptProofPdf" => self.script_proof(payload, true),
             "scriptReadingCopy" => self.script_reading_copy(payload),
+            "scriptTableRead" => self.script_table_read(payload),
             "scriptCards" => self.script_cards(payload),
             "scriptStructureSearch" => self.script_structure_search(payload),
             "scriptCopyTarget" => self.script_copy_target(payload),

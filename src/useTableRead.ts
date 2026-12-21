@@ -1,8 +1,17 @@
 import { useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { call } from "./api"
+import { call, type Failure } from "./api"
+import { collectRehearsal, checkPerformance, type CuePage } from "./scriptRehearsal"
 import { mediaUrl } from "./media"
 import type { Project, Scene } from "./model"
-import { localVoices, narration, readIndex, type Anchor, type ReadPlan } from "./tableRead"
+import {
+  localVoices,
+  narration,
+  readIndex,
+  type Anchor,
+  type ReadPlan,
+  type SavedPlan,
+  type Performance,
+} from "./tableRead"
 import { playTake, speakLocal } from "./tableSound"
 
 function service() {
@@ -14,11 +23,25 @@ function service() {
 }
 
 export type ReaderControls = ReturnType<typeof useTableRead>
-export function useTableRead(project: Project, order: Scene[], current: number) {
+export function useTableRead(
+  project: Project,
+  order: Scene[],
+  current: number,
+  start: number,
+  denied?: () => void,
+) {
+  const { id, revision } = project
+  const paged = !!project.paged
+  const lost = useEffectEvent(() => denied?.())
   const [options, change] = useState({ ...narration, locale: "" })
   const [attempt, retry] = useState(0)
   const [error, fail] = useState<unknown>()
-  const [plan, receive] = useState<ReadPlan>()
+  const [session, receive] = useState<{ plan: ReadPlan | SavedPlan; index: ReturnType<typeof readIndex> }>()
+  const plan = session?.plan
+  const index = session?.index
+  const [performance, present] = useState<{ plan: SavedPlan; page: Performance }>()
+  const [readingError, reject] = useState<unknown>()
+  const [readAttempt, reread] = useState(0)
   const [cursor, seek] = useState(0)
   const anchor = useRef<Anchor>({ index: current, block: -1 })
   const [mode, play] = useState<"pause" | "play" | "end">("pause")
@@ -33,10 +56,23 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
   const [casting, assign] = useState(new Map<string, string>())
   const [audition, auditionAs] = useState<string>()
   const [warn, report] = useState<"trClipError" | "trVoiceError">()
-  const assets = useMemo(() => new Map(project.assets?.map((a) => [a.id, a])), [project.assets])
-  const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c])), [project.characters])
-  const index = useMemo(() => plan && readIndex(plan, order), [order, plan])
-  const part = useMemo(() => index?.at(cursor), [cursor, index])
+  const saved = plan && "characters" in plan ? plan : undefined
+  const actors = saved?.characters ?? project.characters
+  const cast = useMemo(() => new Map(actors.map((c) => [c.id, c])), [actors])
+  const point = index?.mark(cursor)
+  const sceneId = point?.scene.id
+  const position = point && start + point.index
+  const marks = point && saved?.pages[point.page].cues
+  const active =
+    performance && performance.plan === saved && performance.page.sceneId === sceneId
+      ? performance.page
+      : undefined
+  const assets = useMemo(() => {
+    const map = new Map((saved?.assets ?? project.assets)?.map((a) => [a.id, a]))
+    for (const asset of active?.assets ?? []) map.set(asset.id, asset)
+    return map
+  }, [saved, project.assets, active])
+  const part = useMemo(() => index?.at(cursor, active), [cursor, index, active])
   const turn = !!mine && mine === part?.role && mode !== "end"
   const clip = clips && !options.locale && part?.block?.timing?.audioId ? part.block.timing : undefined
   const synth = service()
@@ -54,25 +90,70 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
   }, [synth])
 
   useEffect(() => {
-    let cancelled = false
+    const task = new AbortController()
+    const { signal } = task
     fail(undefined)
+    reject(undefined)
     receive(undefined)
-    call<ReadPlan>("tableRead", { project, sceneIds: order.map((s) => s.id), ...options })
+    present(undefined)
+    const request = paged
+      ? collectRehearsal(id, revision, start, order, (offset) => {
+          signal.throwIfAborted()
+          return call<CuePage>(
+            "scriptTableRead",
+            { id, revision, offset, end: start + order.length, options },
+            signal,
+          )
+        })
+      : call<ReadPlan>("tableRead", { project, sceneIds: order.map((s) => s.id), ...options }, signal)
+    request
       .then((value) => {
-        if (cancelled) return
-        receive(value)
+        if (signal.aborted) return
+        // Publish the cursor with its index. Otherwise a rehearsal starting
+        // late in the script can briefly request text for the first visit.
+        const index = readIndex(value, order)
+        seek(index.position(anchor.current))
+        receive({ plan: value, index })
       })
       .catch((e) => {
-        if (!cancelled) fail(e)
+        if (signal.aborted) return
+        if (paged && (e as Failure)?.code === "forbidden") lost()
+        else fail(e)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [project, order, options, attempt])
+    return () => task.abort()
+  }, [project, paged, id, revision, start, order, options, attempt])
 
-  useLayoutEffect(() => {
-    if (index) seek(index.position(anchor.current))
-  }, [index])
+  useEffect(() => {
+    if (!saved || position === undefined || !sceneId || !marks) return
+    const task = new AbortController()
+    const { signal } = task
+    reject(undefined)
+    present(undefined)
+    void call<Performance>(
+      "scriptTableRead",
+      {
+        id,
+        revision,
+        offset: position,
+        end: position + 1,
+        sceneId,
+        options,
+      },
+      signal,
+    )
+      .then((value) => {
+        if (signal.aborted) return
+        const page = checkPerformance(value, id, revision, sceneId, marks, !!options.locale)
+        present({ plan: saved, page })
+      })
+      .catch((e) => {
+        if (signal.aborted) return
+        play("pause")
+        if ((e as Failure)?.code === "forbidden") lost()
+        else reject(e)
+      })
+    return () => task.abort()
+  }, [id, revision, position, sceneId, marks, saved, options, readAttempt])
 
   function pause() {
     play("pause")
@@ -86,7 +167,7 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
     reveal(false)
   }
   function configure(update: Partial<typeof options>) {
-    if (part) anchor.current = { index: part.index, block: part.cue.block ?? -1 }
+    if (point) anchor.current = { index: point.index, block: point.block ?? -1 }
     pause()
     reveal(false)
     receive(undefined)
@@ -107,7 +188,7 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
   function advance() {
     if (!part || !plan || !index) return
     reveal(false)
-    const next = index.at(cursor + 1)
+    const next = index.mark(cursor + 1)
     if (loop && next?.visit !== part.visit) {
       seek(plan.visits[part.visit].first)
       play("play")
@@ -123,7 +204,7 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
     if (mode === "end") {
       seek(0)
       reveal(false)
-      if (!mine || index.at(0)?.role !== mine) play("play")
+      if (!mine || index.mark(0)?.role !== mine) play("play")
     } else if (turn) advance()
     else if (mode !== "play") play("play")
   }
@@ -177,8 +258,11 @@ export function useTableRead(project: Project, order: Scene[], current: number) 
     configure,
     plan,
     index,
-    error,
-    retry: () => retry((n) => n + 1),
+    error: error ?? readingError,
+    retry: () => (readingError ? reread((n) => n + 1) : retry((n) => n + 1)),
+    languages: saved?.languages,
+    at: (n: number) => index?.at(n, active),
+    sceneIndex: point?.index,
     cast,
     assets,
     cursor,

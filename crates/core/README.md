@@ -1762,6 +1762,14 @@ For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and
 
 Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
 
+## Table read
+
+Use `tableRead` with a working document and ordered scene IDs for a Full rehearsal. For a saved paged manuscript, editors can call `scriptTableRead` with the project `id`, saved `revision`, zero-based `offset`, exclusive `end` and `options`. The options are `locale`, `headings`, `action`, `directions` and `transitions`. Supply an empty locale for source text.
+
+1. Begin at the first included position. Advance to `next` until it reaches `end`. The cursor counts skipped and omitted scenes. Each page covers up to 128 scene positions. Returned rows carry the original positions, scene IDs, paragraph indices, speaking roles, clip flags, missing translation counts and duration totals. Character labels and referenced portraits accompany the rows. The index excludes script text.
+2. To perform a scene, set `offset` to its original position, pass its exact `sceneId` and reuse the revision and options. The response includes spoken cue text, duration, fallback flags and source paragraph IDs. Headings have a null paragraph index. A translated performance omits source audio, including for fallback lines.
+3. Rebuild the index when the options change. A stale revision or mismatched scene returns a conflict. Each call checks editor access. Preparing or navigating a rehearsal leaves saved history unchanged.
+
 ## Actor sides
 
 Owners and editors can use the same commands in either storage mode. Pass the active project `id` on every call. Read the source at the current saved `revision`. An intervening save returns a conflict.

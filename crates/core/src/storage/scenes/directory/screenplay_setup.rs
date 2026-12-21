@@ -194,6 +194,20 @@ impl Store {
         Ok(false)
     }
 
+    pub(crate) fn script_table_read(&self, payload: Value) -> Result<Value> {
+        let request: crate::table_read::Saved = parse(payload)?;
+        let (_, directory, project) = self.read_script_metadata(&request.id, request.revision)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        if request.offset >= request.end || request.end > directory.count() {
+            return Err(Invalid("Invalid rehearsal range"));
+        }
+        crate::table_read::saved(&project, &request, |position| {
+            self.read_member_at(&request.id, manifest, position, 0)
+        })
+    }
+
     pub(crate) fn script_reading_copy(&self, payload: Value) -> Result<Value> {
         let ReadingCopy {
             id,

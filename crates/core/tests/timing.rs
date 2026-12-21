@@ -1079,3 +1079,130 @@ fn subtitle_pages_resume_within_a_scene_and_never_mix_revisions() {
         }
     }
 }
+
+fn paged_rehearsal() -> Value {
+    json!({"id":"p","revision":2,"offset":0,"end":3,"options":{
+        "locale":"pt-br","headings":false,"action":false,"directions":false,"transitions":false
+    }})
+}
+
+#[test]
+fn paged_rehearsal_indexes_only_marks_and_resolves_current_text_and_source_audio() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut sound = audio(&mut db, "clip", 1);
+    sound["description"] = json!("Private session");
+    p["assets"] = json!([sound, audio(&mut db, "other", 2)]);
+    p["scenes"][0]["blocks"][1]["timing"] =
+        json!({"audioId":"clip","offsetMs":300,"durationMs":1000});
+    p["characters"][0]["description"] = json!("Private biography");
+    p["scenes"][2]["productionNumber"] = json!("42A");
+    p["scenes"][2]["omitted"] = json!(true);
+    p["scenes"][2]["blocks"] =
+        json!([{"id":"omit","kind":"dialogue","text":"Never say this.","speaker":"a"}]);
+    let saved = save(&mut db, &p);
+    let full = call(
+        &mut db,
+        "tableRead",
+        rehearsal(&saved, json!(["s", "t", "empty"])),
+    );
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":saved}),
+    );
+    let read = "scriptTableRead";
+    let mut q = paged_rehearsal();
+    let book = call(&mut db, read, q.clone());
+    assert_eq!(book["next"], 3);
+    assert_eq!(book["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        book["rows"][0]["cues"],
+        json!([{"block":1,"role":"a","recorded":true},{"block":2}])
+    );
+    assert_eq!(book["languages"], json!(["pt-BR"]));
+    assert_eq!(book["characters"][0]["name"], "Ari & Bo");
+    assert_eq!(book["assets"], json!([]));
+    for text in [
+        "Abrir",
+        "Open <door>",
+        "Never say this.",
+        "Secret direction",
+        "Private",
+        "Again!",
+    ] {
+        assert!(!book.to_string().contains(text));
+    }
+    for (i, id) in ["s", "t"].iter().enumerate() {
+        q["sceneId"] = json!(id);
+        q["offset"] = json!(i);
+        let mut detail = call(&mut db, read, q.clone());
+        assert_eq!(detail["assets"], json!([]));
+        assert_eq!(book["rows"][i]["ms"], full["pages"][i]["ms"]);
+        assert_eq!(book["rows"][i]["missing"], full["pages"][i]["missing"]);
+        assert!(!detail.to_string().contains("Private"));
+        assert!(!detail.to_string().contains("Secret direction"));
+        for cue in detail["cues"].as_array_mut().unwrap() {
+            assert!(cue["line"]["timing"].is_null());
+            cue.as_object_mut().unwrap().remove("line");
+        }
+        assert_eq!(detail["cues"], full["pages"][i]["cues"]);
+    }
+    q["offset"] = json!(0);
+    assert_eq!(db.call(read, q.clone()).unwrap_err().code(), "conflict");
+    q["sceneId"] = json!("s");
+    q["options"]["locale"] = json!("");
+    let detail = call(&mut db, read, q.clone());
+    assert_eq!(detail["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["assets"][0]["hash"], sound["hash"]);
+    assert_eq!(
+        detail["cues"][0]["line"]["timing"],
+        json!({"audioId":"clip","offsetMs":300})
+    );
+    assert!(!detail.to_string().contains("Private"));
+    q["offset"] = json!(2);
+    q["sceneId"] = json!("empty");
+    assert_eq!(db.call(read, q.clone()).unwrap_err().code(), "conflict");
+    q["offset"] = json!(3);
+    invalid(&mut db, read, q);
+    call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    assert_eq!(
+        db.call(read, paged_rehearsal()).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn paged_rehearsal_checks_editor_access_on_index_and_every_scene() {
+    let users = [("admin", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    db.managed_call(&users[0], &users, "save", json!({"project":project()}))
+        .unwrap();
+    db.managed_call(
+        &users[0],
+        &users,
+        "expandScript",
+        json!({"id":"p","revision":1}),
+    )
+    .unwrap();
+    for (version, access) in [(1, "editor"), (2, "reviewer")] {
+        db.managed_call(&users[0],&users,"updateProjectAccess",json!({
+            "id":"p","version":version,"owner":"admin","members":[{"username":"writer","access":access}]
+        })).unwrap();
+        let mut detail = paged_rehearsal();
+        detail["sceneId"] = json!("s");
+        for input in [paged_rehearsal(), detail] {
+            let result = db.managed_call(&users[1], &users, "scriptTableRead", input);
+            if access == "editor" {
+                result.unwrap();
+            } else {
+                assert_eq!(result.unwrap_err().code(), "forbidden");
+            }
+        }
+    }
+}

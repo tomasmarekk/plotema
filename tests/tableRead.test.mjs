@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readIndex, localVoices, speechParts, voiceId } from "../src/tableRead.ts"
+import { collectRehearsal, checkPerformance } from "../src/scriptRehearsal.ts"
 import { speakLocal, playTake } from "../src/tableSound.ts"
 
 test("navigate by original visit, paragraph or role through a long repeating route", () => {
@@ -129,4 +130,43 @@ test("a late take is discarded and playback respects offset, rate and end bounda
   clip.ontimeupdate()
   assert.deepEqual(results, [true, false])
   assert.deepEqual(released, ["stale", "outside", "active"])
+})
+
+test("paged cues anchor by range, speaker and block while scene text stays on demand", async () => {
+  const order = ["one", "omitted", "three"].map((id) => ({ id, omitted: id === "omitted", blocks: [] }))
+  const options = { id: "p", revision: 3, characters: [], assets: [] }
+  const pages = [{
+    ...options, offset: 510, next: 512, languages: ["pt-BR"],
+    rows: [{ sceneId: "one", position: 510, cues: [{ block: 1, role: "a", recorded: true }], ms: 310, missing: 0 }],
+  }, {
+    ...options, offset: 512, next: 513, languages: ["PT-br", "fr"],
+    rows: [{ sceneId: "three", position: 512, cues: [{ block: null }, { block: 8, role: "a" }], ms: 920, missing: 1 }],
+  }]
+  const run = (read) => collectRehearsal("p", 3, 510, order, read)
+  const plan = await run((offset) => pages.find((p) => p.offset === offset))
+  assert.equal(plan.durationMs, 1230)
+  assert.equal(plan.total, 3)
+  assert.equal(plan.missing, 1)
+  assert.deepEqual(plan.languages, ["fr", "pt-BR"])
+  const index = readIndex(plan, order)
+  assert.equal(index.roleCue("a", 0, 1), 2)
+  assert.equal(index.lines.get("a"), 2)
+  assert.equal(index.clips, 1)
+  assert.equal(index.position({ index: 1, block: 0 }), 1)
+  assert.equal(index.position({ index: 2, block: 8 }), 2)
+  assert.equal(index.at(0), undefined)
+  const detail = {
+    ...options, sceneId: "one", assets: [{ id: "take" }],
+    cues: [{ block: 1, text: "Ready.", line: { id: "start", speaker: "a", kind: "dialogue", timing: { audioId: "take" } } }],
+  }
+  const check = (d, translated = false) => checkPerformance(d, "p", 3, "one", plan.pages[0].cues, translated)
+  const at = index.at(0, check(detail))
+  assert.equal(at.block.id, "start")
+  assert.equal(at.block.text, "Ready.")
+  assert.equal(index.at(2, detail), undefined)
+  for (const patch of [{ sceneId: "other" }, { revision: 2 }, { assets: [] }, { cues: [] }])
+    assert.throws(() => check({ ...detail, ...patch }), { code: "conflict" })
+  assert.throws(() => check(detail, true), { code: "conflict" })
+  for (const patch of [{ revision: 4 }, { next: 510 }, { next: 514 }, { offset: 0 }, { rows: pages[1].rows }])
+    await assert.rejects(run(() => ({ ...pages[0], ...patch })), { code: "conflict" })
 })

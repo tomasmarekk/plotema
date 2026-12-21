@@ -40,6 +40,8 @@ type Props = {
   visits: boolean
   back: (index: number) => void
   jump: (id: string, block?: string) => void
+  denied?: () => void
+  refresh?: () => void
 }
 
 function Stage({ r, part }: { r: ReaderControls; part: Moment }) {
@@ -64,7 +66,7 @@ function Stage({ r, part }: { r: ReaderControls; part: Moment }) {
       <div className="tr-page">
         {[-3, -2, -1, 0, 1, 2, 3].map((d) => {
           const n = r.cursor + d
-          const m = r.index?.at(n)
+          const m = r.at(n)
           if (!m || m.visit !== part.visit) return null
           const actor = r.cast.get(m.role)
           const kind = m.block?.kind ?? "heading"
@@ -254,9 +256,10 @@ function Transport({ r, open }: { r: ReaderControls; open: (tab: Panel) => void 
   )
 }
 
-export function TableRead({ project, order, current, start, visits, back, jump }: Props) {
+export function TableRead({ project, order, current, start, visits, back, jump, denied, refresh }: Props) {
   const t = useT()
-  const r = useTableRead(project, order, current)
+  const r = useTableRead(project, order, current, start, denied)
+  const stale = refresh && (r.error as { code?: string })?.code === "conflict"
   const { part } = r
   const [tab, switchTo] = useState<Panel>("playback")
   const [compact, narrow] = useState(() => matchMedia("(max-width: 869px)").matches)
@@ -296,7 +299,7 @@ export function TableRead({ project, order, current, start, visits, back, jump }
     e.preventDefault()
     e.stopPropagation()
   }
-  const leave = () => back(part?.index ?? current)
+  const leave = () => back(r.sceneIndex ?? current)
   return (
     <Modal.Backdrop
       isOpen
@@ -357,12 +360,12 @@ export function TableRead({ project, order, current, start, visits, back, jump }
                 <div className="tr-blank">
                   {r.error ? (
                     <>
-                      <p role="alert">{failure(t, r.error)}</p>
-                      <Button size="sm" onPress={r.retry}>
-                        {t("retry")}
+                      <p role="alert">{stale ? t("pgChanged") : failure(t, r.error)}</p>
+                      <Button size="sm" onPress={stale ? refresh : r.retry}>
+                        {t(stale ? "latest" : "retry")}
                       </Button>
                     </>
-                  ) : r.plan ? (
+                  ) : r.plan?.total === 0 ? (
                     <>
                       <p role="status">{t("trEmpty")}</p>
                       <Button size="sm" onPress={() => open("playback")}>

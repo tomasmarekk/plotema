@@ -1315,7 +1315,9 @@ The paged reader loads neighboring scenes as you scroll. **Export** uses the ent
 
 ## Rehearsing a script or a played path
 
-In the Full editor choose **View → Read**, select a group or scene range, then open **Table read**. To hear a branch, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
+Choose **View → Read** in the Full editor or **File → Read** in a paged script. Select the manuscript, a group or a custom range and open **Table read**. To hear a branch in the Full editor, use **Read** in the player after taking the decisions you want to test. Each visit keeps its place in the path. Blank paragraphs and omitted scenes are skipped.
+
+A paged rehearsal starts at your reading position. It indexes roles and cue durations across the selection, then loads each scene as you reach it. **My next line** can jump directly to a later scene. Changing narration or language keeps your place by scene and paragraph. If another writer saves, loading a new scene or changing settings requires the latest script. Reopen the rehearsal to use the new revision.
 
 In **The Last Signal**, turn off **Action**, open **Voices** and select the microphone beside Mara Vale. Go back to **Playback**, choose a local voice if available and press **Play**. After Eli calls North Point, playback waits for you. Try Mara's reply, then choose **Show my line** to check it. **Continue** takes you to the next cue. Turn off **Hide my lines** to keep your part visible. The cross beside the role returns you to listening to everyone.
 

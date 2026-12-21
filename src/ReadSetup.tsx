@@ -154,7 +154,7 @@ export function ReadSetup({
 }: ReaderProps & { tab: Panel; switchTo: (tab: Panel) => void; close: () => void }) {
   const { r, order } = props
   const t = useT()
-  const languages = useMemo(() => subtitleLocales([...new Set(order.filter((s) => !s.omitted))]), [order])
+  const languages = useMemo(() => r.languages ?? subtitleLocales([...new Set(order.filter((s) => !s.omitted))]), [order, r.languages])
   const mine = r.cast.get(r.mine)
   return (
     <aside className="tr-setup" aria-label={t("trInfo")}>

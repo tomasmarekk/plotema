@@ -1044,8 +1044,12 @@ export default function ScriptBrowser({
       showScreenplay(undefined)
       publishWording(page.revision, receipt.revision, count, false, "spSetup", row?.id)
     },
-    jump(scene: string) {
+    jump(scene: string, block?: string) {
       showScreenplay(undefined)
+      if (block) {
+        openMatch({ kind: "block", id: block, sceneId: scene, field: "text", start: 0, end: 0 }, page.revision)
+        return
+      }
       list(false)
       setThreadMode(false)
       companion.current = { scene, revision: page.revision }

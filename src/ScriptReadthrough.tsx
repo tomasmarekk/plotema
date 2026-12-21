@@ -15,7 +15,7 @@ type Props = {
   denied: () => void
   saved: (receipt: SavedRevision, count: number) => void
   close: (reload: boolean) => void
-  jump: (sceneId: string) => void
+  jump: (sceneId: string, blockId?: string) => void
 }
 
 // The cast catalog also carries the complete outline and scene labels.

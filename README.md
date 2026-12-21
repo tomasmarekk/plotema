@@ -1145,6 +1145,10 @@ For multiple lines, check the rows and choose **Edit selection**. Pick a field a
 
 If the preview reports omitted lines or missing translations, adjust the selection or resolve the issues first. If another editor reserves a scene or saves a new revision before you apply the change, review the latest state before trying again. A rejected batch leaves every line unchanged.
 
+In **Paged script**, use **Undo** or **Redo** beside the revision number to reverse or repeat a saved dialogue edit. A batch or paste counts as one step. With focus in the table, press **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo. On macOS use **Command** instead of **Ctrl**. Inside a text field these shortcuts edit the draft.
+
+The reader remembers up to 40 consecutive dialogue edits while the project stays open. Each undo or redo saves a new revision. A new edit clears redo. If a different editor or workspace saves a change, load the latest version and use **Version history** to review earlier work.
+
 #### Removing translations
 
 Choose the target language, check the lines and open **Edit selection → Remove translations**. For one line, open its translation status menu or clear the translation in the cell editor and choose **Remove translations**. In the full editor, use **Remove translations** on the selection toolbar.

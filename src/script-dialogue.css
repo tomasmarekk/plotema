@@ -57,6 +57,23 @@
 .pd-sheet small {
   color: var(--pd-muted);
 }
+.pd-sheet .pd-history {
+  flex: none;
+  gap: 2px;
+}
+@container (max-width: 500px) {
+  .pd-sheet > header > .ellipsis,
+  .pd-sheet > header > svg {
+    display: none;
+  }
+  .pd-sheet > header > strong {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
 .pd-tools .search-field {
   width: min(280px, 100%);
 }

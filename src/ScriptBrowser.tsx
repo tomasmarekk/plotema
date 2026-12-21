@@ -283,6 +283,7 @@ export default function ScriptBrowser({
   const [dialogueOpen, showDialogue] = useState(!!initialVisit?.openDialogue && !!entry.paged && !readOnly)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef(initialVisit?.dialogue)
+  const dialogueHistory = useRef<import("./dialogueHistory").DialogueHistory | undefined>(undefined)
   const [screenplay, showScreenplay] = useState<"setup" | "proof">()
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
@@ -1695,6 +1696,7 @@ export default function ScriptBrowser({
               title={page.title}
               scene={current?.scene}
               session={dialogueSession}
+              history={dialogueHistory}
               record={setStudio}
               unsentEdits={unsentEdits}
               saved={(receipt) => {

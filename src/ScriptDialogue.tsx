@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
-import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
+import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Redo2, Table2, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
@@ -20,6 +20,7 @@ import type { UnsentEdits } from "./sceneDraft"
 import { useProductionView, ViewBar, ViewPanel } from "./ScriptDialogueViews"
 import { editColumn, productionColumns } from "./productionViewModel"
 import { afterFieldChange, changeLanguage, initialFilter, type ViewState } from "./dialogueView"
+import { historyAt, recordEdit, recordRestore, type DialogueHistory, type Direction } from "./dialogueHistory"
 import type { FieldTarget } from "./ScriptLineFields"
 import type { LineColumn } from "./grid"
 import "./script-dialogue.css"
@@ -93,6 +94,7 @@ type Props = {
   title: string
   scene?: Scene
   session: RefObject<DialogueSession | undefined>
+  history: RefObject<DialogueHistory | undefined>
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
   record: (selection: DialogueRecording) => void
@@ -126,10 +128,15 @@ function returnToLine(row: HTMLTableRowElement | null) {
 }
 
 export default function ScriptDialogue({
-  id, revision, title, scene, session, close, denied, open, unsentEdits, saved: publish, refresh, record,
+  id, revision, title, scene, session, history, close, denied, open, unsentEdits, saved: committed, refresh, record,
 }: Props) {
   const t = useT(),
     l = useGridLabels()
+  const [timeline] = useState(() => historyAt(history.current, id, revision))
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const redoButton = useRef<HTMLButtonElement>(null)
+  const navigating = useRef(false)
+  const pending = useRef<{ fromRevision: number; requestId: string } | undefined>(undefined)
   const [saved] = useState(() => (session.current?.id === id ? session.current : undefined))
   const [scope, setScope] = useState<Scope>(saved?.scope ?? { query: "", omitted: true, offset: 0 })
   const [selected, select] = useState(() => saved?.selected ?? new Set<string>())
@@ -279,6 +286,61 @@ export default function ScriptDialogue({
   const error = (view && tools.error) || current?.error || exportError
   const stale = (error as Failure)?.code === "conflict"
   const editable = page?.productionEdit && !editing && !busy && !stale
+  const blocked = busy || filtering || !!editing || !!production || !!paste || workbook || workload || !!fields || !!tools.panel
+  const canTravel = !!page && !stale && !blocked
+  function publish(receipt: SavedRevision, schema = false) {
+    history.current = recordEdit(timeline, receipt, schema ? scope : undefined)
+    committed(receipt)
+  }
+  async function travel(direction: Direction) {
+    const target = timeline[direction].at(-1)
+    if (!target || navigating.current || !canTravel) return
+    navigating.current = true
+    wait(true)
+    fail(undefined)
+    if (pending.current?.fromRevision !== target.revision) {
+      pending.current = { fromRevision: target.revision, requestId: uid() }
+    }
+    try {
+      const receipt = await commitScriptRevision<SavedRevision>("restoreScriptRevision", {
+        id, revision, ...pending.current,
+      })
+      history.current = recordRestore(timeline, direction, receipt, scope)
+      // Let the next mount validate the checked IDs against the restored rows.
+      session.current = { id, revision, scope: target.scope ?? scope, selected, unavailable, resumePage, anchor }
+      committed(receipt)
+    } catch (reason) {
+      navigating.current = false
+      wait(false)
+      if ((reason as Failure)?.code === "forbidden") return denied()
+      fail(reason)
+    }
+  }
+  useEffect(() => {
+    if (!canTravel || !timeline.focus || history.current !== timeline) return
+    const action = timeline.focus === "undo" ? undoButton : redoButton
+    action.current?.focus()
+    history.current = { ...timeline, focus: undefined }
+  }, [canTravel, history, timeline])
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      blocked || event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) ||
+      !(event.target instanceof HTMLElement) || !event.target.closest("[role=dialog]")?.matches(".pd-sheet") ||
+      event.target.closest("input:not([type=checkbox]), textarea, [contenteditable=true]")
+    ) return
+    const key = event.key.toLowerCase()
+    if (key !== "z" && key !== "y") return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) void travel(event.shiftKey || key === "y" ? "redo" : "undo")
+  })
+  useEffect(() => {
+    function handle(event: KeyboardEvent) {
+      shortcut(event)
+    }
+    window.addEventListener("keydown", handle, true)
+    return () => window.removeEventListener("keydown", handle, true)
+  }, [])
   function removeTranslation(line: string) {
     edit(undefined)
     manage({ action: "removeTranslation", lineIds: [line] })
@@ -657,7 +719,7 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || workbook || workload || !!fields || !!tools.panel}
+      isKeyboardDismissDisabled={blocked}
       onOpenChange={(v) => {
         if (!v && !editing && !busy && !production && !paste && !workbook && !workload && !fields && !tools.panel) close()
       }}
@@ -672,6 +734,14 @@ export default function ScriptDialogue({
             <small>
               {t("revision")} {revision}
             </small>
+            <div className="pd-history row">
+              <Icon ref={undoButton} label={t("undo")} disabled={!canTravel || !timeline.undo.length} run={() => void travel("undo")}>
+                <Undo2 />
+              </Icon>
+              <Icon ref={redoButton} label={t("redo")} disabled={!canTravel || !timeline.redo.length} run={() => void travel("redo")}>
+                <Redo2 />
+              </Icon>
+            </div>
             <Icon label={t("close")} disabled={busy || !!editing} run={close}>
               <X />
             </Icon>
@@ -915,7 +985,7 @@ export default function ScriptDialogue({
                           key={row.id}
                           id={row.id}
                           textValue={row.text || row.id}
-                          ref={returning && !editing ? returnToLine : undefined}
+                          ref={returning && !editing && !timeline.focus ? returnToLine : undefined}
                           data-line-id={row.id}
                           data-checked={selected.has(row.id)}
                           data-returned={returning}
@@ -1150,7 +1220,7 @@ export default function ScriptDialogue({
                       id, revision, selected, unavailable, resumePage, anchor,
                       scope: { ...scope, filter: undefined, view: next },
                     }
-                    publish(receipt)
+                    publish(receipt, true)
                   } else {
                     const ids = fields.lineIds!
                     const here = rows.find((row) => ids.includes(row.id))

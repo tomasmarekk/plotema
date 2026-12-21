@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button, Input, Slider, Spinner } from "@heroui/react"
-import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
-import { useT, type Key } from "./i18n"
+import { ArrowUpRight, AudioLines, Download, FileText, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
+import { failure, useT, type Key } from "./i18n"
+import { assetKind } from "./assetType"
 import type { Asset } from "./model"
 import type { CatalogItem } from "./mediaCheckModel"
-import { mediaUrl, mimeTypes, type AssetWave, type MediaProgress } from "./media"
+import { downloadDocument, mediaUrl, mimeTypes, type AssetWave, type MediaProgress } from "./media"
 import { envelope } from "./takePlayerModel"
 import { formatClock } from "./timing"
 import { Menu, Popup } from "./ui"
@@ -74,9 +75,43 @@ export function MediaUpload({ submit, close }: {
   )
 }
 
+export function AssetGlyph({ mime, size = 16 }: { mime: string; size?: number }) {
+  const Mark = { image: Picture, audio: AudioLines, document: FileText }[assetKind(mime)]
+  return <Mark size={size} />
+}
+
+export function DocumentDownload({ asset, inRow }: { asset: CatalogItem; inRow?: boolean }) {
+  const t = useT()
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState<unknown>()
+  async function save() {
+    wait(true)
+    fail(undefined)
+    try {
+      await downloadDocument(asset)
+    } catch (reason) {
+      fail(reason)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <div className="row wrap document-download">
+      <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => void save()}
+        aria-label={t("documentDownload") + " · " + asset.name}>
+        {busy ? <Spinner size="sm" /> : <Download />}
+        {t("documentDownload")}
+      </Button>
+      {!inRow && <small>{asset.mime === "application/pdf" ? "PDF" : "TXT"} · {mediaSize(asset.bytes)}</small>}
+      {!!error && <small role="alert">{failure(t, error)}</small>}
+    </div>
+  )
+}
+
 type PreviewProps = { className?: string; audioFallback?: ReactNode }
 export function AssetMedia({ asset, ...props }: PreviewProps & { asset?: CatalogItem }) {
   const t = useT()
+  if (asset && assetKind(asset.mime) === "document") return <FileText aria-label={asset.name} />
   // A cut replaces the old frame immediately, even before passive effect cleanup.
   return asset?.hash ? (
     <MediaSource key={asset.hash} asset={asset} {...props} />
@@ -145,7 +180,7 @@ function Thumbnail({ asset }: { asset: CatalogItem }) {
   }, [asset])
   return (
     <span className="ar-tile" aria-hidden="true" ref={ref}>
-      {image(asset) ? visible && <AssetMedia asset={asset} /> : <AudioLines />}
+      {image(asset) ? visible && <AssetMedia asset={asset} /> : <AssetGlyph mime={asset.mime} />}
     </span>
   )
 }
@@ -184,6 +219,7 @@ export const assetFilters: Record<AssetFilter, Key> = {
   all: "all",
   image: "image",
   audio: "audio",
+  document: "documents",
   unused: "varUnused",
   ...linkKinds,
 }
@@ -359,7 +395,7 @@ export function AssetResults<T extends Asset | ListedAsset>({
           >
             {paged ? (
               <span className="ar-tile" aria-hidden="true">
-                {image(a) ? <Picture size={17} /> : <AudioLines size={17} />}
+                <AssetGlyph mime={a.mime} size={17} />
               </span>
             ) : <Thumbnail asset={a} />}
             <span className="ar-file-label">
@@ -368,7 +404,7 @@ export function AssetResults<T extends Asset | ListedAsset>({
               </strong>
               {example && <small className="ar-context ellipsis" dir="auto" title={example.label}>{example.label}</small>}
               <small>
-                {a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
+                {a.mime === "text/plain" ? "TXT" : a.mime.split("/")[1].toUpperCase()} · {mediaSize(a.bytes)}
               </small>
             </span>
             {total !== undefined && (
@@ -480,6 +516,7 @@ export function SampleMedia({ asset, file, report, seekable }: {
 }
 
 export function AssetPreview({ asset }: { asset: CatalogItem }) {
+  if (assetKind(asset.mime) === "document") return <DocumentDownload key={asset.hash} asset={asset} />
   return image(asset)
     ? <AssetMedia asset={asset} />
     : <SampleMedia key={asset.id + "/" + asset.hash} asset={asset} seekable />

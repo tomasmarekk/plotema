@@ -97,7 +97,7 @@ fn supported_download(filename: &str) -> bool {
 fn download_bytes(filename: &str, content: String) -> Result<Vec<u8>, Failure> {
     if filename.ends_with(".pdf") {
         let bytes = STANDARD.decode(content).map_err(storage)?;
-        if !bytes.starts_with(b"%PDF-") || !bytes.ends_with(b"%%EOF\n") {
+        if !bytes.starts_with(b"%PDF-") || !bytes.trim_ascii_end().ends_with(b"%%EOF") {
             return Err(storage("Invalid PDF"));
         }
         return Ok(bytes);
@@ -246,6 +246,31 @@ fn plan_artwork_downloads_preserve_literal_utf8_and_reject_paths() {
     assert_eq!(
         download_bytes("Main floor.svg", markup.to_owned()).ok(),
         Some(markup.as_bytes().to_vec())
+    );
+}
+
+#[test]
+fn document_downloads_preserve_real_file_endings_and_utf8() {
+    for ending in ["", "\r\n", "\n"] {
+        let pdf = format!("%PDF-1.7\n%%EOF{ending}");
+        assert_eq!(
+            download_bytes("Reference.pdf", STANDARD.encode(&pdf)).ok(),
+            Some(pdf.into_bytes())
+        );
+    }
+    let text = "\u{feff}Draft\r\n東京";
+    assert_eq!(
+        download_bytes("Reference.txt", text.to_owned())
+            .ok()
+            .as_deref(),
+        Some(text.as_bytes())
+    );
+    assert!(
+        download_bytes(
+            "Reference.pdf",
+            STANDARD.encode("%PDF-1.4\n%%EOF\nunrelated")
+        )
+        .is_err()
     );
 }
 

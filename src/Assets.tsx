@@ -6,7 +6,6 @@ import { unlinkAudio } from "./timing"
 import { useMemo, useState, type ReactNode } from "react"
 import { Button } from "@heroui/react"
 import {
-  AudioLines,
   Image as ImageIcon,
   FileCheck2,
   Library,
@@ -22,7 +21,8 @@ import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
 import { uploadMedia } from "./media"
 import { OriginalWave } from "./OriginalWave"
-import { AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
+import { assetKind } from "./assetType"
+import { AssetGlyph, DocumentDownload, AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
 import { Pager } from "./ScriptRoster"
@@ -88,11 +88,15 @@ export function AssetPicker({ project, ids, portrait, map, apply, library, uploa
       </div>
       {attached.map((a) => (
         <div key={a.id} className="asset-entry">
-          <div className="row">
-            {image(a) ? <AssetMedia asset={a} /> : <AudioLines size={15} />}
+          <div className="row" data-document={assetKind(a.mime) === "document"}>
+            {image(a) ? <AssetMedia asset={a} /> : <AssetGlyph mime={a.mime} />}
             <span className="ellipsis" title={a.name}>
-              {a.name}
+              <bdi>{a.name}</bdi>
+              {assetKind(a.mime) === "document" && (
+                <small>{a.mime === "application/pdf" ? "PDF" : "TXT"} · {mediaSize(a.bytes)}</small>
+              )}
             </span>
+            {assetKind(a.mime) === "document" && <DocumentDownload inRow key={a.hash} asset={a} />}
             {image(a) && cover && (
               <Icon
                 label={t(map ? "useMap" : "setCover") + " · " + a.name}
@@ -115,7 +119,7 @@ export function AssetPicker({ project, ids, portrait, map, apply, library, uploa
               <Unlink />
             </Icon>
           </div>
-          {!image(a) && (
+          {assetKind(a.mime) === "audio" && (
             <AssetMedia asset={a} audioFallback={a.mime === "audio/wav" && <OriginalWave clip={a} />} />
           )}
         </div>

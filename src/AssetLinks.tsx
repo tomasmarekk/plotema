@@ -1,6 +1,6 @@
 import { useMemo, useState, useRef, useEffect } from "react"
 import { Button, Modal, Spinner, Input } from "@heroui/react"
-import { ArrowRight, Check, CircleAlert, FileAudio, Image, Link2, Replace, Unlink, Upload, X } from "lucide-react"
+import { ArrowRight, Check, CircleAlert, FileAudio, Link2, Replace, Unlink, Upload, X } from "lucide-react"
 import { useT, failure, type Key } from "./i18n"
 import type { Project, Asset } from "./model"
 import { call } from "./api"
@@ -8,7 +8,8 @@ import { localReplacement, uploadMedia, mimeTypes } from "./media"
 import { Icon, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
-import { AssetList, AssetMedia, KindFilter, SampleMedia, type Meter, type Report } from "./AssetBrowser"
+import { assetKind } from "./assetType"
+import { AssetGlyph, AssetList, AssetMedia, KindFilter, SampleMedia, type Meter, type Report } from "./AssetBrowser"
 import {
   linkKinds,
   refKey,
@@ -30,13 +31,13 @@ function CompareFile({
   asset,
   label,
   file,
-  audio,
+  mime,
   report,
 }: {
   asset?: CatalogItem
   label: string
   file?: File
-  audio?: boolean
+  mime?: string
   report?: Report
 }) {
   const t = useT()
@@ -45,15 +46,13 @@ function CompareFile({
       <small>{label}</small>
       <div>
         {asset ? (
-          !file && isImage(asset) ? (
+          assetKind(asset.mime) === "document" || (!file && isImage(asset)) ? (
             <AssetMedia asset={asset} />
           ) : (
             <SampleMedia key={asset.hash} asset={asset} file={file} report={report} />
           )
-        ) : audio ? (
-          <FileAudio />
         ) : (
-          <Image />
+          <AssetGlyph mime={mime ?? "image/png"} />
         )}
       </div>
       <strong title={asset?.name} dir="auto">
@@ -247,7 +246,7 @@ export function AssetLinks({ project, asset, index, mode, close, finish, paged }
           </header>
           <div className="ar-body" inert={busy}>
             <aside className="ar-select" data-compare={replace}>
-              <div className="ar-compare" data-audio={!isImage(asset)}>
+              <div className="ar-compare" data-audio={assetKind(asset.mime) === "audio"}>
                 <CompareFile asset={asset} label={t(replace ? "findBefore" : "file")} />
                 {replace && (
                   <>
@@ -255,7 +254,7 @@ export function AssetLinks({ project, asset, index, mode, close, finish, paged }
                     <CompareFile
                       asset={target}
                       file={local?.file}
-                      audio={!isImage(asset)}
+                      mime={asset.mime}
                       report={measure}
                       label={t("findAfter")}
                     />
@@ -271,7 +270,7 @@ export function AssetLinks({ project, asset, index, mode, close, finish, paged }
                       hidden
                       ref={picker}
                       accept={mimeTypes
-                        .filter((m) => m.startsWith(isImage(asset) ? "image/" : "audio/"))
+                        .filter((m) => assetKind(m) === assetKind(asset.mime))
                         .join(",")}
                       aria-label={t("chooseFile")}
                       onChange={(e) => {

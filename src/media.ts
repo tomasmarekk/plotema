@@ -1,7 +1,8 @@
 import type { Asset, Project } from "./model"
-import { call } from "./api"
+import { call, download } from "./api"
+import { assetKind, validDocument } from "./assetType"
 
-export const mimeTypes = ["image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/wav", "audio/ogg"]
+export const mimeTypes = ["image/jpeg", "image/png", "image/webp", "audio/mpeg", "audio/wav", "audio/ogg", "application/pdf", "text/plain"]
 type Content = { mime: string; base64: string }
 type MediaKey = Pick<Asset, "hash" | "mime" | "bytes">
 const read = (hash: string) => call<Content>("getAsset", { hash })
@@ -14,6 +15,8 @@ const mimeByExtension: Record<string, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
   ogg: "audio/ogg",
+  pdf: "application/pdf",
+  txt: "text/plain",
 }
 export const maxFile = 6 * 1024 * 1024
 
@@ -37,7 +40,7 @@ function fileType(file: File) {
 // Inspect a replacement on the client. Only a confirmed edit stores its bytes.
 export async function localReplacement(file: File, original: Pick<Asset, "mime">): Promise<Asset> {
   const mime = fileType(file)
-  if (mime.startsWith("image/") !== original.mime.startsWith("image/")) throw { code: "fileTypes" }
+  if (assetKind(mime) !== assetKind(original.mime)) throw { code: "fileTypes" }
   return inspectFile(file, mime)
 }
 
@@ -45,7 +48,9 @@ async function inspectFile(file: File, mime: string): Promise<Asset> {
   const bytes = await file.arrayBuffer()
   // Ogg starts its first packet after up to 255 segment lengths.
   const header = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(27 + 255 + 255, bytes.byteLength)))
-  if (!matchesMedia(mime, header, bytes.byteLength)) throw { code: "fileTypes" }
+  if (assetKind(mime) === "document"
+    ? !validDocument(mime, new Uint8Array(bytes))
+    : !matchesMedia(mime, header, bytes.byteLength)) throw { code: "fileTypes" }
   const hash = hex(await crypto.subtle.digest("SHA-256", bytes))
   return { id: crypto.randomUUID(), hash, bytes: file.size, mime, name: file.name, description: "" }
 }
@@ -144,7 +149,7 @@ export async function mediaUrl(
     : await read(hash)
   wave?.(content.waveform)
   const { mime, base64 } = content
-  if (!mimeTypes.includes(mime)) throw { code: "mediaMissing" }
+  if (!mimeTypes.includes(mime) || assetKind(mime) === "document") throw { code: "mediaMissing" }
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
   const blob = new Blob([bytes], { type: mime })
   receiveBlob?.(blob)
@@ -215,14 +220,27 @@ export async function verifyContent(asset: MediaKey, value: Content) {
   } catch {
     throw invalid
   }
-  if (raw.length !== asset.bytes || btoa(raw) !== value.base64 || !matchesMedia(asset.mime, raw))
-    throw invalid
+  if (raw.length !== asset.bytes || btoa(raw) !== value.base64) throw invalid
   const bytes = new Uint8Array(raw.length)
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+  if (assetKind(asset.mime) === "document" ? !validDocument(asset.mime, bytes) : !matchesMedia(asset.mime, raw))
+    throw invalid
   const digest = await crypto.subtle.digest("SHA-256", bytes)
   const hash = hex(digest)
   if (hash !== asset.hash) throw invalid
   return bytes
+}
+
+// Retrieve only on request. Never mount a document in the editor's origin.
+// Use the verified MIME for the extension even if a catalog entry was renamed.
+export async function downloadDocument(asset: MediaKey & { name: string }) {
+  if (assetKind(asset.mime) !== "document") throw invalid
+  const value = await read(asset.hash)
+  const bytes = await verifyContent(asset, value)
+  const title = asset.name.replace(/\.(pdf|txt)$/i, "")
+  return asset.mime === "application/pdf"
+    ? download(title, "pdf", value.base64)
+    : download(title, "txt", new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes))
 }
 
 export async function bundle(project: Project) {

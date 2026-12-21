@@ -243,7 +243,7 @@ Open **Characters** to edit the cast. The profile opens on the first speaker in 
 
 - Search across all pages by name, alias, role, occupation, actor or ID. Combine words from different fields. For example, `lea pilot` finds a pilot voiced by Léa. Press **Enter** to open the first match on the displayed page.
 - Open **All characters** to filter the list. **In this scene** includes speakers, listeners and listed cast members. **No actor assigned** and **No portrait** help you find unfinished profiles. The search also works within these filters.
-- Use **New character** to add a role. Each profile can include custom fields, a biography, voice direction and attached images or audio. Both **Voice** and **Assets** show the same attachments. **Voice** counts audio references and lets you listen while editing delivery notes. If your browser cannot play an attached WAV, **Download original WAV** saves the original file, including its recording metadata. Select **Choose from library** to search by name or description. Use the star to set the portrait. Uploading an identical file reuses the existing project file. Save the profile before switching characters.
+- Use **New character** to add a role. Each profile can include custom fields, a biography, voice direction and attached images, recordings or documents. Both **Voice** and **Assets** show the same attachments. **Voice** counts audio references and lets you listen while editing delivery notes. If your browser cannot play an attached WAV, **Download original WAV** saves the original file, including its recording metadata. Select **Choose from library** to search by name or description. Use the star to set the portrait. Uploading an identical file reuses the existing project file. Save the profile before switching characters.
 
 - **Appearances** lists scenes in script order. It includes speaking parts, listeners and characters listed in the scene cast. Select a scene to jump to the first relevant paragraph or to the scene itself for a nonspeaking appearance.
 - In a dialogue paragraph, press **F2** or **Ctrl+2** (**Command+2** on macOS) to change the speaker. Search by name, alias or ID. Exact matches come first, including matches outside the current scene. Use the arrow keys and **Enter** to choose. The editor restores your text selection when you choose a speaker or press **Esc**. **Show more characters** loads the next 40 results. Characters with matching names show their IDs.
@@ -1439,15 +1439,19 @@ Use **Page Up** and **Page Down** to check the sheets. **Save SVG** saves the cu
 
 Before saving or printing, Plotema checks your access and the project revision again. If someone saved a newer version, refresh the script in the preview and make a fresh selection. This does not replace the script open in your editor.
 
-## Updating shared artwork and audio
+## Updating shared artwork, audio and documents
 
-Open **Assets** to browse thumbnails, search by file name, description, ID or linked text, or use the filter to find images, audio, unused files or references of a particular type. **Used in** opens the relevant record, floor, panel or timed line. Each use of a sound in the same scene has its own row. A portrait and the same image attached to that character count as one record.
+Open **Assets** to browse thumbnails, search by file name, description, ID or linked text, or use the filter to find images, audio, documents, unused files or references of a particular type. **Used in** opens the relevant record, floor, panel or timed line. Each use of a sound in the same scene has its own row. A portrait and the same image attached to that character count as one record.
+
+For a character brief, open **Characters** and select the profile. Use **Add files** under **Profile** in the full editor or **Assets** in the paged editor. Choose a PDF or UTF-8 plain text file up to 6 MiB. Select **Download document** to retrieve the original. Plotema never embeds the document in the editor. Only open files from sources you trust.
+
+**Detach** removes a link from that profile. Use **Choose from library** to link the file again. A portable project includes the documents and their contents. Review private material before sharing it.
 
 To add the same reference to multiple places, select a file and choose **Attach to records**. Search for characters, scenes, locations and world entries. Check the records and choose **Attach**. Records already using the file are excluded. Existing portraits, maps and covers stay in place.
 
 To update only part of a project, for example two storyboard frames that share a photograph with a character profile, use **Replace references**.
 
-1. Choose a library file or **Choose file** to preview a local replacement. Images replace images and audio replaces audio. The local preview stays on this device until confirmation. Plotema reuses an existing library file if the content matches.
+1. Choose a library file or **Choose file** to preview a local replacement. The replacement must be in the same category as the original file. PDF and plain text are both documents. The local preview stays on this device until confirmation. Plotema reuses an existing library file if the content matches.
 2. Filter by **Storyboard** and select the two panels. **Select all matches** includes results on other pages. Changing filters preserves the selection. Choose **Selected only** to inspect the full list before applying it.
 3. Choose **Replace selected**. The two panels now use the replacement. Unchecked references, including the character's portrait, still use the original. Both files stay in the project. **Undo** reverses the entire edit, including the addition of a new file to the library.
 
@@ -1515,7 +1519,7 @@ In **Recording**, open a draft whose original speaker is missing. Compare the nu
 
 Open **World** to keep a project database of objects, organizations, events or other concepts. **New template** can start from a preset or a blank form. Add short text, long text, integer, switch and list fields. Names and list labels can change without rewriting entries. Clear any values that use a field or list option before removing it.
 
-- Select a template to compare its entries side by side. **New entry** creates a record. In the inspector, add a description, comma-separated aliases, tags and typed values. The **Assets** tab accepts images and audio from the project library or local files.
+- Select a template to compare its entries side by side. **New entry** creates a record. In the inspector, add a description, comma-separated aliases, tags and typed values. The **Assets** tab accepts images, audio and documents from the project library or local files.
 - Under **Links**, choose **Add link** to connect an entry to another entry, a character, scene, location, storyline or variable. Give the relationship a label. **Connections** shows the incoming and outgoing links. Click a name to open the record, or edit the relationship from either end. Deleting a record detaches its links.
 - **Mentions in the script** suggests unlinked scenes by matching the entry name and aliases. Open a result to check the passage. Use the plus button to confirm a scene link. Editing the text never changes a confirmed link.
 - In the sample, select **Bus fare**. Follow the connection to **Mara’s coat**, then return to the coins and review the suggested mention in **A Familiar Voice**.
@@ -2313,7 +2317,7 @@ Use a matching Plotema release when recovering. For a hosted workspace, the admi
 
 A project export includes only the current revision. Preserve a [workspace backup](#workspace-backups) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
 
-For the full editor, the current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported image and audio types are PNG, JPEG, WebP, MP3, WAV and Ogg. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
+For the full editor, the current limits are 10,000 scenes, 10,000 groups, 12 levels of nesting, 100,000 script blocks and choices combined, 8 MiB of project JSON, 6 MiB per media file and 128 MiB of media per portable bundle. Supported files include PNG, JPEG, WebP, MP3, WAV, Ogg, PDF and UTF-8 plain text. Decoding depends on the platform. For model constraints, boolean flag syntax, diagnostic bounds, CSV columns and importer behavior, see the [Rust core contract](crates/core/README.md).
 
 ## Editor controls
 

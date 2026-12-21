@@ -1064,3 +1064,91 @@ fn detaching_requires_an_explicit_operation_and_distinct_existing_uses() {
         assert!(store.call("assetLinks", bad).is_err());
     }
 }
+
+#[test]
+fn profile_documents_are_retrievable_without_becoming_voice_or_image_candidates() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = media_fixture(&mut store);
+    for (id, mime, bytes) in [
+        ("bio", "text/plain", "\u{feff}Notes\r\n海".as_bytes()),
+        (
+            "brief",
+            "application/pdf",
+            b"%PDF-1.6\n1 0 obj\n<<>>\nendobj\n%%EOF\r\n".as_slice(),
+        ),
+    ] {
+        let data = json!({"mime":mime,"base64":STANDARD.encode(bytes)});
+        let mut item = store.call("putAsset", data.clone()).unwrap();
+        assert_eq!(
+            store
+                .call("getAsset", json!({"hash":item["hash"]}))
+                .unwrap(),
+            data
+        );
+        item["name"] = json!(id);
+        item["id"] = json!(id);
+        item["description"] = json!("");
+        p["assets"].as_array_mut().unwrap().push(item);
+    }
+    p["characters"][0]["profile"]["assetIds"] = json!(["photo", "bio"]);
+    let mut bad = p.clone();
+    bad["characters"][0]["profile"]["portrait"] = json!("bio");
+    assert!(store.call("validate", json!({"project":bad})).is_err());
+    let link = json!({"kind":"character","id":"a"});
+    let request = |target: &str| json!({"project":p,"source":"bio","target":target,"links":[link]});
+    let next = store.call("assetLinks", request("brief")).unwrap();
+    assert_eq!(
+        next["characters"][0]["profile"]["assetIds"],
+        json!(["photo", "brief"])
+    );
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let docs = store
+        .call(
+            "scriptAssets",
+            json!({"id":"p","revision":1,"filter":"document"}),
+        )
+        .unwrap();
+    assert_eq!(docs["matches"], 2);
+    assert_eq!(docs["rows"][0]["usage"], 1);
+    let compatible = store
+        .call(
+            "scriptAssets",
+            json!({"id":"p","revision":1,"excludeId":"bio"}),
+        )
+        .unwrap();
+    assert_eq!(compatible["matches"], 1);
+    assert_eq!(compatible["rows"][0]["id"], "brief");
+    for other in ["voice", "photo"] {
+        assert!(store.call("assetLinks", request(other)).is_err());
+        let preview = json!({"id":"p","revision":1,"assetId":"bio","replace":true,"target":other,"selection":{"groups":[{"checked":true,"filter":{}}]}});
+        assert!(store.call("scriptLinkPage", preview).is_err());
+    }
+}
+
+#[test]
+fn document_uploads_reject_broken_envelopes_binary_text_and_wrong_types() {
+    let mut store = Store::open(":memory:").unwrap();
+    for (mime, bytes) in [
+        ("application/pdf", b"bad\n%%EOF".as_slice()),
+        ("application/pdf", b"%PDF-1.7\n%%EOF\nunrelated"),
+        ("application/pdf", b"%PDF-\n%%EOF\n"),
+        ("text/plain", b""),
+        ("text/plain", b"\xff\xfe"),
+        ("text/plain", b"a\0b"),
+        ("text/plain", b"%PDF-1.4\n%%EOF"),
+        ("text/html", b"<html></html>"),
+    ] {
+        assert_eq!(
+            store
+                .call(
+                    "putAsset",
+                    json!({"mime":mime,"base64":STANDARD.encode(bytes)})
+                )
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+}

@@ -10,6 +10,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { call } from "./api"
+import { assetKind } from "./assetType"
 import { failure, useT } from "./i18n"
 import type { Character, Scene } from "./model"
 import { Resize } from "./Panels"
@@ -36,7 +37,7 @@ export type ScriptReferences = {
 
 const modes = ["scenes", "bdScript", "characters", "world", "assets"] as const
 type Mode = (typeof modes)[number]
-type Row = ReferenceTab & { detail?: string; audio?: boolean }
+type Row = ReferenceTab & { detail?: string; media?: ReturnType<typeof assetKind> }
 type Page<T> = { matches: number; pageSize: number; rows: T[] }
 type Match = {
   id: string
@@ -87,7 +88,7 @@ async function search(
         kind: "asset",
         targetId: r.id,
         title: r.name,
-        audio: r.mime.startsWith("audio/"),
+        media: assetKind(r.mime),
         detail: r.mime,
       })),
     }
@@ -125,7 +126,7 @@ function symbol(row: Row) {
     case "choice":
       return GitFork
     case "asset":
-      return row.audio ? AudioLines : ImageIcon
+      return row.media === "document" ? FileText : row.media === "audio" ? AudioLines : ImageIcon
     default:
       return BookOpen
   }

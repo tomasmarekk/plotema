@@ -198,10 +198,7 @@ impl Store {
         let current = asset(&project, &asset_id)?;
         if let Some(key) = target.as_deref() {
             let other = asset(&project, key)?;
-            if !replace
-                || key == asset_id
-                || other.mime.starts_with("image/") != current.mime.starts_with("image/")
-            {
+            if !replace || key == asset_id || other.kind() != current.kind() {
                 return Err(Invalid("Invalid replacement"));
             }
         }

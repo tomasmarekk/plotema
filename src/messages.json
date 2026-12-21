@@ -7833,15 +7833,15 @@
       "ko": "캐릭터 검색"
     },
     "castMedia": {
-      "en": "Images and audio",
-      "cs": "Obrázky a zvuk",
-      "de": "Bilder und Audio",
-      "es": "Imágenes y audio",
-      "fr": "Images et audio",
-      "pt-BR": "Imagens e áudio",
-      "zh-CN": "图片和音频",
-      "ja": "画像と音声",
-      "ko": "이미지와 오디오"
+      "en": "Images, audio and documents",
+      "cs": "Obrázky, zvuk a dokumenty",
+      "de": "Bilder, Audio und Dokumente",
+      "es": "Imágenes, audio y documentos",
+      "fr": "Images, audio et documents",
+      "pt-BR": "Imagens, áudio e documentos",
+      "zh-CN": "图片、音频和文档",
+      "ja": "画像、音声、ドキュメント",
+      "ko": "이미지, 오디오 및 문서"
     },
     "castRelation": {
       "en": "Relationship",
@@ -9317,16 +9317,38 @@
       "ja": "ファイルを追加",
       "ko": "파일 추가"
     },
+    "documents": {
+      "en": "Documents",
+      "cs": "Dokumenty",
+      "de": "Dokumente",
+      "es": "Documentos",
+      "fr": "Documents",
+      "pt-BR": "Documentos",
+      "zh-CN": "文档",
+      "ja": "ドキュメント",
+      "ko": "문서"
+    },
+    "documentDownload": {
+      "en": "Download document",
+      "cs": "Stáhnout dokument",
+      "de": "Dokument herunterladen",
+      "es": "Descargar documento",
+      "fr": "Télécharger le document",
+      "pt-BR": "Baixar documento",
+      "zh-CN": "下载文档",
+      "ja": "ドキュメントをダウンロード",
+      "ko": "문서 다운로드"
+    },
     "fileTypes": {
-      "en": "PNG, JPEG, WebP, MP3, WAV or Ogg · 6 MiB per file",
-      "cs": "PNG, JPEG, WebP, MP3, WAV nebo Ogg · 6 MiB na soubor",
-      "de": "PNG, JPEG, WebP, MP3, WAV oder Ogg · 6 MiB pro Datei",
-      "es": "PNG, JPEG, WebP, MP3, WAV u Ogg · 6 MiB por archivo",
-      "fr": "PNG, JPEG, WebP, MP3, WAV ou Ogg · 6 Mio par fichier",
-      "pt-BR": "PNG, JPEG, WebP, MP3, WAV ou Ogg · 6 MiB por arquivo",
-      "zh-CN": "PNG、JPEG、WebP、MP3、WAV 或 Ogg · 每个文件 6 MiB",
-      "ja": "PNG、JPEG、WebP、MP3、WAV、Ogg · 各 6 MiB",
-      "ko": "PNG, JPEG, WebP, MP3, WAV 또는 Ogg · 파일당 6 MiB"
+      "en": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV or Ogg · 6 MiB per file",
+      "cs": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV nebo Ogg · 6 MiB na soubor",
+      "de": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV oder Ogg · 6 MiB pro Datei",
+      "es": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV u Ogg · 6 MiB por archivo",
+      "fr": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV ou Ogg · 6 Mio par fichier",
+      "pt-BR": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV ou Ogg · 6 MiB por arquivo",
+      "zh-CN": "PNG、JPEG、WebP、PDF、TXT (UTF-8)、MP3、WAV 或 Ogg · 每个文件 6 MiB",
+      "ja": "PNG、JPEG、WebP、PDF、TXT (UTF-8)、MP3、WAV、Ogg · 各 6 MiB",
+      "ko": "PNG, JPEG, WebP, PDF, TXT (UTF-8), MP3, WAV 또는 Ogg · 파일당 6 MiB"
     },
     "setCover": {
       "en": "Set as cover",

@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { validDocument } from "../src/assetType.ts"
 import { example } from "../src/example.ts"
 import { assetIndex, unlinked, refKey, filterAssets, compatible, usageOffset } from "../src/assetIndex.ts"
 
@@ -91,4 +92,33 @@ test("media use pages stay in range when a filter shrinks between visits", () =>
   assert.equal(usageOffset(80, 1, 40), 0)
   assert.equal(usageOffset(80, 0, 40), 0)
   assert.equal(usageOffset(80, 97, 30), 60)
+})
+
+test("documents filter together and never appear as compatible voice or image replacements", () => {
+  const voice = { id: "voice", mime: "audio/ogg" }
+  const image = { id: "portrait", mime: "image/png" }
+  const pdf = { id: "profile", mime: "application/pdf" }
+  const text = { id: "notes", mime: "text/plain" }
+  const matches = (kind) => filterAssets([image, text, voice, pdf], undefined, kind, "")
+  assert.deepEqual(matches("audio"), [voice])
+  assert.deepEqual(matches("image"), [image])
+  assert.deepEqual(matches("document"), [text, pdf])
+  assert.equal(compatible(text, pdf), true)
+  assert.equal(compatible(text, text), false)
+  assert.equal(compatible(voice, text), false)
+  assert.equal(compatible(pdf, image), false)
+})
+
+test("document checks include malformed endings, embedded controls and late UTF-8 errors", () => {
+  const encode = (s) => new TextEncoder().encode(s)
+  const text = (s) => validDocument("text/plain", encode(s))
+  assert.ok(text("\uFEFFDialogue\t東京\r\nصوت"))
+  for (const bad of ["", "a\0b", "a\u000Bb", "\uFEFF%PDF-1.6\n%%EOF"]) assert.equal(text(bad), false)
+  const bytes = encode("a".repeat(4096))
+  bytes[4094] = 255
+  assert.equal(validDocument("text/plain", bytes), false)
+  const pdf = (s) => validDocument("application/pdf", encode(s))
+  for (const ending of ["", "\r\n", "\n"]) assert.ok(pdf("%PDF-1.7\n%%EOF" + ending))
+  for (const bad of ["%PDF-1.4", "bad\n%%EOF", "%PDF-2.0\n%%EOF\nunrelated", "%PDF-\n%%EOF"])
+    assert.equal(pdf(bad), false)
 })

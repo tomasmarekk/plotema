@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Button, Input, ProgressBar, Spinner } from "@heroui/react"
-import { AudioLines, FileCheck2, FolderOpen, Image as Picture, Pause, Play, X } from "lucide-react"
+import { FileCheck2, FolderOpen, Pause, Play, X } from "lucide-react"
 import { call } from "./api"
-import { AssetMedia, KindFilter } from "./AssetBrowser"
+import { assetKind } from "./assetType"
+import { AssetGlyph, DocumentDownload, AssetMedia, KindFilter } from "./AssetBrowser"
 import { mediaSize, type AssetIndex } from "./assetIndex"
 import { failure, useT, type Key } from "./i18n"
 import { checkFiles, createFileScan, type CatalogItem, type CheckState } from "./mediaCheckModel"
@@ -20,8 +21,8 @@ type Props = {
   close: () => void
 }
 type Page = { rows: CatalogItem[]; total: number }
-type Filter = "all" | "audio" | "image" | CheckState
-const types = { all: "all", audio: "audio", image: "image" } as const
+const types = { all: "all", audio: "audio", image: "image", document: "documents" } as const
+type Filter = keyof typeof types | CheckState
 const checks = {
   mcMatch: "mcMatch",
   mcRenamed: "mcRenamed",
@@ -171,8 +172,8 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
     const key = query.trim().normalize("NFC").toLowerCase()
     return (items ?? []).filter((a) => {
       const match = report?.matches.get(a.id)
-      if (filter === "audio" || filter === "image") {
-        if (!a.mime.startsWith(filter + "/")) return false
+      if (filter === "audio" || filter === "image" || filter === "document") {
+        if (assetKind(a.mime) !== filter) return false
       } else if (filter !== "all" && match?.state !== filter) return false
       return (
         !key || [a.name, a.cue?.label, a.cue?.detail, match?.name, a.hash].some((s) => s?.normalize("NFC").toLowerCase().includes(key))
@@ -354,7 +355,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
                 <KindFilter<keyof typeof types>
                   label={t("arFilter")}
                   items={types}
-                  value={filter === "audio" || filter === "image" ? filter : "all"}
+                  value={filter === "audio" || filter === "image" || filter === "document" ? filter : "all"}
                   set={pick}
                 />
               )}
@@ -376,7 +377,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
                         aria-pressed={expanded}
                         onPress={() => preview(expanded ? "" : a.id)}
                       >
-                        {a.mime.startsWith("image/") ? <Picture size={16} /> : <AudioLines size={16} />}
+                        <AssetGlyph mime={a.mime} />
                         <span>
                           {a.cue && (
                             <bdi className="ellipsis" title={a.cue.label + (a.cue.detail ? " · " + a.cue.detail : "")}>
@@ -406,7 +407,7 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
                       </Button>
                       {expanded && (
                         <div ref={revealPreview} className="mc-preview">
-                          <AssetMedia asset={a} />
+                          {assetKind(a.mime) === "document" ? <DocumentDownload asset={a} /> : <AssetMedia asset={a} />}
                           <Icon label={t("close")} run={() => {
                             selected.current?.focus()
                             preview("")

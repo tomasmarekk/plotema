@@ -189,14 +189,14 @@ impl<'a> Batch<'a> {
             assets
                 .iter()
                 .find(|a| a.id == id)
-                .map(|a| a.mime.starts_with("image/"))
+                .map(|a| a.kind())
                 .ok_or(Invalid("Unknown asset"))
         };
         let removing = target.is_none();
-        let image = target.map(media_type).transpose()?;
+        let new_kind = target.map(media_type).transpose()?;
         if let Some(old) = source {
-            let old_image = media_type(old)?;
-            if target == Some(old) || image.is_some_and(|new| old_image != new) {
+            let old_kind = media_type(old)?;
+            if target == Some(old) || new_kind.is_some_and(|new| old_kind != new) {
                 return Err(Invalid("Choose a different file of the same media type"));
             }
         } else if removing {

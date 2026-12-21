@@ -1,5 +1,6 @@
 import { number, sceneLabel, type Asset, type Project } from "./model.ts"
 import type { Key } from "./i18n"
+import { assetKind } from "./assetType.ts"
 
 export const linkKinds = {
   character: "character",
@@ -25,9 +26,9 @@ export type MediaUse = {
 }
 export const refKey = ({ kind, id, owner }: MediaRef) => [kind, owner, id].join(":")
 export const isImage = (a: Pick<Asset, "mime">) => a.mime.startsWith("image/")
-export const compatible = (a: Pick<Asset, "id" | "mime">, b: Asset) => a.id !== b.id && isImage(a) === isImage(b)
+export const compatible = (a: Pick<Asset, "id" | "mime">, b: Asset) => a.id !== b.id && assetKind(a.mime) === assetKind(b.mime)
 export const mediaSize = (n: number) =>
-  n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : (n / 1024).toFixed(1) + " KiB"
+  n < 1024 ? n + " B" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : (n / 1024).toFixed(1) + " KiB"
 const normalized = (s: string) => s.normalize("NFC").toLowerCase()
 export const usesText = (use: MediaUse) =>
   normalized([use.label, use.detail, use.ref.id, use.ref.owner].filter(Boolean).join(" "))
@@ -123,7 +124,7 @@ export function unlinked(index: AssetIndex, id: string) {
   return index.records.filter((row) => !existing.has(refKey(row.ref)))
 }
 
-export type AssetFilter = "all" | "image" | "audio" | "unused" | LinkKind
+export type AssetFilter = "all" | "image" | "audio" | "document" | "unused" | LinkKind
 // Session-only location. File IDs remain distinct even when the bytes match.
 // Resolve the page again after switching editors or changing revisions.
 export type UsagePage = { assetId: string; query: string; offset: number }
@@ -151,8 +152,7 @@ export function filterAssets<T extends Asset>(
   const term = normalized(query.trim())
   return assets.filter((a) => {
     const uses = index?.uses.get(a.id) ?? []
-    if (filter === "image" && !isImage(a)) return false
-    if (filter === "audio" && isImage(a)) return false
+    if ((filter === "image" || filter === "audio" || filter === "document") && assetKind(a.mime) !== filter) return false
     if (filter === "unused" && uses.length) return false
     if (filter in linkKinds && !uses.some((row) => row.ref.kind === filter)) return false
     return (

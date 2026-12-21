@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Button } from "@heroui/react"
-import { ArrowUpRight, AudioLines, Image as ImageIcon } from "lucide-react"
-import { AssetMedia, AssetPreview } from "./AssetBrowser"
+import { ArrowUpRight } from "lucide-react"
+import { AssetGlyph, AssetMedia, AssetPreview } from "./AssetBrowser"
 import "./assets.css"
 import { Windowed } from "./Windowed"
 import { valueOfField, lineValueLabel } from "./lineFields"
@@ -29,7 +29,7 @@ type Props = {
 }
 
 function ReferenceMedia({ asset }: { asset: Asset }) {
-  return asset.mime.startsWith("audio/") ? (
+  return !asset.mime.startsWith("image/") ? (
     <div className="media-preview ref-media">
       <AssetPreview asset={asset} />
     </div>
@@ -537,7 +537,7 @@ export function ReferenceDetails(props: Props) {
                 className="ref-link"
                 onPress={() => open({ kind: "asset", targetId: a.id })}
               >
-                {a.mime.startsWith("image/") ? <ImageIcon /> : <AudioLines />}
+                <AssetGlyph mime={a.mime} />
                 <span className="ref-link-name">{a.name}</span>
                 <ArrowUpRight />
               </Button>

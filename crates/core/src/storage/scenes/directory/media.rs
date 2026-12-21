@@ -326,16 +326,13 @@ impl Index {
         let mut first = Vec::new();
         let mut page = Vec::new();
         for (position, asset) in assets.iter().enumerate() {
-            if exclude.is_some_and(|a| {
-                a.id == asset.id || a.mime.starts_with("image/") != asset.mime.starts_with("image/")
-            }) {
+            if exclude.is_some_and(|a| a.id == asset.id || a.kind() != asset.kind()) {
                 continue;
             }
             let uses = self.uses.get(&asset.id).map_or(&[][..], Vec::as_slice);
             let include = match filter {
                 "all" => true,
-                "image" => asset.mime.starts_with("image/"),
-                "audio" => asset.mime.starts_with("audio/"),
+                "image" | "audio" | "document" => asset.kind() == filter,
                 "unused" => uses.is_empty(),
                 kind => uses.iter().any(|u| u.kind.name() == kind),
             };
@@ -580,6 +577,7 @@ impl Store {
                         | "unused"
                         | "audio"
                         | "image"
+                        | "document"
                         | "character"
                         | "scene"
                         | "location"

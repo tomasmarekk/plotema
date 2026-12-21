@@ -49,14 +49,23 @@ fn check_hash(hash: &str) -> Result<()> {
 
 fn check_type(mime: &str) -> Result<()> {
     match mime {
-        "image/png" | "image/jpeg" | "image/webp" | "audio/mpeg" | "audio/wav" | "audio/ogg" => {
-            Ok(())
-        }
+        "image/png" | "image/jpeg" | "image/webp" | "audio/mpeg" | "audio/wav" | "audio/ogg"
+        | "text/plain" | "application/pdf" => Ok(()),
         _ => Err(Invalid("Unsupported media type")),
     }
 }
 
 impl Asset {
+    // All stored assets have passed check_type. Document formats can replace
+    // each other, but cannot take the place of a portrait or a voice clip.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self.mime.as_str() {
+            "text/plain" | "application/pdf" => "document",
+            mime if mime.starts_with("image/") => "image",
+            _ => "audio",
+        }
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         check_name(&self.name)?;
         check_hash(&self.hash)?;
@@ -118,6 +127,33 @@ fn signature(mime: &str, data: &[u8]) -> bool {
         "audio/mpeg" => mpeg_audio(data),
         "audio/wav" => data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WAVE"),
         "audio/ogg" => ogg_audio(data),
+        "text/plain" => {
+            !data.is_empty()
+                && std::str::from_utf8(data).is_ok_and(|text| {
+                    !text.trim_start_matches('\u{feff}').starts_with("%PDF-")
+                        && !text
+                            .bytes()
+                            .any(|b| matches!(b, 0..=8 | 11..=12 | 14..=31 | 127))
+                })
+        }
+        // These are opaque downloads. Check the file envelope, never execute
+        // or embed PDF content in the application.
+        "application/pdf" => {
+            matches!(
+                data,
+                [
+                    b'%',
+                    b'P',
+                    b'D',
+                    b'F',
+                    b'-',
+                    b'1' | b'2',
+                    b'.',
+                    b'0'..=b'9',
+                    ..
+                ]
+            ) && data.trim_ascii_end().ends_with(b"%%EOF")
+        }
         _ => false,
     }
 }

@@ -238,6 +238,10 @@ export async function download(
   return downloadBlob(filename, blob)
 }
 
+export function downloadScript(title: string, pages: Blob[]) {
+  return downloadBlob(downloadName(title, "jsonl"), new Blob(pages, { type: "application/octet-stream" }))
+}
+
 function downloadBlob(filename: string, blob: Blob) {
   const link = document.createElement("a")
   link.href = URL.createObjectURL(blob)

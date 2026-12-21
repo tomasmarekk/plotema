@@ -170,8 +170,9 @@ In **Projects** select a project labeled **Paged script** to start reading. Use 
 For an earlier version of a paragraph, choose the pencil and open **Line history** before editing. Select a revision to compare wording, inspect changes or review a translation. **Restore wording** writes the selected wording to a new revision, preserving the current scene and line IDs. Check affected translations and recording approvals after restoring.
 
 - On desktop, use **Projects → Import → Import paged script** and select a Plotema JSONL file. This creates a new project with the IDs in the file. Importing an existing project ID is blocked. Add any referenced media to the destination workspace first.
-- To transfer a regular or paged project, open the reader on desktop and choose the download button. Choose a new `.jsonl` filename. The export contains the selected revision, including translations, production metadata, choices and references to files. Use [a workspace backup](#workspace-backups) for media, review threads and revision history.
-- For self-hosting, use [the transfer command](crates/core/README.md#paged-scripts) on the host. The browser has no access to the host's file picker.
+- To transfer a regular or paged project, open the reader and choose **Export · .jsonl**. Check the revision and choose **Export**. On desktop choose a new filename. On a self-hosted workspace, editors can download the file directly in the browser. Reviewers cannot use this command.
+- **Share editable files only with trusted recipients.** The file includes private notes, translated wording, production metadata, stable IDs, choice logic and media references. Use [a workspace backup](#workspace-backups) for media files, review threads and revision history.
+- The browser collects one saved revision in batches. Cancel before the download starts to discard the unfinished file. If another writer saves during the transfer, check the latest revision and export again. For host-side transfers, see [the transfer command](crates/core/README.md#paged-scripts).
 
 #### Translate a scene or work through an entire script
 

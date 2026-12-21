@@ -157,6 +157,10 @@ fn a_broken_group_blocks_other_edits_backups_and_export() {
     ));
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
     assert!(store.export_paged("harbor", None, Vec::new()).is_err());
+    assert!(matches!(
+        store.workspace_call(None, "scriptTransfer", json!({"id":"harbor","revision":1})),
+        Err(Error::Corrupt)
+    ));
     let out = tmp.path().join("invalid");
     assert!(backup::create(&path, &out).is_err());
     assert!(!out.exists());
@@ -6343,4 +6347,106 @@ fn conflict_in_the_companion_preserves_both_originals_and_the_peers_change() {
     assert_eq!(rows[1], story()[1]);
     assert_eq!(rows[225]["blocks"][0]["text"], "After the storm.");
     assert_eq!(db.call("list", json!({})).unwrap()[0]["revision"], 2);
+}
+
+#[test]
+fn hosted_transfer_matches_native_bytes_and_imports_in_an_empty_workspace() {
+    let rows = long_script(519);
+    for paged in [false, true] {
+        let mut db = Store::open(":memory:").unwrap();
+        if paged {
+            db.import_paged(stream(&rows)).unwrap();
+        } else {
+            let mut project = rows[0]["project"].clone();
+            project["scenes"] = json!(rows[1..]);
+            db.call("save", json!({"project":project})).unwrap();
+        }
+        let mut native = Vec::new();
+        db.export_paged("harbor", Some(1), &mut native).unwrap();
+        let mut output = String::new();
+        for (offset, next) in [(0, 256), (256, 512), (512, 519)] {
+            let req = json!({"id":"harbor","revision":1,"offset":offset});
+            let page = db
+                .workspace_call(None, "scriptTransfer", req.clone())
+                .unwrap();
+            assert_eq!(page["next"], next);
+            assert_eq!(page["count"], 519);
+            assert_eq!(
+                page,
+                db.workspace_call(None, "scriptTransfer", req).unwrap()
+            );
+            output.push_str(page["text"].as_str().unwrap());
+        }
+        assert_eq!(native, output.as_bytes());
+        let mut imported = Store::open(":memory:").unwrap();
+        imported.import_paged(Cursor::new(output)).unwrap();
+        assert_eq!(export(&imported), export(&db));
+        assert!(
+            db.workspace_call(
+                None,
+                "scriptTransfer",
+                json!({"id":"harbor","revision":1,"offset":519})
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn hosted_transfer_checks_membership_and_current_revision_for_each_page() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(stream(&long_script(260))).unwrap();
+    let users = [
+        ("ada", Role::Admin),
+        ("lee", Role::Editor),
+        ("kim", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let first = json!({"id":"harbor","revision":1});
+    let last = json!({"id":"harbor","revision":1,"offset":256});
+    assert!(matches!(
+        db.workspace_call(Some(&users[2]), "scriptTransfer", first.clone()),
+        Err(Error::Forbidden)
+    ));
+    db.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, payload: Value| {
+        db.managed_call(&users[who], &users, action, payload)
+    };
+    assert!(matches!(
+        run(1, "scriptTransfer", first.clone()),
+        Err(Error::Forbidden)
+    ));
+    let share = |version: Value, access: &str| {
+        json!({"id":"harbor","owner":"ada","version":version,
+        "members":[{"username":"lee","access":access},{"username":"kim","access":"reviewer"}]})
+    };
+    let version = run(0, "projectAccess", json!({"id":"harbor"})).unwrap()["version"].take();
+    run(0, "updateProjectAccess", share(version, "editor")).unwrap();
+    assert_eq!(
+        run(1, "scriptTransfer", first.clone()).unwrap()["next"],
+        256
+    );
+    assert!(matches!(
+        run(2, "scriptTransfer", last.clone()),
+        Err(Error::Forbidden)
+    ));
+    let version = run(0, "projectAccess", json!({"id":"harbor"})).unwrap()["version"].take();
+    run(0, "updateProjectAccess", share(version, "reviewer")).unwrap();
+    assert!(matches!(
+        run(1, "scriptTransfer", last.clone()),
+        Err(Error::Forbidden)
+    ));
+    run(0, "saveParagraph", edit()).unwrap();
+    assert!(matches!(
+        run(0, "scriptTransfer", last),
+        Err(Error::Conflict)
+    ));
+    assert!(matches!(
+        run(0, "scriptTransfer", first),
+        Err(Error::Conflict)
+    ));
 }

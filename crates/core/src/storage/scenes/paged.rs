@@ -2,6 +2,7 @@
 //! millions of translated lines. Only retain the source script for
 //! cross-scene and story bible rules after checking translations.
 mod scan;
+mod transfer;
 use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
 use crate::{
     Caller,
@@ -492,17 +493,7 @@ impl Store {
         };
         self.require_media(&project, Caller::Desktop)?;
         let scenes = std::mem::take(&mut project.scenes);
-        project.revision = 0;
-        project.updated_at = 0;
-        if !paged && project.encoded()?.len() + 12 > METADATA {
-            return Err(Invalid("Paged script metadata exceeds 32 MiB"));
-        }
-        let header = Header {
-            format: FORMAT.to_owned(),
-            scene_count: count,
-            project,
-        };
-        row(&serde_json::to_vec(&header).map_err(|_| Corrupt)?)?;
+        row(&transfer::header(project, count, paged)?)?;
         if paged {
             verify(&tx, id, revision, &blob, row)?;
         } else {

@@ -6,6 +6,12 @@ The Tauri application and the self-hosted server use the same Rust commands. Des
 
 A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. By default, a stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.
 
+### Editable JSONL download
+
+Editors can request `scriptTransfer` with `{"id":"harbor","revision":7,"offset":0}` for either storage format. The response includes `id`, `revision`, zero-based scene `offset`, total scene `count`, the next offset `next` and UTF-8 `text`. The first part starts with the same Plotema JSONL header as the desktop exporter. Each part includes up to 256 complete scenes. It ends after reaching 2 MiB of scene records or the final scene. The metadata header and the last record can take a part over 2 MiB.
+
+Append each part verbatim, including its final newline. Request the returned `next` offset with the same ID and revision until `next` equals `count`. Publish the file only after the last part. Each call checks current project access and revision. Discard all parts on cancellation, lost access or conflict. Import the file into a workspace that already contains any referenced media and has no project using that ID. A transfer starts an independent history.
+
 ### Paged translation queues
 
 Pass `"text":true` and `"lineFilter":{"locale":"pt-BR","translation":"unfinished"}` to `scriptPage`. Omit `translation` to see all strings, or choose `missing`, `draft`, `review`, `final` or `unfinished` (everything except final). The query searches both versions. Empty sources and omitted scenes are skipped. With a locale, unfiltered results include choice labels after the paragraphs of each scene. Use `choicesOnly:true` to isolate them, or use the usual paragraph and recording filters to narrow the search to blocks. A choice row has `line.choice:true` and its own zero-based choice index. An absent `line.translation` means missing text. The server returns excerpts and keeps a search projection for one language per connection.

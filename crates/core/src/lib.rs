@@ -423,6 +423,7 @@ impl Store {
 
     fn dispatch(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
         match action {
+            "scriptTransfer" => self.script_transfer(payload, caller),
             "scriptPage" => self.script_page(payload),
             "scriptScene" => self.script_scene(payload),
             "scriptTiming" => self.script_timing(payload),

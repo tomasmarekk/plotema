@@ -158,9 +158,11 @@ impl Readers {
             "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
                 self.media.as_ref()
             }
-            "scriptReferencePage" | "referenceRead" | "referenceVersions" => {
-                self.references.as_ref()
-            }
+            "scriptReferencePage"
+            | "referenceRead"
+            | "referenceVersions"
+            | "draftSource"
+            | "scriptTransfer" => self.references.as_ref(),
             _ => None,
         }
     }
@@ -643,7 +645,12 @@ mod capacity {
             .unwrap()
             .try_lock()
             .unwrap();
-        for action in ["scriptReferencePage", "referenceVersions"] {
+        for action in [
+            "scriptReferencePage",
+            "referenceVersions",
+            "draftSource",
+            "scriptTransfer",
+        ] {
             assert!(readers.for_action(action).unwrap().try_lock().is_err());
         }
         {

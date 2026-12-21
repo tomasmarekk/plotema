@@ -55,8 +55,8 @@ export default function ScriptDraftCompare({ id, revision, close, published }: P
       >
         {error ? <p role="alert">{failure(t, error)}</p> : (
           <div className="row" role="status">
-            <Spinner aria-label={t("loading")} />
-            {t("scenes")} {progress}
+            <Spinner aria-hidden="true" />
+            {progress ? t("scenes") + " " + progress : t("loading")}
           </div>
         )}
       </Popup>

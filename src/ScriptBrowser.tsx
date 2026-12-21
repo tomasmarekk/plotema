@@ -1,6 +1,6 @@
 import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
-import { invoke } from "@tauri-apps/api/core"
+import { ScriptTransfer } from "./ScriptTransfer"
 import type { Hit, Recent } from "./findModel"
 import { findShortcut } from "./shortcuts"
 import {
@@ -1180,8 +1180,8 @@ export default function ScriptBrowser({
                 <Captions />
               </Icon>
             )}
-            {!issue && desktop && !managed && (
-              <Icon label={t("export") + " · .jsonl"} disabled={busy || !page} run={() => transfer(true)}>
+            {!issue && !readOnly && (!desktop || !managed) && (
+              <Icon label={t("export") + " · .jsonl"} disabled={locked || !page} run={() => transfer(true)}>
                 <Download />
               </Icon>
             )}
@@ -2153,22 +2153,16 @@ export default function ScriptBrowser({
             </Suspense>
           )}
           {exporting && page && (
-            <Popup
-              title={t("export") + " · .jsonl"}
-              button={t("export")}
-              close={() => transfer(false)}
-              submit={async () => {
-                const saved = await invoke<string | null>("paged_script", {
-                  request: { action: "export", id, revision: page.revision },
-                })
-                if (saved) transfer(false)
+            <ScriptTransfer
+              key={page.revision}
+              id={id}
+              revision={page.revision}
+              title={page.title}
+              close={(refresh) => {
+                transfer(false)
+                if (refresh) refreshDialogueReader()
               }}
-            >
-              <strong>
-                {page.title} · {t("revision")} {page.revision}
-              </strong>
-              <p>{t("pgTransfer")}</p>
-            </Popup>
+            />
           )}
           {editorial && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

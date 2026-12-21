@@ -1035,15 +1035,15 @@
       "ko": "페이지 단위 대본 가져오기"
     },
     "pgTransfer": {
-      "en": "A Plotema JSONL file carries one revision with translations and media references. It does not include media files or revision history.",
-      "cs": "Soubor Plotema JSONL obsahuje jednu revizi včetně překladů a odkazů na média. Soubory médií a historie revizí se nepřenášejí.",
-      "de": "Eine Plotema-JSONL-Datei enthält eine Fassung mit Übersetzungen und Medienverweisen. Mediendateien und Versionsverlauf sind nicht enthalten.",
-      "es": "Un archivo JSONL de Plotema contiene una revisión con traducciones y referencias a medios. No incluye archivos multimedia ni el historial de revisiones.",
-      "fr": "Un fichier JSONL Plotema contient une révision avec ses traductions et ses références aux médias. Les fichiers multimédias et l’historique sont exclus.",
-      "pt-BR": "O arquivo JSONL do Plotema contém uma revisão com traduções e referências de mídia. Não inclui os arquivos de mídia nem o histórico de revisões.",
-      "zh-CN": "Plotema JSONL 文件包含一个版本、翻译和媒体引用。它不包含媒体文件或修订历史。",
-      "ja": "Plotema JSONL ファイルには、1 つの版とその翻訳、メディア参照が含まれます。メディアファイルと変更履歴は含まれません。",
-      "ko": "Plotema JSONL 파일에는 한 버전의 대본과 번역, 미디어 참조가 포함됩니다. 미디어 파일과 수정 이력은 제외됩니다."
+      "en": "A Plotema JSONL file carries one revision with private notes, translations and media references. It does not include media files or revision history.",
+      "cs": "Soubor Plotema JSONL obsahuje jednu revizi včetně soukromých poznámek, překladů a odkazů na média. Soubory médií a historie revizí se nepřenášejí.",
+      "de": "Eine Plotema-JSONL-Datei enthält eine Fassung mit privaten Notizen, Übersetzungen und Medienverweisen. Mediendateien und Versionsverlauf sind nicht enthalten.",
+      "es": "Un archivo JSONL de Plotema contiene una revisión con notas privadas, traducciones y referencias a medios. No incluye archivos multimedia ni el historial de revisiones.",
+      "fr": "Un fichier JSONL Plotema contient une révision avec ses notes privées, ses traductions et ses références aux médias. Les fichiers multimédias et l’historique sont exclus.",
+      "pt-BR": "O arquivo JSONL do Plotema contém uma revisão com notas privadas, traduções e referências de mídia. Não inclui os arquivos de mídia nem o histórico de revisões.",
+      "zh-CN": "Plotema JSONL 文件包含一个版本的剧本、私人笔记、翻译和媒体引用。它不包含媒体文件或修订历史。",
+      "ja": "Plotema JSONL ファイルには、1 つの版とその非公開メモ、翻訳、メディア参照が含まれます。メディアファイルと変更履歴は含まれません。",
+      "ko": "Plotema JSONL 파일에는 한 버전의 대본과 비공개 메모, 번역, 미디어 참조가 포함됩니다. 미디어 파일과 수정 이력은 제외됩니다."
     },
     "pgScope": {
       "en": "Import creates a new project for searching and revising paragraphs. Add the referenced media to this workspace first.",

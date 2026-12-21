@@ -10,7 +10,7 @@ export type InsertPreview = {
   stamp: string
   tests: Crossing[]
   locales?: Record<string, string[]>
-  variant?: { retain: string[]; tags: number }
+  variant?: { retain: string[]; tags: number; shots?: number }
 }
 export type ApplyInsert = (
   revision: number,

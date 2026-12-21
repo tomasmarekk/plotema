@@ -220,6 +220,21 @@ impl Store {
                 |target: &str| entry(target, *verified.positions.get(target).ok_or(Corrupt)?);
             let mut context = context();
             context["target"] = summary(&choice.target)?;
+            // A self-loop is not an independent entrance to a shared reply.
+            let start = project.start_scene_id.as_ref().map_or_else(
+                || verified.positions.get(&choice.target) == Some(&0),
+                |id| id == &choice.target,
+            );
+            context["sharedReply"] = json!(
+                choice.target != scene.id
+                    && (start
+                        || verified
+                            .branches
+                            .incident(&choice.target)
+                            .any(|(source, _, other)| source != choice.target
+                                && other.target == choice.target
+                                && other.id != choice.id))
+            );
             let mut links = verified.branches.context(project, choice)?;
             for path in ["/prior", "/usage/examples"] {
                 for item in links

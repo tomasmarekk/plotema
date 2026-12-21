@@ -13,12 +13,13 @@ type Props = {
   sceneId: string
   choice: Choice
   close: () => void
-  inserted: (base: number, revision: number, sceneId: string) => void
+  variant: boolean
+  inserted: (base: number, revision: number, sceneId: string, variant: boolean) => void
 }
 type Route = InsertPreview & { project: Project }
 type Receipt = { id: string; revision: number; sceneId: string }
 
-export default function ScriptRouteInsert({ id, revision, sceneId, choice, close, inserted }: Props) {
+export default function ScriptRouteInsert({ id, revision, sceneId, choice, variant, close, inserted }: Props) {
   const t = useT()
   const [route, show] = useState<Route>()
   const [error, fail] = useState<unknown>()
@@ -29,11 +30,11 @@ export default function ScriptRouteInsert({ id, revision, sceneId, choice, close
     fail(undefined)
     async function read() {
       const result = await call<Route>("scriptRoutePreview",
-        { id, revision, choiceId: choice.id, targetId: choice.target }, task.signal)
+        { id, revision, choiceId: choice.id, targetId: choice.target, variant: variant || undefined }, task.signal)
       task.signal.throwIfAborted()
       const { project } = result
       const source = project.scenes.find((s) => s.id === sceneId)
-      if (!project.paged || project.id !== id || project.revision !== revision ||
+      if (!!result.variant !== variant || !project.paged || project.id !== id || project.revision !== revision ||
           !source?.choices.some((c) => c.id === choice.id && c.target === choice.target))
         throw { code: "conflict" }
       show(result)
@@ -42,7 +43,7 @@ export default function ScriptRouteInsert({ id, revision, sceneId, choice, close
       if (!task.signal.aborted) fail(e)
     })
     return () => task.abort()
-  }, [id, revision, sceneId, choice.id, choice.target, attempt])
+  }, [id, revision, sceneId, choice.id, choice.target, variant, attempt])
   const ready = useCallback(async () => {
     if (!route) throw { code: "conflict" }
     return route.project
@@ -53,12 +54,12 @@ export default function ScriptRouteInsert({ id, revision, sceneId, choice, close
     const result = await commitScriptRevision<Receipt>("applyScriptRoute",
       { id, revision: base, ...data, requestId: pending.current.requestId })
     if (result.id !== id || result.revision !== base + 1 || !result.sceneId) throw { code: "conflict" }
-    inserted(base, result.revision, result.sceneId)
+    inserted(base, result.revision, result.sceneId, variant)
   }
 
   const scene = route?.project.scenes.find((s) => s.id === sceneId)
   if (!route || !scene) return (
-    <Popup title={t("ipTitle")} close={close}>
+    <Popup title={t(variant ? "rvTitle" : "ipTitle")} close={close}>
       {error ? (
         <>
           <p role="alert">{(error as Failure)?.code === "conflict" ? t("pgChanged") : failure(t, error)}</p>
@@ -68,7 +69,7 @@ export default function ScriptRouteInsert({ id, revision, sceneId, choice, close
     </Popup>
   )
   return (
-    <InsertScene project={route.project} initial={route} scene={scene} choice={choice}
+    <InsertScene project={route.project} initial={route} scene={scene} choice={choice} variant={variant}
       flush={ready} close={close} apply={apply} open={close} />
   )
 }

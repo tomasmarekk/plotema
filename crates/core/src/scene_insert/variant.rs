@@ -110,6 +110,7 @@ pub(super) fn create(
     plan: Plan,
     draft: Draft,
     extras: Extras,
+    simulation: bool,
 ) -> Result<Vec<Scene>> {
     if draft.speaker.is_some() || draft.beat_id.is_some() || !draft.text.is_empty() {
         return Err(Invalid("A reply variant already has its own script"));
@@ -119,11 +120,28 @@ pub(super) fn create(
     }
     // Prior-choice rules can cross the boundary between copied scenes.
     // Allocate all exit IDs before translating those references.
+    let stamp = simulation.then_some(draft.stamp.as_str());
     let exits: HashMap<_, _> = targets
         .iter()
         .flat_map(|&i| &p.scenes[i].choices)
-        .map(|c| (c.id.as_str(), new_id()))
-        .collect();
+        .map(|c| {
+            Ok((
+                c.id.as_str(),
+                super::route_id(stamp, &format!("exit-{}", c.id))?,
+            ))
+        })
+        .collect::<Result<_>>()?;
+    if simulation {
+        let ids: std::collections::HashSet<_> = exits.values().collect();
+        if ids.len() != exits.len()
+            || p.scenes
+                .iter()
+                .flat_map(|s| &s.choices)
+                .any(|c| ids.contains(&c.id))
+        {
+            return Err(Invalid("Ambiguous draft identity"));
+        }
+    }
     // Edits name the old paragraphs, but only mutate the new scene.
     let mut edits = HashMap::new();
     for edit in extras.edits {
@@ -145,7 +163,10 @@ pub(super) fn create(
     for (&target, title) in targets.iter().zip(titles) {
         let original = &p.scenes[target];
         let mut scene = original.clone();
-        scene.id = new_id();
+        scene.id = super::route_id(stamp, &format!("reply-{}", original.id))?;
+        if simulation && p.scenes.iter().any(|s| s.id == scene.id) {
+            return Err(Invalid("Ambiguous draft identity"));
+        }
         scene.title = title.trim().to_owned();
         scene.production_number = None;
         scene.status = Status::Draft;

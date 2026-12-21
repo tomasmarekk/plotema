@@ -516,12 +516,12 @@ impl Store {
         self.read_member_at(id, manifest, position, 0)
     }
 
-    pub(crate) fn visit_name_page(
+    pub(crate) fn visit_name_page<T>(
         &self,
         id: &str,
         revision: i64,
-        page: impl FnOnce(Project, usize, &dyn Fn(usize) -> Result<Scene>) -> Result<Value>,
-    ) -> Result<Value> {
+        page: impl FnOnce(Project, usize, &dyn Fn(usize) -> Result<Scene>) -> Result<T>,
+    ) -> Result<T> {
         let (_, directory, header, _) = self.script_metadata(id, revision)?;
         let Directory::Shared { manifest, .. } = &directory else {
             return Err(Corrupt);

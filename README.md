@@ -1629,11 +1629,11 @@ Saved recordings keep their original expectations. Run the affected tests and [r
 
 Suppose North bank opens with “The bridge is closed.” Readers who took the ferry should hear a warning about the crossing. Those who followed the lights should still hear the original line.
 
-1. In **Script**, expand **Take the ferry** and choose **Create reply variant** beside the shared scene warning. The same command appears in **More actions** and in the choice editor on the **Story map**. Save pending edits to the choice first.
+1. In **Script**, expand **Take the ferry** and choose **Create reply variant** beside the shared scene warning. The same command appears in **More actions** and in the choice editor on the **Story map**. In a paged script, choose **Edit choice** beside the prompt or select it on the **Story map**, then **Create reply variant**. Save pending edits to the choice first.
 2. Give the variant a title and check its heading, number and position in the script. In **Reply text**, rewrite the warning. Search long scenes by original wording, speaker or line ID. **Edited** shows just your changes. **Restore** resets one paragraph.
 3. Leave **Follow the lights** unchecked. Select any other arrivals that should share the new warning. Plotema checks that the original keeps a path from the start if it had one. This check ignores choice conditions, so play both routes afterwards.
 4. Check **Choices in the variant** and **Still linked to the original**. A loop back to North bank now returns to the variant. A choice leading inland still goes to the same inland scene. Rules inside the variant that check its own choices use the new IDs. A rule further inland that checks an original choice still requires that original choice.
-5. Optionally copy the **Storyboard** or **Breakdown**. Review affected translations and story tests. If another editor changes the tests, **Recheck** refreshes the list and keeps the draft.
+5. Optionally copy the **Storyboard** or **Breakdown**. Review affected translations and choose **Compare tests**. Select a step in the draft to rehearse the edited reply and try its exits before saving. If another editor changes the tests, **Recheck** refreshes the list and keeps the draft.
 6. Choose **Create variant**. Play each route and rerun the affected tests. **Undo** reverses the entire change in one step.
 
 The selected arrivals keep their IDs, conditions and effects. Plotema copies one scene with fresh line and choice IDs. Each copy of a once-only choice has its own history. Copied translations start as drafts. Recordings, comments and story beat links stay with the original.

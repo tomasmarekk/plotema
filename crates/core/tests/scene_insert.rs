@@ -971,3 +971,103 @@ fn paged_route_checks_readers_and_source_reservations_before_rerouting() {
         .unwrap();
     assert_eq!(saved["revision"], 2);
 }
+
+#[test]
+fn paged_reply_preview_replays_a_local_loop_and_saves_independent_production_data() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut source = shared();
+    source["scenes"][1]["notes"] = json!("Private set notes");
+    db.call("createPagedScript", json!({"project":source}))
+        .unwrap();
+    let original = case(
+        &mut db,
+        "Round trip",
+        json!(["ferry", "ask", "back", "road"]),
+    );
+    let context = db
+        .call(
+            "scriptChoiceContext",
+            json!({"id":"p","revision":1,"sceneId":"port","position":0,"choiceId":"ferry"}),
+        )
+        .unwrap();
+    assert_eq!(context["sharedReply"], true);
+    let mut draft = variant_request();
+    let plan = db.call("scriptRoutePreview", draft.clone()).unwrap();
+    assert_eq!(
+        plan["variant"],
+        json!({"tags":2,"shots":1,"retain":["ferry","road","walk"]})
+    );
+    assert_eq!(plan["project"]["scenes"][1]["blocks"][0]["text"], "Rope!");
+    assert_eq!(plan["project"]["scenes"][0]["blocks"], json!([]));
+    for secret in [
+        "Private set notes",
+        "From the bridge",
+        "Corde !",
+        "Redemander",
+    ] {
+        assert!(!plan.to_string().contains(secret));
+    }
+    draft["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    draft["insert"] = json!({"stamp":plan["stamp"],"choices":["ferry","walk"],"beforeTarget":true,
+        "title":"Ferry arrival","heading":"EXT. SHORE","text":"","productionNumber":"1A",
+        "copy":{"shots":true,"breakdown":true,"edits":[{"id":"echo","text":"Hurry now!"}]}});
+    let mut bad = draft.clone();
+    bad["insert"]["choices"] = json!(["ferry", "walk", "road"]);
+    assert!(db.call("applyScriptRoute", bad).is_err());
+    let mut simulate = draft.clone();
+    simulate.as_object_mut().unwrap().remove("requestId");
+    let impact = db.call("scriptRouteImpact", simulate.clone()).unwrap();
+    let mut play = json!({"id":"p","revision":1,"insertion":simulate,"history":true,
+        "route":{"start":"","initial":[],"initialValues":{},"path":["ferry"]}});
+    let arrival = db.call("scriptRoutePlay", play.clone()).unwrap();
+    let temp = &arrival["scene"]["id"];
+    assert_eq!(temp, &impact["draft"]["scenes"][1]["id"]);
+    assert_eq!(arrival["scene"]["blocks"][1]["text"], "Hurry now!");
+    let back = &arrival["scene"]["choices"][0]["id"];
+    let ask = &arrival["scene"]["choices"][1]["id"];
+    assert_ne!(ask, "ask");
+    play["route"]["path"] = json!(["ferry", ask]);
+    let again = db.call("scriptRoutePlay", play.clone()).unwrap();
+    assert_eq!(again["scene"]["id"], *temp);
+    assert_eq!(again["scene"]["choices"][0]["id"], *back);
+    play["route"]["path"] = json!(["ferry", ask, back, "road"]);
+    let outside = db.call("scriptRoutePlay", play).unwrap();
+    assert_eq!(outside["scene"]["id"], "bank");
+    assert_eq!(outside["scene"]["blocks"][1]["text"], "Now!");
+    let saved = db.call("applyScriptRoute", draft.clone()).unwrap();
+    assert_eq!(db.call("applyScriptRoute", draft).unwrap(), saved);
+    assert_ne!(&saved["sceneId"], temp);
+    assert_eq!(
+        db.call("storyTestList", json!({"id":"p","revision":2}))
+            .unwrap(),
+        json!([original])
+    );
+    let book = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    let copy = &book["scenes"][1];
+    let line = &copy["blocks"][0];
+    assert_eq!(copy["id"], saved["sceneId"]);
+    assert_eq!(book["scenes"][2], source["scenes"][1]);
+    assert_eq!(book["scenes"][0]["choices"][1]["target"], "bank");
+    assert_eq!(
+        book["scenes"][0]["choices"][0]["translations"]["fr"]["status"],
+        "review"
+    );
+    assert_eq!(copy["blocks"][1]["dualWith"], line["id"]);
+    assert_eq!(copy["blocks"][1]["text"], "Hurry now!");
+    assert_eq!(line["meta"]["voice"], "pending");
+    assert_eq!(
+        line["meta"]["translations"]["fr"],
+        json!({"text":"Corde !","status":"draft"})
+    );
+    assert_eq!(line["timing"]["durationMs"], 1200);
+    assert_eq!(copy["choices"][1]["translations"]["fr"]["status"], "draft");
+    assert_eq!(copy["choices"][1]["target"], copy["id"]);
+    assert_eq!(
+        copy["choices"][0]["prior"]["tests"][1]["choice"],
+        copy["choices"][1]["id"]
+    );
+    assert_eq!(copy["shots"][0]["panels"][0]["lineId"], line["id"]);
+    assert_eq!(book["breakdown"][3]["anchor"]["blockId"], line["id"]);
+}

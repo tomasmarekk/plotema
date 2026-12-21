@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Download,
   GitBranch,
+  GitFork,
   Pencil,
   Plus,
   Search,
@@ -31,6 +32,7 @@ type Link = { id: string; label: string; scene: SceneRow }
 type Usage = { dependents: number; examples: Link[]; beat?: string; stage?: string }
 type Context = {
   target?: SceneRow
+  sharedReply?: boolean
   variables: Variable[]
   prior?: Link[]
   usage?: Usage
@@ -45,7 +47,7 @@ type Props = {
   destination?: SceneRow
   close: (reload: boolean) => void
   saved: (saved: Receipt) => void
-  inserted?: (base: number, revision: number, sceneId: string) => void
+  inserted?: (base: number, revision: number, sceneId: string, variant: boolean) => void
   unsentEdits?: UnsentEdits
 }
 type Picker = "target" | "previous"
@@ -177,7 +179,7 @@ export default function ScriptChoice({
   const at = choice ? scene.choices.indexOf(choice) : scene.choices.length
   const count = scene.choices.length + Number(!choice)
   const [index, move] = useState(at)
-  const [inserting, insert] = useState(false)
+  const [inserting, insert] = useState<"scene" | "variant">()
   const [draft, set] = useState(() =>
     destination && !choice ? { ...fields(), target: destination.id } : fields(choice),
   )
@@ -369,7 +371,7 @@ export default function ScriptChoice({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || inserting || !!picker || !!confirm || !!editor}
+      isKeyboardDismissDisabled={busy || !!inserting || !!picker || !!confirm || !!editor}
       onOpenChange={(value) => {
         if (!value) dismiss()
       }}
@@ -668,9 +670,15 @@ export default function ScriptChoice({
               </Button>
             )}
             {choice && inserted && (
-              <Button size="sm" variant="secondary" isDisabled={!context || dirty || busy || stale} onPress={() => insert(true)}>
+              <Button size="sm" variant="secondary" isDisabled={!context || dirty || busy || stale} onPress={() => insert("scene")}>
                 <BetweenVerticalStart size={16} />
                 {t("ipTitle")}
+              </Button>
+            )}
+            {choice && inserted && context?.sharedReply && (
+              <Button size="sm" variant="secondary" isDisabled={dirty || busy || stale} onPress={() => insert("variant")}>
+                <GitFork size={16} />
+                {t("rvTitle")}
               </Button>
             )}
             <span className="spacer" />
@@ -712,7 +720,7 @@ export default function ScriptChoice({
           {choice && inserted && inserting && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
               <ScriptRouteInsert id={id} revision={revision} sceneId={sceneId} choice={choice}
-                close={() => insert(false)} inserted={inserted} />
+                variant={inserting === "variant"} close={() => insert(undefined)} inserted={inserted} />
             </Suspense>
           )}
           {editor && (

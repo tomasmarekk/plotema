@@ -113,20 +113,22 @@ fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn create(p: &mut Project, target: String, draft: Draft, simulation: bool) -> Result<Scene> {
-    // Stateless step requests for the same draft must agree on the temporary
-    // scene and Continue IDs. A real save always generates new identities.
-    let identity = |kind: &str| -> Result<String> {
-        if !simulation {
-            return Ok(new_id());
-        }
-        let hash = Sha256::digest(format!("{}-{kind}", draft.stamp));
-        Ok(Uuid::from_slice(&hash[..16])
-            .map_err(|_| crate::Error::Corrupt)?
-            .to_string())
+// Stateless playback needs stable destinations and menu IDs between steps.
+// Only a simulation supplies a stamp. Saved scenes always get new identities.
+fn route_id(stamp: Option<&str>, kind: &str) -> Result<String> {
+    let Some(stamp) = stamp else {
+        return Ok(new_id());
     };
-    let id = identity("scene")?;
-    let link = identity("continue")?;
+    let hash = Sha256::digest(format!("{stamp}-{kind}"));
+    Ok(Uuid::from_slice(&hash[..16])
+        .map_err(|_| crate::Error::Corrupt)?
+        .to_string())
+}
+
+fn create(p: &mut Project, target: String, draft: Draft, simulation: bool) -> Result<Scene> {
+    let stamp = simulation.then_some(draft.stamp.as_str());
+    let id = route_id(stamp, "scene")?;
+    let link = route_id(stamp, "continue")?;
     if simulation
         && p.scenes
             .iter()
@@ -394,7 +396,14 @@ impl Store {
                 {
                     return Err(Invalid("Leave a path to the original reply"));
                 }
-                variant::create(project, &targets, plan, draft, extras)?
+                variant::create(
+                    project,
+                    &targets,
+                    plan,
+                    draft,
+                    extras,
+                    scope == Scope::Simulation,
+                )?
             }
             (None, None) => vec![create(
                 project,

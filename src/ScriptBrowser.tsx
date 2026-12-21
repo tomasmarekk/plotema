@@ -242,7 +242,7 @@ export default function ScriptBrowser({
   const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle"
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -750,7 +750,7 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" = "altTitle",
+    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" = "altTitle",
     origin = sceneId,
     block?: string,
   ) {
@@ -770,12 +770,12 @@ export default function ScriptBrowser({
     if (origin) placed.current = { sceneId: origin, previous: base, insert: !!block }
   }
 
-  function routeInserted(base: number, revision: number, sceneId: string) {
+  function routeInserted(base: number, revision: number, sceneId: string, variant: boolean) {
     showMap(undefined)
     editBranch(undefined)
     list(false)
     setThreadMode(false)
-    publishWording(base, revision, 1, false, "ipTitle", sceneId)
+    publishWording(base, revision, 1, false, variant ? "rvTitle" : "ipTitle", sceneId)
   }
 
   const exchange: import("./Xliff").ScriptExchange = {

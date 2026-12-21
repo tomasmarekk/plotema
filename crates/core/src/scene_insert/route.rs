@@ -19,10 +19,7 @@ impl Store {
         request: Request,
         caller: Caller<'_>,
     ) -> Result<Value> {
-        if request.variant
-            || request.fork.is_some()
-            || (action == "scriptRoutePreview") != request.insert.is_none()
-        {
+        if request.fork.is_some() || (action == "scriptRoutePreview") != request.insert.is_none() {
             return Err(Invalid("Expected a reviewed path insertion"));
         }
         let id = request.id.clone();
@@ -31,6 +28,7 @@ impl Store {
             let mut inserted = None;
             let mut receipt =
                 self.revise_scene_headers(id, revision, caller, |mut project, touched| {
+                    self.load_reply(&request, &mut project)?;
                     let draft = request.insert.as_ref().ok_or(Corrupt)?;
                     let choices: HashSet<_> = draft.choices.iter().collect();
                     for scene in &project.scenes {
@@ -51,6 +49,7 @@ impl Store {
         }
 
         let mut project = self.suggestion_rules(&id, revision)?;
+        let reply = self.load_reply(&request, &mut project)?;
         let target = request.target_id.clone();
         match self.prepare_insertion(request, &mut project, Scope::Simulation)? {
             Insertion::Preview(mut plan) => {
@@ -100,6 +99,10 @@ impl Store {
                     .flat_map(|p| p.tests.iter().map(|test| test.choice.as_str()))
                     .collect();
                 plan["project"] = labels(&project, Some(&target), &prior);
+                if let Some(position) = reply {
+                    plan["variant"]["shots"] = json!(project.scenes[position].shots.len());
+                    reply_view(&project, position, &mut plan["project"])?;
+                }
                 plan["locales"] = Value::Object(locales);
                 Ok(plan)
             }
@@ -121,6 +124,25 @@ impl Store {
         }
     }
 
+    // The verified writer omits translations and the simulation graph omits
+    // paragraphs. A variant needs one complete, authenticated original in both.
+    fn load_reply(&self, request: &Request, project: &mut Project) -> Result<Option<usize>> {
+        if !request.variant {
+            return Ok(None);
+        }
+        let at = project
+            .scenes
+            .iter()
+            .position(|s| s.id == request.target_id)
+            .ok_or(Invalid("Unknown reply"))?;
+        let scene = self.visit_name_page(&request.id, request.revision, |_, _, read| read(at))?;
+        if scene.id != request.target_id {
+            return Err(Corrupt);
+        }
+        project.scenes[at] = scene;
+        Ok(Some(at))
+    }
+
     pub(crate) fn route_simulation(
         &self,
         id: &str,
@@ -130,13 +152,13 @@ impl Store {
         let request: Request = crate::parse(data)?;
         if request.id != id
             || request.revision != revision
-            || request.variant
             || request.fork.is_some()
             || request.insert.is_none()
         {
             return Err(Invalid("Expected a route draft for this revision"));
         }
         let mut project = self.suggestion_rules(id, revision)?;
+        self.load_reply(&request, &mut project)?;
         let Insertion::Change { created, .. } =
             self.prepare_insertion(request, &mut project, Scope::Simulation)?
         else {
@@ -213,4 +235,201 @@ fn labels(p: &Project, incoming: Option<&str>, names: &HashSet<&str>) -> Value {
             "points":a.points.iter().map(|s|json!({"id":s.id,"title":s.title})).collect::<Vec<_>>()})).collect();
     }
     data
+}
+
+// The shared editor uses these anchors to name the references that stay on
+// the original reply. Keep the text of every other scene and private notes
+// out of the preview, including production metadata on the copied paragraphs.
+fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
+    use crate::{bible::AnchorKind, objectives::TriggerKind, world::Target};
+    let reply = &p.scenes[position];
+    let lines: HashSet<_> = reply.blocks.iter().map(|b| &b.id).collect();
+    let exits: HashSet<_> = reply.choices.iter().map(|c| &c.id).collect();
+    let points_here = |id: &Option<String>| id.as_ref() == Some(&reply.id);
+    let mentions_line = |id: &Option<String>| id.as_ref().is_some_and(|s| lines.contains(s));
+    let target = &mut data["scenes"][position];
+    target["heading"] = json!(reply.heading);
+    target["blocks"] = reply
+        .blocks
+        .iter()
+        .map(|b| {
+            json!({
+                "id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text
+            })
+        })
+        .collect();
+    target["choices"] = reply
+        .choices
+        .iter()
+        .map(|c| {
+            json!({
+                "id":c.id,"target":c.target,"label":c.label,"once":c.once
+            })
+        })
+        .collect();
+    for (index, scene) in p.scenes.iter().enumerate() {
+        if index == position {
+            continue;
+        }
+        let menu = data["scenes"][index]["choices"]
+            .as_array_mut()
+            .ok_or(Corrupt)?;
+        let mut dependent: std::collections::HashMap<_, _> = scene
+            .choices
+            .iter()
+            .filter(|c| {
+                c.target != reply.id
+                    && c.prior
+                        .iter()
+                        .flat_map(|rule| &rule.tests)
+                        .any(|test| exits.contains(&test.choice))
+            })
+            .map(|c| (c.id.as_str(), c))
+            .collect();
+        if dependent.is_empty() {
+            continue;
+        }
+        for item in &mut *menu {
+            if let Some(c) = dependent.remove(item["id"].as_str().ok_or(Corrupt)?) {
+                item["prior"] = json!(c.prior);
+            }
+        }
+        for c in &scene.choices {
+            if dependent.contains_key(c.id.as_str()) {
+                menu.push(json!({"id":c.id,"label":c.label,"target":c.target,"prior":c.prior}));
+            }
+        }
+    }
+    data["objectives"] = p
+        .objectives
+        .iter()
+        .flatten()
+        .filter_map(|obj| {
+            let stages: Vec<_> = obj
+                .stages
+                .iter()
+                .filter(|s| {
+                    s.trigger.as_ref().is_some_and(|t| match t.kind {
+                        TriggerKind::Scene => t.target == reply.id,
+                        TriggerKind::Choice => exits.contains(&t.target),
+                    })
+                })
+                .map(|s| json!({"title":s.title,"trigger":s.trigger}))
+                .collect();
+            (!stages.is_empty()).then(|| json!({"title":obj.title,"stages":stages}))
+        })
+        .collect();
+    data["storylines"] = p
+        .storylines
+        .iter()
+        .flatten()
+        .filter_map(|story| {
+            let beats: Vec<_> = story
+                .beats
+                .iter()
+                .filter(|b| {
+                    points_here(&b.scene_id)
+                        || b.anchor.as_ref().is_some_and(|a| match a.kind {
+                            AnchorKind::Choice => exits.contains(&a.id),
+                            AnchorKind::Line => lines.contains(&a.id),
+                        })
+                })
+                .map(|b| json!({"id":b.id,"title":b.title,"sceneId":b.scene_id,"anchor":b.anchor}))
+                .collect();
+            (!beats.is_empty()).then(|| json!({"id":story.id,"title":story.title,"beats":beats}))
+        })
+        .collect();
+    data["facts"] = p
+        .facts
+        .iter()
+        .flatten()
+        .filter_map(|f| {
+            let event = f.events.iter().find(|e| mentions_line(&e.block_id))?;
+            Some(json!({"title":f.title,"events":[{"blockId":event.block_id}]}))
+        })
+        .collect();
+    data["worldTracks"] = p
+        .world_tracks
+        .iter()
+        .flatten()
+        .filter_map(|track| {
+            let event = track.events.iter().find(|e| mentions_line(&e.block_id))?;
+            Some(json!({"title":track.title,"events":[{"blockId":event.block_id}]}))
+        })
+        .collect();
+    data["responses"] = p
+        .responses
+        .iter()
+        .flatten()
+        .filter_map(|e| {
+            let id = e
+                .variants
+                .iter()
+                .flat_map(|v| &v.line_ids)
+                .find(|id| lines.contains(*id))?;
+            Some(json!({"key":e.key,"variants":[{"lineIds":[id]}]}))
+        })
+        .collect();
+    data["characterArcs"] = p
+        .character_arcs
+        .iter()
+        .flatten()
+        .filter_map(|arc| {
+            let points: Vec<_> = arc
+                .points
+                .iter()
+                .filter(|e| points_here(&e.scene_id))
+                .map(|e| json!({"title":e.title,"sceneId":e.scene_id}))
+                .collect();
+            (!points.is_empty()).then(|| json!({"title":arc.title,"points":points}))
+        })
+        .collect();
+    data["relationships"] = p
+        .relationships
+        .iter()
+        .flatten()
+        .filter_map(|rel| {
+            let turns: Vec<_> = rel
+                .turns
+                .iter()
+                .flatten()
+                .filter(|e| points_here(&e.scene_id))
+                .map(|e| json!({"label":e.label,"sceneId":e.scene_id}))
+                .collect();
+            (!turns.is_empty()).then(|| json!({"label":rel.label,"turns":turns}))
+        })
+        .collect();
+    data["events"] = p
+        .events
+        .iter()
+        .flatten()
+        .filter(|e| points_here(&e.scene_id))
+        .map(|e| json!({"title":e.title,"sceneId":e.scene_id}))
+        .collect();
+    if let Some(world) = &p.world {
+        let entries: Vec<_> = world
+            .entries
+            .iter()
+            .filter_map(|e| {
+                let link = e
+                    .links
+                    .iter()
+                    .find(|l| l.kind == Target::Scene && l.target == reply.id)?;
+                Some(json!({"name":e.name,"links":[{"kind":link.kind,"target":link.target}]}))
+            })
+            .collect();
+        data["world"] = json!({"entries":entries});
+    }
+    data["mapMarks"] = p
+        .map_marks
+        .iter()
+        .flatten()
+        .filter(|mark| {
+            mark.link
+                .as_ref()
+                .is_some_and(|l| l.kind == Target::Scene && l.target == reply.id)
+        })
+        .map(|mark| json!({"label":mark.label,"link":mark.link}))
+        .collect();
+    Ok(())
 }

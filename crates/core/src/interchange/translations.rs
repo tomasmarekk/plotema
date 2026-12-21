@@ -1,8 +1,9 @@
-//! Preview only. Source text and identity columns are evidence for review,
+//! Source text and identity columns are evidence for review,
 //! never instructions to update another part of the project.
 use super::{CSV_HEADER, TRANSLATION_HEADER, cast, csv_guard, direction, translation};
 use crate::{Error::Invalid, Result, model::*};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 // Plotema CSV allows commas and line breaks inside quotes. Reject broken
@@ -48,7 +49,38 @@ fn record(input: &mut &str, width: usize) -> Result<Vec<String>> {
     }
 }
 
-pub fn preview(project: &Project, text: &str) -> Result<Value> {
+#[derive(Serialize)]
+pub(crate) struct Row {
+    pub id: String,
+    before: String,
+    pub after: String,
+    pub status: &'static str,
+    #[serde(skip)]
+    fields: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<Context>,
+}
+
+#[derive(Serialize)]
+struct Context {
+    scene: String,
+    speaker: String,
+    source: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Review {
+    pub locale: String,
+    pub rows: Vec<Row>,
+    #[serde(skip)]
+    columns: HashMap<String, usize>,
+    #[serde(skip)]
+    lines: HashMap<String, usize>,
+    #[serde(skip)]
+    remaining: usize,
+}
+
+pub(crate) fn read(text: &str) -> Result<Review> {
     if text.len() > MAX_BYTES || text.contains('\0') {
         return Err(Invalid("Expected a UTF-8 CSV up to 8 MiB"));
     }
@@ -60,7 +92,7 @@ pub fn preview(project: &Project, text: &str) -> Result<Value> {
     let header = record(&mut input, known.len())?;
     let mut columns = HashMap::new();
     for (i, label) in header.iter().enumerate() {
-        if !known.contains(label.as_str()) || columns.insert(label.as_str(), i).is_some() {
+        if !known.contains(label.as_str()) || columns.insert(label.clone(), i).is_some() {
             return Err(Invalid("Unexpected or duplicate CSV column"));
         }
     }
@@ -78,16 +110,7 @@ pub fn preview(project: &Project, text: &str) -> Result<Value> {
         }
     }
 
-    let names = cast(project);
     let mut lines = HashMap::new();
-    for scene in &project.scenes {
-        for (index, block) in scene.blocks.iter().enumerate() {
-            if block.kind == Kind::Dialogue {
-                lines.insert(block.id.as_str(), (scene, index));
-            }
-        }
-    }
-    let empty = LineMeta::default();
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
     let mut locale = String::new();
@@ -95,13 +118,11 @@ pub fn preview(project: &Project, text: &str) -> Result<Value> {
         if rows.len() == MAX_LINES {
             return Err(Invalid("Too many CSV rows"));
         }
-        let row = record(&mut input, header.len())?;
+        let mut row = record(&mut input, header.len())?;
         if row.len() != header.len() {
             return Err(Invalid("Incomplete CSV row"));
         }
         let get = |key: &str| row[columns[key]].as_str();
-        let matches =
-            |key: &str, expected: &str| columns.get(key).is_none_or(|&i| row[i] == expected);
         let tag = get("locale");
         check_locale(tag)?;
         if locale.is_empty() {
@@ -127,48 +148,116 @@ pub fn preview(project: &Project, text: &str) -> Result<Value> {
         if !matches!(get("type"), "dialogue" | "choice") {
             return Err(Invalid("Unknown CSV row type"));
         }
-        let mut before = "";
-        let status = if let Some(&(scene, index)) = lines.get(id)
-            && get("type") == "dialogue"
-        {
-            let block = &scene.blocks[index];
+        if !id.is_empty() && get("type") == "dialogue" {
+            lines.insert(id.to_owned(), rows.len());
+        }
+        rows.push(Row {
+            id: std::mem::take(&mut row[columns["line_id"]]),
+            after: std::mem::take(&mut row[columns["translation"]]),
+            before: String::new(),
+            fields: row,
+            status: "unknown",
+            context: None,
+        });
+    }
+    if rows.is_empty() {
+        return Err(Invalid("No translation rows in CSV"));
+    }
+    Ok(Review {
+        locale,
+        rows,
+        columns,
+        lines,
+        remaining: 16 * 1024 * 1024,
+    })
+}
+
+impl Review {
+    pub(crate) fn lines(&self) -> Vec<String> {
+        self.lines.keys().cloned().collect()
+    }
+
+    pub(crate) fn compare(
+        &mut self,
+        scene: &Scene,
+        names: &super::Names<'_>,
+        context: bool,
+    ) -> Result<()> {
+        let empty = LineMeta::default();
+        for (index, block) in scene.blocks.iter().enumerate() {
+            if block.kind != Kind::Dialogue {
+                continue;
+            }
+            let Some(&position) = self.lines.get(&block.id) else {
+                continue;
+            };
+            let row = &mut self.rows[position];
+            let matches = |key: &str, expected: &str| {
+                self.columns
+                    .get(key)
+                    .is_none_or(|&i| row.fields[i] == expected)
+            };
             let meta = block.meta.as_ref().unwrap_or(&empty);
-            before = translation(meta, &locale).map_or("", |t| t.text.as_str());
+            let before = translation(meta, &self.locale).map_or("", |t| t.text.as_str());
             let listener = meta.listener.as_deref().unwrap_or_default();
-            if get("scene_id") != scene.id
-                || get("speaker_id") != block.speaker
-                || get("text") != block.text
+            let speaker = names
+                .get(block.speaker.as_str())
+                .copied()
+                .unwrap_or_default();
+            // The returned CSV may be a tiny set of IDs with large existing
+            // translations or repeated scene titles. Bound the added data.
+            let extra = if context {
+                scene.title.len() + speaker.len() + block.text.len()
+            } else {
+                0
+            };
+            self.remaining = self
+                .remaining
+                .checked_sub(before.len() + extra)
+                .ok_or(Invalid(
+                    "Translation context exceeds the preview limit. Review a smaller file.",
+                ))?;
+            row.status = if !matches("scene_id", &scene.id)
+                || !matches("speaker_id", &block.speaker)
+                || !matches("text", &block.text)
                 || !matches("scene", &scene.title)
-                || !matches(
-                    "speaker",
-                    names
-                        .get(block.speaker.as_str())
-                        .copied()
-                        .unwrap_or_default(),
-                )
+                || !matches("speaker", speaker)
                 || !matches("listener_id", listener)
                 || !matches("listener", names.get(listener).copied().unwrap_or_default())
                 || !matches("direction", &direction(scene, index, meta))
             {
                 "stale"
-            } else if after.trim().is_empty() {
+            } else if row.after.trim().is_empty() {
                 "empty"
-            } else if before == after {
+            } else if before == row.after {
                 "unchanged"
             } else if !before.is_empty() {
                 "conflict"
             } else {
                 "ready"
+            };
+            row.before = before.to_owned();
+            if context {
+                row.context = Some(Context {
+                    scene: scene.title.clone(),
+                    speaker: speaker.to_owned(),
+                    source: block.text.clone(),
+                });
             }
-        } else {
-            "unknown"
-        };
-        rows.push(json!({"id":id,"before":before,"after":after,"status":status}));
+        }
+        Ok(())
     }
-    if rows.is_empty() {
-        return Err(Invalid("No translation rows in CSV"));
+
+    pub(crate) fn value(&self) -> Result<Value> {
+        serde_json::to_value(self).map_err(|_| Invalid("Invalid translation preview"))
     }
-    let mut preview = json!({"locale":locale});
-    preview["rows"] = Value::Array(rows);
-    Ok(preview)
+}
+
+pub fn preview(project: &Project, text: &str) -> Result<Value> {
+    let names = cast(project);
+    let mut review = read(text)?;
+    for scene in &project.scenes {
+        review.compare(scene, &names, false)?;
+    }
+    review.value()
 }

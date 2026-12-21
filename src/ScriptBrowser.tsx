@@ -1747,8 +1747,8 @@ export default function ScriptBrowser({
               record={setStudio}
               responses={(responseLines) => showWorld({ initial: "rsTitle", responseLines })}
               unsentEdits={unsentEdits}
-              saved={(receipt) => {
-                updated?.(dialogueRevision ?? page.revision, receipt)
+              saved={(receipt, base) => {
+                updated?.(base ?? dialogueRevision ?? page.revision, receipt)
                 setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
                 setDialogueRevision(receipt.revision)
               }}

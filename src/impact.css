@@ -71,3 +71,17 @@
 .impact-locale > .impact-text {
   padding-inline-start: 1.25rem;
 }
+
+.impact-file {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.8125rem;
+  color: var(--secondary-text);
+}
+.impact-file input[hidden] {
+  display: none;
+}
+.impact-file button {
+  flex: none;
+}

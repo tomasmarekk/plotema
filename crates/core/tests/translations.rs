@@ -253,3 +253,170 @@ fn bounds_files_columns_rows_and_utf8_translation_bytes() {
     );
     invalid(&mut store, &limit.replace("á,", "áx,"));
 }
+
+fn incoming(text: &str) -> Value {
+    json!({"id":"film","revision":2,"text":text})
+}
+
+fn returned_batch(text: &str) -> Value {
+    json!({
+        "id":"film","revision":2,"locale":"pt-BR","text":text,
+        "requestId":uuid::Uuid::new_v4().to_string(),
+        "selected":[{"kind":"block","id":"line1"},{"kind":"block","id":"line2"}],
+        "overrides":[{"kind":"block","id":"line2"}]
+    })
+}
+
+#[test]
+fn paged_csv_checks_each_row_like_full_and_revalidates_the_actual_file_on_apply() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["blocks"][1]["meta"]["translations"] =
+        json!({"ja":{"text":"今日は","status":"review"}});
+    let csv = export(&mut store, &p)
+        .replacen(
+            "\"\",\"missing\"",
+            "\"Olá, \"\"June\"\"!\r\nEstá aí?\",\"final\"",
+            1,
+        )
+        .replace("\"Oi\",\"final\"", "\"Opa\",\"final\"");
+    store.call("save", json!({"project":p})).unwrap();
+    store
+        .call("expandScript", json!({"id":"film","revision":1}))
+        .unwrap();
+    for file in [
+        csv.clone(),
+        csv.replace("Bridge", "Another bridge"),
+        csv.replace("June", "JUNE"),
+        csv.replace("quietly", "loudly"),
+        csv.replace("Hello.", "Changed."),
+        csv.replace("\"line2\"", "\"lost\""),
+        csv.replace("Opa", "Oi"),
+        csv.replace("Opa", "  "),
+        csv.replace("\"Rae\"", "\"Other\""),
+    ] {
+        let expected = preview(&mut store, &p, &file);
+        let mut value = store
+            .call("scriptTranslationCsvPreview", incoming(&file))
+            .unwrap();
+        assert_eq!(
+            value["rows"][0]["context"],
+            json!({"source":"Hello.","scene":"Bridge","speaker":"June"})
+        );
+        for row in value["rows"].as_array_mut().unwrap() {
+            row.as_object_mut().unwrap().remove("context");
+        }
+        assert_eq!(value, expected);
+    }
+    let apply = "applyScriptTranslationCsv";
+    for (field, value) in [
+        ("overrides", json!([])),
+        ("overrides", json!([{"kind":"block","id":"line1"}])),
+        (
+            "selected",
+            json!([{"kind":"choice","id":"c"},{"kind":"block","id":"line2"}]),
+        ),
+        (
+            "selected",
+            json!([{"kind":"block","id":"line1"},{"kind":"block","id":"line1"}]),
+        ),
+        ("locale", json!("fr")),
+        ("text", json!(csv.replace("quietly", "loudly"))),
+        ("text", json!(csv.replace("\"line2\"", "\"line1\""))),
+        ("text", json!(csv.replace("Opa", "Oi"))),
+        ("text", json!(csv.replace("Opa", ""))),
+        ("text", json!(csv.replace("\"line1\"", "\"missing\""))),
+    ] {
+        let mut q = returned_batch(&csv);
+        q[field] = value;
+        assert_eq!(store.call(apply, q).unwrap_err().code(), "invalid");
+    }
+    let q = returned_batch(&csv);
+    let response = store.call(apply, q.clone()).unwrap();
+    assert_eq!(response["revision"], 3);
+    assert_eq!(store.call(apply, q).unwrap(), response);
+    assert_eq!(
+        store.call(apply, returned_batch(&csv)).unwrap_err().code(),
+        "conflict"
+    );
+    let result = store
+        .call("compactScript", json!({"id":"film","revision":3}))
+        .unwrap();
+    let mut expected = p;
+    expected["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-BR"] =
+        json!({"text":"Olá, \"June\"!\r\nEstá aí?","status":"draft"});
+    expected["scenes"][0]["blocks"][2]["meta"]["translations"]["pt-br"] =
+        json!({"text":"Opa","status":"draft"});
+    assert_eq!(result["scenes"], expected["scenes"]);
+}
+
+#[test]
+fn paged_csv_prevents_partial_imports_and_enforces_editor_access_on_both_paths() {
+    use plotema_core::{Account, Role};
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let line = p["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    p["scenes"].as_array_mut().unwrap().push(json!({
+        "id":"t","title":"Sunset","status":"draft","heading":"","synopsis":"","notes":"",
+        "blocks":[line],"choices":[]
+    }));
+    let csv = export(&mut store, &p)
+        .replacen("\"\",\"missing\"", "\"Uma\",\"draft\"", 1)
+        .replace("\"Oi\",\"final\"", "\"Outra\",\"final\"");
+    store.call("save", json!({"project":p})).unwrap();
+    store
+        .call("expandScript", json!({"id":"film","revision":1}))
+        .unwrap();
+    store.enable_project_access().unwrap();
+    let accounts = [
+        ("Owner", Role::Admin),
+        ("Author", Role::Editor),
+        ("Reader", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut call = |actor: usize, action: &str, payload: Value| {
+        store.managed_call(&accounts[actor], &accounts, action, payload)
+    };
+    call(
+        0,
+        "updateProjectAccess",
+        json!({"id":"film","owner":null,"version":0,"members":[
+        {"username":"Author","access":"editor"},{"username":"Reader","access":"reviewer"}]}),
+    )
+    .unwrap();
+    let check = "scriptTranslationCsvPreview";
+    let save = "applyScriptTranslationCsv";
+    assert_eq!(
+        call(2, check, incoming(&csv)).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(
+        call(2, save, returned_batch(&csv)).unwrap_err().code(),
+        "forbidden"
+    );
+    let before = call(1, check, incoming(&csv)).unwrap();
+    call(
+        1,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"t","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(0, save, returned_batch(&csv)).unwrap_err().code(),
+        "sceneReserved"
+    );
+    assert_eq!(call(0, check, incoming(&csv)).unwrap(), before);
+    assert_eq!(call(1, save, returned_batch(&csv)).unwrap()["revision"], 3);
+    assert_eq!(
+        call(1, check, incoming(&csv)).unwrap_err().code(),
+        "conflict"
+    );
+}

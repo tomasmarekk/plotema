@@ -1131,6 +1131,14 @@ In either dialogue table, select a line ID to copy the full identifier, includin
 4. Check the selection after a save. If any checked lines are missing from the current results, export stays disabled. Choose **Remove from selection** to keep just the matching lines. If none remain, select other lines or use **Clear selection** to start again.
 5. Choose **CSV** to export the marked lines or all matching dialogue if nothing is marked. Check the count beside the button. The file uses stable line IDs and includes only the requested translation track. Choose **Cancel** while loading to discard the export. Choosing **CSV** again starts at the beginning. A revision change or loss of access between requests interrupts the export before any partial file is downloaded.
 
+#### Returning translations to Dialogue
+
+In either editor, choose **Import translations** next to **CSV**. Select a UTF-8 file exported with a target language. Each file can contain up to 100,000 rows and 8 MiB. Keep line IDs, context and the language column intact. Edit only the translation column. Use separate filtered exports for larger deliveries.
+
+Review the whole file even when the table has a search or checked rows. New translations are selected automatically. Check each replacement yourself. A changed line, speaker or delivery context can disqualify a row. Empty values never remove work. **Import** saves the accepted wording as drafts.
+
+In a Paged script the table keeps your filters and rechecks the checked rows. **Undo** and **Redo** cover the whole import. If another writer saves first, **Load latest** checks the same file against their revision. Select any replacements again. A reservation in another writer's name blocks the whole batch if it touches that scene.
+
 #### Preparing a recording from the table
 
 Choose **Prepare recording** to start a session draft with the checked lines, or all matching lines when none are checked. You can prepare up to 2,000 lines at once. Exclude omitted scenes and give each line a speaker first. For a translated recording, choose the language under **Filter** and approve the translations before issuing the session.

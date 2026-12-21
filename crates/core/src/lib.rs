@@ -316,6 +316,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "applyScriptXliff"
+            | "applyScriptTranslationCsv"
             | "saveScriptCards"
             | "saveScriptSetup"
             | "saveScriptPresence"
@@ -469,6 +470,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "applyScriptXliff"
+            | "applyScriptTranslationCsv"
             | "saveScriptCards"
             | "saveScriptSetup"
             | "saveScriptStoryline"
@@ -611,6 +613,7 @@ impl Store {
             "scriptXliffScope" => self.script_xliff_scope(payload),
             "scriptXliffExport" => self.script_xliff_export(payload),
             "scriptXliffPreview" => self.script_xliff_preview(payload),
+            "scriptTranslationCsvPreview" => self.script_translation_csv_preview(payload),
             "scriptRuntimeBuild" => self.script_runtime_build(payload),
             "scriptRuntimePlay" => self.script_runtime_play(payload),
             "scriptResponses" => self.script_responses(payload),

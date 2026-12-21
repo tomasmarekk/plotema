@@ -331,6 +331,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `localizationCheck` | `project`, `locale`, optional `units`, `maxDialogue`, `maxChoice` and `maxReadingSpeed` | Quality issues, glossary matches, number checked and truncation flag |
 | `xliffExport` | `project`, `source`, `locale`, `context`, `includePrivate`, optional `units` | UTF-8 XLIFF 2.0 text |
 | `xliffPreview` | `project`, `locale`, `text` | Read-only translation preview with source and target languages |
+| `scriptTranslationCsvPreview` | `id`, `revision`, `text` | Dialogue translation comparison with current scene, speaker and source |
+| `applyScriptTranslationCsv` | `id`, `revision`, `locale`, `text`, `selected`, `overrides`, optional `requestId` | One draft revision and its receipt |
 | `scriptXliffScope` | `id`, `revision` | Per-scene counts, objective units and private unit count |
 | `scriptXliffExport` | `id`, `revision`, `source`, `locale`, `context`, `includePrivate`, `scope` | UTF-8 XLIFF 2.0 from saved records |
 | `scriptXliffPreview` | `id`, `revision`, `locale`, `text` | Same typed comparison against the saved revision |
@@ -1876,10 +1878,20 @@ Use `workbookApply` for the full editor. For paged scripts use `applyScriptWorkb
 
 ### Returning translated dialogue
 
+#### Full editor
+
 1. Export a CSV with a target `locale`. Ask the translator to edit only `translation`, keeping identity and context columns intact. Preserve IDs as strings, including any leading zeroes. A filtered batch can be returned separately.
 2. Call `translations` with the current project and the returned CSV. The preview preserves CSV order and the spelling of the first language tag. Each row contains `id`, `before` (current translation), `after` (proposed translation) and `status`.
 3. Review changes against the same project snapshot. If it changed during review, request a new preview. Apply selected edits by exact dialogue ID in a copy. Preserve any existing language key's casing. Treat new text as a draft. CSV status fields cannot grant approval.
 4. Call `validate` with the complete edited copy before replacing the working document. This checks aggregate limits, including project size and language count. Only `save` checks the current database revision and persists the edited project.
+
+#### Paged script
+
+For editor access to an existing paged manuscript send `id`, current `revision` and CSV `text` to `scriptTranslationCsvPreview`. Matched dialogue rows also provide `context` with `scene`, `speaker` and `source` from the saved script. The server bounds the extra context and existing translations to 16 MiB. Divide oversized files by row.
+
+Call `applyScriptTranslationCsv` with the same payload plus the returned `locale`, a nonempty `selected` array of keys like `{"kind":"block","id":"line1"}` and an `overrides` array containing exactly the explicitly selected conflicts. Use an empty array for no conflicts. Supply a unique `requestId` and repeat the identical call after a lost response. The store compares the file again, validates permissions, scene reservations and limits, and records the drafts together. After a conflict request a fresh preview and discard old selections before retrying.
+
+#### Shared comparison rules
 
 | Status | Meaning |
 | --- | --- |

@@ -1,10 +1,11 @@
-//! XLIFF exchange against one saved manuscript. The client never supplies
+//! Translation exchange against one saved manuscript. The client never supplies
 //! manuscript content or dictates the classification of an incoming unit.
 use super::{Key, Kind, scene_units, units, xliff};
 use crate::{
     Caller,
     Error::{Conflict, Invalid},
     Result, Store,
+    interchange::{cast, translations},
     model::{Project, Scene, Status, Translation, check_locale},
     parse,
 };
@@ -38,6 +39,14 @@ struct Export {
     context: bool,
     include_private: bool,
     scope: Scope,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Csv {
+    id: String,
+    revision: i64,
+    text: String,
 }
 
 #[derive(Deserialize)]
@@ -77,7 +86,7 @@ struct Drafts {
 }
 
 impl Drafts {
-    fn new(q: Apply, review: xliff::Review) -> Result<Self> {
+    fn new(q: Apply, rows: impl Iterator<Item = (Key, &'static str, String)>) -> Result<Self> {
         let mut selected = distinct(q.selected)?;
         let mut overrides = distinct(q.overrides)?;
         if selected.is_empty() || !overrides.is_subset(&selected) {
@@ -89,12 +98,12 @@ impl Drafts {
             locale: q.locale,
             edits: HashMap::new(),
         };
-        for row in review.rows {
-            if !selected.remove(&row.key) {
+        for (key, status, after) in rows {
+            if !selected.remove(&key) {
                 continue;
             }
             if !matches!(
-                (row.status, overrides.remove(&row.key)),
+                (status, overrides.remove(&key)),
                 ("ready", false) | ("conflict", true)
             ) {
                 return Err(Invalid(
@@ -103,9 +112,9 @@ impl Drafts {
             }
             changes
                 .edits
-                .entry(row.key.kind)
+                .entry(key.kind)
                 .or_default()
-                .insert(row.key.id, row.after);
+                .insert(key.id, after);
         }
         if !selected.is_empty() {
             return Err(Invalid("Translation selection is missing from this file"));
@@ -295,8 +304,72 @@ impl Store {
         let id = q.id.clone();
         let revision = q.revision;
         let review = self.review_script_xliff(&id, revision, &q.locale, &q.text)?;
-        let mut drafts = Drafts::new(q, review)?;
-        self.revise_script_records(&id, revision, None, caller, true, |_, header, scenes| {
+        let drafts = Drafts::new(
+            q,
+            review.rows.into_iter().map(|r| (r.key, r.status, r.after)),
+        )?;
+        self.commit_translations(&id, revision, drafts, caller)
+    }
+
+    fn review_script_csv(
+        &self,
+        id: &str,
+        revision: i64,
+        text: &str,
+    ) -> Result<translations::Review> {
+        let script = self.script_wording_source(id, revision)?;
+        let names = cast(&script.header);
+        let mut review = translations::read(text)?;
+        let lines = review.lines();
+        if !lines.is_empty() {
+            self.visit_line_scenes(id, revision, lines.iter(), |_, scene, _| {
+                review.compare(&scene, &names, true)
+            })?;
+        }
+        Ok(review)
+    }
+
+    pub(crate) fn script_translation_csv_preview(&self, payload: Value) -> Result<Value> {
+        let q: Csv = parse(payload)?;
+        self.review_script_csv(&q.id, q.revision, &q.text)?.value()
+    }
+
+    pub(crate) fn apply_script_translation_csv(
+        &self,
+        payload: Value,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        let q: Apply = parse(payload)?;
+        let id = q.id.clone();
+        let revision = q.revision;
+        let review = self.review_script_csv(&id, revision, &q.text)?;
+        if q.locale != review.locale {
+            return Err(Invalid("Use the target language from the reviewed CSV"));
+        }
+        let drafts = Drafts::new(
+            q,
+            review.rows.into_iter().map(|r| {
+                (
+                    Key {
+                        kind: Kind::Block,
+                        id: r.id,
+                    },
+                    r.status,
+                    r.after,
+                )
+            }),
+        )?;
+        self.commit_translations(&id, revision, drafts, caller)
+    }
+
+    fn commit_translations(
+        &self,
+        id: &str,
+        revision: i64,
+        mut drafts: Drafts,
+        caller: Caller<'_>,
+    ) -> Result<Value> {
+        self.revise_script_records(id, revision, None, caller, true, |_, header, scenes| {
             drafts.header(header);
             scenes.visit(
                 &mut drafts,

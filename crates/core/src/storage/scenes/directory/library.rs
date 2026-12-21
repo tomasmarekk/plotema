@@ -310,6 +310,7 @@ impl Store {
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptXliff" => self.apply_script_xliff(payload, caller),
+            "applyScriptTranslationCsv" => self.apply_script_translation_csv(payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
             "saveScriptSetup" => self.save_script_setup(payload, caller),
             "saveScriptPresence" => self.save_script_presence(payload, caller),
@@ -386,6 +387,7 @@ impl Store {
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
                     | "applyScriptXliff"
+                    | "applyScriptTranslationCsv"
                     | "saveScriptCards"
                     | "saveScriptStoryline"
                     | "saveScriptSetup"
@@ -441,6 +443,7 @@ impl Store {
                         | "applyScriptReview"
                         | "applyScriptWorkbook"
                         | "applyScriptXliff"
+                        | "applyScriptTranslationCsv"
                         | "saveScriptCards"
                         | "saveScriptSetup"
                         | "saveScriptPresence"

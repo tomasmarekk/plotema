@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
-import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Radio, Redo2, Table2, Undo2, X } from "lucide-react"
+import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, FileUp, Languages, ListFilter, Mic, Radio, Redo2, Table2, Undo2, X } from "lucide-react"
 import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
@@ -27,6 +27,9 @@ import "./script-dialogue.css"
 
 const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
 const ScriptWorkbook = lazy(() => import("./ScriptWorkbook"))
+const TranslationImport = lazy(() =>
+  import("./TranslationImport").then((m) => ({ default: m.TranslationImport })),
+)
 const ScriptLineFields = lazy(() => import("./ScriptLineFields"))
 const GridPaste = lazy(() => import("./GridPaste"))
 
@@ -96,7 +99,7 @@ type Props = {
   session: RefObject<DialogueSession | undefined>
   history: RefObject<DialogueHistory | undefined>
   unsentEdits?: UnsentEdits
-  saved: (receipt: SavedRevision) => void
+  saved: (receipt: SavedRevision, base?: number) => void
   responses: (lines: string[]) => void
   record: (selection: DialogueRecording) => void
   refresh: () => void
@@ -160,6 +163,7 @@ export default function ScriptDialogue({
   const [fields, showFields] = useState<FieldTarget>()
   const [workload, showWorkload] = useState(false)
   const [workbook, showWorkbook] = useState(false)
+  const [importing, showImport] = useState(false)
   const [paste, setPaste] = useState<PasteScope>()
   const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
@@ -287,7 +291,7 @@ export default function ScriptDialogue({
   const error = (view && tools.error) || current?.error || exportError
   const stale = (error as Failure)?.code === "conflict"
   const editable = page?.productionEdit && !editing && !busy && !stale
-  const blocked = busy || filtering || !!editing || !!production || !!paste || workbook || workload || !!fields || !!tools.panel
+  const blocked = busy || filtering || !!editing || !!production || !!paste || workbook || importing || workload || !!fields || !!tools.panel
   const canTravel = !!page && !stale && !blocked
   function publish(receipt: SavedRevision, schema = false) {
     history.current = recordEdit(timeline, receipt, schema ? scope : undefined)
@@ -722,7 +726,7 @@ export default function ScriptDialogue({
       isDismissable={false}
       isKeyboardDismissDisabled={blocked}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production && !paste && !workbook && !workload && !fields && !tools.panel) close()
+        if (!v && !blocked) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -870,6 +874,22 @@ export default function ScriptDialogue({
                   <span>{t("recOpen")}</span>
                 </Button>
                 <Tooltip.Content>{t("recOpen")}</Tooltip.Content>
+              </Tooltip>
+            )}
+            {page?.productionEdit && !busy && (
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pd-command"
+                  aria-label={t("translations")}
+                  isDisabled={stale || restoring}
+                  onPress={() => showImport(true)}
+                >
+                  <FileUp />
+                  <span>{t("translations")}</span>
+                </Button>
+                <Tooltip.Content>{t("translations")}</Tooltip.Content>
               </Tooltip>
             )}
             {saving ? <Spinner aria-label={t("loading")} /> : busy ? (
@@ -1144,6 +1164,23 @@ export default function ScriptDialogue({
               </Pagination.Content>
             </Pagination>
           </footer>
+          {importing && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <TranslationImport
+                close={() => showImport(false)}
+                script={{
+                  id, revision, refresh, denied,
+                  saved: (receipt, base) => {
+                    // A refreshed review may include another writer's work.
+                    // Undo only the import and never cross that boundary.
+                    history.current = recordEdit(historyAt(timeline, id, base), receipt)
+                    showImport(false)
+                    committed(receipt, base)
+                  },
+                }}
+              />
+            </Suspense>
+          )}
           {workload && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <WorkloadDesk

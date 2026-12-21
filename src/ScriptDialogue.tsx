@@ -615,6 +615,12 @@ export default function ScriptDialogue({
     return runTask(size, async (signal, update) => {
       // The exact revision and filters already identify a fully checked view.
       const lineIds = reportSelection()
+      // The translation interchange follows manuscript order in both editors.
+      // Custom columns identify a report that follows the visible sort instead.
+      const view = request.production
+      const production = !columns && view?.settings.sorts.length
+        ? { ...view, settings: { ...view.settings, sorts: [] } }
+        : view
       const parts = textParts("csv")
       // Leave the field out when the server only supports the original 512-row protocol.
       const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
@@ -623,7 +629,7 @@ export default function ScriptDialogue({
       while (count < size) {
         const part = await call<Part>(
           "scriptDialogue",
-          { ...request, offset: count, csv: { bytes, lineIds, maxRows, columns } },
+          { ...request, production, offset: count, csv: { bytes, lineIds, maxRows, columns } },
           signal,
         )
         if (signal.aborted) return

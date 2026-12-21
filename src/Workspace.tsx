@@ -1,5 +1,6 @@
 import { recastLine } from "./dualDialogue"
 import { BackupAccess, BackupIndicator } from "./BackupAccess"
+import { toFullDialogue, toPagedDialogue } from "./dialogueHandoff"
 import type { Summary, TagAnchor } from "./model"
 import { setElement, setTag, validTagAnchor } from "./breakdownModel"
 import { lostBeatNames } from "./beatAnchors"
@@ -1466,7 +1467,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
       }}
     />
   )
-  const sheet = useRef<import("./Production").SheetSession | undefined>(undefined)
+  const [initialSheet] = useState(() => toFullDialogue(id, initialVisit?.dialogue))
+  const sheet = useRef(initialSheet)
   const castSheet = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const grid = (compact: boolean) => (
     <Production
@@ -2881,6 +2883,8 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                 openAssets: page === "assets",
                 recording: recordingLocation.current,
                 openRecording: page === "recordings",
+                dialogue: toPagedDialogue(id, project.revision, sheet.current),
+                openDialogue: page === "dialogue",
                 references: { state: references, scrolls: referenceScroll.current },
                 replyDrafts: reviews.pendingReplies(),
                 reviews: {

@@ -205,7 +205,7 @@ export default function ScriptBrowser({
     matchMedia("(pointer: fine) and (min-width: 921px)").matches))
   const openLocale = useRef<string | undefined>(undefined)
   const openPanel = useRef<{ scene: string; panel: string } | undefined>(undefined)
-  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets && !initialVisit.openRecording ? initialVisit.reviews.selected : undefined)
+  const autoThread = useRef(initialVisit?.reviews?.visible && !initialVisit.write && !initialVisit.openAssets && !initialVisit.openRecording && !initialVisit.openDialogue ? initialVisit.reviews.selected : undefined)
   const [lastWritten, rememberWriting] = useState<ScriptPlace>()
   // A slow navigation must not pull focus away from a newer command.
   useEffect(() => {
@@ -280,9 +280,9 @@ export default function ScriptBrowser({
   }>()
   const [playing, play] = useState(false)
   const [planning, plan] = useState(false)
-  const [dialogueOpen, showDialogue] = useState(false)
+  const [dialogueOpen, showDialogue] = useState(!!initialVisit?.openDialogue && !!entry.paged && !readOnly)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
-  const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
+  const dialogueSession = useRef(initialVisit?.dialogue)
   const [screenplay, showScreenplay] = useState<"setup" | "proof">()
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
@@ -1866,6 +1866,7 @@ export default function ScriptBrowser({
                   position: positionInScript,
                   assets: assetLocation.current,
                   recording: recordingLocation.current,
+                  dialogue: dialogueSession.current,
                   navigation,
                   reviews: reviewPlace,
                   replyDrafts,

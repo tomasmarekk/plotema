@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
+import { toFullDialogue, toPagedDialogue } from "../src/dialogueHandoff.ts"
 import { dialogueRows } from "../src/grid.ts"
 import { editColumn, gridSettings, productionColumns } from "../src/productionViewModel.ts"
 import {
@@ -268,4 +269,47 @@ test("schema edits update live columns and sorts without changing saved layouts 
   assert.deepEqual(updated.groups, original.groups)
   assert.deepEqual(view, original)
   assert.deepEqual(afterFieldChange(view, before, []).columns, [defaultColumn("text")])
+})
+
+test("handoff carries a checked dialogue view and anchor by ID without sharing its mutable selection", () => {
+  const view = { settings: { ...freshView(), query: "tide", since: 2 } }
+  const sheet = {
+    projectId: "draft", view, page: 2, checked: new Set(["early", "nowHidden"]),
+    selected: "early", anchor: "last", includeOmitted: false,
+  }
+  assert.equal(toPagedDialogue("other", 7, sheet), undefined)
+  const paged = toPagedDialogue("draft", 7, sheet)
+  assert.equal(paged.scope.offset, 80)
+  assert.equal(paged.scope.view, view)
+  assert.equal(paged.scope.query, "tide")
+  assert.equal(paged.scope.omitted, false)
+  assert.equal(paged.anchor.id, "last")
+  assert.equal(paged.revision, 7)
+  assert.equal(paged.resumePage, true)
+  assert.equal(toFullDialogue("other", paged), undefined)
+  paged.unavailable = ["nowHidden"]
+  paged.selected.add("late")
+  const full = toFullDialogue("draft", paged)
+  paged.selected.clear()
+  assert.deepEqual([...sheet.checked], ["early", "nowHidden"])
+  assert.deepEqual([...full.checked], ["early", "nowHidden", "late"])
+  assert.equal(full.page, 2)
+  assert.equal(full.anchor, "last")
+  assert.equal(full.view, view)
+  assert.equal(full.includeOmitted, false)
+})
+
+test("a reader conversation becomes equivalent two-way rules when returning to the full grid", () => {
+  const filter = {
+    locale: "fr", speaker: { id: "ida" }, listener: { id: "eli" }, bothWays: true, translation: "unfinished",
+  }
+  const full = toFullDialogue("draft", {
+    id: "draft", revision: 3, selected: new Set(), unavailable: [],
+    scope: { query: "quay", omitted: true, offset: 40, filter },
+  })
+  assert.deepEqual(full.view.settings, gridSettings("quay", filter))
+  assert.equal(full.view.settings.groups.length, 2)
+  assert.equal(full.page, 1)
+  assert.equal(full.anchor, undefined)
+  assert.equal(full.checked.size, 0)
 })

@@ -1257,3 +1257,111 @@ test("a saved dialogue filter compares an oversized checkpoint after compaction 
   }
   expect(errors).toEqual([])
 })
+
+test("dialogue handoff resumes checked rows, hidden omissions, order and position in the same project", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(80000)
+  await page.setViewportSize({ width: 1540, height: 980 })
+  await signIn(page, "editor")
+  const input = productionScript()
+  input.scenes[47].omitted = true
+  input.scenes[47].productionNumber = "48A"
+  const project = await call(page, "save", { project: input })
+  const { id } = project
+  await call(page, "viewSave", {
+    id, viewId: "shift", name: "Session order", version: 0, settings: productionSettings(), shared: false,
+  })
+  const complete = await enter(page)
+  const desk = page.getByRole("dialog", { name: "Dialogue", exact: true })
+  const rows = (grid: Locator) => grid.locator("[data-line-id]")
+  const row = (grid: Locator, n: number) => grid.locator('[data-line-id="cue' + n + '"]')
+  const selected = (grid: Locator, n: number) => button(grid, "Export selection · CSV · " + n)
+  const toggle = async (grid: Locator, n: number) =>
+    row(grid, n).locator("[data-slot=checkbox-control]").first().click()
+  const omitted = (grid: Locator) => grid.getByRole("checkbox", { name: "Include omitted scenes" })
+  const expand = "Switch to paged script"
+  const compact = "Switch to full editor"
+  async function grow() {
+    await button(page, "File").click()
+    await page.getByRole("menuitem", { name: expand }).click()
+    await button(page.getByRole("dialog", { name: expand }), expand).click()
+    await expect(desk).toBeVisible()
+    await expect(button(desk, "Views · Session order")).toBeVisible()
+  }
+  async function shrink() {
+    await button(desk, "Close").click()
+    await button(page, compact).click()
+    await button(page.getByRole("dialog", { name: compact }), compact).click()
+    await tab(page, "Dialogue").click()
+    await expect(button(complete, "Views · Session order")).toBeVisible()
+  }
+  await button(complete, "Views · All dialogue").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Session order" }).click()
+  await expect(rows(complete).first()).toHaveAttribute("data-line-id", "cue96")
+  await toggle(complete, 95)
+  await button(complete, "Next page").click()
+  await toggle(complete, 48)
+  await expect(selected(complete, 2)).toBeEnabled()
+  await omitted(complete).press("Space")
+  await expect(selected(complete, 2)).toBeDisabled()
+  await expect(button(complete, "Remove from selection · 1")).toBeVisible()
+  await button(complete, "Next page").click()
+  const resume: { lineIds: string[]; anchor?: string }[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call") || req.method() !== "POST") return
+    const { action, payload } = req.postDataJSON()
+    if (action === "scriptDialogue" && payload.resume) resume.push(payload.resume)
+  })
+  await grow()
+  await expect(rows(desk).first()).toHaveAttribute("data-line-id", "cue56")
+  expect(resume.some((r) => r.anchor === "cue56" && r.lineIds.join() === "cue95,cue48")).toBe(true)
+  await expect(omitted(desk)).not.toBeChecked()
+  await expect(selected(desk, 2)).toBeDisabled()
+  await expect(button(desk, "Remove from selection · 1")).toBeVisible()
+  await viewShot(page, "handoff-blocked-" + browserName)
+  await shrink()
+  await expect(rows(complete).first()).toHaveAttribute("data-line-id", "cue56")
+  await expect(omitted(complete)).not.toBeChecked()
+  await expect(selected(complete, 2)).toBeDisabled()
+  await expect(button(complete, "Remove from selection · 1")).toBeVisible()
+  await omitted(complete).press("Space")
+  await expect(selected(complete, 2)).toBeEnabled()
+  await button(complete, "Next page").click()
+  await expect(row(complete, 48).getByRole("checkbox")).toBeChecked()
+  await grow()
+  await expect(row(desk, 48)).toHaveAttribute("data-checked", "true")
+  await toggle(desk, 48)
+  await button(desk, "Next page").click()
+  await toggle(desk, 6)
+  await expect(selected(desk, 2)).toBeEnabled()
+  const csv = async (grid: Locator) => {
+    const pending = page.waitForEvent("download")
+    await selected(grid, 2).click()
+    return readFile(await (await pending).path(), "utf8")
+  }
+  const report = async (grid: Locator) => {
+    await button(grid, "Custom CSV").click()
+    const preview = modal(page)
+    await button(preview, "Clear").click()
+    for (const name of ["ID", "Priority", "Studio"])
+      await preview.getByRole("checkbox", { name, exact: true }).press("Space")
+    const pending = page.waitForEvent("download")
+    await button(preview, "Export").click()
+    const content = await readFile(await (await pending).path(), "utf8")
+    expect(content.match(/cue[0-9]+/g)).toEqual(["cue95", "cue6"])
+    return content
+  }
+  const pagedCsv = await csv(desk)
+  const pagedReport = await report(desk)
+  await shrink()
+  await expect(rows(complete).first()).toHaveAttribute("data-line-id", "cue16")
+  await expect(row(complete, 6).getByRole("checkbox")).toBeChecked()
+  const output = await csv(complete)
+  expect(output.match(/cue[0-9]+/g)).toEqual(["cue6", "cue95"])
+  expect(pagedCsv).toBe(output)
+  expect(await report(complete)).toBe(pagedReport)
+  const returned = await call(page, "get", { id })
+  expect(returned.revision).toBe(5)
+  expect(returned.scenes).toEqual(project.scenes)
+})

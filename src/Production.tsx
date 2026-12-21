@@ -80,6 +80,7 @@ import { Language, failure, languages, useT, useGridLabels } from "./i18n"
 import { sceneLabel, type Block, type Project, type Status, type Voice } from "./model"
 import { Field, Icon, Menu, PageJump, Popup, StatusIcon, SelectionMark } from "./ui"
 import { AlternateButton, AlternateContext } from "./AlternateLinks"
+import { dialoguePageSize as pageSize } from "./dialogueHandoff"
 import { DialogueSelectionWarning } from "./DialogueSelectionWarning"
 import "./production.css"
 import "./dialogueViews.css"
@@ -137,6 +138,8 @@ export type SheetSession = {
   selected: string
   page: number
   anchor?: string
+  includeOmitted?: boolean
+  transferred?: boolean
 }
 
 interface ProductionProps {
@@ -159,7 +162,6 @@ interface ProductionProps {
   change: (project: Project, key?: string) => void
 }
 
-const pageSize = 40
 type Panel = "layout" | "filters" | "sort" | "schema" | "views" | "save" | "report" | "removeTranslation"
 type CellSelection = { ids: Set<string>; initial?: string }
 
@@ -297,6 +299,7 @@ function DialogueTable({
     [filter, current, view.preset, compact],
   )
   const [page, setPage] = useState(saved?.page ?? 0)
+  const [includeOmitted, include] = useState(saved?.includeOmitted ?? true)
   const [checked, check] = useState(() => saved?.checked ?? new Set<string>())
   const [editing, edit] = useState<string>()
   const [assign, setAssign] = useState<string>()
@@ -304,7 +307,11 @@ function DialogueTable({
   const [busy, setBusy] = useState(false)
   const scope = compact ? sceneId : undefined
   const lines = useMemo(() => dialogueRows(project, scope), [project, scope])
-  const rows = useMemo(() => viewRows(lines, filter, defs, changed), [lines, filter, defs, changed])
+  const hasOmissions = useMemo(() => lines.some((row) => row.scene.omitted), [lines])
+  const rows = useMemo(() => {
+    const source = includeOmitted ? lines : lines.filter((row) => !row.scene.omitted)
+    return viewRows(source, filter, defs, changed)
+  }, [lines, filter, defs, changed, includeOmitted])
   const selectedRows = useMemo(
     () => (checked.size ? rows.filter((row) => checked.has(row.id)) : []),
     [rows, checked],
@@ -337,6 +344,7 @@ function DialogueTable({
   const visible = rows.slice(start, start + pageSize)
   const marked = visible.filter((row) => checked.has(row.id)).length
   const activeFilters = !!(
+    !includeOmitted ||
     filter.query ||
     filter.speaker ||
     filter.status ||
@@ -356,13 +364,14 @@ function DialogueTable({
       checked,
       selected,
       page: loaded ? start / pageSize : page,
+      includeOmitted,
       anchor: loaded ? anchor : session.current?.anchor,
     }
-  }, [session, project.id, view, checked, selected, loaded, start, page, anchor])
+  }, [session, project.id, view, checked, selected, loaded, start, page, anchor, includeOmitted])
   const followed = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
     if (!loaded || followed.current === selected) return
-    const returning = followed.current === undefined && saved?.selected === selected
+    const returning = followed.current === undefined && saved && (saved.transferred || saved.selected === selected)
     followed.current = selected
     const target = returning ? saved.anchor : selected
     if (!target) return
@@ -410,6 +419,7 @@ function DialogueTable({
         target: languages[target] ?? target,
         missing: l("missing"),
       })
+      include(true)
       result = viewRows(lines, settings, catalogForLocale)
       apply({ ...view, settings })
     }
@@ -836,10 +846,24 @@ function DialogueTable({
             <ChevronDown />
           </Menu>
         )}
+        {!compact && (hasOmissions || !includeOmitted) && (
+          <SelectionMark
+            caption
+            label={t("cbOmitted")}
+            checked={includeOmitted}
+            set={(value) => {
+              include(value)
+              setPage(0)
+            }}
+          />
+        )}
         {activeFilters && (
           <Icon
             label={l("clear")}
-            run={() => patch({ ...initialFilter, locale, groups: [], since: undefined })}
+            run={() => {
+              include(true)
+              patch({ ...initialFilter, locale, groups: [], since: undefined })
+            }}
           >
             <X />
           </Icon>

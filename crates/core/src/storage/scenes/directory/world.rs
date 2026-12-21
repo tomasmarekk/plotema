@@ -28,6 +28,8 @@ struct Read {
     continuity: bool,
     #[serde(default)]
     chronology: bool,
+    #[serde(default)]
+    variables: bool,
     anchor: Option<String>,
 }
 
@@ -52,6 +54,7 @@ struct Edit {
     atlas: Option<super::atlas::Changes>,
     continuity: Option<super::continuity::Changes>,
     chronology: Option<super::events::Changes>,
+    variables: Option<super::variables::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -166,9 +169,11 @@ impl Store {
             atlas,
             continuity,
             chronology,
+            variables,
             anchor,
         } = parse(payload)?;
-        let projections = u8::from(atlas) + u8::from(continuity) + u8::from(chronology);
+        let projections =
+            u8::from(atlas) + u8::from(continuity) + u8::from(chronology) + u8::from(variables);
         if projections > 1 || (anchor.is_some() && !continuity) {
             return Err(Invalid("Invalid world view"));
         }
@@ -177,6 +182,9 @@ impl Store {
         const BATCH: usize = PAGE * 64;
         if (projections == 0 && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
             return Err(Invalid("Invalid world catalog offset"));
+        }
+        if variables {
+            return self.variable_page(&project, &directory, offset);
         }
         if chronology {
             return self.event_page(&project, &directory, offset);
@@ -272,8 +280,11 @@ impl Store {
         let mut edit: Edit = parse(payload)?;
         let id = edit.id.clone();
         let revision = edit.revision;
-        if (edit.chronology.is_some() || edit.continuity.is_some())
-            && ((edit.chronology.is_some() && edit.continuity.is_some())
+        let projections = u8::from(edit.chronology.is_some())
+            + u8::from(edit.continuity.is_some())
+            + u8::from(edit.variables.is_some());
+        if projections > 0
+            && (projections > 1
                 || edit.atlas.is_some()
                 || !edit.entries.is_empty()
                 || !edit.templates.is_empty()
@@ -282,7 +293,7 @@ impl Store {
                 || !edit.assets.is_empty())
         {
             return Err(Invalid(
-                "Save chronology, continuity and world records separately",
+                "Save chronology, continuity, variables and world records separately",
             ));
         }
         if let Some(changes) = edit.continuity.take() {
@@ -300,7 +311,10 @@ impl Store {
         }
         let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
-        if let Some(events) = edit.chronology.take() {
+        if let Some(variables) = edit.variables.take() {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            variables.apply(&mut next, &verified)?;
+        } else if let Some(events) = edit.chronology.take() {
             events.apply(&mut next)?;
             let verified = self.verified_paged(&id, revision, &head)?;
             let scenes = verified.positions.keys().map(String::as_str).collect();

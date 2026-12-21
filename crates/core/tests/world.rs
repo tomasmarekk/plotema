@@ -481,3 +481,166 @@ fn link_limit_counts_references_across_entries() {
     restored["world"]["entries"][0]["links"] = Value::Array(over);
     invalid(&mut store, restored);
 }
+
+fn branching_world() -> Value {
+    let mut p = project();
+    p["variables"].as_array_mut().unwrap().extend([
+        json!({"id":"waves","name":"Waves","description":"","kind":"number","initial":1,"min":0,"max":7}),
+        json!({"id":"sky","name":"Sky","description":"","kind":"enum","initial":0,"options":["Blue","Grey"]}),
+    ]);
+    p["scenes"][0]["notes"] = json!("Private call sheet");
+    p["scenes"][0]["blocks"] =
+        json!([{"id":"line","kind":"action","text":"Recording notes","speaker":""}]);
+    p["scenes"][0]["choices"] = json!([
+        {"id":"go","label":"Try again","target":"ref","condition":"","effect":"",
+            "logic":{"mode":"all","tests":[{"variable":"ref","op":"eq","value":1}],"effects":[]},
+            "translations":{"fr":{"text":"Réessayer","status":"final"}}},
+        {"id":"exit","label":"Turn back","target":"ref","condition":"","effect":""}
+    ]);
+    p["responses"] = json!([{"id":"water","key":"Tide","description":"Private response brief","policy":"ordered","cooldownMs":0,
+        "variants":[{"id":"high","lineIds":["line"],"priority":0,"once":false,"cooldownMs":0,
+            "logic":{"mode":"all","tests":[{"variable":"waves","op":"ge","value":4}],"effects":[]}}]}]);
+    p
+}
+
+fn variable_edit() -> Value {
+    json!({"id":"p","revision":1,"entries":[],"removeEntries":[],"templates":[],"removeTemplates":[],"assets":[],
+        "variables":{"changed":[],"removed":[],"entries":[]}})
+}
+
+#[test]
+fn paged_variables_preserve_unrelated_world_links_and_full_dialogue_on_return() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = branching_world();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let q = json!({"id":"p","revision":1,"variables":true});
+    let view = db.call("scriptWorld", q.clone()).unwrap();
+    let state = &view["catalog"]["state"];
+    assert_eq!(state["variables"], p["variables"]);
+    assert_eq!(
+        state["responses"][0]["variants"],
+        p["responses"][0]["variants"]
+    );
+    assert_eq!(view["rows"][0]["choices"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        view["rows"][0]["choices"][0]["logic"],
+        p["scenes"][0]["choices"][0]["logic"]
+    );
+    let links = &view["catalog"]["world"]["entries"][0]["links"];
+    assert_eq!(
+        *links,
+        json!([{"kind":"variable","target":"ref","label":""}])
+    );
+    for excluded in [
+        "Private",
+        "Recording notes",
+        "An old keepsake",
+        "Réessayer",
+        "left behind",
+    ] {
+        assert!(!view.to_string().contains(excluded));
+    }
+    let mut change = variable_edit();
+    change["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    p["variables"][0]["name"] = json!("Mutual trust");
+    p["variables"][0]["initial"] = json!(1);
+    p["variables"].as_array_mut().unwrap().pop();
+    change["variables"]["changed"] = json!([p["variables"][0]]);
+    change["variables"]["removed"] = json!(["sky"]);
+    p["world"]["entries"][0]["links"][5]["label"] = json!("Held belief");
+    change["variables"]["entries"] =
+        json!([{"id":"ref","links":[p["world"]["entries"][0]["links"][5]]}]);
+    let saved = db.call("saveScriptWorld", change.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(db.call("saveScriptWorld", change).unwrap(), saved);
+    assert_eq!(db.call("scriptWorld", q).unwrap_err().code(), "conflict");
+    assert_eq!(
+        db.call("saveScriptWorld", variable_edit())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    for field in ["variables", "world", "scenes", "responses"] {
+        assert_eq!(full[field], p[field], "{field}");
+    }
+}
+
+#[test]
+fn paged_variables_validate_all_choice_and_response_rules_before_publication() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = branching_world();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let switch_to_number = json!({"id":"ref","name":"Trust","description":"","initial":0,"kind":"number","min":0,"max":1});
+    let mut narrower = p["variables"][1].clone();
+    narrower["max"] = json!(3);
+    for (field, invalid) in [
+        ("changed", json!([switch_to_number])),
+        ("changed", json!([narrower])),
+        ("changed", json!([p["variables"][2], p["variables"][2]])),
+        ("removed", json!(["ref"])),
+        ("removed", json!(["waves"])),
+        ("removed", json!(["unknown"])),
+        (
+            "entries",
+            json!([{"id":"ref","links":[{"kind":"scene","target":"ref","label":""}]}]),
+        ),
+        (
+            "entries",
+            json!([{"id":"ref","links":[{"kind":"variable","target":"unknown","label":""}]}]),
+        ),
+        (
+            "entries",
+            json!([{"id":"ref","links":[]},{"id":"ref","links":[]}]),
+        ),
+        (
+            "entries",
+            json!([{"id":"other","description":"","links":[]}]),
+        ),
+    ] {
+        let mut edit = variable_edit();
+        edit["variables"][field] = invalid;
+        assert!(db.call("saveScriptWorld", edit).is_err());
+    }
+    let mut mixed = variable_edit();
+    mixed["entries"] = json!([p["world"]["entries"][1]]);
+    assert!(db.call("saveScriptWorld", mixed).is_err());
+    let mut read = json!({"id":"p","revision":1,"variables":true});
+    read["chronology"] = json!(true);
+    assert!(db.call("scriptWorld", read).is_err());
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(full["variables"], p["variables"]);
+    assert_eq!(full["world"], p["world"]);
+}
+
+#[test]
+fn paged_variables_check_permissions_even_when_the_branch_index_is_warm() {
+    use plotema_core::{Account, Role};
+    let users = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call =
+        |who: usize, action: &str, body: Value| db.managed_call(&users[who], &users, action, body);
+    call(0, "createPagedScript", json!({"project":branching_world()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    call(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let read = json!({"id":"p","revision":1,"variables":true});
+    call(1, "scriptWorld", read.clone()).unwrap();
+    let edit = variable_edit();
+    assert_eq!(
+        call(1, "saveScriptWorld", edit.clone()).unwrap()["revision"],
+        1
+    );
+    call(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, payload) in [("scriptWorld", read), ("saveScriptWorld", edit)] {
+        assert_eq!(call(1, action, payload).unwrap_err().code(), "forbidden");
+    }
+}

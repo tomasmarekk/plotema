@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Brain,
   CalendarRange,
+  Variable,
   AudioLines,
   Captions,
   ArrowUpRight,
@@ -282,6 +283,7 @@ export default function ScriptBrowser({
     (import("./ScriptWorld").WorldView & { returnTo?: ScriptPlace }) | false
   >(false)
   const [characters, showCast] = useState<boolean | string>(false)
+  const requestedChoice = useRef<string | undefined>(undefined)
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
@@ -367,6 +369,7 @@ export default function ScriptBrowser({
   }, [t, issue, page?.title, page?.total, page?.revision, discussion, hasUpdate, readOnly])
 
   function visit(next: Place) {
+    requestedChoice.current = undefined
     autoWrite.current = false
     openLocale.current = undefined
     openPanel.current = undefined
@@ -579,6 +582,19 @@ export default function ScriptBrowser({
     updated?.(pending.previous, { ...current, id })
     if (pending.insert) write(true)
   }, [id, current, updated])
+  // Resolve the complete choice from the authenticated scene after leaving
+  // the variable inspector. Its dependency list deliberately omits translations.
+  useEffect(() => {
+    const id = requestedChoice.current
+    if (!id) return
+    if (issue || !canBranch || place.choice !== id) requestedChoice.current = undefined
+    else if (current) {
+      requestedChoice.current = undefined
+      if (current.scene.omitted || current.scene.id !== place.locate) return
+      const choice = current.scene.choices.find((c) => c.id === id)
+      if (choice) editBranch({ choice })
+    }
+  }, [current, issue, canBranch, place])
   const choiceFocus = row?.line?.choice ? row.line.id : row?.id === place.locate ? place.choice : undefined
   const requested = row?.id === (page?.located ?? place.locate ?? place.writingPlace?.sceneId) &&
     (!row?.line || row.line.id === place.writingPlace?.blockId) ? place.writingPlace : undefined
@@ -1103,6 +1119,11 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
                 <Columns3 />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("variables")} disabled={busy || !page} run={() => showWorld({ initial: "variables" })}>
+                <Variable />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -2073,7 +2094,7 @@ export default function ScriptBrowser({
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
-                close={(reload, scene, focus, choice) => {
+                close={(reload, scene, focus, choice, editChoice) => {
                   showWorld(false)
                   if (scene) {
                     browseAssets(false)
@@ -2082,6 +2103,7 @@ export default function ScriptBrowser({
                     setThreadMode(false)
                     revision.current = undefined
                     visit({ ...start, locate: scene, focus, choice })
+                    if (editChoice) requestedChoice.current = choice
                   } else if (worldOpen.returnTo) {
                     const writingPlace = worldOpen.returnTo
                     revision.current = undefined

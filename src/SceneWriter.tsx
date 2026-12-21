@@ -1003,11 +1003,11 @@ function SceneEditor({
       create({ initial: tab.targetId, line: active })
       return
     }
-    if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact" || tab.kind === "event") {
+    if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact" || tab.kind === "event" || tab.kind === "variable") {
       if (dirty || swap || notice?.held) return
       return void exit(false, {
         reference: {
-          initial: tab.kind === "event" ? "chronology" : tab.kind === "fact" ? "knowledge"
+          initial: tab.kind === "variable" ? "variables" : tab.kind === "event" ? "chronology" : tab.kind === "fact" ? "knowledge"
             : tab.kind === "entry" ? "world" : "locations",
           targetId: tab.targetId,
         },

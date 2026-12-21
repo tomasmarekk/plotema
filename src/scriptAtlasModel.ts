@@ -18,6 +18,7 @@ export type WorldPage = {
     updatedAt: number
     atlas?: Atlas
     locationEvents?: Record<string, EventLink>
+    state?: Pick<Project, "variables" | "responses">
     chronology?: Pick<Project, "characters" | "storylines" | "locations" | "events" | "calendarOrigin">
     continuity?: Pick<Project, "facts" | "worldTracks" | "characters" | "locations" | "startSceneId">
   }
@@ -29,7 +30,7 @@ export async function readWorld(
   id: string,
   title: string,
   revision: number,
-  view: "world" | "locations" | "continuity" | "chronology",
+  view: "world" | "locations" | "continuity" | "chronology" | "variables",
   read: (offset: number) => Promise<WorldPage>,
   progress: (text: string) => void,
 ) {
@@ -47,6 +48,7 @@ export async function readWorld(
       Boolean(first.atlas) !== (view === "locations") ||
       Boolean(first.continuity) !== (view === "continuity") ||
       Boolean(first.chronology) !== (view === "chronology") ||
+      Boolean(first.state) !== (view === "variables") ||
       (part.offset > 0 && !!part.catalog) ||
       part.id !== id ||
       part.revision !== revision ||
@@ -81,6 +83,7 @@ export async function readWorld(
     ...first.atlas,
     ...first.continuity,
     ...first.chronology,
+    ...first.state,
     worldCatalog: [...first.targets, ...names],
   }
   return {
@@ -101,6 +104,18 @@ export function delta<T extends { id: string }>(original: T[] = [], next: T[] = 
     return before !== item
   })
   return { changed, removed: [...prior.keys()] }
+}
+
+// The variable inspector sees only world names and variable links. Never
+// send those projected records as replacements for complete world entries.
+export function variablePatch(base: Project, next: Project) {
+  const links = delta(base.world?.entries, next.world?.entries)
+  if (links.removed.length || links.changed.some((e) => e.links.some((l) => l.kind !== "variable")))
+    throw { code: "invalid" }
+  return {
+    ...delta(base.variables, next.variables),
+    entries: links.changed.map(({ id, links }) => ({ id, links })),
+  }
 }
 
 function atlasPatch(base: Project, next: Project, used: Set<string>) {

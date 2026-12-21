@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Undo2, Waypoints, X } from "lucide-react"
+import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Undo2, Variable, Waypoints, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { uid, type Project, type Scene } from "./model"
@@ -14,10 +14,11 @@ import { World } from "./World"
 import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
 import type { Receipt } from "./worldCopyModel"
 import { WorldContext, eventLink, type EventLink, type WorldReferences } from "./WorldLinks"
-import { readWorld, worldPatch, type WorldPage } from "./scriptAtlasModel"
+import { readWorld, variablePatch, worldPatch, type WorldPage } from "./scriptAtlasModel"
 import { savedContinuity, continuityPatch } from "./scriptContinuityModel"
 import { chronologyPatch, savedChronology } from "./scriptChronologyModel"
 
+const Variables = lazy(() => import("./Variables").then((m) => ({ default: m.Variables })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
 
@@ -30,7 +31,7 @@ const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 
 export type WorldView = {
-  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology"
+  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables"
   link?: EventLink
   targetId?: string
   floorId?: string
@@ -38,7 +39,7 @@ export type WorldView = {
   inspectLine?: boolean
 }
 type View = WorldView & { sceneId: string }
-type Departure = { scene?: string; block?: string; choice?: string; view?: View }
+type Departure = { scene?: string; block?: string; choice?: string; editChoice?: boolean; view?: View }
 type Props = View & {
   fromAssets?: boolean
   fromReference?: boolean
@@ -49,15 +50,20 @@ type Props = View & {
   username?: string
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
-  close: (reload: boolean, scene?: string, block?: string, choice?: string) => void
+  close: (reload: boolean, scene?: string, block?: string, choice?: string, editChoice?: boolean) => void
   denied: () => void
 }
 export type WorldEdit = ReturnType<typeof worldPatch> & {
   continuity?: ReturnType<typeof continuityPatch>
   chronology?: ReturnType<typeof chronologyPatch>
+  variables?: ReturnType<typeof variablePatch>
 }
 
 function changes(base: Project, next: Project, view: WorldView["initial"]): WorldEdit {
+  if (view === "variables") return {
+    entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [], atlas: undefined,
+    variables: variablePatch(base, next),
+  }
   const edit: WorldEdit = worldPatch(base, next, view === "locations")
   if (view === "chronology") edit.chronology = chronologyPatch(base, next)
   if (view === "knowledge" || view === "wctTitle") edit.continuity = continuityPatch(base, next)
@@ -162,7 +168,8 @@ function Editor({
   const knowledge = initial === "knowledge"
   const continuity = knowledge || initial === "wctTitle"
   const timeline = initial === "chronology"
-  const Glyph = timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
+  const variables = initial === "variables"
+  const Glyph = variables ? Variable : timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
   const [ledger, showLedger] = useState(!!inspectLine)
   const [route, replay] = useState<{ path: string[]; blockId?: string }>()
   function witness(path: string[], _name: string, blockId?: string) {
@@ -212,12 +219,12 @@ function Editor({
   }), [dependencies, dirty, denied])
   async function load(version: number, signal?: AbortSignal) {
     const { project: snapshot, dependencies } = await readWorld(
-      id, title, version, timeline ? "chronology" : continuity ? "continuity" : atlas ? "locations" : "world",
+      id, title, version, initial === "knowledge" || initial === "wctTitle" ? "continuity" : initial,
       (offset) => {
         signal?.throwIfAborted()
         return call<WorldPage>("scriptWorld", {
           id, revision: version, offset, ...(atlas && { atlas }), ...(continuity && { continuity, anchor: blockId }),
-          ...(timeline && { chronology: true }),
+          ...(timeline && { chronology: true }), ...(variables && { variables: true }),
         }, signal)
       },
       (text) => { if (!signal?.aborted) update(text) },
@@ -399,7 +406,7 @@ function Editor({
   }
   function depart(to: Departure, version = base?.revision ?? revision) {
     if (to.view) switchTo(to.view, version)
-    else close(changed || version !== revision, to.scene, to.block, to.choice)
+    else close(changed || version !== revision, to.scene, to.block, to.choice, to.editChoice)
   }
   function leave(to: Departure = {}) {
     if (saving.current) return
@@ -410,6 +417,7 @@ function Editor({
     inspect(undefined)
     const { kind, targetId } = target
     if (kind === "entry" && initial === "world") select({ id: targetId, key: jump.key + 1 })
+    else if (kind === "variable") leave({ view: { initial: "variables", targetId, sceneId: selected } })
     else if (kind === "event" && timeline) select({ id: targetId, key: jump.key + 1 })
     else if (kind === "event") leave({ view: { initial: "chronology", targetId, sceneId: selected } })
     else if (kind === "location" && atlas) showPlace(targetId)
@@ -484,10 +492,10 @@ function Editor({
                   variant="ghost"
                   size="sm"
                   isDisabled={busy || !draft || stale}
-                  onPress={() => leave({ view: { initial: atlas ? "world" : "locations", sceneId: selected } })}
+                  onPress={() => leave({ view: { initial: atlas || variables ? "world" : "locations", sceneId: selected } })}
                 >
-                  {atlas ? <Globe2 size={15} /> : <MapPin size={15} />}
-                  {t(atlas ? "world" : "locations")}
+                  {atlas || variables ? <Globe2 size={15} /> : <MapPin size={15} />}
+                  {t(atlas || variables ? "world" : "locations")}
                 </Button>
               )}
               <span className="ellipsis">{title}</span>
@@ -557,7 +565,18 @@ function Editor({
                     paged,
                   }}
                 >
-                  {timeline ? (
+                  {variables ? (
+                    <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                      <Variables
+                        project={draft}
+                        change={change}
+                        selected={jump.id}
+                        select={(id) => select((old) => ({ ...old, id }))}
+                        go={go}
+                        edit={(scene, choice) => leave({ scene, choice: choice.id, editChoice: true })}
+                      />
+                    </Suspense>
+                  ) : timeline ? (
                     <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
                       <Chronology
                         key={jump.key}

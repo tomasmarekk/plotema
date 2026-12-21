@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readWorld, worldPatch } from "../src/scriptAtlasModel.ts"
+import { removeVariable, storeVariable, usageIndex } from "../src/stateModel.ts"
+import { readWorld, variablePatch, worldPatch } from "../src/scriptAtlasModel.ts"
 import { connections, movePin, withoutFloor } from "../src/atlasModel.ts"
 import { removeLocation } from "../src/floorModel.ts"
 import { worldTargets } from "../src/worldModel.ts"
@@ -84,4 +85,59 @@ test("removing floors and locations produces explicit detachments without removi
   assert.deepEqual(patch.marks, [{ id: "exit", locationId: "hut" }])
   assert.deepEqual(patch.removeMarks, [])
   assert.deepEqual(project.scenes[0].pin, { x: 0.3, y: 1 })
+})
+
+test("variable pages reject mixed catalogs and keep dependencies through a sparse definition change", async () => {
+  const variable = { id: "depth", name: "Depth", kind: "switch", description: "", initial: 0 }
+  const logic = { mode: "all", tests: [{ variable: "depth", op: "eq", value: 1 }], effects: [] }
+  const choice = { id: "launch", label: "Launch", logic }
+  const variant = { id: "burst", lineIds: ["horn"], logic }
+  const readState = (offset) => {
+    const part = page(offset)
+    if (!offset) {
+      delete part.catalog.atlas
+      part.catalog.targets = []
+      part.catalog.state = { variables: [variable], responses: [{ id: "warning", variants: [variant] }] }
+    } else part.rows[0].choices = [choice]
+    return part
+  }
+  const readVariables = (fetch) => readWorld(id, "Story", 2, "variables", fetch, () => {})
+  const { project } = await readVariables(readState)
+  assert.deepEqual(
+    usageIndex(project)
+      .get("depth")
+      .map((use) => use.choice?.id ?? use.variant.id),
+    ["launch", "burst"],
+  )
+  const changed = storeVariable(project, { ...variable, name: "Water level", initial: 1 })
+  assert.deepEqual(variablePatch(project, changed), { changed: changed.variables, removed: [], entries: [] })
+  assert.equal(removeVariable(project, "depth"), project)
+  assert.equal(worldTargets(changed).get("variable:depth").name, "Water level")
+  await assert.rejects(readVariables(page))
+  await assert.rejects(
+    readVariables((offset) => (offset ? { ...readState(offset), revision: 3 } : readState(offset))),
+  )
+  await assert.rejects(read(readState))
+})
+
+test("variable patches can detach a backlink without replacing its source or another namespace", () => {
+  const entry = {
+    id: "buoy",
+    name: "Red buoy",
+    description: "Partial record",
+    links: [{ kind: "variable", target: "lamp", label: "Controls" }],
+  }
+  const p = { scenes: [], variables: [{ id: "lamp" }], world: { entries: [entry] } }
+  assert.deepEqual(variablePatch(p, removeVariable(p, "lamp")), {
+    changed: [],
+    removed: ["lamp"],
+    entries: [{ id: "buoy", links: [] }],
+  })
+  assert.throws(() => variablePatch(p, { ...p, world: { entries: [] } }))
+  assert.throws(() =>
+    variablePatch(p, {
+      ...p,
+      world: { entries: [{ ...entry, links: [{ kind: "scene", target: "lamp", label: "Wrong" }] }] },
+    }),
+  )
 })

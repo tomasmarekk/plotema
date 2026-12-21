@@ -34,7 +34,9 @@ export type Change = {
     string,
   ][]
 }
+type CurrentLine = { scene: Pick<Scene, "id" | "title">; block: Block; name: string }
 export type Preview = {
+  live?: CurrentLine[]
   originalRevision: number
   workbook?: { total: number; returned: number; hidden: number }
   first?: number
@@ -51,7 +53,7 @@ export type Returned = { data: string; lineIds: string[]; overrideIds: string[] 
 export type ChangeView = Change & {
   title: string
   name: string
-  current?: { scene: Scene; block: Block; name: string }
+  current?: CurrentLine
 }
 export const filters = ["all", "wrReady", "wrConflict", "wrSkipped", "wrIncluded"] as const
 export type Filter = (typeof filters)[number]
@@ -74,6 +76,7 @@ export function resolveEdits(project: Project, preview: Preview): ChangeView[] {
   const oldNames = new Map(preview.speakers)
   const titles = new Map(preview.scenes)
   const current = new Map<string, ChangeView["current"]>()
+  for (const line of preview.live ?? []) current.set(line.block.id, line)
   const wanted = new Set(preview.rows.map((r) => r.cell?.lineId ?? r.id))
   for (const scene of project.scenes) {
     if (!scene.omitted)

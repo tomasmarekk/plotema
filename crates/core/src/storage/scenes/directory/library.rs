@@ -308,6 +308,7 @@ impl Store {
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
+            "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
             "saveScriptCards" => self.save_script_cards(payload, caller),
             "applyScriptName" => self.edit_script_name(payload, caller, true),
@@ -379,6 +380,7 @@ impl Store {
                     | "applyScriptMerge"
                     | "applyScriptName"
                     | "applyScriptReview"
+                    | "applyScriptWorkbook"
                     | "saveScriptCards"
                     | "castCopyApply"
                     | "worldCopyApply"
@@ -426,6 +428,7 @@ impl Store {
                         | "saveScriptWorld"
                         | "applyScriptCast"
                         | "applyScriptReview"
+                        | "applyScriptWorkbook"
                         | "saveScriptCards"
                 ) {
                     return Ok(

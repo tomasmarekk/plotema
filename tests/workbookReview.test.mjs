@@ -67,3 +67,39 @@ test("independent proposals keep their cell identity across filters but count a 
     recheck: 1,
   })
 })
+
+test("paged returns search live context by line ID while keeping the reference and missing rows distinct", () => {
+  const block = { ...dialogue("early", "m", "At noon."), meta: { direction: "Barely audible." } }
+  const live = { scene: { id: "s1", title: "Platform" }, name: "Mira", block }
+  const change = {
+    id: "early:7",
+    sceneId: "s1",
+    speaker: "m",
+    state: "context",
+    cell: { address: "H2", lineId: "early", field: "direction" },
+  }
+  const view = resolveEdits(
+    { characters: [], scenes: [] },
+    {
+      scenes: [["s1", "Pier"]],
+      speakers: [["m", "May"]],
+      live: [live],
+      rows: [
+        change,
+        {
+          ...change,
+          id: "removed:7",
+          state: "gone",
+          cell: { ...change.cell, address: "H3", lineId: "removed" },
+        },
+      ],
+    },
+  )
+  assert.equal(view[0].current, live)
+  assert.equal(view[0].name, "May")
+  assert.equal(view[1].current, undefined)
+  for (const q of ["Platform", "Mira", "AUDIBLE", "noon", "H2"]) {
+    assert.deepEqual(findEdits(view, "all", q, new Set(), "direction").visible, [view[0]])
+  }
+  assert.equal(addReady(new Set(), view).size, 0)
+})

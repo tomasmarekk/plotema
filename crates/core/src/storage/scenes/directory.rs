@@ -661,6 +661,46 @@ impl Store {
         Ok(Some(routes))
     }
 
+    // Project just the requested dialogue context. Older paged revisions
+    // have immutable manifests but must never use the live line directory.
+    pub(crate) fn workbook_source(
+        &self,
+        id: &str,
+        head: i64,
+        revision: i64,
+        ids: &[String],
+        mut project_scene: impl FnMut(Scene) -> Option<Scene>,
+    ) -> Result<(Project, bool)> {
+        valid_id(id)?;
+        let current = revision == head;
+        if revision < 1 || revision > head {
+            return Err(Invalid("Invalid workbook revision"));
+        }
+        let (stored, blob) = self.revision_bytes(id, (!current).then_some(revision), true)?;
+        if stored != revision {
+            return Err(Conflict);
+        }
+        if !paged::is_paged(&blob) {
+            return Ok((self.snapshot(id, Some(revision), true)?, false));
+        }
+        let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+        let mut project = reading::decode_header(id, revision, &manifest)?;
+        if current {
+            self.visit_line_scenes(id, revision, ids.iter(), |_, scene, _| {
+                project.scenes.extend(project_scene(scene));
+                Ok(())
+            })?;
+        } else {
+            manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
+                project.scenes.extend(project_scene(
+                    serde_json::from_slice(bytes).map_err(|_| Corrupt)?,
+                ));
+                Ok(false)
+            })?;
+        }
+        Ok((project, true))
+    }
+
     // Resolve current targets by line identity. A scene or an individual
     // paragraph can move between proposal and acceptance. Load the selected
     // scenes in manuscript order, once per scene even for a batch of quotes.

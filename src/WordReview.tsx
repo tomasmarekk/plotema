@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react"
 import { call, desktop, download } from "./api"
-import { WorkbookScope } from "./WorkbookScope"
+import { WorkbookScope, useWorkbookPage, type ScopeReader } from "./WorkbookScope"
 import { GroupField } from "./GroupDialogs"
 import { Windowed } from "./Windowed"
 import { useT, failure, type Key } from "./i18n"
@@ -42,7 +42,6 @@ import {
   selection,
   states,
   type WorkbookBatch,
-  workbookLines,
   type ChangeView,
   type Filter,
   type Preview,
@@ -51,14 +50,15 @@ import {
 import "./word-review.css"
 
 type Props = {
-  reviews: Reviews
+  reviews?: Reviews
+  paged?: { read: ScopeReader; hasScene: boolean }
   project: Project
   index: number
   workbook?: WorkbookBatch
   close: () => void
   reload: () => Promise<number>
-  apply: (revision: number, data: Returned) => Promise<Project>
-  done: (scene: string, block: string) => void
+  apply: (revision: number, data: Returned, target: string) => Promise<Project | void>
+  done?: (scene: string, block: string) => void
 }
 type FileReview = { preview: Preview; data: string; revision: number; name: string }
 const sizeLimit = 8 * 1024 * 1024
@@ -301,7 +301,7 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save, co
                 <b>
                   {t("wrIncluded")} · {count}
                 </b>
-                <span>{t(stats ? "xrApply" : "wrApplyHelp")}</span>
+                <span>{t(stats ? (project.paged ? "xrPagedApply" : "xrApply") : "wrApplyHelp")}</span>
                 {!!selected.recheck && (
                   <span className="wr-warn">
                     {t("wrRecheck")} · {selected.recheck}
@@ -478,15 +478,13 @@ function Compare({ project, file, busy, stale, chosen, setChosen, back, save, co
   )
 }
 
-export function WordReview({ reviews, project, index, close, apply, done, reload, workbook }: Props) {
+export function WordReview({ reviews, project, index, close, apply, done, reload, workbook, paged }: Props) {
   const t = useT()
   const [incoming, tab] = useState(false)
-  const [mode, scope] = useState(workbook?.ids ? "batch" : "all")
+  const [mode, scope] = useState(workbook?.ids || paged ? "batch" : "all")
   const [speaker, choose] = useState("")
-  const batch = useMemo(
-    () => (workbook ? workbookLines(project, workbook, mode, index, speaker) : undefined),
-    [workbook, project, mode, index, speaker],
-  )
+  const selection = useWorkbookPage(project, workbook, mode, index, speaker, paged?.read, incoming)
+  const batch = selection.page
   const title = t(workbook ? "xrTitle" : "wrTitle")
   const readAction = workbook ? "workbookPreview" : "wordPreview"
   const invalidFile = workbook ? "xrBad" : "wrBadFile"
@@ -525,12 +523,15 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
       manuscript && range.valid ? manuscriptSummary(project, chapters, range.first, range.last) : undefined,
     [manuscript, project, chapters, range.valid, range.first, range.last],
   )
-  const canWrite = batch
-    ? batch.visible.length > 0 && batch.visible.length <= 20000
+  const canWrite = workbook
+    ? !!batch && batch.count > 0 && batch.count <= 20000 && batch.lineIds.length === batch.count
     : range.valid && summary?.scenes !== 0
   const line = (n: number) => project.scenes[n - 1]
   const { id, revision } = project
-  const stale = outdated || (!!current && current.revision !== revision)
+  const stale =
+    outdated ||
+    (!!current && current.revision !== revision) ||
+    (!incoming && (selection.error as { code?: string })?.code === "conflict")
   function leaveReview(reason: "close" | "back", discard = false) {
     if (pending.current) return
     if (!discard && (picks.size || (chosen.size && (!notes || reason === "close")))) {
@@ -606,7 +607,7 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
           const data = await call<string>("workbookExport", {
             id,
             revision,
-            lineIds: batch.visible.map((r) => r.id),
+            lineIds: batch.lineIds,
           })
           const name = project.title.slice(0, 89) + " - Dialogue r" + revision
           if (await download(name, "xlsx", data)) report(name + ".xlsx")
@@ -663,7 +664,7 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
               <div role="alert" className="wr-reload">
                 <div>
                   <b>{t("wrStale")}</b>
-                  <p>{t("wrReloadHelp")}</p>
+                  <p>{t(paged ? "xrPagedReload" : "wrReloadHelp")}</p>
                 </div>
                 <Button size="sm" variant="secondary" isDisabled={busy} onPress={refresh}>
                   {t(current || (incoming && file) ? "wrReload" : "latest")}
@@ -676,7 +677,7 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                 {error}
               </p>
             )}
-            {current && notes ? (
+            {current && notes && reviews ? (
               <WordNotes
                 project={project}
                 reviews={reviews}
@@ -725,7 +726,7 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                     })
                     if (!result.length) throw { code: "invalid" }
                     setNotes(result)
-                    if (result.some((n) => n.threadId)) await reviews.refresh()
+                    if (result.some((n) => n.threadId)) await reviews?.refresh()
                   }, "wnBad")
                 }
                 project={project}
@@ -737,12 +738,13 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                 back={() => leaveReview("back")}
                 save={(data) =>
                   void run(async () => {
-                    const next = await apply(current.revision, data)
                     const first =
                       current.preview.rows.find((r) => r.id === data.lineIds[0])?.cell?.lineId ??
                       data.lineIds[0]
+                    const next = await apply(current.revision, data, first)
+                    if (!next) return
                     const scene = next.scenes.find((s) => s.blocks.some((b) => b.id === first))
-                    if (scene) done(scene.id, first)
+                    if (scene && done) done(scene.id, first)
                     else close()
                   }, "wrInvalid")
                 }
@@ -816,11 +818,11 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                         </div>
                         <p className="wr-muted">{t(workbook ? "xrEdit" : "wrEditHelp")}</p>
                       </>
-                    ) : batch && workbook ? (
+                    ) : workbook ? (
                       <WorkbookScope
-                        project={project}
+                        hasScene={paged?.hasScene ?? true}
                         batch={workbook}
-                        lines={batch}
+                        selection={selection}
                         mode={mode}
                         speaker={speaker}
                         scope={(s) => {
@@ -929,7 +931,8 @@ export function WordReview({ reviews, project, index, close, apply, done, reload
                                 <div key={id} className="wr-heading">
                                   <span dir="auto">{title}</span>
                                   <small>
-                                    {t(first === last ? "scene" : "scenes")} {first === last ? first : first + "–" + last}
+                                    {t(first === last ? "scene" : "scenes")}{" "}
+                                    {first === last ? first : first + "–" + last}
                                   </small>
                                 </div>
                               )}

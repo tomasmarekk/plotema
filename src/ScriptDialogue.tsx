@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
-import { ArrowUpRight, CheckCheck, ClipboardPaste, Download, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
+import { ArrowUpRight, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
 import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
@@ -24,6 +24,7 @@ import type { FieldTarget } from "./ScriptLineFields"
 import type { LineColumn } from "./grid"
 import "./script-dialogue.css"
 
+const ScriptWorkbook = lazy(() => import("./ScriptWorkbook"))
 const ScriptLineFields = lazy(() => import("./ScriptLineFields"))
 const GridPaste = lazy(() => import("./GridPaste"))
 
@@ -148,6 +149,7 @@ export default function ScriptDialogue({
   const [editing, edit] = useState<Cell>()
   const [production, manage] = useState<ProductionEdit>()
   const [fields, showFields] = useState<FieldTarget>()
+  const [workbook, showWorkbook] = useState(false)
   const [paste, setPaste] = useState<PasteScope>()
   const [saving, wait] = useState(false)
   const [filtering, showFilters] = useState(false)
@@ -602,9 +604,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || !!fields || !!tools.panel}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || workbook || !!fields || !!tools.panel}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production && !paste && !fields && !tools.panel) close()
+        if (!v && !editing && !busy && !production && !paste && !workbook && !fields && !tools.panel) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -690,6 +692,22 @@ export default function ScriptDialogue({
                   <span>{t("gpTitle")}</span>
                 </Button>
                 <Tooltip.Content>{t("gpTitle")}</Tooltip.Content>
+              </Tooltip>
+            )}
+            {page?.idBatch && !busy && (
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pd-command"
+                  aria-label={t("xrTitle")}
+                  isDisabled={stale || restoring || !!unavailable.length}
+                  onPress={() => showWorkbook(true)}
+                >
+                  <FileSpreadsheet />
+                  <span>{t("xrTitle")}</span>
+                </Button>
+                <Tooltip.Content>{t("xrTitle")}</Tooltip.Content>
               </Tooltip>
             )}
             {page?.idBatch && !busy && (
@@ -980,6 +998,19 @@ export default function ScriptDialogue({
               </Pagination.Content>
             </Pagination>
           </footer>
+          {workbook && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptWorkbook
+                id={id} title={title} revision={revision} sceneId={scene?.id}
+                request={request} selected={selected}
+                close={() => showWorkbook(false)} refresh={refresh} denied={denied}
+                saved={(receipt, target) => {
+                  showWorkbook(false)
+                  productionSaved(receipt, target)
+                }}
+              />
+            </Suspense>
+          )}
           {paste && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <GridPaste

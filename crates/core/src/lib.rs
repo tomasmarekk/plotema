@@ -293,6 +293,7 @@ impl Store {
             | "applyScriptMerge"
             | "applyScriptName"
             | "applyScriptReview"
+            | "applyScriptWorkbook"
             | "saveScriptCards"
             | "saveScriptLinks"
             | "saveScriptArc"
@@ -443,6 +444,7 @@ impl Store {
             | "applyScriptMerge"
             | "applyScriptName"
             | "applyScriptReview"
+            | "applyScriptWorkbook"
             | "saveScriptCards"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),

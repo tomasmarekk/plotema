@@ -219,6 +219,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `workbookExport` | `id`, saved `revision`, ordered unique `lineIds` | Base64 XLSX review copy of the requested active dialogue |
 | `workbookPreview` | `id`, expected head `revision`, base64 XLSX `data` | Original revision, row counts, changed cells, context differences and diagnostics |
 | `workbookApply` | Preview inputs, nonempty `cells` and the exact subset `overrides` acknowledging context or wording conflicts | Rechecks the workbook and both revisions, then saves all selected cells in one revision |
+| `applyScriptWorkbook` | Same as `workbookApply` plus a new UUID `requestId` | Paged script receipt with `id`, `revision` and `updatedAt` |
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
@@ -290,7 +291,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
 | `storyboardReport` | `project`, `sceneIds`, `format`, `notes`, `bySetup`, optional `sceneNumber` | Panel count and CSV or printable HTML |
-| `scriptDialogue` | `id`, `revision`, `omitted`, optional `offset`, `query`, `lineFilter`, `resume`, `csv`, `catalog`, `production` | Paged dialogue rows, production view metadata, restored location and selection, or part of a CSV report |
+| `scriptDialogue` | `id`, `revision`, `omitted`, optional `offset`, `query`, `lineFilter`, `resume`, `csv`, `catalog`, `production`, `workbookScope` | Paged dialogue rows, production view metadata, restored location and selection, or part of a CSV report |
 | `scriptLineFields` | `id`, `revision`, optional `lineIds` | Field definitions and counts across all paragraphs or the selected dialogue |
 | `saveScriptLineFields` | `id`, `revision`, `fields`, optional `requestId` | Save the production schema and return the revision receipt |
 | `previewScriptDialogue` | `id`, `revision`, `lineIds`, `change` | Changed lines, scenes, exclusions and write limits |
@@ -1756,13 +1757,19 @@ Send the same payload plus `picks` and a unique UUID `requestId` to `applyScript
 
 ### Reviewing source dialogue in a workbook
 
+Both editors use the same export and preview actions. Files remain valid across expansion and compaction of the same project while the issuing revision is available.
+
+For paged exports, send `scriptDialogue` at offset zero with the active view and a `workbookScope` object. Omit `lineIds` for all matching rows or pass the checked IDs in that object. Optional `sceneId` and `speaker` further narrow the selection. The response includes the pinned `revision`, active `count`, affected `scenes` count, excluded `omitted` count, speaker pairs in `people`, up to three sample lines in `sample` and ordered `lineIds`. A missing checked row requires a refresh. Above 20,000 active rows the ID list is empty. Narrow the scope before exporting.
+
 `workbookExport` accepts 1 to 20,000 distinct active dialogue IDs in display order. Each row on the visible `Dialogue` worksheet carries its line ID, original scene title, speaker, listener, source text, direction and a review key. Keep all nine headers in order. Only `New text` (F) and `New direction` (H) accept proposals. A blank or identical value makes no proposal. Use literal text of up to 32,767 UTF-16 code units per cell. Directions also have a 16,384-byte UTF-8 limit. The decoded workbook limit is 8 MiB and the comparison limit is 16 MiB. The worksheet reader also limits expanded XML.
 
 The return must have a header and at least one visible data row. The importer skips hidden rows and accepts reordered complete rows. It rejects duplicate or unknown IDs, mixed review keys and unavailable source snapshots. Review keys detect accidental mismatches. Workspace permissions still control access. A reviewer who sorts only one proposal column can change which line receives an edit. Always check the displayed pairing.
 
-`workbookPreview` returns `originalRevision`, `workbook` with `total`, `returned` and `hidden` row counts, `unchanged`, scene and speaker lookup pairs, and `rows`. Each changed cell has an opaque `id`, a `cell` with `lineId`, `field` and `address`, and the values `original`, `proposed`, `state`, `context` and `recheck`. Context entries contain a field, its original value and the current value. A damaged reference produces a single diagnostic for the row. The optional `cell.invalid` is `reference`, `literal` or `invalid`. Unchanged counts refer to lines. A single line may contribute two changed cells.
+`workbookPreview` returns `originalRevision`, `workbook` with `total`, `returned` and `hidden` row counts, `unchanged`, scene and speaker lookup pairs, and `rows`. Each changed cell has an opaque `id`, a `cell` with `lineId`, `field` and `address`, and the values `original`, `proposed`, `state`, `context` and `recheck`. Context entries contain a field, its original value and the current value. A damaged reference produces a single diagnostic for the row. The optional `cell.invalid` is `reference`, `literal` or `invalid`. Unchanged counts refer to lines. A single line may contribute two changed cells. A paged preview also supplies current `live` entries for the affected active lines with the scene ID and title, speaker name, line text, kind and direction.
 
 Send the opaque edit IDs in `cells`, keeping the same workbook bytes and expected head. Include every selected `context` or `conflict` ID in `overrides` and no other IDs. A `ready` edit needs no override. Edits marked `gone`, `already` or `unsupported` cannot be applied. Changes to dialogue affect the context of a direction and vice versa. Apply rechecks the comparison and selection before saving. A stale head returns a conflict. Reload the current project, compare again and discard previous selections.
+
+Use `workbookApply` for the full editor. For paged scripts use `applyScriptWorkbook` and repeat the identical payload as the same editor to recover a lost receipt while the revision is current. The store checks reservations for the affected scenes and applies the entire selection in one revision.
 
 ### Returning translated dialogue
 

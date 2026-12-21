@@ -29,11 +29,20 @@ struct Request {
     #[serde(default)]
     ids_only: bool,
     paste_scope: Option<Vec<String>>,
+    workbook_scope: Option<WorkbookScope>,
     production: Option<production_view::Request>,
     #[serde(default)]
     catalog: bool,
     csv: Option<Output>,
     resume: Option<Resume>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct WorkbookScope {
+    line_ids: Option<Vec<String>>,
+    scene_id: Option<String>,
+    speaker: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +91,7 @@ impl Store {
             omitted,
             ids_only,
             paste_scope,
+            workbook_scope,
             csv,
             production,
             catalog,
@@ -115,6 +125,23 @@ impl Store {
         {
             return Err(Invalid("Invalid dialogue page or filter"));
         }
+        if let Some(scope) = &workbook_scope {
+            if offset != 0
+                || ids_only
+                || catalog
+                || paste_scope.is_some()
+                || csv.is_some()
+                || resume.is_some()
+            {
+                return Err(Invalid("Invalid dialogue workbook scope"));
+            }
+            if let Some(id) = &scope.speaker {
+                valid_id(id)?;
+            }
+            if let Some(id) = &scope.scene_id {
+                valid_id(id)?;
+            }
+        }
         let bytes = csv.as_ref().map_or(0, |v| v.bytes);
         if bytes > MAX_EXPORT || csv.is_some() && (bytes == 0) != (offset == 0) {
             return Err(Invalid("Invalid dialogue export position"));
@@ -134,6 +161,7 @@ impl Store {
             .as_ref()
             .and_then(|v| v.line_ids.as_ref())
             .or_else(|| resume.as_ref().map(|r| &r.line_ids))
+            .or_else(|| workbook_scope.as_ref().and_then(|w| w.line_ids.as_ref()))
             .or_else(|| paste_scope.as_ref().filter(|ids| !ids.is_empty()))
         {
             if (csv.is_some() && ids.is_empty()) || ids.len() > PAGED_LINES {
@@ -171,7 +199,11 @@ impl Store {
             .map(|view| view.ordered(self, &directory, &project, omitted, &query, locale))
             .transpose()?;
         let mut passages = Vec::new();
-        if order.is_none() {
+        let workbook_speaker = workbook_scope
+            .as_ref()
+            .and_then(|scope| scope.speaker.as_deref());
+        let mut spoken = HashSet::new();
+        if order.is_none() || workbook_speaker.is_some() {
             index.prepare(
                 self,
                 manifest,
@@ -184,7 +216,16 @@ impl Store {
                 let [scene] = index.groups.get(key).ok_or(Corrupt)?.scenes.as_slice() else {
                     return Err(Corrupt);
                 };
-                if !scene.omitted || omitted {
+                if let Some(person) = workbook_speaker {
+                    spoken.extend(
+                        scene
+                            .blocks
+                            .iter()
+                            .filter(|b| b.speaker.as_ref() == person)
+                            .map(|b| b.id.as_ref()),
+                    );
+                }
+                if order.is_none() && (!scene.omitted || omitted) {
                     passages.push((position, scene))
                 }
             }
@@ -220,6 +261,55 @@ impl Store {
                 hit.omitted,
             )
         });
+        // Resolve the workbook from the very same sorted and filtered
+        // stream. Only return IDs for an exportable set and three samples.
+        if let Some(scope) = &workbook_scope {
+            let mut ids = Vec::new();
+            let mut samples = Vec::new();
+            let mut scenes = HashSet::new();
+            let mut count = 0;
+            let mut cut = 0;
+            for (position, i, scene_id, line_id, omitted) in plain.chain(custom) {
+                if selected.as_mut().is_some_and(|s| !s.remove(line_id))
+                    || scope.scene_id.as_ref().is_some_and(|id| id != scene_id)
+                    || workbook_speaker.is_some() && !spoken.contains(line_id)
+                {
+                    continue;
+                }
+                if omitted {
+                    cut += 1;
+                    continue;
+                }
+                count += 1;
+                scenes.insert(position);
+                if count <= 20_000 {
+                    ids.push(line_id);
+                }
+                if count <= 3 {
+                    let scene = self.read_member_at(&id, manifest, position, 0)?;
+                    let b = scene.blocks.get(i).ok_or(Corrupt)?;
+                    if scene.id != scene_id || b.id != line_id {
+                        return Err(Corrupt);
+                    }
+                    samples.push(json!({"id":line_id,"sceneId":scene_id,"title":scene.title.chars().take(200).collect::<String>(),
+                        "name":names.get(b.speaker.as_str()).copied().unwrap_or_default(),"text":b.text.chars().take(320).collect::<String>()}));
+                }
+            }
+            if selected.is_some_and(|s| !s.is_empty()) {
+                return Err(Conflict);
+            }
+            if count > 20_000 {
+                ids.clear();
+            }
+            let people: Vec<_> = project
+                .characters
+                .iter()
+                .map(|c| (&c.id, &c.name))
+                .collect();
+            return Ok(
+                json!({"revision":revision,"lineIds":ids,"count":count,"scenes":scenes.len(),"omitted":cut,"sample":samples,"people":people}),
+            );
+        }
         let mut total: usize = 0;
         let mut anchor = None;
         let mut count = 0;

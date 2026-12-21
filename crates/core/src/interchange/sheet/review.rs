@@ -6,13 +6,13 @@ use crate::{
     Error::{Conflict, Invalid},
     Result, Store, emphasis,
     merge::approvals,
-    model::{Block, Kind, MAX_BYTES, Project},
+    model::{Block, Kind, MAX_BYTES, Project, Scene, Status},
     parse,
     review_copy::{self, Changes, Context, State, normalize},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -453,12 +453,13 @@ fn preview(base: &Project, head: &Project, batch: Batch, grid: Grid) -> Result<P
     Ok(result)
 }
 
-fn apply(
-    head: &mut Project,
-    edits: Vec<Edit>,
-    picks: Vec<String>,
-    overrides: Vec<String>,
-) -> Result<()> {
+#[derive(Default)]
+struct Replacements {
+    words: HashMap<String, String>,
+    directions: HashMap<String, String>,
+}
+
+fn select(edits: Vec<Edit>, picks: Vec<String>, overrides: Vec<String>) -> Result<Replacements> {
     let mut chosen = picks.iter().collect::<HashSet<_>>();
     let mut confirmed = overrides.iter().collect::<HashSet<_>>();
     if chosen.is_empty() || chosen.len() != picks.len() || confirmed.len() != overrides.len() {
@@ -485,7 +486,12 @@ fn apply(
     if !chosen.is_empty() || !confirmed.is_empty() {
         return Err(Invalid(BAD_PICK));
     }
-    for scene in &mut head.scenes {
+    Ok(Replacements { words, directions })
+}
+
+impl Replacements {
+    fn apply(&mut self, scene: &mut Scene) {
+        let Self { words, directions } = self;
         for block in &mut scene.blocks {
             let text = words.remove(&block.id);
             let note = directions.remove(&block.id);
@@ -502,10 +508,88 @@ fn apply(
             approvals::invalidate_words(block, scene.status);
         }
     }
-    if !words.is_empty() || !directions.is_empty() {
-        return Err(Invalid(BAD_PICK));
+    fn finish(self) -> Result<()> {
+        if self.words.is_empty() && self.directions.is_empty() {
+            Ok(())
+        } else {
+            Err(Invalid(BAD_PICK))
+        }
     }
-    head.validate()
+}
+
+// This view is used only for comparison and export. Keep the whole chain
+// of delivery cues before each requested line and the approval states, but
+// never retain unrelated text, scene notes, recording data or translations.
+fn projection(mut scene: Scene, wanted: &HashSet<&str>) -> Option<Scene> {
+    if scene.omitted {
+        return None;
+    }
+    let mut keep_cues = false;
+    let mut blocks: Vec<_> = scene
+        .blocks
+        .into_iter()
+        .rev()
+        .filter_map(|mut b| {
+            keep_cues =
+                wanted.contains(b.id.as_str()) || keep_cues && b.kind == Kind::Parenthetical;
+            if !keep_cues {
+                return None;
+            }
+            b.emphasis = vec![];
+            b.timing = None;
+            if let Some(meta) = b.meta.as_mut() {
+                meta.assignee = None;
+                meta.tags = None;
+                meta.values = None;
+                if let Some(translations) = meta.translations.as_mut() {
+                    translations.retain(|_, t| t.status == Status::Final);
+                    for t in translations.values_mut() {
+                        t.text = String::new();
+                    }
+                }
+            }
+            Some(b)
+        })
+        .collect();
+    if blocks.is_empty() {
+        return None;
+    }
+    blocks.reverse();
+    scene.blocks = blocks;
+    scene.shots = vec![];
+    scene.choices = vec![];
+    scene.notes = String::new();
+    scene.synopsis = String::new();
+    scene.asset_ids = None;
+    scene.storyline_ids = None;
+    scene.cast_ids = None;
+    Some(scene)
+}
+
+// Full callers already have the manuscript in memory. Paged clients only
+// need the current wording of rows actually present in the comparison.
+fn live_rows(head: &Project, report: &Preview) -> Result<Vec<Value>> {
+    let ids: HashSet<_> = report
+        .rows
+        .iter()
+        .map(|r| r.cell.line_id.as_str())
+        .collect();
+    let names = cast(head);
+    let mut budget = Budget(LIMIT);
+    let mut current = vec![];
+    for scene in &head.scenes {
+        for b in &scene.blocks {
+            if ids.contains(b.id.as_str()) {
+                let row = json!({"scene":{"id":scene.id,"title":scene.title},
+                    "name":names.get(&b.speaker).map_or("",String::as_str),
+                    "block":{"id":b.id,"speaker":b.speaker,"kind":b.kind,"text":b.text,"meta":{"direction":direction(b)}}});
+                serde_json::to_writer(&mut budget, &row)
+                    .map_err(|_| Invalid("Review exceeds preview limit"))?;
+                current.push(row);
+            }
+        }
+    }
+    Ok(current)
 }
 
 impl Store {
@@ -517,10 +601,17 @@ impl Store {
     ) -> Result<Value> {
         if action == "workbookExport" {
             let req: Export = parse(payload)?;
-            let head = self.snapshot(&req.id, None, true)?;
-            if head.revision != req.revision {
-                return Err(Conflict);
+            if req.line_ids.is_empty() || req.line_ids.len() > MAX_ROWS {
+                return Err(Invalid("Select distinct, active dialogue lines"));
             }
+            let wanted = req.line_ids.iter().map(String::as_str).collect();
+            let (head, _) = self.workbook_source(
+                &req.id,
+                req.revision,
+                req.revision,
+                &req.line_ids,
+                |scene| projection(scene, &wanted),
+            )?;
             return review_write::export(&head, &req.line_ids).map(Value::String);
         }
         let req: Return = parse(payload)?;
@@ -530,24 +621,63 @@ impl Store {
         {
             return Err(Invalid(BAD_PICK));
         }
-        let mut head = self.snapshot(&req.id, None, true)?;
-        if head.revision != req.revision {
+        let (batch, grid) = read(&req.data)?;
+        let ids = grid
+            .rows
+            .iter()
+            .skip(1)
+            .map(|row| at(row, 0).map(str::to_owned).ok_or(Invalid(BAD)))
+            .collect::<Result<Vec<_>>>()?;
+        let wanted = ids.iter().map(String::as_str).collect();
+        let source = |revision| {
+            self.workbook_source(&req.id, req.revision, revision, &ids, |scene| {
+                projection(scene, &wanted)
+            })
+        };
+        let (mut head, paged) = source(req.revision)?;
+        if action != "workbookPreview" && (action == "applyScriptWorkbook") != paged {
             return Err(Conflict);
         }
-        let (batch, grid) = read(&req.data)?;
-        let historical = if batch.revision == head.revision {
-            None
+        let report = if batch.revision == head.revision {
+            preview(&head, &head, batch, grid)?
         } else {
-            Some(
-                self.snapshot(&req.id, Some(batch.revision), true)
-                    .map_err(|_| Invalid(BAD))?,
-            )
+            let (base, _) = source(batch.revision).map_err(|_| Invalid(BAD))?;
+            preview(&base, &head, batch, grid)?
         };
-        let report = preview(historical.as_ref().unwrap_or(&head), &head, batch, grid)?;
         if action == "workbookPreview" {
-            return serde_json::to_value(report).map_err(|_| Invalid(BAD));
+            let mut output = serde_json::to_value(&report).map_err(|_| Invalid(BAD))?;
+            if paged {
+                output["live"] = Value::Array(live_rows(&head, &report)?);
+                serde_json::to_writer(Budget(LIMIT), &output)
+                    .map_err(|_| Invalid("Review exceeds preview limit"))?;
+            }
+            return Ok(output);
         }
-        apply(&mut head, report.rows, req.cells, req.overrides)?;
+        let mut changes = select(report.rows, req.cells, req.overrides)?;
+        if paged {
+            // Fetch fresh, complete scene records for only the accepted IDs.
+            // A partial comparison must never become a manuscript revision.
+            drop(head);
+            let targets = changes
+                .words
+                .keys()
+                .chain(changes.directions.keys())
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut scenes = vec![];
+            self.visit_line_scenes(&req.id, req.revision, targets.iter(), |_, mut scene, _| {
+                changes.apply(&mut scene);
+                scenes.push(scene);
+                Ok(())
+            })?;
+            changes.finish()?;
+            return self.save_paged_wording(&req.id, req.revision, scenes, caller);
+        }
+        for scene in &mut head.scenes {
+            changes.apply(scene);
+        }
+        changes.finish()?;
+        head.validate()?;
         self.write(head, Commit::Save, caller)
     }
 }

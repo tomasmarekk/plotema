@@ -53317,6 +53317,28 @@
       "ja": "表示行に変更案がありません。",
       "ko": "표시된 행에 수정안이 없습니다."
     },
+    "xrPagedApply": {
+      "en": "Only selected cells change. Save them in one revision. Restoring an earlier revision affects the entire script.",
+      "cs": "Do jedné revize se uloží pouze změny vybraných buněk. Obnovení starší revize se týká celého scénáře.",
+      "de": "Nur ausgewählte Zellen ändern sich. Alle Änderungen werden in einer Revision gespeichert. Die Wiederherstellung einer älteren Revision betrifft das gesamte Skript.",
+      "es": "Solo se guardan las celdas seleccionadas en una revisión. Restaurar una revisión anterior afecta a todo el guion.",
+      "fr": "Seules les cellules sélectionnées changent, en une seule révision. La restauration d’une révision antérieure concerne tout le scénario.",
+      "pt-BR": "Somente as células selecionadas mudam em uma única revisão. Restaurar uma revisão anterior afeta todo o roteiro.",
+      "zh-CN": "只更改选中的单元格，并保存为一个版本。恢复旧版本会影响整个剧本。",
+      "ja": "選択したセルの変更だけを 1 つの版として保存します。以前の版を復元すると、脚本全体がその版に戻ります。",
+      "ko": "선택한 셀의 변경 사항만 한 버전으로 저장합니다. 이전 버전을 복원하면 전체 대본에 적용됩니다."
+    },
+    "xrPagedReload": {
+      "en": "Load the latest script and compare the file again. This clears your selection of proposed edits.",
+      "cs": "Načtěte nejnovější scénář a znovu porovnejte soubor. Výběr navržených úprav se zruší.",
+      "de": "Lade das aktuelle Skript und vergleiche die Datei erneut. Die Auswahl der vorgeschlagenen Änderungen wird aufgehoben.",
+      "es": "Carga el guion más reciente y vuelve a comparar el archivo. Se borrará la selección de cambios propuestos.",
+      "fr": "Chargez la dernière version du scénario et comparez à nouveau le fichier. La sélection des modifications proposées sera effacée.",
+      "pt-BR": "Carregue a versão mais recente do roteiro e compare o arquivo novamente. A seleção de alterações propostas será limpa.",
+      "zh-CN": "加载最新剧本并重新比较文件。已选中的修改建议将被取消选择。",
+      "ja": "最新の脚本を読み込み、ファイルを再比較します。変更案の選択は解除されます。",
+      "ko": "최신 대본을 불러와 파일을 다시 비교합니다. 변경 제안 선택이 해제됩니다."
+    },
     "xrApply": {
       "en": "Only selected cells change. Save them in one revision and undo them together.",
       "cs": "Změní se pouze vybrané buňky. Uloží se v jedné revizi a změny lze vrátit najednou.",

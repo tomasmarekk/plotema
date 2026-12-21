@@ -454,3 +454,251 @@ fn large_batch_checks_even_the_last_proposal_and_keeps_scope_order() {
     assert_eq!(report["rows"][0]["cell"]["lineId"], "d9999");
     assert_eq!(report["rows"][0]["cell"]["address"], "H10001");
 }
+
+fn script_return(data: &str, revision: i64, cells: &[&str], overrides: &[&str]) -> Value {
+    json!({"id":"p","revision":revision,"requestId":uuid::Uuid::new_v4().to_string(),"data":data,"cells":cells,"overrides":overrides})
+}
+
+#[test]
+fn workbook_crosses_growth_and_compaction_and_only_updates_chosen_cells() {
+    let (mut db, p) = setup();
+    let data = returned(&export(&mut db), |xml| {
+        fill(
+            fill(fill(xml, "F2", "Next stop."), "F3", "Stop now."),
+            "H3",
+            "Rushed",
+        )
+    });
+    let expected = preview(&mut db, &data, 1);
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let mut report = preview(&mut db, &data, 2);
+    let live = report.as_object_mut().unwrap().remove("live").unwrap();
+    assert_eq!(live.as_array().unwrap().len(), 2);
+    assert!(!live.to_string().contains("private"));
+    assert!(!live.to_string().contains("Arrêtez"));
+    assert_eq!(report, expected);
+    assert!(update(&mut db, &data, 2, &["001:7"], &[]).is_err());
+    let edit = script_return(&data, 2, &["001:7", "b:5"], &[]);
+    let saved = db.call("applyScriptWorkbook", edit.clone()).unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert!(saved.get("scenes").is_none());
+    assert_eq!(db.call("applyScriptWorkbook", edit.clone()).unwrap(), saved);
+    let mut other = edit.clone();
+    other["cells"] = json!(["001:5"]);
+    assert_eq!(
+        db.call("applyScriptWorkbook", other).unwrap_err().code(),
+        "conflict"
+    );
+    let issued = db
+        .call(
+            "workbookExport",
+            json!({"id":"p","revision":3,"lineIds":["001"]}),
+        )
+        .unwrap();
+    let second = returned(issued.as_str().unwrap(), |xml| {
+        fill(xml, "F2", "Take the back stairs.")
+    });
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    let line = &full["scenes"][0]["blocks"][1];
+    let base = &p["scenes"][0]["blocks"][1];
+    assert_eq!(line["text"], base["text"]);
+    assert_eq!(line["timing"], base["timing"]);
+    assert_eq!(line["emphasis"], base["emphasis"]);
+    assert_eq!(line["meta"]["tags"], base["meta"]["tags"]);
+    assert_eq!(line["meta"]["voice"], "pickup");
+    assert_eq!(line["meta"]["translations"]["fr"]["status"], "review");
+    assert_eq!(
+        line["meta"]["translations"]["fr"]["text"],
+        base["meta"]["translations"]["fr"]["text"]
+    );
+    assert_eq!(line["meta"]["direction"], "Rushed");
+    assert_eq!(full["scenes"][0]["blocks"][2]["text"], "Next stop.");
+    assert_eq!(full["scenes"][0]["blocks"][3], p["scenes"][0]["blocks"][3]);
+    assert_eq!(full["scenes"][1], p["scenes"][1]);
+    assert_eq!(
+        db.call("applyScriptWorkbook", edit).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(preview(&mut db, &second, 4)["rows"][0]["state"], "ready");
+    let approved = update(&mut db, &second, 4, &["001:5"], &[]).unwrap();
+    assert_eq!(
+        approved["scenes"][0]["blocks"][1]["text"],
+        "Take the back stairs."
+    );
+}
+
+#[test]
+fn paged_workbook_pins_the_original_and_compares_live_cues_context_and_conflicts() {
+    let (mut db, mut p) = setup();
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let issued = db
+        .call(
+            "workbookExport",
+            json!({"id":"p","revision":2,"lineIds":["b","001"]}),
+        )
+        .unwrap();
+    let data = returned(issued.as_str().unwrap(), |xml| {
+        fill(fill(xml, "F2", "Next stop."), "F3", "Stop now.")
+    });
+    p["scenes"][0]["blocks"][0]["text"] = json!("loudly");
+    p["scenes"][0]["blocks"][2]["text"] = json!("Different stop.");
+    db.call(
+        "saveScenes",
+        json!({"id":"p","revision":2,"scenes":[p["scenes"][0]]}),
+    )
+    .unwrap();
+    let report = preview(&mut db, &data, 3);
+    assert_eq!(report["rows"][0]["state"], "conflict");
+    assert_eq!(report["rows"][1]["state"], "context");
+    assert_eq!(
+        report["rows"][1]["context"][0],
+        json!(["parenthetical", "quietly", "loudly"])
+    );
+    assert_eq!(report["live"][1]["block"]["text"], "Different stop.");
+    assert_eq!(
+        db.call(
+            "applyScriptWorkbook",
+            script_return(&data, 2, &["b:5"], &[])
+        )
+        .unwrap_err()
+        .code(),
+        "conflict"
+    );
+    assert!(
+        db.call(
+            "applyScriptWorkbook",
+            script_return(&data, 3, &["b:5", "001:5"], &["b:5"])
+        )
+        .is_err()
+    );
+    assert_eq!(preview(&mut db, &data, 3), report);
+    let result = db
+        .call(
+            "applyScriptWorkbook",
+            script_return(&data, 3, &["b:5"], &["b:5"]),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 4);
+    let current = preview(&mut db, &data, 4);
+    assert_eq!(current["rows"][0]["state"], "already");
+    assert_eq!(current["rows"][1]["state"], "context");
+}
+
+#[test]
+fn paged_workbook_uses_sheet_order_omissions_speaker_and_checked_identity() {
+    let (mut db, _) = setup();
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let scope = |scope: Value| json!({"id":"p","revision":2,"omitted":true,"workbookScope":scope});
+    let view = db
+        .call(
+            "scriptDialogue",
+            scope(json!({"lineIds":["hidden","b","001"]})),
+        )
+        .unwrap();
+    assert_eq!(view["lineIds"], json!(["001", "b"]));
+    assert_eq!(view["omitted"], 1);
+    assert_eq!(view["scenes"], 1);
+    assert_eq!(view["sample"][0]["name"], "Jo");
+    assert!(!view.to_string().contains("private"));
+    let one = db
+        .call(
+            "scriptDialogue",
+            scope(json!({"speaker":"jo","sceneId":"hall"})),
+        )
+        .unwrap();
+    assert_eq!(one["lineIds"], json!(["001"]));
+    assert_eq!(one["omitted"], 0);
+    for ids in [json!(["001", "001"]), json!(["missing"]), json!(["cue"])] {
+        assert!(
+            db.call("scriptDialogue", scope(json!({"lineIds":ids})))
+                .is_err()
+        );
+    }
+    assert!(
+        db.call(
+            "workbookExport",
+            json!({"id":"p","revision":2,"lineIds":["hidden"]})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn paged_workbook_respects_reservations_and_revoked_writers_across_scenes() {
+    let (mut db, mut p) = setup();
+    let mut second = p["scenes"][0].clone();
+    second["id"] = json!("late");
+    second["blocks"] = json!([p["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap()]);
+    p["scenes"].as_array_mut().unwrap().push(second);
+    db.call("expandScript", json!({"id":"p","revision":1,"project":p}))
+        .unwrap();
+    db.enable_project_access().unwrap();
+    let users = [
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+        ("sam", Role::Reviewer),
+        ("admin", Role::Admin),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut call = |actor: usize, action: &str, payload: Value| {
+        db.managed_call(&users[actor], &users, action, payload)
+    };
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access},{"username":"sam","access":"reviewer"}]});
+    call(3, "updateProjectAccess", grant(0, "editor")).unwrap();
+    let export = json!({"id":"p","revision":2,"lineIds":["001","c"]});
+    let issued = call(1, "workbookExport", export.clone()).unwrap();
+    let data = returned(issued.as_str().unwrap(), |xml| {
+        fill(fill(xml, "F2", "Here."), "F3", "Next stop.")
+    });
+    let cmd = script_return(&data, 2, &["001:5", "c:5"], &[]);
+    let check = json!({"id":"p","revision":2,"data":data});
+    for (name, request) in [
+        ("workbookExport", export),
+        ("workbookPreview", check.clone()),
+        ("applyScriptWorkbook", cmd.clone()),
+    ] {
+        assert_eq!(call(2, name, request).unwrap_err().code(), "forbidden");
+    }
+    call(
+        1,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"late","edit":{"kind":"reserve","revision":2}}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(0, "applyScriptWorkbook", cmd.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let preview = call(1, "workbookPreview", check).unwrap();
+    assert_eq!(preview["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        call(1, "applyScriptWorkbook", cmd.clone()).unwrap()["revision"],
+        3
+    );
+    assert_eq!(
+        call(0, "applyScriptWorkbook", cmd.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    call(0, "updateProjectAccess", grant(1, "reviewer")).unwrap();
+    assert_eq!(
+        call(1, "applyScriptWorkbook", cmd).unwrap_err().code(),
+        "forbidden"
+    );
+}

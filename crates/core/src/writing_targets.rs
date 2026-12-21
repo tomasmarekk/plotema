@@ -227,6 +227,24 @@ fn tracks(project: &Project) -> Vec<Track<'_>> {
         .collect()
 }
 
+// Use the very same group boundaries, legacy identities and deduplicated
+// storyline memberships as the full editor's writing statistics.
+pub(crate) fn schedule_scopes(
+    project: &Project,
+    mut add: impl FnMut(&str, &str, &str, usize, Vec<usize>) -> Result<()>,
+) -> Result<()> {
+    let active = |i: &usize| !project.scenes[*i].omitted;
+    for group in sections(project) {
+        let members = (group.start..group.end).filter(active).collect();
+        add(&group.key, &group.title, "group", group.depth, members)?;
+    }
+    for track in tracks(project) {
+        let members = track.indices.into_iter().filter(active).collect();
+        add(&track.key, track.title, "story", 0, members)?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub(super) fn writing_stats(&self, payload: Value) -> Result<Value> {
         if !payload.is_object() {

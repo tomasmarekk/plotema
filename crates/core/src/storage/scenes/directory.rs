@@ -964,6 +964,44 @@ impl Store {
         Ok((saved.ok_or(NotFound)?, scene_id.into()))
     }
 
+    // Only the scope picker needs section labels and direct story links. Read
+    // these fields once per revision without decoding dialogue or recordings.
+    pub(crate) fn schedule_structure(&self, id: &str, revision: i64) -> Result<Project> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Links {
+            id: String,
+            section: Option<String>,
+            storyline_ids: Option<Vec<String>>,
+        }
+        let (_, directory, mut project, _) = self.script_metadata(id, revision)?;
+        let Directory::Shared { manifest, .. } = &directory else {
+            return Err(Corrupt);
+        };
+        for page in 0..directory.count().div_ceil(PAGE) {
+            for entry in directory.page(&self.0, id, page)? {
+                project.scenes.push(entry.menu(Vec::new()));
+            }
+        }
+        if project.outline.is_none() || project.storylines.as_ref().is_some_and(|s| !s.is_empty()) {
+            let mut rows = project.scenes.iter_mut();
+            manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
+                let links: Links = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+                let row = rows.next().ok_or(Corrupt)?;
+                if row.id != links.id {
+                    return Err(Corrupt);
+                }
+                row.section = links.section;
+                row.storyline_ids = links.storyline_ids;
+                Ok(false)
+            })?;
+            if rows.next().is_some() {
+                return Err(Corrupt);
+            }
+        }
+        Ok(project)
+    }
+
     // Build the writing queue from the immutable scene index. A scene's
     // dialogue, translations and media are not needed to find its writer.
     pub(crate) fn visit_schedule(

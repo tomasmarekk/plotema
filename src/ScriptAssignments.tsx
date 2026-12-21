@@ -43,8 +43,10 @@ import {
 import { DeadlineCalendar, DeadlineView } from "./DeadlineCalendar"
 import { DeadlinePlan } from "./DeadlinePlan"
 import {
+  assignmentSelection,
   collectSchedule,
   writingSet,
+  type ScheduleCatalog,
   type SchedulePage as Page,
   type ScheduleView as View,
   type ScheduleSummary,
@@ -53,7 +55,8 @@ import { Windowed } from "./Windowed"
 import { Language, failure, useT } from "./i18n"
 import { AssignmentRows, EditForm, filters, sorts, type Edit } from "./SceneAssignments"
 import { Pager } from "./ScriptRoster"
-import { useToday } from "./TargetForm"
+import { scopeOptions, useToday } from "./TargetForm"
+import { Lookup } from "./KnowledgeEditor"
 import { Icon, Menu, SelectionMark } from "./ui"
 import type { UnsentEdits } from "./sceneDraft"
 import { ScheduleWriting } from "./ScheduleWriting"
@@ -118,7 +121,48 @@ export default function ScriptAssignments({
   const [plan, propose] = useState<Plan>()
   // Keep the calendar mounted during a page request to retain keyboard focus.
   const [overview, summarize] = useState<ScheduleSummary>()
-  const { calendar, order, workload, writer } = view.board
+  const { calendar, order, workload, writer, scope } = view.board
+  const [catalog, setCatalog] = useState<ScheduleCatalog>()
+  const [requestScopes, loadScopes] = useState(false)
+  const [scopeError, scopeWarning] = useState<unknown>()
+  const revealCalendar = useRef(false)
+  const currentCatalog = catalog?.revision === revision ? catalog : undefined
+  const options = useMemo(
+    () =>
+      scopeOptions(
+        [{ id: "project", kind: "project", name: "", depth: 0, count: 0 }, ...(currentCatalog?.scopes ?? [])],
+        t,
+      ),
+    [currentCatalog, t],
+  )
+  const scopeLabel = scope && options.find((s) => s.id === scope)?.label
+  useEffect(() => {
+    if (currentCatalog || (!requestScopes && (!scope || scopeError)) || single || work) return
+    const task = new AbortController()
+    void call<ScheduleCatalog>(
+      "sceneAssignments",
+      {
+        id,
+        revision,
+        view: { today, board: { scopes: true } },
+      },
+      task.signal,
+    )
+      .then((result) => {
+        if (task.signal.aborted) return
+        if (result.revision !== revision) throw { code: "conflict" }
+        setCatalog(result)
+        scopeWarning(undefined)
+        loadScopes(false)
+      })
+      .catch((e) => {
+        if (!task.signal.aborted) {
+          scopeWarning(e)
+          loadScopes(false)
+        }
+      })
+    return () => task.abort()
+  }, [id, revision, today, single, work, currentCatalog, requestScopes, scope, scopeError])
   const days = useMemo(() => new Map(Object.entries(overview?.days ?? {})), [overview])
   const agenda = useMemo(
     () => calendar && calendarTotals(days, overview?.undated ?? 0, calendar.focus),
@@ -153,29 +197,7 @@ export default function ScriptAssignments({
     warn(undefined)
     const timer = window.setTimeout(
       () => {
-        async function byId(ids: string[]) {
-          const rows: Task[] = []
-          for (let i = 0; i < ids.length; i += 40) {
-            const batch = ids.slice(i, i + 40)
-            const page = await call<Page>(
-              "sceneAssignments",
-              {
-                id,
-                revision,
-                view: { ids: batch, today },
-              },
-              task.signal,
-            )
-            if (
-              page.rows.length !== batch.length ||
-              new Set(page.rows.map((r) => r.id)).size !== batch.length ||
-              page.rows.some((row) => !batch.includes(row.id))
-            )
-              throw { code: "conflict" }
-            rows.push(...page.rows)
-          }
-          return rows
-        }
+        const byId = (ids: string[]) => assignmentSelection(id, revision, today, ids, task.signal)
         async function read() {
           if (single) return { rows: await byId(typeof single === "string" ? [single] : single) }
           if (refreshIds.current.length) {
@@ -191,6 +213,15 @@ export default function ScriptAssignments({
             if (task.signal.aborted || !result) return
             if (!("board" in result)) change(draft(result.rows))
             else {
+              if (revealCalendar.current && view.board.calendar) {
+                revealCalendar.current = false
+                const next = calendarFocus(Object.keys(result.board.days), today)
+                const current = view.board.calendar
+                if (next.mode !== current.mode || next.focus !== current.focus) {
+                  show({ ...view, board: { ...view.board, calendar: next } })
+                  return
+                }
+              }
               receive(result)
               summarize(result.board)
             }
@@ -272,16 +303,8 @@ export default function ScriptAssignments({
       if (!conflict(e)) return warn(e)
       // A changed script also rejects the read. Keep the author's draft in either case.
       try {
-        const refreshed = new Map<string, Task>()
-        const { ids } = pending.edit
-        for (let i = 0; i < ids.length; i += 40) {
-          const result = await call<Page>("sceneAssignments", {
-            id,
-            revision,
-            view: { today, ids: ids.slice(i, i + 40) },
-          })
-          for (const row of result.rows) refreshed.set(row.id, row)
-        }
+        const latest = await assignmentSelection(id, revision, today, pending.edit.ids)
+        const refreshed = new Map(latest.map((row) => [row.id, row]))
         const rows = pending.rows.map((row) => refreshed.get(row.id)!)
         const changed = new Set(rows.filter((r, i) => r.version !== pending.rows[i].version).map((r) => r.id))
         rows.sort((a, b) => Number(changed.has(b.id)) - Number(changed.has(a.id)))
@@ -300,11 +323,20 @@ export default function ScriptAssignments({
   const chosen = Array.from(selected.values()).sort((a, b) => a.index - b.index)
   const totals = summary(chosen)
   const navigate = (next: Partial<View>) => {
+    if (
+      calendar &&
+      (next.query !== undefined ||
+        next.filter ||
+        (next.board && (next.board.scope !== scope || next.board.writer !== writer)))
+    ) {
+      revealCalendar.current = true
+    }
     show({ ...view, locate: undefined, offset: 0, ...next })
     receive(undefined)
     report(0)
   }
   function switchCalendar(next: SetStateAction<CalendarView | undefined>) {
+    revealCalendar.current = false
     show((old) => {
       const current = old.board.calendar
       const value = typeof next === "function" ? next(current) : next
@@ -330,6 +362,7 @@ export default function ScriptAssignments({
     try {
       const latest = await call<{ revision: number }>("scriptPage", { id })
       advance(latest.revision)
+      scopeWarning(undefined)
       refreshIds.current = [...selected.keys()]
       receive(undefined)
       show({ ...view, offset: page?.offset ?? view.offset, locate: undefined })
@@ -341,14 +374,33 @@ export default function ScriptAssignments({
     }
   }
 
-  async function handoff(action: "plan" | "csv" | "write") {
+  async function handoff(action: "plan" | "csv" | "write" | "selection") {
     if (busy || !page) return
     wait(true)
     warn(undefined)
     try {
-      if (action === "write") {
+      if (action === "selection" || action === "write") {
         const task = new AbortController()
         loadWork.current = task
+        if (action === "selection") {
+          const matches = await collectSchedule("selection", id, revision, today, view, {
+            snapshot: page.board.snapshot,
+            signal: task.signal,
+          })
+          if (task.signal.aborted) return
+          if (matches.length !== page.matches || !page.board.snapshot) throw { code: "conflict" }
+          // Preserve checks outside the filter. Never replace a reviewed
+          // version silently if someone edited an already checked scene.
+          const next = new Map(selected)
+          for (const row of matches) {
+            const previous = selected.get(row.id)
+            if (previous && previous.version !== row.version) throw { code: "conflict" }
+            next.set(row.id, row)
+          }
+          select(next)
+          report(0)
+          return
+        }
         const rows = await writingSet(id, revision, today, view, page, chosen, task.signal)
         if (task.signal.aborted) return
         returnScroll.current = listRef.current?.scrollTop ?? 0
@@ -356,7 +408,7 @@ export default function ScriptAssignments({
         receive(undefined)
         const label = chosen.length
           ? t("cbSelection")
-          : [writer || t(filters[view.filter]), view.query, period].filter(Boolean).join(" · ")
+          : [scopeLabel, writer || t(filters[view.filter]), view.query, period].filter(Boolean).join(" · ")
         begin({ label, rows })
       } else if (action === "csv") {
         const rows = chosen.length ? chosen : await collectSchedule("csv", id, revision, today, view)
@@ -377,7 +429,7 @@ export default function ScriptAssignments({
       }
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") denied?.()
-      warn(action === "write" && conflict(e) ? { code: "saChanged" } : e)
+      warn((action === "write" || action === "selection") && conflict(e) ? { code: "saChanged" } : e)
     } finally {
       loadWork.current = undefined
       wait(false)
@@ -547,6 +599,33 @@ export default function ScriptAssignments({
               <div className="ax-main">
                 {!single && (
                   <div className="sa-page-tools">
+                    <div className="sa-scope">
+                      <Lookup
+                        key={scope && !currentCatalog ? "refresh" : "ready"}
+                        rows={options}
+                        label={t("wgtScope")}
+                        selected={scope ?? "project"}
+                        placeholder={scope ? t("locMissing") : undefined}
+                        onOpen={() => {
+                          if (!currentCatalog) {
+                            scopeWarning(undefined)
+                            loadScopes(true)
+                          }
+                        }}
+                        choose={(key) =>
+                          navigate({
+                            filter: "all",
+                            board: {
+                              ...view.board,
+                              scope: key === "project" ? undefined : key,
+                              writer: undefined,
+                            },
+                          })
+                        }
+                      />
+                      {requestScopes && <Spinner size="sm" aria-label={t("loading")} />}
+                    </div>
+                    {!!scopeError && <small role="alert">{failure(t, scopeError)}</small>}
                     <SearchField
                       aria-label={t("axFilter")}
                       value={view.query}
@@ -561,7 +640,9 @@ export default function ScriptAssignments({
                     <Menu
                       label={t("filter")}
                       valueLabel={t(filters[view.filter])}
-                      select={(filter) => navigate({ filter: filter as Slice })}
+                      select={(filter) =>
+                        navigate({ filter: filter as Slice, board: { ...view.board, writer: undefined } })
+                      }
                       items={(Object.keys(filters) as Slice[])
                         .filter((key) => key !== "mine" || account)
                         .map((key) => ({
@@ -659,6 +740,14 @@ export default function ScriptAssignments({
                     )}
                     {page && page.matches > page.pageSize && (
                       <div className="sa-pager">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          isDisabled={busy || !!error}
+                          onPress={() => void handoff("selection")}
+                        >
+                          <span className="ellipsis">{t("axAll")}</span>
+                        </Button>
                         <Pager
                           roster
                           count={page.matches}

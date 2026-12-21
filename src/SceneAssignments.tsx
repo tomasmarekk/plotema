@@ -47,7 +47,6 @@ import {
   summary,
   workload,
   type Fields,
-  type Filter,
   type Order,
   type Schedule,
   type Slice,
@@ -148,7 +147,8 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
   const [schedule, update] = useState(initial)
   const [query, search] = useState("")
   const [scope, choose] = useState("project")
-  const [filter, narrow] = useState<Filter>("all")
+  const [filter, narrow] = useState<Slice>("all")
+  const [writer, byWriter] = useState<string>()
   const [view, calendar] = useState<CalendarView>()
   const [listOrder, sortList] = useState<Order>("script")
   const [calendarOrder, sortAgenda] = useState<Order>("deadline")
@@ -180,10 +180,17 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     () => (scope === "project" ? all : assignments(book, schedule, scope)),
     [all, book, schedule, scope],
   )
-  const { counts, team } = useMemo(() => workload(rows, today, account), [rows, today, account])
+  const { counts } = useMemo(() => workload(rows, today, account), [rows, today, account])
+  // A writer is a drill-down into the active filter. Keep the team totals
+  // in manuscript order before focusing a particular writer or calendar day.
+  const filtered = useMemo(
+    () => matches(rows, today, filter, query, "script", account),
+    [rows, today, filter, query, account],
+  )
+  const { team } = useMemo(() => workload(filtered, today, account), [filtered, today, account])
   const results = useMemo(
-    () => matches(rows, today, filter, query, order, account),
-    [rows, today, filter, query, order, account],
+    () => matches(filtered, today, writer ? `writer:${writer}` : "all", "", order),
+    [filtered, today, writer, order],
   )
   const byId = useMemo(() => new Map(all.map((r) => [r.id, r])), [all])
   const agenda = useMemo(
@@ -199,9 +206,9 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
   const visible = list.reduce((n, r) => n + Number(selected.has(r.id)), 0)
   const active = selected.size ? chosen : list
   const scopeLabel = options.find((o) => o.id === scope)?.label ?? ""
-  const title = filter.startsWith("writer:")
-    ? (team.find((p) => p.key === filter.slice(7))?.writer ?? filter.slice(7))
-    : t(filters[filter as Slice])
+  const title = writer
+    ? [t(filters[filter]), team.find((p) => p.key === writer)?.writer ?? writer].join(" · ")
+    : t(filters[filter])
   const count = (n: number) => n.toLocaleString(language)
   const totals = summary(active)
   const day = useMemo(
@@ -220,8 +227,10 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
     calendar(next)
     report(0)
   }
-  const reveal = (from: Task[], slice: Filter, text: string) => {
-    if (view) navigate(calendarStart(matches(from, today, slice, text, "script", account), today))
+  const reveal = (from: Task[], slice: Slice, text: string, key?: string) => {
+    if (!view) return
+    const base = matches(from, today, slice, text, "script", account)
+    navigate(calendarStart(key ? matches(base, today, `writer:${key}`, "", "script") : base, today))
   }
   const dismiss = () => {
     if (busy) return
@@ -305,9 +314,10 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
       warn(e)
     }
   }
-  const show = (f: Filter) => {
+  const show = (f: Slice, key?: string) => {
     narrow(f)
-    reveal(rows, f, query)
+    byWriter(key)
+    reveal(rows, f, query, key)
     toggle(false)
     report(0)
   }
@@ -392,6 +402,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                     choose={(v) => {
                       choose(v)
                       narrow("all")
+                      byWriter(undefined)
                       reveal(assignments(book, schedule, v), "all", query)
                       report(0)
                     }}
@@ -423,9 +434,9 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                           size="sm"
                           key={member.key}
                           variant="ghost"
-                          aria-pressed={filter === "writer:" + member.key}
+                          aria-pressed={writer === member.key}
                           aria-label={member.writer}
-                          onPress={() => show(`writer:${member.key}`)}
+                          onPress={() => show(filter, writer === member.key ? undefined : member.key)}
                         >
                           <span className="ax-pair">
                             <b dir="auto" className="ellipsis">
@@ -461,7 +472,7 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                     value={query}
                     update={(s) => {
                       search(s)
-                      reveal(rows, filter, s)
+                      reveal(rows, filter, s, writer)
                       report(0)
                     }}
                   />
@@ -547,7 +558,10 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                         <span>{t("wgtLines")}</span>
                       </div>
                     </div>
-                    <div className="ax-rows" key={JSON.stringify([scope, filter, query, order, period])}>
+                    <div
+                      className="ax-rows"
+                      key={JSON.stringify([scope, filter, writer, query, order, period])}
+                    >
                       {!list.length && (
                         <div className="ax-empty">
                           <CalendarClock size={24} />
@@ -579,6 +593,14 @@ function Board({ project, current, account, seed, close, write, book, schedule: 
                       <AssignmentRows
                         list={list}
                         current={current}
+                        locateCurrent={
+                          scope === "project" &&
+                          filter === "all" &&
+                          !writer &&
+                          !query &&
+                          !view &&
+                          order === "script"
+                        }
                         selected={selected}
                         pick={pick}
                         start={start}
@@ -914,6 +936,7 @@ export function EditForm({
 export function AssignmentRows({
   list,
   current,
+  locateCurrent,
   selected,
   pick,
   start,
@@ -924,6 +947,7 @@ export function AssignmentRows({
 }: {
   list: Task[]
   current?: string
+  locateCurrent?: boolean
   selected: Pick<Set<string>, "has">
   pick: (ids: string[], checked: boolean) => void
   start: (ids: string[]) => void
@@ -940,8 +964,8 @@ export function AssignmentRows({
     <Windowed
       items={list}
       label={t("scenes")}
-      size={50}
-      initialIndex={list.findIndex((r) => r.id === current)}
+      size={40}
+      initialIndex={locateCurrent ? list.findIndex((r) => r.id === current) : 0}
     >
       {(row) => (
         <div

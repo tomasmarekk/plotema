@@ -4,7 +4,8 @@ import { castCell } from "./castModel.ts"
 export type Fields = { writer: string; deadline: string; urgent: boolean; brief: string }
 export type Assignment = Fields & { version: number; author: string }
 export type Schedule = { revision: number; entries: Record<string, Assignment> }
-export type Task = Book["snapshot"]["scenes"][number] & Assignment & { index: number }
+export type Task = Pick<Book["snapshot"]["scenes"][number], "id" | "title" | "status" | "words" | "lines"> &
+  Assignment & { index: number }
 export type ScheduleRow = Pick<
   Task,
   "id" | "index" | "title" | "status" | "writer" | "deadline" | "urgent" | "words" | "lines" | "version"
@@ -27,6 +28,18 @@ export function late(row: Task, today: string) {
 }
 export function writerKey(name: string) {
   return name.trim().normalize("NFC").toLowerCase()
+}
+// Rust orders normalized UTF-8 by Unicode scalar value. Browser collation
+// varies by locale, and UTF-16 would put supplementary names before U+E000.
+function compareWriterKeys(a: string, b: string) {
+  let i = 0
+  while (i < a.length && i < b.length) {
+    const left = a.codePointAt(i)!
+    const right = b.codePointAt(i)!
+    if (left !== right) return left - right
+    i += left > 0xffff ? 2 : 1
+  }
+  return a.length - b.length
 }
 export function summary(rows: Task[]) {
   let words = 0,
@@ -72,7 +85,7 @@ export function workload(rows: Task[], today: string, account?: string) {
   return {
     counts,
     team: Array.from(team.values()).sort(
-      (a, b) => b.words - a.words || b.scenes - a.scenes || a.key.localeCompare(b.key),
+      (a, b) => b.words - a.words || b.scenes - a.scenes || compareWriterKeys(a.key, b.key),
     ),
   }
 }
@@ -112,7 +125,7 @@ export function matches(
         Number(b.urgent) - Number(a.urgent),
     )
   if (order === "words") found.sort((a, b) => b.words - a.words)
-  if (order === "writer") found.sort((a, b) => writerKey(a.writer).localeCompare(writerKey(b.writer)))
+  if (order === "writer") found.sort((a, b) => compareWriterKeys(writerKey(a.writer), writerKey(b.writer)))
   return found
 }
 

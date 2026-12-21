@@ -37,6 +37,7 @@ export function Lookup({
   selected,
   choose,
   placeholder,
+  onOpen,
   popoverClassName,
 }: {
   label: string
@@ -44,6 +45,7 @@ export function Lookup({
   selected: string
   choose: (value: string) => void
   placeholder?: string
+  onOpen?: () => void
   popoverClassName?: string
 }) {
   const t = useT()
@@ -74,7 +76,8 @@ export function Lookup({
         if (v !== null) choose(String(v))
       }}
       onOpenChange={(open) => {
-        if (!open) {
+        if (open) onOpen?.()
+        else {
           search("")
           show(40)
         }

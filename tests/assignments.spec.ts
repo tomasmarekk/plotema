@@ -1026,3 +1026,238 @@ test("a scene reservation stops autosave without losing the draft or opening a m
     await owner.close()
   }
 })
+
+test("nested schedules and story workloads keep multilingual writer order as the script grows", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const p = makeProject("Night Express", "Departure")
+  for (let i = 1; i < 96; i++) p.scenes.push(makeScene("Cue " + i))
+  const leaves = p.scenes.map(({ id }) => ({ type: "scene" as const, id }))
+  p.outline = [
+    {
+      type: "group",
+      id: "act",
+      kind: "act",
+      title: "Departure",
+      summary: "",
+      children: [
+        {
+          type: "group",
+          id: "port",
+          kind: "sequence",
+          title: "Night crossing",
+          summary: "",
+          children: leaves.slice(0, 85),
+        },
+        ...leaves.slice(85),
+      ],
+    },
+  ]
+  p.storylines = [
+    {
+      id: "route",
+      title: "Signal route",
+      summary: "",
+      status: "draft",
+      color: "#117788",
+      beats: [0, 95].map((i) => ({
+        id: "b" + i,
+        sceneId: p.scenes[i].id,
+        title: "Turn " + i,
+        description: "",
+        status: "draft",
+      })),
+    },
+  ]
+  p.scenes.forEach((s, i) => {
+    if (i % 2 === 0) s.storylineIds = ["route"]
+    s.blocks = [makeBlock("action", "Listen for signal " + i)]
+  })
+  p.scenes[84].omitted = true
+  p.scenes[84].productionNumber = "85"
+  const { script, ref } = await load(page, p)
+  const names = ["📝 Desk", "Ωmega", "李", "Åsa", "Zoe\u0308", "Alpha", "Zoë"]
+  for (const [j, writer] of names.entries()) {
+    await request(page, "assignScenes", {
+      ...ref,
+      edit: {
+        writer,
+        deadline: "2034-03-26",
+        scenes: script.scenes
+          .filter((s, i) => !s.omitted && i % names.length === j)
+          .map(({ id }) => ({ id, version: 0 })),
+      },
+    })
+  }
+  const ui = desk(page)
+  const part = ui.getByRole("combobox", { name: "Part of script" })
+  const choose = async (label: string, count: number) => {
+    await part.click()
+    await part.press("ControlOrMeta+a")
+    await page.keyboard.insertText(label)
+    const option = page.getByRole("option", { name: new RegExp("^" + label) })
+    await expect(option).toContainText("Scenes · " + count)
+    if (label === "Night crossing") await expect(option).toContainText("Departure")
+    await option.click()
+    await expect(part).toHaveValue(label)
+  }
+  const csv = async (revision: number, count: number) => {
+    const file = page.waitForEvent("download")
+    await button(ui, "Export schedule as CSV").click()
+    const rows = (await readFile(await (await file).path(), "utf8")).trim().split("\r\n").slice(1)
+    expect(rows).toHaveLength(count)
+    return rows.map((row) => {
+      // The fixture uses no embedded commas or quotes.
+      const fields = row.split(",").map((field) => field.replace(/^"|"$/g, ""))
+      expect(fields[3]).toBe(String(revision))
+      fields.splice(3, 1)
+      return fields
+    })
+  }
+  const compare = async (paged: boolean) => {
+    const revision = paged ? 2 : 1
+    await choose("Night crossing", 84)
+    await button(ui, "Sort").click()
+    await page.getByRole("menuitem", { name: "Writer", exact: true }).click()
+    await expect(ui.locator(".ax-task").first()).toContainText("Alpha")
+    const group = await csv(revision, 84)
+    expect(group[0][0]).toBe(script.scenes[5].id)
+    expect(group.at(-1)?.[0]).toBe(script.scenes[77].id)
+    if (paged) {
+      await button(ui, "Next page of matches").click()
+      await expect(ui.locator(".sk-page")).toContainText("41–80 / 84")
+    } else {
+      await button(ui, "Scenes · 41–80").click()
+      await expect(ui.locator(".play-pages")).toContainText("41–80 / 84")
+    }
+    await expect(ui.locator(".ax-task").first()).toContainText(group[40][2])
+    await choose("Signal route", 48)
+    if (paged) {
+      await expect(ui.locator(".sk-page")).toContainText("1–40 / 48")
+      await button(ui, "Open scenes by writer").click()
+    }
+    const team = ui.locator(".ax-team .ax-pair")
+    await expect(team).toHaveCount(6)
+    const totals = await team.allTextContents()
+    const story = await csv(revision, 48)
+    expect(story.map(([id]) => id)).toContain(script.scenes[95].id)
+    expect(new Set(story.map(([id]) => id)).size).toBe(48)
+    await ui.getByRole("radio", { name: "Calendar" }).click()
+    await expect(ui.locator('[data-date="2034-03-26"] b')).toHaveText("48")
+    const search = paged
+      ? ui.getByRole("searchbox")
+      : ui.getByRole("textbox", { name: "Scene, writer or brief" })
+    await search.fill("Cue 95")
+    await expect(team).toHaveCount(1)
+    await expect(team.first()).toContainText(names[95 % names.length])
+    await expect(ui.locator('[data-date="2034-03-26"] b')).toHaveText("1")
+    if (paged && process.env.PLOTEMA_PAGE_SHOTS) {
+      await page.mouse.move(1, 1)
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/desk-" + browserName + ".png",
+        animations: "disabled",
+      })
+    }
+    await search.fill("")
+    await expect(team).toHaveCount(6)
+    return { group, story, totals }
+  }
+  await open(page)
+  const full = await compare(false)
+  await button(ui, "Close").click()
+  await page.reload()
+  const extra = Array.from({ length: 430 }, (_, i) => makeScene("Appendix " + i))
+  script.scenes.push(...extra)
+  script.outline!.push(...extra.map(({ id }) => ({ type: "scene" as const, id })))
+  await request(page, "expandScript", { ...ref, project: script })
+  await button(page, "Refresh projects").click()
+  await button(page, script.title).click()
+  const reads: object[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    if (action === "sceneAssignments" && payload.view?.board?.scopes) reads.push(payload)
+  })
+  await button(page, "Scene assignments").click()
+  await expect(ui.locator(".sk-page")).toContainText("1–40 / 525")
+  expect(reads).toHaveLength(0)
+  expect(await compare(true)).toEqual(full)
+  expect(reads).toHaveLength(1)
+  await button(ui, "Open scenes by writer").click()
+  await ui.getByRole("radio", { name: "List" }).click()
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(part).toHaveValue("Signal route")
+  await expect(ui.locator(".sk-page")).toContainText("1–40 / 48")
+  expect(await ui.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow-" + browserName + ".png",
+      animations: "disabled",
+    })
+  await button(ui, "Write these scenes").click()
+  const bar = page.locator(".sw-schedule")
+  await expect(bar).toContainText("Signal route")
+  await expect(bar).toContainText("1 / 48")
+})
+
+test("select all matches pins the filtered schedule and keeps checks outside that scope", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const p = manuscript()
+  const outside = p.scenes[0]
+  for (let i = 1; i <= 82; i++) {
+    const s = makeScene("Landing " + i)
+    s.section = "Crossing"
+    p.scenes.push(s)
+  }
+  const last = p.scenes.at(-1)!
+  const ref = { id: p.id, revision: 2 }
+  await request(page, "save", { project: p })
+  await request(page, "expandScript", { id: p.id, revision: 1 })
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  await button(page, "Scene assignments").click()
+  const ui = desk(page)
+  await ui.getByRole("checkbox", { name: "Selection · The last passenger" }).press("Space")
+  const part = ui.getByRole("combobox", { name: "Part of script" })
+  await part.click()
+  await part.press("ControlOrMeta+a")
+  await page.keyboard.insertText("Crossing")
+  await expect(page.getByRole("option", { name: /^Crossing/ })).toBeVisible()
+  await part.press("ArrowDown")
+  await part.press("Enter")
+  await expect(ui.locator(".sk-page")).toContainText("1–40 / 82")
+  await request(page, "assignScenes", {
+    ...ref,
+    edit: { scenes: [{ id: last.id, version: 0 }], writer: "Nia", brief: "Hold the shot." },
+  })
+  const all = button(ui, "Select all matches")
+  await all.click()
+  await expect(ui.getByRole("alert")).toContainText("The schedule changed")
+  await expect(ui.locator(".sa-selection")).toContainText("Selected · 1 ")
+  await button(ui, "Refresh").click()
+  await all.click()
+  await expect(ui.locator(".sa-selection")).toContainText("Selected · 83 ")
+  await expect(ui.locator(".sa-selection")).toContainText("Outside this page 43")
+  await button(ui, "Edit assignments").click()
+  await button(ui, "Normal Priority").click()
+  await page.getByRole("option", { name: "High priority", exact: true }).click()
+  await button(ui, "Save changes").click()
+  await expect(ui.locator(".ax-saved")).toContainText("83")
+  const check = (sceneId: string) =>
+    request<{ assignment: Record<string, unknown> | null }>(page, "sceneBrief", { ...ref, sceneId })
+  expect((await check(last.id)).assignment).toMatchObject({
+    urgent: true,
+    writer: "Nia",
+    brief: "Hold the shot.",
+    version: 2,
+  })
+  expect((await check(outside.id)).assignment).toMatchObject({ urgent: true, version: 1 })
+  expect((await check(p.scenes[1].id)).assignment).toBeNull()
+})

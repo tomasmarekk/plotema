@@ -1648,9 +1648,26 @@ fn paged_schedule_handoff_spans_chunks_and_rejects_mixed_versions() {
     assert_eq!(last["rows"][0]["writer"], "Jo");
     assert!(last["rows"][0].get("brief").is_none());
     assert!(last["rows"][0].get("author").is_none());
+    let selection = |offset, snapshot: Value| {
+        page(json!({"offset":offset,"board":{"collect":"selection","snapshot":snapshot}}))
+    };
+    let head = db
+        .call("sceneAssignments", selection(0, Value::Null))
+        .unwrap();
+    assert_eq!(head["snapshot"], token);
+    assert_eq!(head["rows"][0]["brief"], "");
+    let tail = selection(offset, token.clone());
+    let chosen = db.call("sceneAssignments", tail.clone()).unwrap();
+    assert_eq!(chosen["rows"][0]["brief"], "Private direction");
+    assert_eq!(chosen["rows"][0]["version"], 1);
+    assert_eq!(chosen["rows"][0]["lines"], 0);
     db.call("assignScenes", change(&[("s1", 0)], json!({"urgent":true})))
         .unwrap();
     assert_eq!(read(&mut db, offset, token).unwrap_err().code(), "conflict");
+    assert_eq!(
+        db.call("sceneAssignments", tail).unwrap_err().code(),
+        "conflict"
+    );
 }
 
 #[test]
@@ -1835,4 +1852,120 @@ fn cross_page_writing_sets_pin_hidden_assignments_and_exclude_unrelated_changes(
         db.call("sceneAssignments", next).unwrap_err().code(),
         "conflict"
     );
+}
+
+#[test]
+fn scoped_schedule_uses_active_group_and_story_members_across_revisions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][0]["storylineIds"] = json!(["arc"]);
+    p["scenes"][1]["storylineIds"] = json!(["arc"]);
+    p["storylines"] = json!([{"id":"arc","title":"Return","color":"#202020","summary":"",
+        "status":"draft","beats":[{"id":"b1","title":"Arrival","status":"draft","description":"","sceneId":"one"},
+        {"id":"b2","title":"Departure","status":"draft","description":"","sceneId":"three"}]}]);
+    p["outline"] = json!([{"type":"group","id":"act","kind":"act","title":"Arrival","summary":"",
+        "children":[{"type":"group","id":"port","kind":"sequence","title":"Signal","summary":"",
+        "children":[{"type":"scene","id":"one"},{"type":"scene","id":"two"}]},
+        {"type":"scene","id":"three"}]}]);
+    db.call("save", json!({"project":p})).unwrap();
+    db.call(
+        "assignScenes",
+        change(
+            &[("one", 0), ("three", 0)],
+            json!({"writer":"Åsa","deadline":"2028-03-01"}),
+        ),
+    )
+    .unwrap();
+    db.call("expandScript", request(1)).unwrap();
+    let read = |revision, board: Value| json!({"id":"p","revision":revision,"view":{"today":"2028-03-02","board":board}});
+    let picker = db
+        .call("sceneAssignments", read(2, json!({"scopes":true})))
+        .unwrap();
+    assert_eq!(
+        picker,
+        json!({"revision":2,"scopes":[
+            {"id":"group:act","name":"Arrival","kind":"group","depth":0,"count":2},
+            {"id":"group:port","name":"Signal","kind":"group","depth":1,"count":1},
+            {"id":"story:arc","name":"Return","kind":"story","depth":0,"count":2}
+        ]})
+    );
+    let group = read(
+        2,
+        json!({"scope":"group:port","workload":true,"calendar":{"focus":"2028-03-01","mode":"day"}}),
+    );
+    let first = db.call("sceneAssignments", group.clone()).unwrap();
+    assert_eq!(first["matches"], 1);
+    assert_eq!(first["board"]["team"][0]["scenes"], 1);
+    assert_eq!(
+        first["board"]["days"]["2028-03-01"],
+        json!({"count":1,"overdue":1})
+    );
+    for mode in ["write", "plan", "csv", "selection"] {
+        let rows = db
+            .call(
+                "sceneAssignments",
+                read(2, json!({"scope":"story:arc","collect":mode})),
+            )
+            .unwrap();
+        assert_eq!(rows["matches"], 2);
+        assert_eq!(rows["rows"][1]["index"], 2);
+        assert_eq!(rows["rows"][1]["id"], "three");
+        let filtered = db
+            .call(
+                "sceneAssignments",
+                read(2, json!({"scope":"group:port","collect":mode})),
+            )
+            .unwrap();
+        assert_eq!(filtered["matches"], 1);
+        assert_eq!(filtered["snapshot"], first["board"]["snapshot"]);
+    }
+    for board in [
+        json!({"scope":"group:missing"}),
+        json!({"scope":"project"}),
+        json!({"scopes":true,"collect":"csv"}),
+    ] {
+        assert!(db.call("sceneAssignments", read(2, board)).is_err());
+    }
+    let mut checked = read(2, json!({"collect":"selection"}));
+    checked["view"]["ids"] = json!(["three", "one"]);
+    let selected = db.call("sceneAssignments", checked.clone()).unwrap();
+    assert_eq!(selected["rows"][0]["id"], "one");
+    assert_eq!(selected["rows"][1]["id"], "three");
+    checked["view"]["board"]["scope"] = json!("group:port");
+    assert!(db.call("sceneAssignments", checked).is_err());
+    let mut mixed = read(2, json!({"scope":"group:port","collect":"write"}));
+    mixed["view"]["ids"] = json!(["three"]);
+    assert!(db.call("sceneAssignments", mixed).is_err());
+    db.call(
+        "placeScriptScene",
+        json!({"id":"p","revision":2,"anchorId":"one","before":true,"change":{"move":"three"}}),
+    )
+    .unwrap();
+    assert!(db.call("sceneAssignments", group).is_err());
+    let latest = db
+        .call("sceneAssignments", read(3, json!({"scope":"group:port"})))
+        .unwrap();
+    assert_eq!(latest["matches"], 2);
+    assert_eq!(latest["rows"][0]["id"], "three");
+}
+
+#[test]
+fn repeated_legacy_sections_do_not_merge_on_the_schedule() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["section"] = json!("Night");
+    p["scenes"][2]["section"] = json!("Night");
+    db.call("save", json!({"project":p})).unwrap();
+    db.call("expandScript", request(1)).unwrap();
+    let rows = db
+        .call(
+            "sceneAssignments",
+            json!({"id":"p","revision":2,
+        "view":{"today":"2028-02-25","board":{"scope":"section:three"}}}),
+        )
+        .unwrap();
+    assert_eq!(rows["matches"], 1);
+    assert_eq!(rows["rows"][0]["index"], 2);
 }

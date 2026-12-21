@@ -62,6 +62,7 @@ enum Collect {
     Csv,
     Plan,
     Write,
+    Selection,
 }
 
 #[derive(Deserialize, Default)]
@@ -71,6 +72,8 @@ struct Board {
     order: Order,
     writer: Option<String>,
     workload: bool,
+    scope: Option<String>,
+    scopes: bool,
     collect: Option<Collect>,
     snapshot: Option<String>,
 }
@@ -168,6 +171,42 @@ fn snapshot(rows: &[Row]) -> String {
 }
 
 impl Store {
+    // Keep membership local to this connection. The project row holds the
+    // compact picker catalog and marks a completely indexed revision.
+    fn scope_data(&self, id: &str, revision: i64, scope: &str) -> Result<Vec<u8>> {
+        self.0.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS schedule_scopes (
+             project_id TEXT NOT NULL, revision INTEGER NOT NULL, scope TEXT NOT NULL,
+             data BLOB NOT NULL, PRIMARY KEY(project_id,scope)) WITHOUT ROWID;",
+        )?;
+        let mut read = self.0.prepare_cached(
+            "SELECT data FROM temp.schedule_scopes WHERE project_id=?1 AND revision=?2 AND scope=?3"
+        )?;
+        if !read.exists(params![id, revision, "project"])? {
+            let project = self.schedule_structure(id, revision)?;
+            self.0
+                .execute("DELETE FROM temp.schedule_scopes WHERE project_id=?1", [id])?;
+            let mut insert = self.0.prepare_cached(
+                "INSERT INTO temp.schedule_scopes (project_id,revision,scope,data) VALUES (?1,?2,?3,?4)"
+            )?;
+            let mut catalog = Vec::new();
+            crate::writing_targets::schedule_scopes(
+                &project,
+                |key, name, kind, depth, members| {
+                    catalog.push(json!({"id":key,"name":name,"kind":kind,"depth":depth,"count":members.len()}));
+                    let data = serde_json::to_vec(&members).map_err(|_| Corrupt)?;
+                    insert.execute(params![id, revision, key, data])?;
+                    Ok(())
+                },
+            )?;
+            let data = serde_json::to_vec(&catalog).map_err(|_| Corrupt)?;
+            insert.execute(params![id, revision, "project", data])?;
+        }
+        read.query_row(params![id, revision, scope], |r| r.get(0))
+            .optional()?
+            .ok_or(NotFound)
+    }
+
     pub(super) fn active_assignment_target(&self, id: &str, scene_id: &str) -> Result<()> {
         if !self
             .0
@@ -237,7 +276,10 @@ impl Store {
                 .writer
                 .as_ref()
                 .is_some_and(|w| w.trim().is_empty() || w.chars().count() > 240)
-            || (collecting && (view.locate.is_some() || board.workload))
+            || board.scope.as_deref() == Some("project")
+            || (board.scopes
+                && (board.scope.is_some() || view.locate.is_some() || view.offset != 0))
+            || (collecting && (view.locate.is_some() || board.workload || board.scopes))
             || board.snapshot.is_some() != (collecting && view.offset > 0)
         {
             return Err(Invalid("Invalid schedule page"));
@@ -249,15 +291,17 @@ impl Store {
         if let Some(ids) = &view.ids {
             // A checked writing set can span pages and filters. Read it by
             // identity, without applying the final visible page's filters.
-            let writing = board.collect == Some(Collect::Write);
-            let limit = if writing { PAGED_SCENES } else { PAGE };
+            let batch = matches!(board.collect, Some(Collect::Write | Collect::Selection));
+            let limit = if batch { PAGED_SCENES } else { PAGE };
             if ids.is_empty()
                 || ids.len() > limit
                 || !view.query.is_empty()
                 || view.filter != Filter::All
                 || view.locate.is_some()
-                || (!writing && (extended || view.offset != 0))
+                || (!batch && (extended || view.offset != 0))
                 || board.calendar.is_some()
+                || board.scope.is_some()
+                || board.scopes
                 || board.writer.is_some()
                 || board.order != Order::Script
             {
@@ -274,6 +318,17 @@ impl Store {
             }
             _ => String::new(),
         };
+        if board.scopes {
+            let data = self.scope_data(id, revision, "project")?;
+            let scopes: Value = serde_json::from_slice(&data).map_err(|_| Corrupt)?;
+            return Ok(json!({"revision":revision,"scopes":scopes}));
+        }
+        let members: Option<HashSet<usize>> = if let Some(scope) = &board.scope {
+            let data = self.scope_data(id, revision, scope)?;
+            Some(serde_json::from_slice(&data).map_err(|_| Corrupt)?)
+        } else {
+            None
+        };
         let term = writer(&view.query);
         let mut read = self.0.prepare(
             "SELECT s.scene_id,s.position,s.title,s.status,a.writer,a.brief,a.deadline,a.urgent,
@@ -289,6 +344,12 @@ impl Store {
                 continue;
             }
             let position = row.get::<_, i64>(1)? as usize;
+            if members
+                .as_ref()
+                .is_some_and(|set| !set.contains(&(position - 1)))
+            {
+                continue;
+            }
             let status = row.get::<_, String>(3)?;
             let open = status != "final";
             let name = row.get::<_, Option<String>>(4)?.unwrap_or_default();
@@ -380,12 +441,19 @@ impl Store {
                 return Err(Conflict);
             }
             let batch = &mut found[view.offset..(view.offset + step).min(matches)];
-            if board.collect == Some(Collect::Csv) {
+            let selection = board.collect == Some(Collect::Selection);
+            if selection || board.collect == Some(Collect::Csv) {
                 self.schedule_sizes(id, revision, batch, false)?;
             }
-            let mut title = self.0.prepare_cached(
-                "SELECT title FROM temp.inbox_scenes WHERE project_id=?1 AND scene_id=?2",
-            )?;
+            // Only a selection for the assignment editor needs the private
+            // brief and editor label. Keep exports and writing sets minimal.
+            let mut details = self.0.prepare_cached(if selection {
+                "SELECT s.title, coalesce(a.brief,''), coalesce(a.author,'')
+                 FROM temp.inbox_scenes s LEFT JOIN scene_assignments a USING(project_id,scene_id)
+                 WHERE s.project_id=?1 AND s.scene_id=?2"
+            } else {
+                "SELECT title FROM temp.inbox_scenes WHERE project_id=?1 AND scene_id=?2"
+            })?;
             let mut output = Vec::with_capacity(batch.len());
             for row in batch {
                 let mut value = if board.collect == Some(Collect::Write) {
@@ -398,8 +466,14 @@ impl Store {
                     fields.remove("words");
                     fields.remove("lines");
                 }
-                value["title"] =
-                    json!(title.query_row(params![id, row.id], |r| r.get::<_, String>(0))?);
+                details.query_row(params![id, row.id], |r| {
+                    value["title"] = json!(r.get::<_, String>(0)?);
+                    if selection {
+                        value["brief"] = json!(r.get::<_, String>(1)?);
+                        value["author"] = json!(r.get::<_, String>(2)?);
+                    }
+                    Ok(())
+                })?;
                 output.push(value);
             }
             return Ok(

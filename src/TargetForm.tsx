@@ -121,27 +121,41 @@ export const units = {
   choices: "wgtChoices",
 } as const
 const names = { project: "readAll", group: "ptGroups", story: "arcOne", scene: "scene" } as const
-export function scopeTitle(scope: Scope | undefined, t: Translate) {
+export function scopeTitle(scope: Pick<Scope, "kind" | "name"> | undefined, t: Translate) {
   return !scope ? t("locMissing") : scope.kind === "project" ? t("readAll") : scope.name
 }
+type ScopeOption = Pick<Scope, "kind" | "name" | "depth"> & { id: string; count: number; position?: number }
 export function scopeChoices(book: Book, t: Translate) {
+  return scopeOptions(
+    Array.from(book.scopes, ([id, { name, kind, depth, ids }]) => ({
+      id,
+      name,
+      kind,
+      depth,
+      count: ids.length,
+      position: ids[0],
+    })),
+    t,
+  )
+}
+export function scopeOptions(options: ScopeOption[], t: Translate) {
   const path: string[] = []
-  return Array.from(book.scopes, ([id, s]) => {
+  return options.map((s) => {
     const label = scopeTitle(s, t)
     if (s.kind === "group") {
       path.length = s.depth
       path.push(label)
     }
     const detail =
-      s.kind === "scene"
-        ? t("scene") + " " + (s.ids[0] + 1)
+      s.kind === "scene" && s.position !== undefined
+        ? t("scene") + " " + (s.position + 1)
         : [
             s.kind === "group" && s.depth ? path.slice(0, -1).join(" / ") : t(names[s.kind]),
-            s.kind === "project" ? undefined : t("scenes") + " · " + s.ids.length,
+            s.kind === "project" ? undefined : t("scenes") + " · " + s.count,
           ]
             .filter(Boolean)
             .join(" · ")
-    return { id, label, detail }
+    return { id: s.id, label, detail }
   })
 }
 export function planRange({ min, max }: Plan, format: (value: number) => string) {

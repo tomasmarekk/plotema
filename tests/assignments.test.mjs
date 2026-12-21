@@ -188,3 +188,16 @@ test("writing set navigation reuses a selection only on the correct revision, sc
     { ...content, scene: { ...scene, omitted: true } },
   ]) assert.throws(() => writingScene(row, 15, changed, position), { code: "conflict" })
 })
+
+test("writer pages and tied team totals follow the same Unicode order as the server", () => {
+  const names = ["📝", "\ue000", "李", "zoe\u0308", "Zoë", "Åsa", "Ω", "Z", "alpha"]
+  const tasks = names.map((writer, index) => ({ ...rows[0], index, words: 1, writer }))
+  assert.deepEqual(
+    matches(tasks, date, "all", "", "writer").map((r) => r.writer),
+    ["alpha", "Z", "zoe\u0308", "Zoë", "Åsa", "Ω", "李", "\ue000", "📝"],
+  )
+  assert.deepEqual(
+    workload(tasks, date).team.map((m) => m.key),
+    ["zoë", "alpha", "z", "åsa", "ω", "李", "\ue000", "📝"],
+  )
+})

@@ -2,7 +2,13 @@ import { call } from "./api"
 import { writingOrder, type WritingRow } from "./scheduleWritingModel"
 import type { CalendarView, Order, PlanRow, ScheduleRow, Slice, Task } from "./assignments"
 
+export type ScheduleCatalog = {
+  revision: number
+  scopes: { id: string; name: string; kind: "group" | "story"; depth: number; count: number }[]
+}
+
 export type ScheduleBoard = {
+  scope?: string
   calendar?: CalendarView
   order: Order
   writer?: string
@@ -40,15 +46,21 @@ type Handoff<T> = Pick<SchedulePage, "offset" | "matches" | "pageSize"> & {
 }
 
 // Bind the chunks to the ordered scene IDs and assignment versions.
-export async function collectSchedule<Mode extends "csv" | "plan" | "write">(
+export async function collectSchedule<Mode extends "csv" | "plan" | "write" | "selection">(
   collect: Mode,
   id: string,
   revision: number,
   today: string,
   { query, filter, board }: ScheduleView,
-  writing?: { ids?: string[]; snapshot?: string; signal?: AbortSignal },
+  request?: { ids?: string[]; snapshot?: string; signal?: AbortSignal },
 ) {
-  type Row = Mode extends "csv" ? ScheduleRow : Mode extends "plan" ? PlanRow : WritingRow
+  type Row = Mode extends "csv"
+    ? ScheduleRow
+    : Mode extends "plan"
+      ? PlanRow
+      : Mode extends "selection"
+        ? Task
+        : WritingRow
   const result: Row[] = []
   let snapshot: string | undefined
   let total: number | undefined
@@ -63,17 +75,17 @@ export async function collectSchedule<Mode extends "csv" | "plan" | "write">(
           query,
           filter,
           offset: result.length,
-          ids: writing?.ids,
+          ids: request?.ids,
           board: { ...board, workload: false, collect, snapshot },
         },
       },
-      writing?.signal,
+      request?.signal,
     )
     total ??= next.matches
     snapshot ??= next.snapshot
     if (
       !snapshot ||
-      (writing?.snapshot !== undefined && snapshot !== writing.snapshot) ||
+      (request?.snapshot !== undefined && snapshot !== request.snapshot) ||
       snapshot !== next.snapshot ||
       total !== next.matches ||
       !Number.isSafeInteger(total) ||
@@ -88,6 +100,27 @@ export async function collectSchedule<Mode extends "csv" | "plan" | "write">(
     result.push(...next.rows)
   } while (result.length < total)
   return result
+}
+
+// Refresh a previously reviewed selection independently of the visible filters.
+export async function assignmentSelection(
+  id: string,
+  revision: number,
+  today: string,
+  ids: string[],
+  signal?: AbortSignal,
+) {
+  const view: ScheduleView = {
+    offset: 0,
+    filter: "all",
+    query: "",
+    board: { order: "script", workload: false },
+  }
+  const rows = await collectSchedule("selection", id, revision, today, view, { ids, signal })
+  const expected = new Set(ids)
+  if (rows.length !== ids.length || rows.some((row) => !expected.delete(row.id)) || expected.size)
+    throw { code: "conflict" }
+  return rows
 }
 
 export async function writingSet(

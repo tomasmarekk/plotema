@@ -357,6 +357,17 @@ impl Store {
         scenes: Vec<Scene>,
         caller: Caller<'_>,
     ) -> Result<Value> {
+        self.save_reviewed_wording(id, revision, scenes, caller, None)
+    }
+
+    pub(crate) fn save_reviewed_wording(
+        &self,
+        id: &str,
+        revision: i64,
+        scenes: Vec<Scene>,
+        caller: Caller<'_>,
+        source: Option<i64>,
+    ) -> Result<Value> {
         let head = self
             .load_head(id, revision, Commit::Save)?
             .ok_or(Error::NotFound)?;
@@ -368,7 +379,7 @@ impl Store {
             &head,
             &changes,
             caller,
-            incremental::Edit::Scene,
+            source.map_or(incremental::Edit::Scene, incremental::Edit::Suggestion),
         )? {
             Attempt::Saved(receipt) => Ok(receipt),
             _ => Err(Error::Corrupt),

@@ -1158,7 +1158,8 @@ fn paged_comments_are_pinned_to_one_scene_and_survive_edits_and_retries() {
         assert!(store.call("reviewCreate", bad).is_err());
     }
     let mut proposal = comment();
-    proposal["suggestion"] = json!("Run.");
+    // A replacement may not silently repeat the selected text.
+    proposal["suggestion"] = json!("Wait");
     assert!(store.call("reviewCreate", proposal).is_err());
     // Advancing a different scene still permits commenting on an exact quote.
     store

@@ -36,7 +36,7 @@ interface Options {
   reveal?: () => void
   reload?: () => Promise<void>
   flush?: () => Promise<Project>
-  acceptSuggestion?: (revision: number, data: Record<string, unknown>) => Promise<Project>
+  acceptSuggestion?: (revision: number, data: Record<string, unknown> & { id: string; requestId: string }) => Promise<unknown>
   loadLatest?: () => Promise<void>
 }
 export type NoteDraft = {

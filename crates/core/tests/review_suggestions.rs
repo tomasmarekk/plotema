@@ -894,3 +894,235 @@ fn failing_the_second_event_rolls_back_the_batch_including_the_first_receipt() {
     );
     assert_eq!(read(&mut store, "reviewList")["version"], 4);
 }
+
+fn paged(mut at: Value, revision: i64) -> Value {
+    at["position"] = json!(0);
+    at["revision"] = json!(revision);
+    at
+}
+
+#[test]
+fn proposals_follow_moved_lines_across_growth_and_original_receipts_survive_compaction() {
+    let mut store = setup();
+    store
+        .call("reviewCreate", suggest(segment(2, 4), "blue"))
+        .unwrap();
+    let mut project = read(&mut store, "get");
+    let line = project["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .remove(1);
+    project["scenes"][1]["blocks"] = json!([line]);
+    store
+        .call(
+            "expandScript",
+            json!({"id":"p","revision":1,"project":project}),
+        )
+        .unwrap();
+    let mut second = paged(segment(5, 11), 2);
+    second["sceneId"] = json!("boat");
+    second["position"] = json!(1);
+    store
+        .call("reviewCreate", suggest(second, "evening"))
+        .unwrap();
+    store
+        .call(
+            "reviewCreate",
+            suggest(paged(anchor("choice", "go"), 2), "Wait here"),
+        )
+        .unwrap();
+    let request = batch(2, &[3, 1, 2]);
+    let preview = store.call("reviewBatchPreview", request.clone()).unwrap();
+    assert_eq!(
+        preview,
+        json!({"revision":2,"lines":[
+            {"sceneId":"dock","kind":"choice","targetId":"go","text":"Wait here"},
+            {"sceneId":"boat","kind":"block","targetId":"line","text":"A blue evening sky."}
+        ]})
+    );
+    let command = decide_batch(request);
+    let result = store.call("reviewUpdate", command.clone()).unwrap();
+    assert_eq!(result["threadId"], 3);
+    assert_eq!(result["paged"]["revision"], 3);
+    assert!(result.get("project").is_none());
+    let after = read(&mut store, "reviewList");
+    assert_eq!(after["version"], 6);
+    let edited = store
+        .call(
+            "reviewList",
+            json!({"id":"p","overview":{"status":"all","scope":"edited"}}),
+        )
+        .unwrap();
+    assert_eq!(edited["overview"]["matches"], 0);
+    let full = store
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    assert_eq!(
+        full["scenes"][1]["blocks"][0]["text"],
+        "A blue evening sky."
+    );
+    assert_eq!(full["scenes"][1]["blocks"][0]["meta"]["voice"], "pickup");
+    assert_eq!(
+        full["scenes"][0]["choices"][0]["translations"]["de"]["status"],
+        "review"
+    );
+    assert_eq!(store.call("reviewUpdate", command).unwrap(), result);
+    assert_eq!(read(&mut store, "reviewList")["version"], 6);
+    let history = read(&mut store, "history");
+    assert_eq!(history[1]["operation"], "suggestion");
+    assert_eq!(history[1]["sourceRevision"], 2);
+}
+
+#[test]
+fn paged_anchor_survives_a_move_and_a_return_to_full_but_not_speaker_or_target_changes() {
+    for case in ["speaker", "destination", "move", "compact"] {
+        let mut store = Store::open(":memory:").unwrap();
+        let data = script();
+        store
+            .call("createPagedScript", json!({"project":data}))
+            .unwrap();
+        let at = if case == "destination" {
+            anchor("choice", "go")
+        } else {
+            quote()
+        };
+        store
+            .call("reviewCreate", suggest(paged(at, 1), "clear"))
+            .unwrap();
+        if case == "compact" {
+            store
+                .call("compactScript", json!({"id":"p","revision":1}))
+                .unwrap();
+            let saved = store.call("reviewUpdate", accept(1, 2)).unwrap();
+            assert_eq!(
+                saved["project"]["scenes"][0]["blocks"][1]["text"],
+                "A clear sky."
+            );
+            continue;
+        }
+        if case == "move" {
+            store.call("placeScriptScene",json!({"id":"p","revision":1,"anchorId":"boat","before":false,"change":{"move":"dock"}})).unwrap();
+            let cmd = accept(1, 2);
+            let accepted = store.call("reviewUpdate", cmd.clone()).unwrap();
+            assert_eq!(store.call("reviewUpdate", cmd).unwrap(), accepted);
+            let dock = store
+                .call(
+                    "scriptScene",
+                    json!({"id":"p","revision":3,"sceneId":"dock","position":1}),
+                )
+                .unwrap();
+            assert_eq!(dock["scene"]["blocks"][1]["text"], "A clear sky.");
+            assert_eq!(read(&mut store, "history")[0]["sourceRevision"], 1);
+        } else {
+            let mut scene = data["scenes"][0].clone();
+            if case == "speaker" {
+                scene["blocks"][1]["speaker"] = json!("b");
+            } else {
+                scene["choices"][0]["target"] = json!("dock");
+            }
+            store
+                .call(
+                    "saveScenes",
+                    json!({"id":"p","revision":1,"scenes":[scene]}),
+                )
+                .unwrap();
+            reject(&mut store, "reviewBatchPreview", batch(2, &[1]), "conflict");
+            reject(&mut store, "reviewUpdate", accept(1, 2), "conflict");
+            assert_eq!(read(&mut store, "reviewList")["version"], 1);
+            store.call("reviewUpdate", update("decline", 1)).unwrap();
+            assert_eq!(read(&mut store, "reviewList")["revision"], 2);
+        }
+    }
+}
+
+#[test]
+fn paged_batches_roll_back_script_decisions_and_receipts_on_late_failure() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    store
+        .call("createPagedScript", json!({"project":script()}))
+        .unwrap();
+    for (at, text) in [
+        (segment(0, 1), "The"),
+        (segment(1, 4), " night"),
+        (segment(2, 4), "sun"),
+    ] {
+        store
+            .call("reviewCreate", suggest(paged(at, 1), text))
+            .unwrap();
+    }
+    let before = read(&mut store, "reviewList");
+    reject(
+        &mut store,
+        "reviewUpdate",
+        decide_batch(batch(1, &[2, 3])),
+        "conflict",
+    );
+    let cmd = decide_batch(batch(1, &[1, 2]));
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_second BEFORE INSERT ON review_events WHEN NEW.version=5
+        BEGIN SELECT RAISE(ABORT,'Second event failure'); END;",
+    )
+    .unwrap();
+    reject(&mut store, "reviewUpdate", cmd.clone(), "storage");
+    assert_eq!(read(&mut store, "reviewList"), before);
+    assert_eq!(read(&mut store, "history").as_array().unwrap().len(), 1);
+    db.execute_batch("DROP TRIGGER reject_second;").unwrap();
+    let applied = store.call("reviewUpdate", cmd.clone()).unwrap();
+    assert_eq!(applied["paged"]["revision"], 2);
+    assert_eq!(store.call("reviewUpdate", cmd).unwrap(), applied);
+    assert_eq!(read(&mut store, "reviewList")["version"], 5);
+}
+
+#[test]
+fn paged_reviewers_propose_but_only_authorized_writers_can_publish_or_replay() {
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let users = [
+        account("Owner", Role::Editor),
+        account("Writer", Role::Editor),
+        account("Sam", Role::Reviewer),
+        account("Admin", Role::Admin),
+    ];
+    let mut call = |actor: usize, action: &str, payload: Value| {
+        store.managed_call(&users[actor], &users, action, payload)
+    };
+    call(0, "createPagedScript", json!({"project":script()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"Owner","members":[{"username":"Writer","access":access},{"username":"Sam","access":"reviewer"}]});
+    call(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    call(2, "reviewCreate", suggest(paged(quote(), 1), "clear")).unwrap();
+    let cmd = accept(1, 1);
+    assert_eq!(
+        call(2, "reviewUpdate", cmd.clone()).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(
+        call(2, "reviewBatchPreview", batch(1, &[1]))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    call(
+        1,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"dock","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(0, "reviewUpdate", cmd.clone()).unwrap_err().code(),
+        "sceneReserved"
+    );
+    let saved = call(1, "reviewUpdate", cmd.clone()).unwrap();
+    assert_eq!(saved["paged"]["revision"], 2);
+    assert_eq!(
+        call(0, "reviewUpdate", cmd.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    call(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert_eq!(
+        call(1, "reviewUpdate", cmd).unwrap_err().code(),
+        "forbidden"
+    );
+}

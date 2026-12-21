@@ -320,7 +320,7 @@ To check a path after future edits, choose **Story tests → Save as test** duri
 - Use **Import test suite** to compare a teammate's saved expectations with your script. When a test includes a character turning point, its row shows the arrival and exit levels for that visit. The play icon returns to that occurrence, even on a loop.
 - Coverage counts distinct scenes visited and choices taken. A route that starts halfway through the story can visit scenes that are unreachable from the opening. Include tests from **Play from start** to check the opening as well.
 
-A new scene starts without choices. The full screenplay editor, replacement suggestions and changing the definitions of previously saved variables are unavailable for this format. Keep the original project for work that needs those tools. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Each scene can use up to 4 MiB. The project header can use up to 32 MiB for the cast, storylines, asset references and other metadata. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+A new scene starts without choices. The full screenplay editor and changes to previously saved variable definitions are unavailable in this format. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Each scene can use up to 4 MiB. The project header can use up to 32 MiB for the cast, storylines, asset references and other metadata. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 
@@ -2028,9 +2028,11 @@ If the browser loses its connection while saving, keep the tab open. Reconnect a
 
 Select words in a paragraph and press **Ctrl+Alt+M** (⇧⌘M on macOS), or open a comment on a whole paragraph or a choice. In the reader, select the words and use the plus icon in the margin. Choose **Suggest an edit** and enter the proposed wording. The comparison shows the change in context. For a shorter line, **Delete selected words** removes just the selection. The resulting paragraph or choice must still contain text.
 
+In a paged script, open **Comments** on a scene to propose a change or review the suggestions for that scene. To find proposals elsewhere, switch the sidebar to **Comments** and filter by **Suggestions**. Opening a result takes you to its discussion.
+
 Use the optional comment to explain the change. **Send suggestion** starts a discussion and leaves the manuscript untouched. In **Comments**, choose **Filter → Suggestions** to work through the queue. Search includes proposed text as well as messages. A reviewer can contribute suggestions and replies. An editor makes the decision.
 
-- **Review edit** shows the result and any approvals that will need attention. This can include final translations and recorded dialogue, including the line following a changed delivery cue. **Accept edit** saves a new revision and closes the discussion in one operation. It keeps formatting outside the replacement and applies the styles shared by the replaced text. **Undo** restores the previous script, including approvals. The decision stays in the discussion.
+- **Review edit** shows the result and any approvals that will need attention. This can include final translations and recorded dialogue, including the line following a changed delivery cue. **Accept edit** saves a new revision and closes the discussion in one operation. It keeps formatting outside the replacement and applies the styles shared by the replaced text. In the full editor, **Undo** restores the previous script, including approvals. For a paged script use revision history. The decision stays in the discussion.
 - **Decline** closes the discussion without changing the manuscript. Both outcomes keep the original quote, proposal, replies and decision in **Resolved**. Decisions are permanent. Start a new suggestion for a further change.
 - A moved paragraph can still receive the edit. A different speaker, paragraph type, choice destination or change anywhere in the original wording blocks acceptance. Review the current passage and make a fresh suggestion. A new reply also requires reopening the confirmation.
 - If someone has saved a newer revision, save your work before using **Load latest script**. This command replaces the local undo and redo history. It refuses to overwrite unsaved changes.
@@ -2044,7 +2046,7 @@ Open **Comments** and use the filters or search to narrow the inbox. Choose **Re
 3. Choose **Preview selection** to check every affected passage and see which recordings, translations or approvals need attention. Use **Review edit** to return to a passage with the selection intact.
 4. Choose **Accept selection** to save up to 128 edits in one revision. Each discussion keeps its own decision. If the script or a selected discussion has changed since preview, reopen the review to check it again. A failed save leaves all selected discussions open.
 
-**Undo** restores the script and its approvals in one step. The decisions remain in **Resolved**. Open an accepted discussion to compare the original proposal with the combined wording and jump to the replacement in the script.
+In the full editor, **Undo** restores the script and its approvals in one step. Restoring an earlier paged revision restores the entire script, including changes outside this selection. The decisions remain in **Resolved**. Open an accepted discussion to compare the original proposal with the combined wording and jump to the replacement in the script.
 
 ## Planning story time
 

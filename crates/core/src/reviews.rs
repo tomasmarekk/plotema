@@ -589,14 +589,29 @@ impl Store {
                 else {
                     return Err(CorruptReview);
                 };
-                return Ok(json!({
-                    "threadId": thread_id,
-                    "project": self.snapshot(&id, Some(revision), true)?,
-                }));
+                return self.suggestion_receipt(&id, thread_id, revision);
             }
             return Ok(json!({"threadId": thread_id}));
         }
-        if let Change::AcceptBatch { revision, items } = change {
+        // A single decision and a batch share target validation, the
+        // manuscript write and the same atomic thread journal.
+        let decision = match &change {
+            Change::Accept {
+                revision,
+                thread_id,
+                version,
+            } => Some((
+                *revision,
+                vec![Selection {
+                    thread_id: *thread_id,
+                    version: *version,
+                }],
+                true,
+            )),
+            Change::AcceptBatch { revision, items } => Some((*revision, items.clone(), false)),
+            _ => None,
+        };
+        if let Some((revision, items, single)) = decision {
             let plan = self.plan_batch(
                 Batch {
                     id: id.clone(),
@@ -605,15 +620,12 @@ impl Store {
                 },
                 &current,
             )?;
-            let first = plan.threads[0].0.id;
-            let saved = self.write(
-                plan.project,
-                crate::storage::Commit::Suggestion(revision),
-                caller,
-            )?;
-            let revision = saved["revision"].as_i64().ok_or(CorruptReview)?;
+            let (response, threads) = plan.save(self, &id, revision, single, caller)?;
+            let revision = response.get("paged").unwrap_or(&response["project"])["revision"]
+                .as_i64()
+                .ok_or(CorruptReview)?;
             let created_at = event_time(tx)?;
-            for (i, (mut thread, old_bytes)) in plan.threads.into_iter().enumerate() {
+            for (i, (mut thread, old_bytes)) in threads.into_iter().enumerate() {
                 thread.suggestion.as_mut().ok_or(CorruptReview)?.status =
                     Status::Accepted { revision };
                 thread.resolved = true;
@@ -643,22 +655,19 @@ impl Store {
                     },
                 )?;
             }
-            return Ok(json!({"threadId": first, "project": saved}));
+            return Ok(response);
         }
         // Check receipts before validating an anchor. A successful retry
         // must still work when the script has advanced in the meantime.
         let resolve = |anchor: AnchorInput, suggestion| {
             if let Some(position) = anchor.position {
-                if suggestion {
-                    return Err(Invalid("Paged comments cannot replace script text"));
-                }
                 let scene_id = anchor.scene_id.clone();
                 self.review_scene(
                     &id,
                     anchor.revision,
                     position,
                     &scene_id,
-                    |scene, project| anchor.at_scene(scene, project, false),
+                    |scene, project| anchor.at_scene(scene, project, suggestion),
                 )
             } else {
                 anchor.resolve(&self.snapshot(&id, None, true)?, suggestion)
@@ -691,7 +700,7 @@ impl Store {
                     0,
                 )
             }
-            Change::AcceptBatch { .. } => unreachable!(),
+            Change::AcceptBatch { .. } | Change::Accept { .. } => unreachable!(),
             Change::Reply { thread_id, .. } => load_thread(tx, &id, *thread_id, None)?,
             Change::Resolve { thread_id, version }
             | Change::Reopen { thread_id, version }
@@ -702,9 +711,6 @@ impl Store {
                 thread_id, version, ..
             }
             | Change::Reattach {
-                thread_id, version, ..
-            }
-            | Change::Accept {
                 thread_id, version, ..
             }
             | Change::Decline { thread_id, version } => {
@@ -724,19 +730,9 @@ impl Store {
             return Err(ReviewConflict);
         }
         let mut previous_anchor = None;
-        let mut response = json!({"threadId": thread.id});
+        let response = json!({"threadId": thread.id});
         let (action, body) = match change {
             Change::Create { body, .. } => ("create", body),
-            Change::Accept { revision, .. } => {
-                let proposal = thread.suggestion.as_mut().ok_or(ReviewConflict)?;
-                if current.revision != revision {
-                    return Err(Conflict);
-                }
-                response["project"] =
-                    self.accept_suggestion(&id, &thread.anchor, proposal, caller)?;
-                thread.resolved = true;
-                ("accept", String::new())
-            }
             Change::Decline { .. } => {
                 thread.suggestion.as_mut().ok_or(ReviewConflict)?.status = Status::Declined;
                 thread.resolved = true;

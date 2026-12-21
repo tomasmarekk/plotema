@@ -780,7 +780,7 @@ test("reviewers discuss a paged line with its editor without gaining write acces
     const draft = reader.getByRole("dialog", { name: "Add comment" })
     await expect(draft.locator(".note-excerpt")).toContainText("Daniel · Is anyone still out there?")
     await expect(draft.locator(".note-actor")).toContainText("@sam")
-    await expect(button(draft, "Suggest an edit")).toHaveCount(0)
+    await expect(button(draft, "Suggest an edit")).toBeEnabled()
     await draft.getByLabel("Comment", { exact: true }).fill("Does Daniel know who is listening?")
     await button(draft, "Add comment").click()
     await expect(panel.locator(".note-message")).toContainText("Does Daniel know")

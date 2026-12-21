@@ -152,6 +152,7 @@ pub(super) enum Edit<'a> {
     Writing(&'a scenes::directory::paragraph_links::Links),
     Reconcile,
     RestoreText(i64),
+    Suggestion(i64),
     Storyboard(&'a [crate::assets::Asset]),
     Choice {
         added: &'a [crate::logic::Variable],
@@ -830,6 +831,7 @@ impl Store {
         };
         let mode = match edit {
             Edit::RestoreText(source) => Commit::RestoreText(source),
+            Edit::Suggestion(source) => Commit::Suggestion(source),
             _ => Commit::Save,
         };
         self.publish_head(&after, mode)?;

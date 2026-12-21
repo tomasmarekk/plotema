@@ -335,7 +335,7 @@ export function SuggestionActions({ reviews: r, item }: { reviews: Reviews; item
                   replacement={proposedText(thread.anchor, thread.suggestion!.text)}
                 />
               )}
-              <small>{t(accept ? "sgDecisionHint" : "sgDeclineHint")}</small>
+              <small>{t(accept ? (r.project.paged ? "sgPagedHint" : "sgDecisionHint") : "sgDeclineHint")}</small>
             </>
           )}
         </Popup>

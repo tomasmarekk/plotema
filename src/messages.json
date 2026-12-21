@@ -39919,6 +39919,17 @@
       "ja": "一度に選択できる提案は128件までです。",
       "ko": "리비전당 제안 128개까지 선택할 수 있습니다."
     },
+    "sgPagedHint": {
+      "en": "Accepting saves the changes in one revision. Restoring an earlier revision keeps the decisions in the discussion.",
+      "cs": "Přijetím uložíte změny do jedné revize. Při obnovení starší revize zůstanou rozhodnutí v diskusi.",
+      "de": "Die Änderungen werden in einer Revision gespeichert. Beim Wiederherstellen einer älteren Revision bleiben die Entscheidungen in der Diskussion erhalten.",
+      "es": "Los cambios se guardarán en una sola revisión. Al restaurar una versión anterior, las decisiones se conservarán en la conversación.",
+      "fr": "Les modifications seront enregistrées dans une seule révision. Si vous restaurez une version antérieure, les décisions resteront dans la discussion.",
+      "pt-BR": "As alterações serão salvas em uma única revisão. Ao restaurar uma versão anterior, as decisões permanecerão na discussão.",
+      "zh-CN": "接受后，所有更改将保存为一个版本。恢复早期版本时，讨论中的决定会保留。",
+      "ja": "承認した変更は1つのリビジョンに保存されます。以前のリビジョンに戻しても、決定の記録はディスカッションに残ります。",
+      "ko": "수락한 변경 사항은 하나의 리비전에 저장됩니다. 이전 리비전을 복원해도 결정 기록은 토론에 남습니다."
+    },
     "sgBatchHint": {
       "en": "Accepting saves these edits in one revision. Undo restores the script and keeps the decisions on record.",
       "cs": "Přijaté úpravy se uloží do jedné revize. Zpět obnoví scénář a ponechá záznam o rozhodnutích.",

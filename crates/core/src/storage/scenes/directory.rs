@@ -661,6 +661,56 @@ impl Store {
         Ok(Some(routes))
     }
 
+    // Resolve current targets by line identity. A scene or an individual
+    // paragraph can move between proposal and acceptance. Load the selected
+    // scenes in manuscript order, once per scene even for a batch of quotes.
+    pub(crate) fn paged_suggestion_targets(
+        &self,
+        id: &str,
+        revision: i64,
+        lines: &[&str],
+    ) -> Result<Option<Vec<Scene>>> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            return Ok(None);
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let positions = self.with_line_positions(&directory, id, revision, &blob, |find| {
+            lines
+                .iter()
+                .map(|line| find(line).ok_or(crate::Error::ReviewConflict))
+                .collect::<Result<std::collections::BTreeSet<_>>>()
+        })??;
+        positions
+            .into_iter()
+            .map(|pos| self.read_member_at(id, manifest, pos, 0))
+            .collect::<Result<_>>()
+            .map(Some)
+    }
+
+    // The original position belongs to the immutable anchor revision. A
+    // historical paged read must not use the current directory after a move.
+    pub(crate) fn suggestion_sources(
+        &self,
+        id: &str,
+        revision: i64,
+        positions: impl Iterator<Item = Option<usize>>,
+    ) -> Result<Vec<Scene>> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            return Ok(self.snapshot(id, Some(revision), true)?.scenes);
+        }
+        let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+        positions
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|pos| self.read_member_at(id, &manifest, pos.ok_or(Corrupt)?, 0))
+            .collect()
+    }
+
     // Load only scenes that have review anchors, once each. Keep no script
     // text in the directory cache and authenticate the manifest once.
     pub(crate) fn visit_review_scenes(

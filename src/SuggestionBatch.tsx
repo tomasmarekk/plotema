@@ -328,7 +328,7 @@ function Desk({ reviews: r, close }: Props & { close: () => void }) {
                     <h2>
                       {t("sgBatchPassages")} · {preview.lines.length}
                     </h2>
-                    <p>{t("sgBatchHint")}</p>
+                    <p>{t(r.project.paged ? "sgPagedHint" : "sgBatchHint")}</p>
                   </div>
                   {r.user ? (
                     <strong>

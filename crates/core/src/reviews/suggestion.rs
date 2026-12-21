@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::{CorruptReview, Invalid, ReviewConflict},
     Result, Store, emphasis, line_history,
-    model::Project,
+    model::{Project, Scene},
     storage::Commit,
 };
 use serde::{Deserialize, Serialize};
@@ -125,11 +125,11 @@ fn wording(anchor: &Anchor, text: &str) -> Result<Wording> {
     })
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Selection {
-    thread_id: i64,
-    version: i64,
+    pub(super) thread_id: i64,
+    pub(super) version: i64,
 }
 
 #[derive(Deserialize)]
@@ -140,8 +140,13 @@ pub(crate) struct Batch {
     pub(super) items: Vec<Selection>,
 }
 
+enum Draft {
+    Full(Box<Project>),
+    Paged(Vec<Scene>),
+}
+
 pub(super) struct Plan {
-    pub(super) project: Project,
+    draft: Draft,
     pub(super) threads: Vec<(Thread, i64)>,
     lines: Vec<Value>,
 }
@@ -154,17 +159,12 @@ enum Passage {
 
 // Check the complete wording (including text outside the quote), paragraph
 // type and stable speaker ID or choice destination. Scene moves are safe.
-fn locate(
-    project: &Project,
-    source: Option<&Project>,
-    anchor: &Anchor,
-) -> Result<(usize, Passage)> {
+fn locate(scenes: &[Scene], source: Option<&[Scene]>, anchor: &Anchor) -> Result<(usize, Passage)> {
     let input = &anchor.input;
     let id = &input.target_id;
     let original = source
         .map(|p| {
-            p.scenes
-                .iter()
+            p.iter()
                 .find(|scene| scene.id == input.scene_id)
                 .ok_or(CorruptReview)
         })
@@ -172,8 +172,7 @@ fn locate(
     match input.kind {
         Kind::Scene => Err(CorruptReview),
         Kind::Block => {
-            let (si, index) = project
-                .scenes
+            let (si, index) = scenes
                 .iter()
                 .enumerate()
                 .find_map(|(si, s)| {
@@ -181,7 +180,7 @@ fn locate(
                     Some((si, i))
                 })
                 .ok_or(ReviewConflict)?;
-            let current = &project.scenes[si].blocks[index];
+            let current = &scenes[si].blocks[index];
             if current.text != anchor.text {
                 return Err(ReviewConflict);
             }
@@ -202,13 +201,12 @@ fn locate(
             Ok((si, Passage::Block(index)))
         }
         Kind::Choice => {
-            let (si, index) = project
-                .scenes
+            let (si, index) = scenes
                 .iter()
                 .enumerate()
                 .find_map(|(si, s)| Some((si, s.choices.iter().position(|c| c.id == *id)?)))
                 .ok_or(ReviewConflict)?;
-            let current = &project.scenes[si].choices[index];
+            let current = &scenes[si].choices[index];
             if current.label != anchor.text {
                 return Err(ReviewConflict);
             }
@@ -230,7 +228,9 @@ fn locate(
 impl Store {
     fn revise_passages(
         &self,
-        project: &mut Project,
+        id: &str,
+        head: i64,
+        scenes: &mut [Scene],
         mut edits: Vec<(&Anchor, &str)>,
     ) -> Result<Vec<Value>> {
         // Load any one historical snapshot at most once and keep only one in memory.
@@ -238,11 +238,17 @@ impl Store {
         let mut groups = BTreeMap::new();
         for group in edits.chunk_by(|a, b| a.0.input.revision == b.0.input.revision) {
             let revision = group[0].0.input.revision;
-            let source = (revision != project.revision)
-                .then(|| self.snapshot(&project.id, Some(revision), true))
+            let source = (revision != head)
+                .then(|| {
+                    self.suggestion_sources(
+                        id,
+                        revision,
+                        group.iter().map(|(a, _)| a.input.position),
+                    )
+                })
                 .transpose()?;
             for &(anchor, text) in group {
-                let key = locate(project, source.as_ref(), anchor)?;
+                let key = locate(scenes, source.as_deref(), anchor)?;
                 groups.entry(key).or_insert_with(Vec::new).push((
                     anchor,
                     wording(anchor, text)?,
@@ -255,7 +261,7 @@ impl Store {
         for ((si, passage), mut changes) in groups {
             let result = combine(&mut changes)?;
             let anchor = changes[0].0;
-            let scene = &mut project.scenes[si];
+            let scene = &mut scenes[si];
             lines.push(json!({"kind":anchor.input.kind,"targetId":anchor.input.target_id,"sceneId":scene.id,"text":result}));
             match passage {
                 Passage::Block(index) => {
@@ -279,7 +285,6 @@ impl Store {
                 }
             }
         }
-        project.validate()?;
         Ok(lines)
     }
 
@@ -325,10 +330,24 @@ impl Store {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut project = self.snapshot(&batch.id, None, true)?;
-        let lines = self.revise_passages(&mut project, edits)?;
+        let targets = edits
+            .iter()
+            .map(|(a, _)| a.input.target_id.as_str())
+            .collect::<Vec<_>>();
+        let mut draft = match self.paged_suggestion_targets(&batch.id, batch.revision, &targets)? {
+            Some(scenes) => Draft::Paged(scenes),
+            None => Draft::Full(Box::new(self.snapshot(&batch.id, None, true)?)),
+        };
+        let scenes = match &mut draft {
+            Draft::Full(project) => &mut project.scenes,
+            Draft::Paged(scenes) => scenes,
+        };
+        let lines = self.revise_passages(&batch.id, batch.revision, scenes, edits)?;
+        if let Draft::Full(project) = &draft {
+            project.validate()?;
+        }
         Ok(Plan {
-            project,
+            draft,
             threads,
             lines,
         })
@@ -340,20 +359,46 @@ impl Store {
         Ok(json!({"revision":current.revision,"lines":plan.lines}))
     }
 
-    pub(super) fn accept_suggestion(
-        &self,
+    pub(super) fn suggestion_receipt(&self, id: &str, thread: i64, revision: i64) -> Result<Value> {
+        let (prefix, updated): (Vec<u8>, i64) = self.0.query_row(
+            "SELECT substr(document,1,8),updated_at FROM revisions WHERE id=?1 AND revision=?2",
+            rusqlite::params![id, revision],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if crate::storage::scenes::paged::is_paged(&prefix) {
+            Ok(json!({"threadId":thread,"paged":{"id":id,"revision":revision,"updatedAt":updated}}))
+        } else {
+            Ok(json!({"threadId":thread,"project":self.snapshot(id,Some(revision),true)?}))
+        }
+    }
+}
+
+impl Plan {
+    pub(super) fn save(
+        self,
+        store: &Store,
         id: &str,
-        anchor: &Anchor,
-        suggestion: &mut Suggestion,
+        revision: i64,
+        single: bool,
         caller: Caller<'_>,
-    ) -> Result<Value> {
-        let revision = anchor.input.revision;
-        let mut current = self.snapshot(id, None, true)?;
-        self.revise_passages(&mut current, vec![(anchor, &suggestion.text)])?;
-        let saved = self.write(current, Commit::Suggestion(revision), caller)?;
-        suggestion.status = Status::Accepted {
-            revision: saved["revision"].as_i64().ok_or(CorruptReview)?,
+    ) -> Result<(Value, Vec<(Thread, i64)>)> {
+        let first = &self.threads[0].0;
+        let source = if single {
+            first.anchor.input.revision
+        } else {
+            revision
         };
-        Ok(saved)
+        let response = match self.draft {
+            Draft::Full(project) => {
+                let saved = store.write(*project, Commit::Suggestion(source), caller)?;
+                json!({"threadId":first.id,"project":saved})
+            }
+            Draft::Paged(scenes) => {
+                let saved =
+                    store.save_reviewed_wording(id, revision, scenes, caller, Some(source))?;
+                json!({"threadId":first.id,"paged":saved})
+            }
+        };
+        Ok((response, self.threads))
     }
 }

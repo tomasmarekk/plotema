@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
-import { call, latestScene, type TeamUser, type Failure } from "./api"
+import { call, commitScriptRevision, latestScene, type TeamUser, type Failure } from "./api"
 import { Settings } from "./dialogs"
 import { failure, useT } from "./i18n"
 import { number, sceneLabel, type Project, type Summary } from "./model"
@@ -404,6 +404,7 @@ export function PagedReview({
   const [busy, wait] = useState(false)
   const [error, fail] = useState<unknown>()
   const local = useRef("")
+  const published = useRef(false)
   const project = useMemo<Project>(
     () => ({
       id: entry.id,
@@ -423,7 +424,7 @@ export function PagedReview({
   )
   async function load(target: Destination, pending?: ReplyDrafts) {
     if (target === home) {
-      close(current.revision !== initial.revision, pending)
+      close(published.current || current.revision !== initial.revision, pending)
       return
     }
     wait(true)
@@ -453,6 +454,18 @@ export function PagedReview({
             selection={rememberSelection}
             replyDrafts={replyDrafts}
             readOnly={readOnly}
+            acceptSuggestion={async (revision, data) => {
+              if (readOnly || entry.id !== data.id || current.revision !== revision) throw { code: "conflict" }
+              const { paged } = await commitScriptRevision<{ paged?: Pick<Summary, "id" | "revision"> }>(
+                "reviewUpdate",
+                { ...data, revision },
+              )
+              if (paged?.id !== entry.id || paged.revision !== revision + 1) throw { code: "conflict" }
+              // Re-read by identity, even after a retry. If the read fails the
+              // decision is still final and the outer reader must refresh.
+              published.current = true
+              await load(entry.id)
+            }}
             load={load}
             busy={busy}
             unsent={unsent ?? local}
@@ -495,6 +508,7 @@ function ReviewDesk({
   selection: rememberSelection,
   replyDrafts,
   readOnly = true,
+  acceptSuggestion,
   onAccess,
   project,
   user,
@@ -510,6 +524,7 @@ function ReviewDesk({
   selection?: (id?: number) => void
   replyDrafts?: ReplyDrafts
   readOnly?: boolean
+  acceptSuggestion?: Parameters<typeof useReviews>[0]["acceptSuggestion"]
   onAccess?: AccessCheck
   unsent: { current: string }
   header: (open: OpenProject, locked: boolean) => ReactNode
@@ -545,6 +560,7 @@ function ReviewDesk({
   const blocks = useMemo(() => readingBlocks(scene.blocks), [scene])
   const reviews = useReviews({
     onAccess,
+    acceptSuggestion,
     readOnly,
     position,
     initialThread,

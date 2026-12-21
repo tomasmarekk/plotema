@@ -125,7 +125,7 @@ function Compose({ reviews: r }: Props) {
           )}
         </div>
       )}
-      {!r.project.paged && <SuggestionDraft reviews={r} current={outdated || newer ? undefined : actual} />}
+      <SuggestionDraft reviews={r} current={outdated || newer ? undefined : actual} />
       {newer && !r.reload && <LatestScript reviews={r} />}
       {newer && r.reload && (
         <div className="note-update">
@@ -296,7 +296,7 @@ function Inbox({ reviews: r }: Props) {
           </Icon>
         )}
       </div>
-      {!r.readOnly && !r.project.paged && <SuggestionBatch reviews={r} />}
+      {!r.readOnly && <SuggestionBatch reviews={r} />}
       <div className="note-inbox" key={JSON.stringify(filter)} {...tabPanel(panelId, filter.status)}>
         {!r.results.length && (
           <div className="note-empty">

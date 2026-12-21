@@ -382,7 +382,39 @@ impl Verified {
         self.validate_lines(before, after)
     }
 
+    pub(super) fn paged_source_size(&self) -> Result<usize> {
+        self.source.ok_or(Corrupt)
+    }
+
+    // The parser can add siblings with links to one another. Only the
+    // original destination and these new records are present in the preview.
+    pub(super) fn validate_insert_preview(&self, before: &Project, after: &Project) -> Result<()> {
+        after.validate_screenplay()?;
+        let added = after.scenes.get(1..).ok_or(Corrupt)?;
+        if self.positions.len() + added.len() > crate::model::PAGED_SCENES {
+            return Err(Invalid("A paged script needs 1 to 20,000 scenes"));
+        }
+        let targets: HashSet<_> = added.iter().map(|s| s.id.as_str()).collect();
+        if targets.len() != added.len() || targets.iter().any(|id| self.positions.contains_key(*id))
+        {
+            return Err(Invalid("Duplicate ID"));
+        }
+        self.validate_project_lines(before, after, |id| {
+            self.positions.contains_key(id) || targets.contains(id)
+        })
+        .map(drop)
+    }
+
     fn validate_lines(&self, before: &Project, after: &Project) -> Result<bool> {
+        self.validate_project_lines(before, after, |id| self.positions.contains_key(id))
+    }
+
+    fn validate_project_lines(
+        &self,
+        before: &Project,
+        after: &Project,
+        target: impl Fn(&str) -> bool,
+    ) -> Result<bool> {
         let previous: HashSet<_> = ids(before).collect();
         let mut lines = HashSet::new();
         let speakers = after.characters.iter().map(|c| c.id.as_str()).collect();
@@ -400,9 +432,7 @@ impl Verified {
             for timing in scene.blocks.iter().filter_map(|b| b.timing.as_ref()) {
                 timing.validate(&audio)?;
             }
-            scene.validate_lines(&mut lines, &speakers, &schema, &variables, |id| {
-                self.positions.contains_key(id)
-            })?;
+            scene.validate_lines(&mut lines, &speakers, &schema, &variables, &target)?;
         }
         if self
             .lines

@@ -518,3 +518,220 @@ fn shared_and_named_workspaces_recheck_memberships_including_downgrade() {
     let history = call(writer, "history", json!({"id":"film"})).unwrap();
     assert_eq!(history[0]["author"]["username"], "writer");
 }
+
+fn paged() -> Store {
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":sample()}))
+        .unwrap();
+    store
+}
+
+#[test]
+fn speaker_matching_pages_leave_private_profile_text_out_of_the_response() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = sample();
+    project["characters"][0]["description"] = json!("Background");
+    project["characters"][0]["profile"]["actor"] = json!("Actor");
+    store
+        .call("createPagedScript", json!({"project":project}))
+        .unwrap();
+    let mut request = json!({"id":"film","revision":1,"offset":0,"matching":true});
+    let page = store.call("scriptCastTable", request.clone()).unwrap();
+    assert_eq!(page["total"], 2);
+    assert_eq!(
+        page["rows"][0],
+        json!({"id":"a","name":"Maëlle","description":"","color":"#999999",
+        "profile":{"aliases":"Watcher; North, Maëlle","portrait":""}})
+    );
+    assert!(page.get("storylines").is_none());
+    request["breakdown"] = json!(true);
+    assert!(store.call("scriptCastTable", request).is_err());
+}
+
+#[test]
+fn saved_fragment_preview_matches_full_and_splices_only_reviewed_paragraphs() {
+    for position in ["before", "after", "append"] {
+        let mut full = setup(sample());
+        let mut db = paged();
+        let mut request = input("plain", "Watcher: Again.\nNoise.\nGuest: Here.");
+        request["position"] = json!(position);
+        request["blockId"] = json!(if position == "before" { "words" } else { "cue" });
+        let first = db.call("scriptInsertPreview", request.clone()).unwrap();
+        assert_eq!(first, preview(&mut full, &request));
+        assert!(issues(&first, "ambiguous"));
+        assert!(!first.to_string().contains("Wo?"));
+        request["mode"] = json!("blocks");
+        request["cast"] = json!([{"cue":0,"mode":"existing","characterId":"a"},
+            {"cue":1,"mode":"new","name":"Visitor"}]);
+        request["edits"] = json!([{"scene":0,"block":1,"kind":"action","text":"Hush."}]);
+        let checked = db.call("scriptInsertPreview", request.clone()).unwrap();
+        assert_eq!(checked, preview(&mut full, &request));
+        assert_eq!(issues(&checked, "approvals"), position != "append");
+        assert_eq!(checked["canApply"], true);
+        let expected = full.call("pasteApply", request.clone()).unwrap();
+        request["requestId"] = json!("5315b81c-90b4-40b5-9265-0716a70bd5e7");
+        let saved = db.call("applyScriptInsert", request.clone()).unwrap();
+        assert_eq!(saved["sceneId"], "one");
+        assert_eq!(saved["revision"], 2);
+        assert!(saved.get("scenes").is_none());
+        assert_eq!(
+            db.call("applyScriptInsert", request.clone()).unwrap(),
+            saved
+        );
+        let mut changed = request.clone();
+        changed["text"] = json!("Another insertion");
+        assert_eq!(
+            db.call("applyScriptInsert", changed).unwrap_err().code(),
+            "conflict"
+        );
+        let restored = db
+            .call("compactScript", json!({"id":"film","revision":2}))
+            .unwrap();
+        assert_eq!(restored["characters"][2]["name"], "Visitor");
+        assert_eq!(restored["scenes"][1], expected["scenes"][1]);
+        let actual = &restored["scenes"][0]["blocks"];
+        let at = if position == "append" { 3 } else { 2 };
+        assert_eq!(actual[at]["id"], saved["blockId"]);
+        assert_eq!(actual[at]["speaker"], "a");
+        assert_eq!(actual[at + 1]["text"], "Hush.");
+        assert_eq!(actual[at + 2]["speaker"], restored["characters"][2]["id"]);
+        let previous = if position == "append" { 2 } else { 5 };
+        assert_eq!(actual[previous], expected["scenes"][0]["blocks"][previous]);
+        assert_eq!(
+            actual[previous]["meta"]["translations"]["de"]["text"],
+            "Wo?"
+        );
+        assert_eq!(
+            db.call("applyScriptInsert", request).unwrap_err().code(),
+            "conflict"
+        );
+    }
+}
+
+#[test]
+fn paged_insert_checks_numbers_and_preserves_groups_entry_and_translations_through_undo() {
+    for (format, text) in [
+        (
+            "fountain",
+            "INT. DOCK - NIGHT #01A#\n\n!Waves.\n\nEXT. PIER - DAY\n\n!Waiting.",
+        ),
+        (
+            "fdx",
+            r#"<FinalDraft><Content><Paragraph Type="Scene Heading" Number="01A"><Text>INT. DOCK - NIGHT</Text></Paragraph><Paragraph Type="Action"><Text>Waves.</Text></Paragraph><Paragraph Type="Scene Heading"><Text>EXT. PIER - DAY</Text></Paragraph><Paragraph Type="Action"><Text>Waiting.</Text></Paragraph></Content></FinalDraft>"#,
+        ),
+    ] {
+        let mut full = setup(sample());
+        let mut db = paged();
+        let mut request = input(format, text);
+        request["mode"] = json!("scenes");
+        let mut elsewhere = request.clone();
+        elsewhere["sceneId"] = json!("two");
+        let duplicate = db.call("scriptInsertPreview", elsewhere.clone()).unwrap();
+        assert_eq!(duplicate, preview(&mut full, &elsewhere));
+        assert!(issues(&duplicate, "number"));
+        let blocked = db.call("scriptInsertPreview", request.clone()).unwrap();
+        assert_eq!(blocked, preview(&mut full, &request));
+        assert!(issues(&blocked, "number"));
+        assert!(db.call("applyScriptInsert", request.clone()).is_err());
+        request["stripNumbers"] = json!(true);
+        let checked = db.call("scriptInsertPreview", request.clone()).unwrap();
+        assert_eq!(checked, preview(&mut full, &request));
+        assert!(issues(&checked, "stripped"));
+        let old = head(&mut full);
+        request["requestId"] = json!("9c2ed521-2487-453d-8207-0c54ae1f6b51");
+        let saved = db.call("applyScriptInsert", request.clone()).unwrap();
+        assert_eq!(
+            db.call("applyScriptInsert", request.clone()).unwrap(),
+            saved
+        );
+        for rev in [2, 3] {
+            db.call(
+                "restoreScriptRevision",
+                json!({"id":"film","revision":rev,"fromRevision":rev-1}),
+            )
+            .unwrap();
+            let page = db.call("scriptPage", json!({"id":"film"})).unwrap();
+            assert_eq!(
+                page["rows"].as_array().unwrap().len(),
+                if rev == 2 { 2 } else { 4 }
+            );
+        }
+        assert_eq!(
+            db.call("applyScriptInsert", request).unwrap_err().code(),
+            "conflict"
+        );
+        let result = db
+            .call("compactScript", json!({"id":"film","revision":4}))
+            .unwrap();
+        assert_eq!(result["startSceneId"], "two");
+        assert_eq!(result["scenes"][0], old["scenes"][0]);
+        assert_eq!(result["scenes"][3], old["scenes"][1]);
+        let leaves = &result["outline"][0]["children"][0]["children"];
+        assert_eq!(leaves.as_array().unwrap().len(), 3);
+        assert_eq!(leaves[1]["id"], saved["sceneId"]);
+        assert_eq!(result["scenes"][1]["blocks"][0]["id"], saved["blockId"]);
+        assert_eq!(result["scenes"][1]["blocks"][0]["text"], "Waves.");
+        assert_eq!(result["scenes"][2]["blocks"][0]["text"], "Waiting.");
+        assert_eq!(result["scenes"][2]["section"], "Town");
+    }
+}
+
+#[test]
+fn paged_insertion_checks_editor_access_and_only_the_changed_scene_reservation() {
+    let mut db = paged();
+    db.enable_project_access().unwrap();
+    let people = [
+        ("admin", Role::Admin),
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+        ("review", Role::Reviewer),
+        ("other", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, owner, writer, review, other] = &people;
+    db.managed_call(admin,&people,"updateProjectAccess",json!({"id":"film","version":0,"owner":"owner",
+        "members":[{"username":"writer","access":"editor"},{"username":"review","access":"reviewer"}]})).unwrap();
+    let mut request = input("plain", "There is a knock.");
+    request["mode"] = json!("blocks");
+    for action in ["scriptInsertPreview", "applyScriptInsert"] {
+        for user in [review, other] {
+            assert_eq!(
+                db.managed_call(user, &people, action, request.clone())
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+    }
+    db.managed_call(writer, &people, "scriptInsertPreview", request.clone())
+        .unwrap();
+    db.managed_call(
+        owner,
+        &people,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"one","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.managed_call(writer, &people, "applyScriptInsert", request.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    request["sceneId"] = json!("two");
+    let saved = db
+        .managed_call(writer, &people, "applyScriptInsert", request.clone())
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(
+        db.managed_call(writer, &people, "scriptInsertPreview", request)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}

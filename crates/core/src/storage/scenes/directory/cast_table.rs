@@ -22,6 +22,8 @@ struct Read {
     offset: usize,
     #[serde(default)]
     breakdown: bool,
+    #[serde(default)]
+    matching: bool,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +81,11 @@ impl Store {
             revision,
             offset,
             breakdown,
+            matching,
         } = parse(payload)?;
+        if breakdown && matching {
+            return Err(Invalid("Select a single cast view"));
+        }
         let (_, _, project) = self.read_script_metadata(&id, revision)?;
         let mut bytes = 0;
         let mut rows = Vec::new();
@@ -92,6 +98,12 @@ impl Store {
         {
             let row = if breakdown {
                 json!({"id":person.id,"name":person.name,"actor":person.profile.as_ref().and_then(|p|p.actor.as_deref()).unwrap_or_default()})
+            } else if matching {
+                // Inserting a script needs identity and aliases, not production
+                // notes, actor details or the rest of the character bible.
+                json!({"id":person.id,"name":person.name,"color":person.color,"description":"",
+                    "profile":{"aliases":person.profile.as_ref().and_then(|p|p.aliases.as_deref()).unwrap_or_default(),
+                        "portrait":roster::portrait(person).unwrap_or_default()}})
             } else {
                 serde_json::to_value(person).map_err(|_| Corrupt)?
             };
@@ -116,6 +128,9 @@ impl Store {
                 .filter(|a| portraits.contains(a.id.as_str()))
                 .map(roster::brief)
                 .collect();
+            if matching {
+                return Ok(page);
+            }
             page["storylines"] = project
                 .storylines
                 .iter()

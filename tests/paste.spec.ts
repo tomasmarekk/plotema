@@ -2,6 +2,7 @@ import { expect, type Page, type Locator } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import type { Project } from "../src/model"
 import { example } from "../src/example"
+import { growCastProject } from "./castGrowth"
 
 test.use({
   managed: true,
@@ -260,4 +261,127 @@ test("inline voice cues keep the placement and stage direction distinct through 
     ["dialogue", "eli", "(V.O.)", "Wait."],
     ["dialogue", "eli", "(V.O.)", "Listen."],
   ])
+})
+
+async function grow(page: Page) {
+  const film = example()
+  film.scenes[0].productionNumber = "25B"
+  const saved = await call(page, "save", { project: film })
+  const { id } = saved
+  const notes = growCastProject(saved)
+  await call(page, "expandScript", { id, revision: 1, project: saved })
+  await button(page, "Refresh projects").click()
+  await button(page, film.title).click()
+  await button(page, "Edit scene").click()
+  const writer = page.locator(".scene-writer")
+  const line = writer.locator("#scene-write-" + saved.scenes[0].blocks[2].id)
+  await expect(line).toBeVisible()
+  return { saved, id, notes, writer, line }
+}
+
+const focusedText = (page: Page) =>
+  page.evaluate(() => (document.activeElement as HTMLTextAreaElement)?.value)
+
+test("paged insert saves current writing, corrects the fragment and retries a lost response only once", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const { saved, id, notes, writer, line } = await grow(page)
+  const actions: string[] = []
+  const commits: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "applyScriptInsert") {
+      commits.push(payload)
+      if (commits.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  await line.fill("Is the north gate clear?")
+  await line.press("Control+Alt+v")
+  await button(page, "Save changes").click()
+  await expect(field(page)).toBeFocused()
+  await check(page, "Keeper: Sound the bell.\nThe glass rattles.\nVisitor: A storm is coming.")
+  const form = editor(page)
+  await expect(form.locator(".ps-binder").first()).toContainText("Mara Vale")
+  await form.locator(".ps-para").nth(1).click()
+  const correction = page.getByRole("dialog", { name: /^Correct paragraph/ })
+  await select(page, correction, "Dialogue")
+  await select(page, correction, "Choose an existing character", 1)
+  await correction.getByRole("textbox", { name: "Search names, aliases or IDs" }).fill("Ida")
+  await correction.locator(".ps-person").first().click()
+  await button(correction, "Save").click()
+  await expect(form.locator(".ps-para").nth(1)).toContainText("Ida Finch")
+  const shots = process.env.PLOTEMA_PAGE_SHOTS
+  if (shots) await page.screenshot({ path: shots + "/" + browserName + "-insert.png", animations: "disabled" })
+  await button(form, "Insert").click()
+  await expect(form).toHaveCount(0)
+  await expect.poll(() => focusedText(page)).toBe("Sound the bell.")
+  await expect(line).toHaveValue("Is the north gate clear?")
+  expect(commits).toHaveLength(2)
+  expect(commits[1]).toEqual(commits[0])
+  expect(commits[0]).toMatchObject({ id, revision: 3, sceneId: saved.scenes[0].id, position: "after" })
+  expect(commits[0]).not.toHaveProperty("project")
+  await button(writer, "Read script").click()
+  const revision = page.locator(".pg-wording")
+  await expect(revision).toContainText("Insert script")
+  await button(revision, "Undo").click()
+  await expect(button(revision, "Redo")).toBeEnabled()
+  await expect(page.locator(".pg-scroll")).not.toContainText("Sound the bell.")
+  await button(revision, "Redo").click()
+  await expect(page.locator(".pg-scroll")).toContainText("Sound the bell.")
+  for (const action of ["get", "save", "pasteApply", "pastePreview", "compactScript", "copyScript"])
+    expect(actions).not.toContain(action)
+  await call(page, "saveScriptCards", { id, revision: 6, notes })
+  const result = await call(page, "compactScript", { id, revision: 7 })
+  expect(result.id).toBe(id)
+  expect(result.characters).toHaveLength(saved.characters.length + 1)
+  const blocks = result.scenes[0].blocks
+  expect(blocks[2]).toMatchObject({ id: saved.scenes[0].blocks[2].id, text: "Is the north gate clear?" })
+  expect(blocks.slice(3, 6).map((b) => b.speaker)).toEqual(["mara", "ida", result.characters.at(-1)?.id])
+  expect(blocks.slice(6)).toEqual(saved.scenes[0].blocks.slice(3))
+  expect(result.scenes[518].blocks).toEqual(saved.scenes[518].blocks)
+})
+
+test("paged insert reviews incoming scene numbers, opens the first new paragraph and preserves a stale draft", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const { id, notes, writer, saved } = await grow(page)
+  await button(writer, "Add paragraph").click()
+  await page.getByRole("menuitem", { name: "Insert script", exact: true }).click()
+  await check(page, "INT. TOWER - DAY #25B#\n\nCall home.\n\nEXT. DUNES - DAY #25C#\n\nWind rises.")
+  const form = editor(page)
+  await expect(button(form, "Insert")).toBeDisabled()
+  await expect(form.locator(".ps-issues")).toContainText("Scene number already in use.")
+  await form.getByText("Ignore incoming scene numbers", { exact: true }).click()
+  await button(form, "Insert").click()
+  await expect.poll(() => focusedText(page)).toBe("Call home.")
+  await page.keyboard.press("Control+Alt+v")
+  const draft = "Keep this local sentence."
+  await check(page, draft)
+  await call(page, "saveScriptCards", { id, revision: 3, notes })
+  await button(form, "Insert").click()
+  await expect(form.getByRole("alert")).toBeVisible()
+  await button(form, "Change source").click()
+  await expect(field(page)).toHaveValue(draft)
+  await button(form, "Close").click()
+  const cancel = page.getByRole("dialog", { name: "Discard this script insertion?" })
+  await button(cancel, "Cancel").click()
+  await expect(field(page)).toHaveValue(draft)
+  await button(form, "Cancel").click()
+  await button(cancel, "Confirm").click()
+  await expect(form).toHaveCount(0)
+  const result = await call(page, "compactScript", { id, revision: 4 })
+  expect(result.scenes).toHaveLength(521)
+  expect(result.scenes[0]).toEqual(saved.scenes[0])
+  expect(result.scenes[1].blocks.map((b) => b.text)).toEqual(["Call home."])
+  expect(result.scenes[2].blocks[0].text).toBe("Wind rises.")
+  expect(result.scenes[3]).toEqual(saved.scenes[1])
 })

@@ -545,7 +545,9 @@ The library stays in the workspace database and is excluded from portable projec
 
 3. Check **Match speakers**. Keeper and Meridian are aliases for Mara and Eli. Select Visitor to name a new character or find an existing one by name, alias or ID. Resolve any ambiguous matches before inserting.
 4. Select a paragraph in **Script preview** to correct its text, type or speaker. **Revert correction** restores that paragraph. Returning to the preview keeps your corrections until you check a different source.
-5. Choose a position before or after the selected paragraph, at the end of the scene or in new scenes. Select **Insert** to save the text and new characters together. **Ctrl+Z** undoes the entire insertion.
+5. Choose a position before or after the selected paragraph, at the end of the scene or in new scenes. Select **Insert** to save the text and new characters together. In the Full editor, **Ctrl+Z** undoes the entire insertion.
+
+In a paged script, choose **Edit scene** and select a paragraph. Use **Add paragraph → Insert script** or the same keyboard shortcut. Save any pending changes when prompted. The editor opens the first inserted paragraph after saving. Choose **Read script** to undo or redo the insertion as one revision. If another writer saves during review, return to **Change source** to recover your text before reopening the current revision.
 
 Multiple scenes go together after the current scene in the same outline group. They follow one another. Use **Story map** to connect them to the story. Existing choices, scene numbers and the project title page stay intact. If a number conflicts, correct the source or ignore incoming scene numbers. Omitted scenes still need their numbers.
 

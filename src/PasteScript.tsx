@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Input, Modal, Spinner, TextArea, TextField } from "@heroui/react"
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, FolderOpen, Undo2, X } from "lucide-react"
 import { call, type Failure } from "./api"
@@ -6,6 +6,7 @@ import { failure, useT } from "./i18n"
 import { Icon, Picker, Popup, SelectionMark } from "./ui"
 import { number, type Project } from "./model"
 import { Emphasized } from "./Emphasized"
+import type { UnsentEdits } from "./sceneDraft"
 import { useLargePaste } from "./useLargePaste"
 import { MatchSpeaker, MatchList, CorrectParagraph, type EditTarget } from "./PasteCast"
 import { PlacementPanel, ScriptPreview } from "./PastePreview"
@@ -34,13 +35,14 @@ type Props = {
   sceneId: string
   blockId: string
   close: () => void
-  done: (scene: string, block: string) => void
-  apply: (revision: number, data: PasteInsert) => Promise<Project>
+  done: (scene: string, block: string, count: number) => void
+  apply: (revision: number, data: PasteInsert) => Promise<Project | { sceneId: string; blockId: string }>
+  unsentEdits?: UnsentEdits
   guard: RefObject<((finish: () => void) => boolean) | null>
 }
 type Source = { text: string; format: InputFormat; filename?: string }
 
-export function PasteScript({ project, sceneId, blockId, close, done, apply, guard }: Props) {
+export function PasteScript({ project, sceneId, blockId, close, done, apply, guard, unsentEdits }: Props) {
   const t = useT(),
     { id, revision } = project
   const scene = project.scenes.find((s) => s.id === sceneId)
@@ -77,6 +79,22 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
     !!data.request.keepCueExtensions === keepCueExtensions
   const overlay = !!leave || !!match || !!target
   const dirty = !!source.text || !!data
+  useLayoutEffect(() => {
+    if (!dirty || !unsentEdits) return
+    // Recovery contains the writer's fragment and choices, never the saved
+    // manuscript, character dossiers or the original target paragraph.
+    const save = () => JSON.stringify({
+      id, revision, sceneId, blockId, source, keepCueExtensions,
+      adjustments: data && fresh ? {
+        edits: data.request.edits, cast: data.request.cast, position: data.request.position,
+        mode: data.request.mode, stripNumbers: data.request.stripNumbers,
+      } : undefined,
+    }, null, 2)
+    unsentEdits.current = save
+    return () => {
+      if (unsentEdits.current === save) unsentEdits.current = undefined
+    }
+  }, [dirty, unsentEdits, id, revision, sceneId, blockId, source, keepCueExtensions, data, fresh])
   const plan = data && fresh ? insertion(data, revision) : undefined
   const formats = { auto: t("psAuto"), plain: t("psPlain"), fountain: "Fountain", fdx: t("psFdx") }
 
@@ -121,7 +139,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
     }
   }
   async function preview(request: PasteRequest) {
-    const response = await call<PastePreview>("pastePreview", { id, revision, ...request })
+    const response = await call<PastePreview>(project.paged ? "scriptInsertPreview" : "pastePreview", { id, revision, ...request })
     if (response.head !== revision) throw { code: "conflict" }
     show(prepare(response, request, data))
     review(true)
@@ -167,11 +185,11 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
     })
   }
   function insert() {
-    if (!plan) return
+    if (!plan || !data) return
     void perform(async () => {
       const result = await apply(revision, plan)
-      const first = findInsertion(project, result, sceneId, plan.mode)
-      done(first.sceneId, first.blockId)
+      const first = "scenes" in result ? findInsertion(project, result, sceneId, plan.mode) : result
+      done(first.sceneId, first.blockId, plan.mode === "scenes" ? data.preview.scenes.length : data.preview.scenes[0].blocks.length)
     })
   }
   function back() {

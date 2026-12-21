@@ -241,7 +241,7 @@ export default function ScriptBrowser({
   const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport"
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -749,8 +749,9 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" | "spSetup" | "locImport" = "altTitle",
+    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" = "altTitle",
     origin = sceneId,
+    block?: string,
   ) {
     if (!mounted.current) return
     if (saved !== base + 1) throw { code: "conflict" }
@@ -759,8 +760,13 @@ export default function ScriptBrowser({
     markWording({ revision: saved, count, redo, requestId: uid(), label })
     rememberUndo(undefined)
     remember(emptySteps)
-    visit({ ...start, locate: origin, fallbackToStart: true })
-    if (origin) placed.current = { sceneId: origin, previous: base, insert: false }
+    visit({
+      ...start, locate: origin, fallbackToStart: true,
+      ...(block && origin ? { focus: block, writingPlace: {
+        sceneId: origin, blockId: block, start: 0, end: 0, direction: "forward" as const,
+      } } : {}),
+    })
+    if (origin) placed.current = { sceneId: origin, previous: base, insert: !!block }
   }
 
   const exchange: import("./Xliff").ScriptExchange = {
@@ -999,7 +1005,13 @@ export default function ScriptBrowser({
             return
           }
           if ("changed" in destination) {
-            publishWording(destination.base, destination.revision, destination.changed, false, "replace", visible.id)
+            const { base, revision, changed, inserted } = destination
+            if (inserted) {
+              list(false)
+              setThreadMode(false)
+            }
+            publishWording(base, revision, changed, false, inserted ? "pasteScript" : "replace",
+              inserted?.sceneId ?? visible.id, inserted?.blockId)
             return
           }
           if (destination.swap) {

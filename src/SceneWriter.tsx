@@ -21,6 +21,7 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ClipboardPaste,
   Columns2,
   Download,
   MessageSquare,
@@ -114,6 +115,7 @@ const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => 
 
 const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
+const ScriptInsert = lazy(() => import("./ScriptInsert"))
 const SceneLineTools = lazy(() => import("./SceneLineTools"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
@@ -125,7 +127,7 @@ type Destination =
   | { reference: WorldView }
   | { sceneId: string; blockId: string; swap?: ReferenceTab }
   | { match: Hit; revision: number }
-  | { base: number; revision: number; changed: number }
+  | { base: number; revision: number; changed: number; inserted?: { sceneId: string; blockId: string } }
 type Props = {
   schedule?: import("./scheduleWritingModel").WritingStep
   inline?: boolean
@@ -289,7 +291,7 @@ function SceneEditor({
   const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit" | "line" | "step" | "tag">()
   const [pendingVisit, advance] = useState<number | WorldView>()
-  const [lineTool, inspectLine] = useState<LineRequest | {
+  const [lineTool, inspectLine] = useState<LineRequest | { kind: "paste"; sceneId: string; blockId: string } | {
     kind: "find"
     replace: boolean
     sceneId: string
@@ -375,6 +377,10 @@ function SceneEditor({
   const locked =
     closing || !!confirm || !!lineTool || !!remote || !!pairConflict || reviewing || showChanges || !!together || (saving && cut.length > 0)
   const sceneId = base.scene.id
+  const insertionTarget = lineTool?.kind === "paste"
+    ? [base.scene, companion?.base.scene].find((candidate) => candidate?.id === lineTool.sceneId &&
+        (!lineTool.blockId || candidate.blocks.some((b) => b.id === lineTool.blockId)))
+    : undefined
   const revision = base.revision
   const source = useMemo(() => ({ id, revision, title: projectTitle }), [id, revision, projectTitle])
   useEffect(() => {
@@ -868,6 +874,12 @@ function SceneEditor({
       wait(false)
     }
   }
+  function insertScript() {
+    if (!search || stepLocked) return
+    const target = inOther && companion ? companion.history.frame : history.frame
+    inspectLine({ kind: "paste", sceneId: target.scene.id, blockId: target.active })
+    if (dirty) ask("line")
+  }
   function findText(replace: boolean) {
     if (!search || locked || saving || uncertain || notice?.held) return
     // Keep the initiating pane as the current scene through the save dialog.
@@ -1172,6 +1184,12 @@ function SceneEditor({
       if (!e.repeat) tagPassage()
       return
     }
+    if (search && (e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && e.key.toLowerCase() === "v") {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) insertScript()
+      return
+    }
     toolbarKeys.handle(e)
     if ((!e.ctrlKey && !e.metaKey) || e.altKey) return
     const key = e.key.toLowerCase()
@@ -1444,11 +1462,14 @@ function SceneEditor({
                   )}
                   <Menu
                     label={t("paragraph")}
-                    items={paragraphKinds.map((id) => {
-                      const Symbol = symbols[id]
-                      return { id, label: t(id), icon: <Symbol /> }
-                    })}
-                    select={(v) => insert(index, v as Kind)}
+                    items={[
+                      ...paragraphKinds.map((id) => {
+                        const Symbol = symbols[id]
+                        return { id, label: t(id), icon: <Symbol /> }
+                      }),
+                      ...(search ? [{ id: "paste", label: t("pasteScript"), icon: <ClipboardPaste />, disabled: stepLocked }] : []),
+                    ]}
+                    select={(v) => v === "paste" ? insertScript() : insert(index, v as Kind)}
                   >
                     <Plus size={16} />
                     <span className="sw-add-label">{t("paragraph")}</span>
@@ -1917,7 +1938,7 @@ function SceneEditor({
                             <strong>
                               {lineTool?.kind === "find"
                                 ? t(lineTool.replace ? "findHeading" : "projectSearch")
-                                : t(lineTool?.kind === "history" ? "revLine" : "altTitle")}
+                                : t(lineTool?.kind === "paste" ? "pasteScript" : lineTool?.kind === "history" ? "revLine" : "altTitle")}
                             </strong>
                           )}
                           {edited && <p>{scene.title}</p>}
@@ -1951,7 +1972,22 @@ function SceneEditor({
           )}
           {lineTool && !dirty && !saving && !confirm && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-              {lineTool.kind === "find" ? (
+              {lineTool.kind === "paste" ? insertionTarget ? (
+                <ScriptInsert
+                  id={id} title={projectTitle} revision={revision}
+                  scene={insertionTarget}
+                  blockId={lineTool.blockId}
+                  unsentEdits={unsentEdits}
+                  close={() => inspectLine(undefined)}
+                  done={(sceneId, blockId, changed) => {
+                    void exit(false, { base: revision, revision: revision + 1, changed, inserted: { sceneId, blockId } })
+                  }}
+                />
+              ) : (
+                <Popup title={t("pasteScript")} close={() => inspectLine(undefined)}>
+                  <p role="alert">{t("pgChanged")}</p>
+                </Popup>
+              ) : lineTool.kind === "find" ? (
                 search && (
                   <Find
                     paged

@@ -869,6 +869,32 @@ fn write_first(store: &mut Store) -> crate::Result<Value> {
 }
 
 #[test]
+fn script_insert_preview_only_reads_the_target_on_correction() {
+    use super::scenes::{GROUP_DECODES, GROUP_READS};
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = paged_writer(&dir.path().join("draft.sqlite3"));
+    let mut request = json!({"id":"coast","revision":1,"sceneId":"s128",
+        "position":"append","format":"plain","text":"Haze."});
+    assert_eq!(
+        store.call("scriptInsertPreview", request.clone()).unwrap()["canApply"],
+        true
+    );
+    for text in [
+        "Fog.",
+        "INT. DOCK - NIGHT #01A#\n\n!Waves.\n\nEXT. PIER - DAY\n\n!Waiting.",
+    ] {
+        GROUP_READS.set(0);
+        GROUP_DECODES.set(0);
+        request["text"] = json!(text);
+        request["format"] = json!("fountain");
+        let preview = store.call("scriptInsertPreview", request.clone()).unwrap();
+        assert_eq!(preview["canApply"], true);
+        assert_eq!(GROUP_READS.get(), 1);
+        assert_eq!(GROUP_DECODES.get(), 1);
+    }
+}
+
+#[test]
 fn preparing_once_checks_the_snapshot_without_rereading_unrelated_scenes_on_save() {
     use super::scenes::GROUP_READS;
     let dir = tempfile::tempdir().unwrap();

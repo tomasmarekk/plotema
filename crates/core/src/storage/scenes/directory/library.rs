@@ -309,6 +309,7 @@ impl Store {
             "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
+            "applyScriptInsert" => self.paste(action, payload, caller),
             "applyScriptXliff" => self.apply_script_xliff(payload, caller),
             "applyScriptTranslationCsv" => self.apply_script_translation_csv(payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
@@ -386,6 +387,7 @@ impl Store {
                     | "applyScriptName"
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
+                    | "applyScriptInsert"
                     | "applyScriptXliff"
                     | "applyScriptTranslationCsv"
                     | "saveScriptCards"
@@ -411,7 +413,10 @@ impl Store {
                 return Err(Conflict);
             }
             if paged_result {
-                let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                let (directory, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if action == "applyScriptInsert" {
+                    return self.replay_script_insert(&directory, &project, &payload);
+                }
                 if action == "saveScriptStoryline" {
                     return super::storylines::replay(&project, payload);
                 }

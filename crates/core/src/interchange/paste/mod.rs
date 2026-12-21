@@ -86,7 +86,7 @@ pub(super) fn valid_text(text: &str) -> bool {
 
 impl Store {
     pub(crate) fn paste(&self, action: &str, payload: Value, caller: Caller<'_>) -> Result<Value> {
-        let applying = action == "pasteApply";
+        let applying = matches!(action, "pasteApply" | "applyScriptInsert");
         if !payload.is_object()
             || ["cast", "edits"].iter().any(|key| {
                 payload[*key]
@@ -102,32 +102,76 @@ impl Store {
         if applying && request.mode.is_none() {
             return Err(Invalid("Select a paste mode"));
         }
+        if matches!(action, "scriptInsertPreview" | "applyScriptInsert") {
+            return self.insert_script_fragment(
+                &request.id,
+                request.revision,
+                &request.scene_id,
+                caller,
+                applying,
+                |project, numbers| request.stage(project, applying, numbers),
+            );
+        }
         let mut project = self.snapshot(&request.id, None, true)?;
         if project.revision != request.revision {
             return Err(Error::Conflict);
         }
+        let mut preview = request.stage(&mut project, applying, &|| Ok(Vec::new()))?;
+        if preview["canApply"] == true {
+            // Validate at the would-be revision, including a change in digit count.
+            project.revision += 1;
+            let validation = project.validate();
+            project.revision -= 1;
+            if let Err(error) = validation {
+                if applying {
+                    return Err(error);
+                }
+                preview["canApply"] = json!(false);
+                preview["issues"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"code":"limit"}));
+            }
+        }
+        if applying {
+            self.write(project, Commit::Save, caller)
+        } else {
+            Ok(preview)
+        }
+    }
+}
+
+impl Request {
+    // Both storage modes reparse the original text and resolve the same
+    // corrections and bindings. The store owns validation and publication.
+    fn stage(
+        &self,
+        project: &mut Project,
+        applying: bool,
+        other_numbers: &dyn Fn() -> Result<Vec<String>>,
+    ) -> Result<Value> {
         let index = project
             .scenes
             .iter()
-            .position(|s| s.id == request.scene_id)
+            .position(|s| s.id == self.scene_id)
             .ok_or(Invalid("Unknown destination scene"))?;
-        if request.text.len() > INPUT_BYTES || !valid_text(&request.text) {
+        if self.text.len() > INPUT_BYTES || !valid_text(&self.text) {
             return Err(Invalid("Paste up to 1 MiB of screenplay text"));
         }
-        let input = request
+        let input = self
             .text
             .trim_start_matches('\u{feff}')
             .replace("\r\n", "\n")
             .replace('\r', "\n");
         let script = screenplay(
             &input,
-            &request.format,
+            &self.format,
             String::new(),
-            Some(request.keep_cue_extensions),
+            Some(self.keep_cue_extensions),
         )?;
         let mut incoming = script.project;
         let headed = script.has_heading || incoming.scenes.len() > 1;
-        let mode = request
+        let mode = self
             .mode
             .unwrap_or(if headed { Mode::Scenes } else { Mode::Blocks });
         let mut issues = Issues::default();
@@ -142,10 +186,19 @@ impl Store {
                 if !incoming.scenes.is_empty() {
                     issues.warn("detached");
                 }
+                let numbers =
+                    if incoming.scenes.iter().any(|s| {
+                        s.production_number.is_some() && (!self.strip_numbers || s.omitted)
+                    }) {
+                        other_numbers()?
+                    } else {
+                        Vec::new()
+                    };
                 check_numbers(
-                    &project,
+                    project,
+                    numbers,
                     &mut incoming.scenes,
-                    request.strip_numbers,
+                    self.strip_numbers,
                     &mut issues,
                 );
             }
@@ -165,15 +218,14 @@ impl Store {
                 }
             }
         }
-        let (cast, scenes) =
-            cast::reconcile(&mut project, &mut incoming, &request, applying, &mut issues)?;
+        let (cast, scenes) = cast::reconcile(project, &mut incoming, self, applying, &mut issues)?;
         let mut affected = Vec::new();
         if !incoming.scenes.is_empty() {
             match mode {
                 Mode::Scenes => project.insert_scenes(index, false, incoming.scenes)?,
                 Mode::Blocks if !headed && script.lines > 0 && !project.scenes[index].omitted => {
                     let blocks = incoming.scenes.remove(0).blocks;
-                    if let Some(id) = add_blocks(&mut project.scenes[index], blocks, &request)? {
+                    if let Some(id) = add_blocks(&mut project.scenes[index], blocks, self)? {
                         affected.push(id);
                         issues.warn("approvals");
                     }
@@ -181,38 +233,28 @@ impl Store {
                 _ => {}
             }
         }
-        if !issues.blocked {
-            // Validate at the would-be revision so the serialized size check
-            // also accounts for the head gaining a decimal digit.
-            project.revision += 1;
-            let validation = project.validate();
-            project.revision -= 1;
-            if let Err(error) = validation {
-                if applying {
-                    return Err(error);
-                }
-                issues.block(json!({"code":"limit"}));
-            }
+        if applying && issues.blocked {
+            return Err(Invalid("Resolve paste issues before applying"));
         }
-        if applying {
-            if issues.blocked {
-                return Err(Invalid("Resolve paste issues before applying"));
-            }
-            self.write(project, Commit::Save, caller)
-        } else {
-            Ok(
-                json!({"head":project.revision,"mode":mode,"scenes":scenes,"cast":cast,
-                "issues":issues.entries,"affectedIds":affected,"canApply":!issues.blocked}),
-            )
-        }
+        Ok(
+            json!({"head":project.revision,"mode":mode,"scenes":scenes,"cast":cast,
+            "issues":issues.entries,"affectedIds":affected,"canApply":!issues.blocked}),
+        )
     }
 }
 
-fn check_numbers(project: &Project, incoming: &mut [Scene], strip: bool, issues: &mut Issues) {
+fn check_numbers(
+    project: &Project,
+    numbers: Vec<String>,
+    incoming: &mut [Scene],
+    strip: bool,
+    issues: &mut Issues,
+) {
     let mut seen: HashSet<_> = project
         .scenes
         .iter()
         .filter_map(|s| s.production_number.as_deref().map(str::to_ascii_lowercase))
+        .chain(numbers.iter().map(|n| n.to_ascii_lowercase()))
         .collect();
     let mut stripped = false;
     for (i, s) in incoming.iter_mut().enumerate() {

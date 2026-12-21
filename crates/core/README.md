@@ -28,6 +28,16 @@ Editors can call `scriptSceneChanges` with `id`, `sceneId`, zero-based `position
 
 On paged projects, `saveParagraph`, `saveScriptScene` and `saveScriptChoice` accept an optional `"reconcile":true`. Under the write lock the store checks for an uninterrupted sequence of saves. It reads the full scene digest from the original position and locates that digest in the current manifest, then verifies the scene ID. The project metadata must match apart from the ordered outline, an explicit entry point that preserves the original implicit start and variables appended by other choices. All original variable definitions must remain unchanged and in order. If these checks pass it applies the edit to the current head, including the usual checks on cross-scene IDs and approvals. An advanced base is reported as `reconciledFrom` with the original revision number and `position` with the new zero-based scene position, even if the requested edit was a no-op. Refresh the directory and searches at the returned revision. A change within the same scene requires comparison before retrying.
 
+To insert a screenplay excerpt into a saved project use `pastePreview` and `pasteApply` for the Full editor or `scriptInsertPreview` and `applyScriptInsert` for a paged script. Supply the original UTF-8 text (up to 1 MiB) and the destination at its exact revision. For example, preview an action after a known paragraph.
+
+```json
+{"id":"story","revision":2,"sceneId":"pier","blockId":"arrival","position":"after","format":"plain","text":"The water rises."}
+```
+
+For `blocks`, use position `before` or `after` with a block ID, or `append` for the end of the scene. The `scenes` mode places new siblings after the destination. Check `issues`, `affectedIds` and `canApply` after each correction. Resubmit the source, explicit mode, corrections and confirmed cast assignments on apply. The store reparses the text and validates the resulting revision. A stale base requires a new review. The paged preview reuses the verified revision and reads the destination scene, consulting directory entries for incoming production numbers. The final save validates the full source and reuses untouched scene records.
+
+The Full editor receives the saved project. A paged apply returns `id`, `revision`, `updatedAt`, `sceneId` and the first inserted `blockId` (null for a scene without paragraphs). Send a fresh UUID as `requestId` with a paged apply. If the response is lost, retry the same request as the same actor with the same UUID to recover the destination while that revision remains current.
+
 Use `placeScriptScene` with the exact current revision to change paged script order. Set `before` relative to an existing scene's `anchorId`. The command returns the project ID, scene ID, zero-based position, revision and update time. Editors can insert a draft with a generated scene ID and a blank action paragraph, or move a scene with its existing identity. Both operations preserve the story entry point and every choice. A stale revision requires a fresh preview.
 
 ```json
@@ -80,7 +90,7 @@ Use `saveScriptStoryline` with `id`, `revision`, `storylineId` and one `change`.
 
 For a paged character table, call `scriptCastTable` with `id`, `revision` and zero-based `offset` starting at zero. Append `rows` in order, advancing by the number returned until `total` is reached. The first page also includes portrait descriptors and storyline labels. Pages contain up to 512 characters, targeting 1 MiB of profile data except for a single larger profile. A revision change invalidates the read.
 
-Use `scriptCastCounts` with `id`, `revision` and a storyline ID in `story` (empty for all). Totals by character ID exclude omitted scenes and count silent cast and listeners once per scene. Dialogue lines include pending, recorded and pickup totals. For a compact cast breakdown, request `scriptCastTable` with `breakdown: true` on each page. Rows contain only `id`, `name` and `actor`. The response omits asset and storyline lists. Join to counts by character ID.
+Use `scriptCastCounts` with `id`, `revision` and a storyline ID in `story` (empty for all). Totals by character ID exclude omitted scenes and count silent cast and listeners once per scene. Dialogue lines include pending, recorded and pickup totals. To match incoming speaker cues, set `matching: true` on each `scriptCastTable` page. Rows include character IDs, names, colors, aliases and portrait IDs with an empty description. The first page includes portrait descriptors. This view excludes storyline labels and cannot be combined with the breakdown view. For a compact cast breakdown, request `scriptCastTable` with `breakdown: true` on each page. Rows contain only `id`, `name` and `actor`. The response omits asset and storyline lists. Join to counts by character ID.
 
 The full editor can include unsaved dialogue in its totals. Call `castWords` with the project `id` and `groups`, an array containing one list of spoken strings per character in the requested scope. The result is an array of Unicode word counts in the same order. No profile data is required. Both paths use the same segmentation.
 

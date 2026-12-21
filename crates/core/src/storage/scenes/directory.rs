@@ -17,6 +17,7 @@ mod dialogue_edit;
 mod edit;
 mod events;
 mod follow;
+mod insert;
 mod library;
 mod line_fields;
 mod map;

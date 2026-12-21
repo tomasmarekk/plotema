@@ -43,6 +43,8 @@ struct Selection {
     revision: i64,
     source_revision: i64,
     scene_id: String,
+    #[serde(default)]
+    review: bool,
 }
 
 #[derive(PartialEq)]
@@ -528,6 +530,7 @@ impl Store {
             revision,
             source_revision,
             scene_id,
+            review,
         } = parse(payload)?;
         valid_id(&id)?;
         valid_id(&scene_id)?;
@@ -536,7 +539,7 @@ impl Store {
         let index = self.revision_index(&id, source_revision, revision)?;
         let &pos = index.positions.get(&scene_id).ok_or(NotFound)?;
         let (_, blob) = self.revision_bytes(&id, Some(source_revision), true)?;
-        let (project, scene) = if paged::is_paged(&blob) {
+        let (project, mut scene) = if paged::is_paged(&blob) {
             let manifest = Manifest::open(&self.0, &id, &blob)?.ok_or(Corrupt)?;
             let key = manifest.keys().nth(pos).ok_or(Corrupt)?;
             if key != &index.rows[pos].digest {
@@ -549,15 +552,61 @@ impl Store {
                 serde_json::from_slice::<Scene>(&data).map_err(|_| Corrupt)?,
             )
         } else {
-            let mut project = self.snapshot(&id, Some(source_revision), true)?;
-            let scene = std::mem::take(&mut project.scenes)
-                .into_iter()
-                .nth(pos)
-                .ok_or(Corrupt)?;
+            let project = self.snapshot(&id, Some(source_revision), true)?;
+            let scene = project.scenes.get(pos).ok_or(Corrupt)?.clone();
             (project, scene)
         };
         if scene.id != scene_id {
             return Err(Corrupt);
+        }
+        let mut prior = Vec::new();
+        if review {
+            // Resolve previous choices in the historical manuscript, never
+            // against today's spelling or a different scene at this position.
+            let mut wanted: HashSet<_> = scene
+                .choices
+                .iter()
+                .filter_map(|c| c.prior.as_ref())
+                .flat_map(|p| p.tests.iter().map(|test| test.choice.as_str()))
+                .collect();
+            if !wanted.is_empty() {
+                let mut collect = |s: &Scene| {
+                    let choices: Vec<_> = s
+                        .choices
+                        .iter()
+                        .filter(|c| wanted.remove(c.id.as_str()))
+                        .map(|c| json!({"id":c.id,"label":c.label}))
+                        .collect();
+                    if !choices.is_empty() {
+                        prior.push(json!({"title":s.title,"choices":choices}));
+                    }
+                    wanted.is_empty()
+                };
+                if paged::is_paged(&blob) {
+                    let source = ReferencePages {
+                        store: self,
+                        index: &index,
+                    };
+                    let mut lookup = self.0.prepare_cached(LOOKUP)?;
+                    for row in &index.rows {
+                        if row.entry.choices > 0 && collect(&source.scene(&mut lookup, row)?) {
+                            break;
+                        }
+                    }
+                } else {
+                    let _ = project.scenes.iter().any(collect);
+                }
+            }
+            scene.notes.clear();
+            scene.shots.clear();
+            scene.asset_ids = None;
+            for b in &mut scene.blocks {
+                b.meta = None;
+                b.timing = None;
+            }
+            for c in &mut scene.choices {
+                c.translations = None;
+            }
         }
         let mut speakers = HashSet::new();
         let mut clips = HashSet::new();
@@ -587,12 +636,16 @@ impl Store {
                 index
                     .positions
                     .get(key)
+                    .filter(|&&i| !review || !index.rows[i].entry.omitted)
                     .map(|&i| (key, &index.rows[i].entry.title))
             })
             .collect();
-        let result = json!({"id":id,"title":project.title,"updatedAt":project.updated_at,"revision":source_revision,
+        let mut result = json!({"id":id,"title":project.title,"updatedAt":project.updated_at,"revision":source_revision,
             "position":pos,"characters":cast,"assets":assets,"scenes":[scene],"targets":targets,
             "variables":if scene.choices.is_empty(){None}else{project.variables}});
+        if review {
+            result["priorSources"] = json!(prior);
+        }
         if serde_json::to_vec(&result).map_err(|_| Corrupt)?.len() > MAX_BYTES {
             return Err(Invalid("Scene context exceeds 8 MiB"));
         }

@@ -2068,6 +2068,17 @@
       "ja": "本文またはステータスが変更されました。現在の版を再提出してください。",
       "ko": "검토 이후 내용 또는 상태가 바뀌었습니다. 현재 버전을 다시 제출하세요."
     },
+    "sroRefresh": {
+      "en": "Reload the review queue and the selected scene. Your unsent note will stay in the form.",
+      "cs": "Znovu načíst frontu kontrol a vybranou scénu. Neodeslaná poznámka zůstane ve formuláři.",
+      "de": "Warteschlange und ausgewählte Szene neu laden. Deine ungesendete Notiz bleibt im Formular.",
+      "es": "Vuelve a cargar la cola de revisión y la escena seleccionada. La nota sin enviar se conservará en el formulario.",
+      "fr": "Rechargez la file de révision et la scène sélectionnée. Votre note non envoyée restera dans le formulaire.",
+      "pt-BR": "Recarregue a fila de revisão e a cena selecionada. Sua nota não enviada ficará no formulário.",
+      "zh-CN": "重新加载审核队列和所选场景。未发送的备注将保留在表单中。",
+      "ja": "レビュー待ちの一覧と選択したシーンを再読み込みします。未送信のメモはフォームに残ります。",
+      "ko": "검토 대기열과 선택한 장면을 다시 불러옵니다. 보내지 않은 메모는 양식에 남아 있습니다."
+    },
     "sroConflict": {
       "en": "The script or review changed. Load the latest version and check it before continuing.",
       "cs": "Scénář nebo kontrola se změnily. Načtěte a zkontrolujte aktuální verzi.",

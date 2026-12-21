@@ -292,6 +292,7 @@ impl Store {
             | "applyScriptCast"
             | "applyScriptMerge"
             | "applyScriptName"
+            | "applyScriptReview"
             | "saveScriptCards"
             | "saveScriptLinks"
             | "saveScriptArc"
@@ -441,6 +442,7 @@ impl Store {
             | "applyScriptCast"
             | "applyScriptMerge"
             | "applyScriptName"
+            | "applyScriptReview"
             | "saveScriptCards"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
@@ -549,14 +551,12 @@ impl Store {
             }
             "writingStats" => self.writing_stats(payload),
             "reviewInbox" => self.review_inbox(payload, caller),
-            "openSceneReview" => {
-                Ok(json!({"project":self.open_scene_review(payload)?,"access":"owner"}))
-            }
+            "openSceneReview" => self.open_scene_review(payload, "owner"),
             "writingInbox" => self.writing_inbox(payload, caller),
             "openAssignment" => self.open_assignment(payload, "owner"),
             "sceneReviewQueue" => self.scene_review_queue(payload),
             "sceneReviewHistory" => self.scene_review_history(payload),
-            "sceneReviewApply" => self.scene_review_apply(payload, caller),
+            "sceneReviewApply" => self.scene_review_apply(payload, caller, false),
             "sceneReservation" | "updateSceneReservation" => match caller {
                 Caller::Named(actor) => {
                     self.reservation(action, payload, actor, actor.role == Role::Admin)

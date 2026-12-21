@@ -23,7 +23,15 @@ export type Event = {
   createdAt: number
 }
 export type Head = Event & { current: boolean }
-export type Queue = { revision: number; entries: Record<string, Head> }
+export type ReviewScene = Pick<Scene, "id" | "status" | "heading" | "title" | "omitted"> & {
+  position?: number
+}
+export type Queue = { revision: number; entries: Record<string, Head>; scenes?: ReviewScene[] }
+export type Reading = Pick<Project, "id" | "revision" | "scenes" | "variables"> & {
+  characters: { id: string; name: string }[]
+  targets?: Record<string, string>
+  priorSources?: Scene[]
+}
 export type HistoryPage = { items: (Event & { note: string })[]; before: number | null }
 export type ApplyReview = (
   revision: number,
@@ -37,16 +45,16 @@ export function phase(e?: Head): Phase {
   return e.action === "approve" ? "approved" : "pending"
 }
 
-export function queueRows(project: Project, queue: Queue, query: string, user?: string) {
+export function queueRows(project: { scenes: ReviewScene[] }, queue: Queue, query: string, user?: string) {
   const term = writerKey(query)
   const counts = { all: 0, pending: 0, returned: 0, changed: 0, approved: 0, new: 0 }
-  const rows: { scene: Scene; position: number; phase: Phase; head?: Head }[] = []
+  const rows: { scene: ReviewScene; position: number; phase: Phase; head?: Head }[] = []
   const account = user && writerKey("@" + user)
   for (const [i, scene] of project.scenes.entries()) {
     if (scene.omitted) continue
     const head = Object.hasOwn(queue.entries, scene.id) ? queue.entries[scene.id] : undefined
     if (account && (phase(head) !== "pending" || writerKey(head?.reviewer ?? "") !== account)) continue
-    const position = i + 1
+    const position = scene.position ?? i + 1
     if (
       term &&
       ![
@@ -81,7 +89,7 @@ export type Piece = {
 export type Pair = { id: string; earlier?: Piece; now?: Piece; changed: boolean; moved: boolean }
 
 // Build one scene at a time and resolve the speaker and route in that revision.
-export function reading(project: Project, scene: Scene, t: Translate): Piece[] {
+export function reading(project: Reading, scene: Scene, t: Translate): Piece[] {
   const cast = new Map(project.characters.map((c) => [c.id, c.name]))
   const rows: Piece[] = [{ id: "title", label: t("siScene"), text: scene.title }]
   if (scene.heading) rows.push({ id: "heading", label: t("heading"), text: scene.heading })
@@ -99,8 +107,12 @@ export function reading(project: Project, scene: Scene, t: Translate): Piece[] {
     })
   })
   if (!scene.choices.length) return rows
-  const targets = new Map(project.scenes.filter((s) => !s.omitted).map((s) => [s.id, s.title]))
-  const names = scene.choices.some((c) => c.prior) ? choiceNames(project, t) : undefined
+  const targets = project.targets
+    ? new Map(Object.entries(project.targets))
+    : new Map(project.scenes.filter((s) => !s.omitted).map((s) => [s.id, s.title]))
+  const names = scene.choices.some((c) => c.prior)
+    ? choiceNames({ scenes: project.priorSources ?? project.scenes }, t)
+    : undefined
   const variables = variableIndex(project.variables)
   scene.choices.forEach((c, i) => {
     const { condition, effect } = choiceLabels(c, variables, t, names)

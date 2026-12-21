@@ -37,6 +37,8 @@ pub(super) fn init(db: &Connection) -> Result<()> {
 struct Queue {
     id: String,
     revision: i64,
+    after: Option<usize>,
+    decisions: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -135,7 +137,7 @@ pub(crate) fn matches_review(
 // Prehash shared labels so many lines referencing one long name stay linear.
 pub(crate) struct Context<'a> {
     speakers: HashMap<&'a str, [u8; 32]>,
-    targets: HashMap<&'a str, [u8; 32]>,
+    targets: HashMap<String, [u8; 32]>,
 }
 impl<'a> Context<'a> {
     pub(crate) fn new(project: &'a Project) -> Self {
@@ -149,9 +151,13 @@ impl<'a> Context<'a> {
                 .scenes
                 .iter()
                 .filter(|s| !s.omitted)
-                .map(|s| (s.id.as_str(), Sha256::digest(s.title.as_bytes()).into()))
+                .map(|s| (s.id.clone(), Sha256::digest(s.title.as_bytes()).into()))
                 .collect(),
         }
+    }
+    pub(crate) fn destination(&mut self, id: String, title: &str) {
+        self.targets
+            .insert(id, Sha256::digest(title.as_bytes()).into());
     }
     pub(crate) fn digest(&self, s: &Scene) -> Result<[u8; 32]> {
         let mut h = Sha256::new();
@@ -225,8 +231,84 @@ impl Store {
             params![id,scene],Event::read
         ).optional()?)
     }
+    // A submission may leave a manually set Review status untouched. Pin
+    // both the immutable script and the append-only decision count for the
+    // duration of a paged queue read.
+    fn review_page(
+        &self,
+        id: &str,
+        revision: i64,
+        after: usize,
+        expected: Option<i64>,
+    ) -> Result<Value> {
+        valid_id(id)?;
+        if after >= crate::model::PAGED_SCENES || (after > 0) != expected.is_some() {
+            return Err(Error::Invalid("Invalid scene review page"));
+        }
+        if !self.paged_reviews(id, revision)? {
+            return Err(Error::Conflict);
+        }
+        let decisions: i64 = self.0.query_row(
+            "SELECT count(*) FROM scene_reviews WHERE project_id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        if expected.is_some_and(|count| count != decisions) {
+            return Err(Error::Conflict);
+        }
+        let mut read = self.0.prepare(
+            "SELECT e.version,e.revision,e.action,e.reviewer,e.author,e.username,e.created_at,e.writing,
+                    s.scene_id,s.position,s.title,s.heading,s.status,s.writing
+             FROM temp.inbox_scenes s LEFT JOIN scene_reviews e
+             ON e.project_id=s.project_id AND e.scene_id=s.scene_id AND e.version=(
+                SELECT max(version) FROM scene_reviews d WHERE d.project_id=s.project_id AND d.scene_id=s.scene_id)
+             WHERE s.project_id=?1 AND s.position>?2 ORDER BY s.position LIMIT 513")?;
+        let mut rows = read.query(params![id, after as i64])?;
+        let mut page = Vec::new();
+        let mut bytes = 0;
+        let mut last = after;
+        let mut next = None;
+        while let Some(row) = rows.next()? {
+            let status: String = row.get(12)?;
+            let position = row.get::<_, u32>(9)? as usize;
+            let mut item = json!({"id":row.get::<_,String>(8)?,"position":position,
+                "title":row.get::<_,String>(10)?,"heading":row.get::<_,String>(11)?,"status":status});
+            if row.get::<_, Option<i64>>(0)?.is_some() {
+                let event = Event::read(row)?;
+                let valid = matches_review(
+                    &event.action,
+                    &status,
+                    &event.writing,
+                    &row.get::<_, Vec<u8>>(13)?,
+                )?;
+                item["head"] = json!(event);
+                item["head"]["current"] = json!(valid);
+            }
+            bytes += serde_json::to_vec(&item).map_err(|_| Error::Corrupt)?.len();
+            if !page.is_empty() && (bytes > 1024 * 1024 || page.len() >= 512) {
+                next = Some(last);
+                break;
+            }
+            page.push(item);
+            last = position;
+        }
+        Ok(
+            json!({"id":id,"revision":revision,"decisions":decisions,"after":after,"next":next,"rows":page}),
+        )
+    }
     pub(super) fn scene_review_queue(&self, payload: Value) -> Result<Value> {
-        let Queue { id, revision } = request(payload)?;
+        let Queue {
+            id,
+            revision,
+            after,
+            decisions,
+        } = request(payload)?;
+        if let Some(after) = after {
+            return self.review_page(&id, revision, after, decisions);
+        }
+        if decisions.is_some() {
+            return Err(Error::Invalid("Missing review page cursor"));
+        }
         let project = self.review_script(&id, revision)?;
         let scenes: HashMap<_, _> = project
             .scenes
@@ -265,14 +347,20 @@ impl Store {
             before,
         } = request(payload)?;
         valid_id(&scene_id)?;
-        let project = self.review_script(&id, revision)?;
-        if !project
-            .scenes
-            .iter()
-            .any(|s| s.id == scene_id && !s.omitted)
-            || version < 0
-            || before.is_some_and(|cursor| cursor < 2 || cursor > version)
-        {
+        valid_id(&id)?;
+        let active = if self.paged_schedule(&id, revision)? {
+            self.0
+                .prepare_cached(
+                    "SELECT 1 FROM temp.inbox_scenes WHERE project_id=?1 AND scene_id=?2",
+                )?
+                .exists(params![id, scene_id])?
+        } else {
+            self.review_script(&id, revision)?
+                .scenes
+                .iter()
+                .any(|s| s.id == scene_id && !s.omitted)
+        };
+        if !active || version < 0 || before.is_some_and(|cursor| cursor < 2 || cursor > version) {
             return Err(Error::Invalid("Invalid scene or review cursor"));
         }
         if self
@@ -301,7 +389,12 @@ impl Store {
         };
         Ok(json!({"items":items,"before":before}))
     }
-    pub(super) fn scene_review_apply(&self, payload: Value, caller: Caller<'_>) -> Result<Value> {
+    pub(super) fn scene_review_apply(
+        &self,
+        payload: Value,
+        caller: Caller<'_>,
+        paged: bool,
+    ) -> Result<Value> {
         let Change {
             id,
             scene_id,
@@ -325,20 +418,44 @@ impl Store {
         {
             return Err(Error::Invalid("Invalid scene review"));
         }
-        let mut project = self.review_script(&id, revision)?;
-        let index = project
-            .scenes
-            .iter()
-            .position(|s| s.id == scene_id && !s.omitted)
-            .ok_or(Error::Invalid("Review requires an active scene"))?;
-        let scene = &project.scenes[index];
-        let context = Context::new(&project);
+        valid_id(&id)?;
+        let mut full = None;
+        let mut scene;
+        let writing;
+        if paged {
+            if !self.paged_reviews(&id, revision)? {
+                return Err(Error::Conflict);
+            }
+            let (position, digest): (u32, Vec<u8>) = self.0.query_row(
+                "SELECT position,writing FROM temp.inbox_scenes WHERE project_id=?1 AND scene_id=?2",
+                params![id,scene_id],|row|Ok((row.get(0)?,row.get(1)?))
+            ).optional()?.ok_or(Error::Invalid("Review requires an active scene"))?;
+            scene =
+                self.review_scene(&id, revision, position as usize - 1, &scene_id, |s, _| {
+                    Ok(s.clone())
+                })?;
+            if scene.omitted {
+                return Err(Error::Conflict);
+            }
+            writing = digest.try_into().map_err(|_| Error::Corrupt)?;
+        } else {
+            let mut project = self.review_script(&id, revision)?;
+            let index = project
+                .scenes
+                .iter()
+                .position(|s| s.id == scene_id && !s.omitted)
+                .ok_or(Error::Invalid("Review requires an active scene"))?;
+            writing = Context::new(&project).digest(&project.scenes[index])?;
+            scene = project.scenes.remove(index);
+            full = Some((project, index));
+        }
         let latest = self.latest_decision(&id, &scene_id)?;
         if latest.as_ref().map_or(0, |e| e.version) != version {
             return Err(Error::Conflict);
         }
         let pending = if let Some(e) = &latest {
-            e.action == "submit" && e.matches(scene, &context)?
+            e.action == "submit"
+                && matches_review(&e.action, scene.status.label(), &e.writing, &writing)?
         } else {
             false
         };
@@ -349,10 +466,14 @@ impl Store {
             }
             _ => return Err(Error::Conflict),
         };
-        let writing = context.digest(scene)?;
         let (action, status) = action.fields();
-        project.scenes[index].status = status;
-        let saved = self.write(project, Commit::Save, caller)?;
+        scene.status = status;
+        let saved = if let Some((mut project, index)) = full {
+            project.scenes.insert(index, scene);
+            self.write(project, Commit::Save, caller)?
+        } else {
+            self.save_paged_wording(&id, revision, vec![scene], caller)?
+        };
         let saved_revision = saved["revision"].as_i64().ok_or(Error::Corrupt)?;
         let username = match caller {
             Caller::Managed(actor) | Caller::Named(actor) => Some(&actor.username),
@@ -364,6 +485,18 @@ impl Store {
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,CAST(unixepoch('subsec')*1000 AS INTEGER),?10)",
             params![id,scene_id,version+1,saved_revision,action,reviewer,note,caller.principal().1,username,writing.as_slice()]
         )?;
+        if paged {
+            // Only status changed. The source fingerprint, word counts and
+            // positions remain valid, so the next decision needs no rescan.
+            self.0.execute(
+                "UPDATE temp.inbox_scenes SET status=?3 WHERE project_id=?1 AND scene_id=?2",
+                params![id, scene_id, status.label()],
+            )?;
+            self.0.execute(
+                "UPDATE temp.inbox_heads SET revision=?3 WHERE project_id=?1 AND revision=?2",
+                params![id, revision, saved_revision],
+            )?;
+        }
         Ok(saved)
     }
 }

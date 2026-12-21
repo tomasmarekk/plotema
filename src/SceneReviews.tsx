@@ -18,7 +18,9 @@ import {
 } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, Language, useT } from "./i18n"
-import type { Project, Scene } from "./model"
+import type { Project, Scene, Summary } from "./model"
+import { readQueue, reviewReading } from "./reviewReading"
+import type { UnsentEdits } from "./sceneDraft"
 import { ChangedWords } from "./RevisionImpact"
 import {
   actions,
@@ -34,6 +36,7 @@ import {
   type Phase,
   type Piece,
   type Queue,
+  type Reading,
 } from "./sceneReview"
 import { Icon, Menu, Popup, SelectionMark, StatusIcon } from "./ui"
 import { WorldSearch } from "./WorldLinks"
@@ -41,13 +44,14 @@ import { Windowed } from "./Windowed"
 import "./scene-reviews.css"
 
 type Props = {
-  project: Project
+  project: Project | Summary
+  unsentEdits?: UnsentEdits
   current: string
   inbox?: () => void
   username?: string
   close: () => void
   guard: RefObject<((finish: () => void) => boolean) | null>
-  apply: ApplyReview
+  apply: (...args: Parameters<ApplyReview>) => Promise<Summary>
   reload: () => Promise<number>
   write: (id: string) => void
 }
@@ -83,9 +87,9 @@ function Manuscript({
   previous,
   stop,
 }: {
-  project: Project
+  project: Reading
   scene: Scene
-  previous?: Project
+  previous?: Reading
   stop: () => void
 }) {
   const t = useT()
@@ -152,7 +156,7 @@ function Manuscript({
 }
 
 type TrailProps = {
-  project: Project
+  project: Summary
   sceneId: string
   head: Head
   selected?: number
@@ -270,6 +274,7 @@ const staleError = { code: "conflict" }
 export default function SceneReviews({
   project,
   current,
+  unsentEdits,
   inbox,
   username,
   close,
@@ -280,13 +285,16 @@ export default function SceneReviews({
 }: Props) {
   const t = useT()
   const { id, revision } = project
-  const [selected, pick] = useState(
-    () =>
-      project.scenes.find((s) => s.id === current && !s.omitted)?.id ??
-      project.scenes.find((s) => !s.omitted)?.id ??
-      "",
+  const full = "scenes" in project ? project : undefined
+  const paged = !full
+  const [selected, pick] = useState(() =>
+    full
+      ? (full.scenes.find((s) => s.id === current && !s.omitted)?.id ??
+        full.scenes.find((s) => !s.omitted)?.id ??
+        "")
+      : current,
   )
-  const scene = project.scenes.find((s) => s.id === selected && !s.omitted)
+  const [loaded, read] = useState<Reading>()
   const [queue, receive] = useState<Queue>()
   const [failureInfo, fail] = useState<unknown>()
   const [refresh, tick] = useState(0)
@@ -300,28 +308,37 @@ export default function SceneReviews({
   const [discard, leave] = useState<() => void>()
   const [confirm, ask] = useState<"approve" | "load">()
   const [detail, show] = useState(!!inbox)
-  const [previous, compare] = useState<Project>()
+  const [previous, compare] = useState<Reading>()
   const [compareError, miss] = useState<unknown>()
   const [loading, fetching] = useState(false)
   const serial = useRef(0)
   const locked = useRef(false)
   const dirty = !!(note.trim() || reviewer.trim())
   const queueCurrent = queue?.revision === revision ? queue : undefined
+  const scene = (full?.scenes ?? queueCurrent?.scenes)?.find((s) => s.id === selected && !s.omitted)
+  const source =
+    full ?? (loaded?.revision === revision && loaded.scenes[0].id === selected ? loaded : undefined)
+  const manuscript = source?.scenes.find((s) => s.id === selected)
   const head =
     queueCurrent && Object.hasOwn(queueCurrent.entries, selected) ? queueCurrent.entries[selected] : undefined
   const state = phase(head)
   const { rows, counts } = useMemo(
     () =>
       queueCurrent
-        ? queueRows(project, queueCurrent, query, mine ? username : undefined)
+        ? queueRows(
+            full ?? { scenes: queueCurrent.scenes ?? [] },
+            queueCurrent,
+            query,
+            mine ? username : undefined,
+          )
         : { rows: [], counts: undefined },
-    [project, queueCurrent, query, mine, username],
+    [full, queueCurrent, query, mine, username],
   )
   const visible = filter === "all" ? rows : rows.filter((r) => r.phase === filter)
   const stale = (failureInfo as Failure)?.code === "conflict"
   const markStale = useMemo(() => () => fail(staleError), [])
   const outside = queueCurrent && !visible.some((row) => row.scene === scene)
-  const disabled = busy || !queueCurrent || !!failureInfo || !scene || loading || !!outside
+  const disabled = busy || !queueCurrent || !!failureInfo || !scene || !manuscript || loading || !!outside
   const dismiss = (fn: () => void) => {
     if (locked.current) return true
     if (!dirty) return false
@@ -345,20 +362,45 @@ export default function SceneReviews({
       window.removeEventListener("beforeunload", protect)
     }
   })
-  useEffect(() => {
-    let live = true
-    receive(undefined)
-    call<Queue>("sceneReviewQueue", { id, revision })
-      .then((q) => {
-        if (live) receive(q)
-      })
-      .catch((e) => {
-        if (live) fail(e)
-      })
+  useLayoutEffect(() => {
+    if (!unsentEdits || !dirty) return
+    const saved = unsentEdits.current
+    unsentEdits.current = () => JSON.stringify({ id, revision, sceneId: selected, reviewer, note }, null, 2)
     return () => {
-      live = false
+      unsentEdits.current = saved
     }
-  }, [id, revision, refresh])
+  }, [unsentEdits, dirty, id, revision, selected, reviewer, note])
+  useEffect(() => {
+    const task = new AbortController()
+    receive(undefined)
+    const request = paged
+      ? readQueue(id, revision, task.signal)
+      : call<Queue>("sceneReviewQueue", { id, revision }, task.signal)
+    void request.then(
+      (q) => {
+        if (task.signal.aborted) return
+        receive(q)
+        if (q.scenes?.length) pick((id) => id || q.scenes![0].id)
+      },
+      (e) => {
+        if (!task.signal.aborted) fail(e)
+      },
+    )
+    return () => task.abort()
+  }, [id, revision, paged, refresh])
+  useEffect(() => {
+    if (full || !scene) return
+    const task = new AbortController()
+    void reviewReading(id, revision, scene.id, revision, task.signal).then(
+      (p) => {
+        if (!task.signal.aborted) read(p)
+      },
+      (e) => {
+        if (!task.signal.aborted) fail(e)
+      },
+    )
+    return () => task.abort()
+  }, [id, revision, full, scene, refresh])
   function resetCompare() {
     serial.current++
     compare(undefined)
@@ -399,10 +441,13 @@ export default function SceneReviews({
     fetching(true)
     miss(undefined)
     try {
-      const p = await call<Project>("get", { id, revision: old })
+      const p = await reviewReading(id, revision, selected, old)
       if (request === serial.current) compare(p)
     } catch (e) {
-      if (request === serial.current) miss(e)
+      if (request === serial.current) {
+        if ((e as Failure)?.code === "conflict") markStale()
+        else miss(e)
+      }
     } finally {
       if (request === serial.current) fetching(false)
     }
@@ -619,13 +664,17 @@ export default function SceneReviews({
                           {failure(t, compareError)}
                         </div>
                       )}
-                      <Manuscript
-                        project={project}
-                        scene={scene}
-                        previous={previous}
-                        stop={resetCompare}
-                        key={selected + ":" + previous?.revision}
-                      />
+                      {source && manuscript ? (
+                        <Manuscript
+                          project={source}
+                          scene={manuscript}
+                          previous={previous}
+                          stop={resetCompare}
+                          key={selected + ":" + previous?.revision}
+                        />
+                      ) : (
+                        !failureInfo && <Spinner aria-label={t("loading")} />
+                      )}
                     </div>
                     {head && (
                       <aside className="sro-history">
@@ -710,7 +759,7 @@ export default function SceneReviews({
           submit={() => send(confirm)}
         >
           <strong dir="auto">{scene?.title}</strong>
-          <p>{t(confirm === "load" ? "saUndo" : "sroScope")}</p>
+          <p>{t(confirm === "load" ? (full ? "saUndo" : "sroRefresh") : "sroScope")}</p>
         </Popup>
       )}
       {discard && (

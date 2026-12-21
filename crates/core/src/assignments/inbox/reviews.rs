@@ -1,12 +1,7 @@
 //! One editorial entry per active scene. Never infer approval from a manual
 //! scene status, or confuse the decision author with the person who submitted.
 use super::{Agenda, PAGE, fold};
-use crate::{
-    Caller, Error, Result, Store,
-    model::{Project, valid_id},
-    parse,
-    scene_reviews::matches_review,
-};
+use crate::{Caller, Error, Result, Store, model::valid_id, parse, scene_reviews::matches_review};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -253,7 +248,11 @@ impl Store {
         )
     }
 
-    pub(crate) fn open_scene_review(&self, payload: Value) -> Result<Project> {
+    pub(crate) fn open_scene_review(
+        &self,
+        payload: Value,
+        access: impl Serialize,
+    ) -> Result<Value> {
         if !payload.is_object() {
             return Err(Error::Invalid("Expected a scene review"));
         }
@@ -279,6 +278,15 @@ impl Store {
         if versions != Some((version, assignment_version)) {
             return Err(Error::Conflict);
         }
+        if self.paged_schedule(&id, revision)? {
+            return self.0.query_row(
+                "SELECT r.title,r.updated_at FROM temp.inbox_scenes s JOIN revisions r ON r.id=s.project_id
+                 WHERE s.project_id=?1 AND s.scene_id=?2 AND r.revision=?3",
+                params![id,scene_id,revision],
+                |r|Ok(json!({"paged":{"id":id,"revision":revision,"title":r.get::<_,String>(0)?,
+                    "updatedAt":r.get::<_,i64>(1)?,"initialScene":scene_id,"paged":true,"access":access}}))
+            ).optional()?.ok_or(Error::Conflict);
+        }
         let project = self.active_snapshot(&id, false)?;
         if project.revision != revision
             || !project
@@ -288,6 +296,6 @@ impl Store {
         {
             return Err(Error::Conflict);
         }
-        Ok(project)
+        Ok(json!({"project":project,"access":access}))
     }
 }

@@ -537,3 +537,224 @@ fn editorial_paging_disambiguates_projects_and_limits_results() {
         assert!(db.call("reviewInbox", invalid).is_err());
     }
 }
+
+fn paged_queue(revision: i64) -> Value {
+    json!({"id":"sample","revision":revision,"after":0})
+}
+
+#[test]
+fn review_inbox_and_signoff_follow_growth_compaction_and_source_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store");
+    let mut db = Store::open(&path).unwrap();
+    let mut peer = Store::open(&path).unwrap();
+    let mut data = project();
+    data["scenes"][0]["notes"] = json!("Private instructions");
+    data["scenes"][0]["choices"][0]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"fork","taken":false}]});
+    data["scenes"][1]["choices"] =
+        json!([{"id":"fork","label":"Stay here","target":"one","condition":"","effect":""}]);
+    save(&mut db, data);
+    let mut submit = change(1, 0, "submit", "Check the timing.");
+    submit["reviewer"] = json!("@kit");
+    let full = apply(&mut db, submit);
+    let before = summary(&mut peer, 2);
+    db.call("assignScenes",json!({"id":"sample","revision":2,"edit":{"scenes":[{"id":"one","version":0}],"writer":"Lee"}})).unwrap();
+    assert_eq!(
+        peer.call("reviewInbox", inbox("all", "active")).unwrap()["total"],
+        1
+    );
+    db.call(
+        "expandScript",
+        json!({"id":"sample","revision":2,"project":full}),
+    )
+    .unwrap();
+    let queue = peer.call("sceneReviewQueue", paged_queue(3)).unwrap();
+    assert_eq!(queue["rows"][0]["head"], before);
+    assert!(!queue.to_string().contains("Private"));
+    assert!(!queue.to_string().contains("timing"));
+    for r in [2, 3] {
+        let reading=peer.call("scriptRevisionScene",json!({"id":"sample","revision":3,"sourceRevision":r,"sceneId":"one","review":true})).unwrap();
+        assert_eq!(reading["targets"]["two"], "two");
+        assert_eq!(
+            reading["priorSources"][0]["choices"][0]["label"],
+            "Stay here"
+        );
+        assert_eq!(reading["characters"][0]["name"], "Tom");
+        assert!(!reading.to_string().contains("Private"));
+    }
+    let pending = peer.call("reviewInbox", inbox("all", "pending")).unwrap();
+    assert_eq!(pending["items"][0]["writer"], "Lee");
+    let opened = peer.call("openSceneReview", preview(3, 1, 1)).unwrap();
+    assert!(opened.get("project").is_none());
+    assert_eq!(opened["paged"]["initialScene"], "one");
+    assert_eq!(opened["paged"]["access"], "owner");
+    assert!(peer.call("openSceneReview", preview(3, 1, 0)).is_err());
+    let mut approve = change(3, 1, "approve", "Ready.");
+    approve["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let saved = db.call("applyScriptReview", approve.clone()).unwrap();
+    assert_eq!(saved["revision"], 4);
+    assert_eq!(
+        peer.call("applyScriptReview", approve.clone()).unwrap(),
+        saved
+    );
+    assert_eq!(
+        peer.call("reviewInbox", inbox("all", "approved")).unwrap()["total"],
+        1
+    );
+    assert!(peer.call("sceneReviewHistory", history(3, 1)).is_err());
+    let log = peer.call("sceneReviewHistory", history(4, 2)).unwrap();
+    assert_eq!(log["items"].as_array().unwrap().len(), 2);
+    assert_eq!(log["items"][0]["note"], "Ready.");
+    assert_eq!(log["items"][1]["revision"], 2);
+    db.call("saveScenes",json!({"id":"sample","revision":4,"scenes":[{ "id":"two","title":"New destination","status":"draft","heading":"","synopsis":"","notes":"","blocks":[],"choices":full["scenes"][1]["choices"] }]})).unwrap();
+    assert_eq!(
+        peer.call("applyScriptReview", approve).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        peer.call("sceneReviewQueue", paged_queue(5)).unwrap()["rows"][0]["head"]["current"],
+        false
+    );
+    assert_eq!(
+        peer.call("reviewInbox", inbox("all", "changed")).unwrap()["total"],
+        1
+    );
+    db.call(
+        "applyScriptReview",
+        change(5, 2, "submit", "New destination."),
+    )
+    .unwrap();
+    db.call(
+        "applyScriptReview",
+        change(6, 3, "return", "Adjust the route."),
+    )
+    .unwrap();
+    let restored = db.call("compactScript", reference(7)).unwrap();
+    assert_eq!(restored["scenes"][0]["notes"], "Private instructions");
+    assert_eq!(restored["scenes"][0]["status"], "draft");
+    assert_eq!(summary(&mut peer, 8)["action"], "return");
+    assert_eq!(
+        peer.call("reviewInbox", inbox("all", "returned")).unwrap()["items"][0]["assignmentVersion"],
+        1
+    );
+    let old = db
+        .call(
+            "scriptRevisionScene",
+            json!({"id":"sample","revision":8,"sourceRevision":4,"sceneId":"one","review":true}),
+        )
+        .unwrap();
+    assert_eq!(old["targets"]["two"], "two");
+}
+
+#[test]
+fn a_new_decision_without_a_status_change_invalidates_incomplete_queue_reads() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["status"] = json!("review");
+    p["scenes"][2]["omitted"] = json!(true);
+    p["scenes"][2]["productionNumber"] = json!("3");
+    let mut state = 73u32;
+    for i in 0..1037 {
+        let mut words = String::new();
+        for n in 0..(2 + i % 41) {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            words.push_str(&format!(
+                "{state:x} {} ",
+                ["港", "الليل", "mañana", "눈"][n % 4]
+            ));
+        }
+        let heading = format!("{}End {i}", "River ".repeat(i % 110));
+        p["scenes"].as_array_mut().unwrap().push(json!({"id":format!("s{i}"),"title":format!("Stop {i}"),"status":"draft","heading":heading,"synopsis":"","notes":"","choices":[],"blocks":[{"id":format!("l{i}"),"kind":"action","speaker":"","text":words}]}));
+    }
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let first = db.call("sceneReviewQueue", paged_queue(1)).unwrap();
+    assert_eq!(first["rows"].as_array().unwrap().len(), 512);
+    assert_eq!(first["next"], 513);
+    let mut next = json!({"id":"sample","revision":1,"after":first["next"],"decisions":0});
+    assert_eq!(
+        db.call("applyScriptReview", change(1, 0, "submit", "Ready"))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        db.call("sceneReviewQueue", next.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    next["decisions"] = json!(1);
+    let middle = db.call("sceneReviewQueue", next.clone()).unwrap();
+    assert_eq!(middle["rows"][0]["position"], 514);
+    next["after"] = middle["next"].clone();
+    let end = db.call("sceneReviewQueue", next).unwrap();
+    assert!(end["next"].is_null());
+    let last = end["rows"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["id"], "s1036");
+    assert_eq!(last["heading"], p["scenes"][1039]["heading"]);
+    let mut cut = change(1, 0, "submit", "");
+    cut["sceneId"] = json!("three");
+    assert!(db.call("applyScriptReview", cut).is_err());
+    assert!(
+        db.call("applyScriptReview", change(1, 0, "submit", "Again"))
+            .is_err()
+    );
+}
+
+#[test]
+fn paged_signoff_respects_scene_reservations_editor_grants_and_actor_bound_retries() {
+    let users = [
+        ("owner", Role::Editor),
+        ("kit", Role::Editor),
+        ("admin", Role::Admin),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run = |i: usize, action: &str, p: Value| db.managed_call(&users[i], &users, action, p);
+    run(0, "createPagedScript", json!({"project":project()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"sample","version":version,"owner":"owner","members":[{"username":"kit","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    run(
+        1,
+        "updateSceneReservation",
+        json!({"id":"sample","sceneId":"one","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let mut send = change(1, 0, "submit", "Look here.");
+    send["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        run(0, "applyScriptReview", send.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    assert_eq!(
+        run(1, "applyScriptReview", send.clone()).unwrap()["revision"],
+        2
+    );
+    assert_eq!(
+        run(0, "applyScriptReview", send.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    for (action, payload) in [
+        ("sceneReviewQueue", paged_queue(2)),
+        ("sceneReviewHistory", history(2, 1)),
+        ("openSceneReview", preview(2, 1, 0)),
+        ("applyScriptReview", send),
+        ("applyScriptReview", change(2, 1, "approve", "")),
+    ] {
+        assert_eq!(run(1, action, payload).unwrap_err().code(), "forbidden");
+    }
+    assert_eq!(
+        run(0, "sceneReviewQueue", paged_queue(2)).unwrap()["rows"][0]["head"]["version"],
+        1
+    );
+}

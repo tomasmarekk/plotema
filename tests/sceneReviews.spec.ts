@@ -364,3 +364,202 @@ test.describe("editorial handoff without project memberships", () => {
     await expect(page.locator(".manuscript .slug")).toBeFocused()
   })
 })
+
+async function captureQueue(page: Page, name: string) {
+  if (!process.env.PLOTEMA_PAGE_SHOTS) return
+  await page.mouse.move(1, 1)
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({
+    path: process.env.PLOTEMA_PAGE_SHOTS + "/" + name + ".png",
+    animations: "disabled",
+  })
+}
+
+test("a submitted scene stays in the editorial inbox through growth, return, comparison and sign-off", async ({
+  page,
+  browser,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(100000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await signIn(page, "editor")
+  const script = await start(page)
+  const { id } = script,
+    sceneId = script.scenes[0].id
+  await api(page, "assignScenes", {
+    id,
+    revision: 1,
+    edit: { scenes: [{ id: sceneId, version: 0 }], writer: "@alex", brief: "Keep the ticket." },
+  })
+  await api(page, "reviewCreate", {
+    id,
+    requestId: crypto.randomUUID(),
+    author: "Alex Martin",
+    authorId: "alex",
+    anchor: { kind: "scene", sceneId, targetId: sceneId, revision: 1 },
+    body: "Track the prop.",
+    priority: "normal",
+  })
+  const discussion = async () =>
+    (await api<{ threads: unknown[] }>(page, "reviewList", { id, sceneId })).threads
+  const threads = await discussion()
+  expect(threads).toHaveLength(1)
+  await open(page)
+  await submit(page)
+  await page.reload()
+  const grown = await api<Project>(page, "get", { id })
+  const lead = grown.scenes.shift()!
+  let seed = 974
+  for (let n = 0; n < 520; n++) {
+    const extra = makeScene("Log " + n)
+    extra.notes = Array.from({ length: 1450 }, () => {
+      seed = (48271 * seed) % 2147483647
+      return seed.toString(16).padStart(8, "0") + " 潮"
+    }).join("")
+    grown.scenes.push(extra)
+  }
+  grown.scenes.push(lead)
+  expect(Buffer.byteLength(JSON.stringify(grown))).toBeGreaterThan(8 * 1024 * 1024)
+  await api(page, "expandScript", { id, revision: 2, project: grown })
+  const peer = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  try {
+    peer.on("pageerror", (e) => errors.push(e.message))
+    await signIn(peer, "admin")
+    const reads: string[] = [],
+      cursors: number[] = [],
+      attempts: object[] = []
+    for (const window of [page, peer])
+      window.on("request", (r) => {
+        if (!r.url().endsWith("/api/call")) return
+        const { action, payload } = r.postDataJSON()
+        reads.push(action)
+        if (action === "sceneReviewQueue") cursors.push(payload.after)
+      })
+    await button(peer, "Writing inbox").click()
+    await editorial(peer)
+    const field = inbox(peer).locator(".world-search input")
+    await field.fill("colour")
+    await expect(inbox(peer).locator(".ib-entry")).toContainText("One passenger")
+    await button(inbox(peer), "Open review").click()
+    const ui = desk(peer)
+    await expect(ui.locator(".sro-status")).toContainText("Awaiting review")
+    await expect(ui.locator(".sro-script")).toContainText("red suitcase")
+    await expect(ui.locator(".sro-entry[aria-pressed=true]")).toContainText("#523")
+    await ui.getByRole("checkbox", { name: "For my review" }).press("Space")
+    await expect(ui.locator(".sro-entry")).toHaveCount(1)
+    await note(peer).fill("Use green for continuity.")
+    await button(ui, "Back to inbox").click()
+    await button(peer.getByRole("dialog").last(), "Cancel").click()
+    await expect(note(peer)).toHaveValue("Use green for continuity.")
+    await peer.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      if (action === "applyScriptReview") {
+        attempts.push(payload)
+        if (attempts.length === 1) {
+          expect((await route.fetch()).ok()).toBe(true)
+          return route.abort("failed")
+        }
+      }
+      await route.continue()
+    })
+    await button(ui, "Request changes").click()
+    await expect(ui.locator(".sro-status")).toContainText("Changes requested")
+    expect(attempts).toHaveLength(2)
+    expect(attempts[0]).toEqual(attempts[1])
+    await expect(ui.locator(".sro-trail article")).toHaveCount(2)
+    await button(ui, "Back to inbox").click()
+    await expect(field).toHaveValue("colour")
+    await expect(inbox(peer).locator(".ib-entry")).toHaveCount(0)
+    lead.blocks[0].text = "There is a green suitcase by the door."
+    lead.status = "draft"
+    await api(page, "saveScenes", { id, revision: 4, scenes: [lead] })
+    await button(page, "Refresh projects").click()
+    await button(page, script.title).click()
+    await button(page.locator(".pg-head"), "Scene reviews").click()
+    const writer = desk(page)
+    await writer.locator(".world-search input").fill("passenger")
+    await writer.locator(".sro-entry").click()
+    await expect(writer.locator(".sro-script")).toContainText("green suitcase")
+    await button(writer, "Compare · Revision 2 · v1").click()
+    await expect(writer.locator(".sro-script mark")).toHaveText(["red", "green"])
+    await captureQueue(page, "compare-" + browserName)
+    await submit(page)
+    await button(writer, "Close").click()
+    await field.fill("")
+    await inbox(peer).locator(".ib-entry").click()
+    await button(inbox(peer), "Open review").click()
+    await expect(ui.locator(".sro-script")).toContainText("green suitcase")
+    await approve(peer)
+    await expect(ui.locator(".sro-status")).toContainText("Approved")
+    await expect(ui.locator(".sro-trail article")).toHaveCount(4)
+    expect(cursors).toContain(512)
+    expect(reads).not.toContain("openProject")
+    expect(reads).not.toContain("get")
+    expect(await discussion()).toEqual(threads)
+    const brief = await api<{ assignment: { writer: string; version: number } }>(page, "sceneBrief", {
+      id,
+      revision: 7,
+      sceneId,
+    })
+    expect(brief.assignment).toMatchObject({ writer: "@alex", version: 1 })
+    await page.reload()
+    await api(page, "restoreScriptRevision", { id, revision: 7, fromRevision: 2 })
+    const full = await api<Project>(page, "compactScript", { id, revision: 8 })
+    expect(full.id).toBe(id)
+    expect(await discussion()).toEqual(threads)
+    await button(page, "Refresh projects").click()
+    await button(page, script.title).click()
+    await open(page)
+    await expect(writer.locator(".sro-status")).toContainText("Review outdated")
+    await button(writer, "Compare · Revision 7 · v4").click()
+    await expect(writer.locator(".sro-script mark")).toHaveText(["green", "red"])
+    expect(errors).toEqual([])
+  } finally {
+    await peer.close()
+  }
+})
+
+test("paged sign-off refuses a concurrent rewrite, preserves the note and prevents discarding it on navigation", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("The relay", "Harbor tower")
+  project.scenes.push(makeScene("Quay"))
+  const { id } = project
+  await api(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Scene reviews").click()
+  const ui = desk(page)
+  await submit(page)
+  project.scenes[0].heading = "EXT. QUAY"
+  project.scenes[0].status = "review"
+  await api(page, "saveScenes", { id, revision: 2, scenes: [project.scenes[0]] })
+  await note(page).fill("Keep the weather note.")
+  await approve(page)
+  await expect(ui.getByRole("alert")).toContainText("script or review changed")
+  await button(ui, "Load latest").click()
+  const prompt = page.getByRole("dialog", { name: "Load latest", exact: true })
+  await expect(prompt).toContainText("Your unsent note")
+  await button(prompt, "Load latest").click()
+  await expect(ui.locator(".sro-status")).toContainText("Review outdated")
+  await expect(ui.locator(".sro-script")).toContainText("EXT. QUAY")
+  await expect(note(page)).toHaveValue("Keep the weather note.")
+  await expect(button(ui, "Approve as final")).toHaveCount(0)
+  await ui.locator(".sro-entry").last().click()
+  await button(page.getByRole("dialog").last(), "Cancel").click()
+  await expect(note(page)).toHaveValue("Keep the weather note.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await ui.locator(".sro-entry").first().click()
+  await expect(ui.locator(".sro-top")).toBeVisible()
+  expect(await ui.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  await captureQueue(page, "narrow-" + browserName)
+  await button(ui, "Open in script").click()
+  await button(page.getByRole("dialog").last(), "Discard").click()
+  await expect(ui).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+})

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react"
 import { Button, Modal, Pagination, Spinner, ToggleButton, ToggleButtonGroup } from "@heroui/react"
 import {
   ArrowLeft,
@@ -33,6 +33,8 @@ import { Icon, Menu, Popup, StatusIcon } from "./ui"
 import { WorldSearch } from "./WorldLinks"
 import "./knowledge-editor.css"
 import "./writing-inbox.css"
+
+const ScriptReviews = lazy(() => import("./ScriptReviews"))
 
 const tasks = [
   ["all", "ibOpen", Inbox],
@@ -217,6 +219,7 @@ export default function WritingInbox({ username, close, open, openPaged, confirm
   const [error, fail] = useState<unknown>()
   const [selection, select] = useState(resume?.selection ?? "")
   const [warning, warn] = useState<unknown>()
+  const [review, inspect] = useState<PagedEntry>()
   const [confirmation, ask] = useState<Scene>()
   const [busy, wait] = useState(false)
   const [version, refresh] = useState(0)
@@ -314,10 +317,16 @@ export default function WritingInbox({ username, close, open, openPaged, confirm
       const ref = { id, revision, sceneId, version }
       const next =
         "phase" in scene
-          ? await call<Opened>("openSceneReview", { ...ref, assignmentVersion: scene.assignmentVersion })
+          ? await call<Opened | { paged: PagedEntry }>("openSceneReview", {
+              ...ref,
+              assignmentVersion: scene.assignmentVersion,
+            })
           : await call<Opened | { paged: PagedEntry }>("openAssignment", ref)
       if (!alive.current) return
-      if ("paged" in next) return openPaged(next.paged)
+      if ("paged" in next) {
+        if (to === "review") return inspect(next.paged)
+        return openPaged(next.paged)
+      }
       open(next, sceneId, to === "review" ? { view, selection: identity(scene) } : undefined)
     } catch (e) {
       if (!alive.current) return
@@ -369,6 +378,25 @@ export default function WritingInbox({ username, close, open, openPaged, confirm
   const number = new Intl.NumberFormat(locale)
   const duplicates = new Set(source?.projects.filter((p) => p.duplicate).map((p) => p.id))
   const projectLabel = (s: Scene) => (duplicates.has(s.id) ? s.project + " · " + s.id : s.project)
+  if (review) {
+    const backToList = () => {
+      inspect(undefined)
+      wait(false)
+      receive(undefined)
+      show(false)
+    }
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <ScriptReviews
+          entry={review}
+          username={username}
+          inbox={backToList}
+          close={backToList}
+          write={(sceneId, book) => openPaged({ ...review, ...book, initialScene: sceneId })}
+        />
+      </Suspense>
+    )
+  }
   const [, filterKey, FilterIcon] = filters.find(([id]) => id === filter) ?? filters[0]
   return (
     <>

@@ -691,6 +691,7 @@ impl Store {
             | "applyScriptCast"
             | "applyScriptMerge"
             | "applyScriptName"
+            | "applyScriptReview"
             | "saveScriptCards"
             | "previewScriptDialogue"
             | "scriptLineFields"
@@ -801,7 +802,7 @@ impl Store {
                 return self.reservation(action, payload, actor, access == Access::Owner);
             }
             "openSceneReview" if access != Access::Reviewer => {
-                return Ok(json!({"project": self.open_scene_review(payload)?, "access":access}));
+                return self.open_scene_review(payload, access);
             }
             "openAssignment" if access != Access::Reviewer => {
                 return self.open_assignment(payload, access);
@@ -915,6 +916,7 @@ impl Store {
             | "applyScriptCast"
             | "applyScriptMerge"
             | "applyScriptName"
+            | "applyScriptReview"
             | "saveScriptCards"
             | "previewScriptDialogue"
             | "scriptLineFields"

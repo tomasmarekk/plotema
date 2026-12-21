@@ -149,16 +149,17 @@ impl Store {
              ) WITHOUT ROWID;
              CREATE TEMP TABLE IF NOT EXISTS inbox_scenes (
                 project_id TEXT NOT NULL, scene_id TEXT NOT NULL, position INTEGER NOT NULL,
-                title TEXT NOT NULL, status TEXT NOT NULL, words INTEGER NOT NULL, lines INTEGER NOT NULL, writing BLOB,
+                title TEXT NOT NULL, status TEXT NOT NULL, words INTEGER NOT NULL, lines INTEGER NOT NULL, writing BLOB, heading TEXT,
                 PRIMARY KEY (project_id,scene_id)
-             ) WITHOUT ROWID;"
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS temp.inbox_order ON inbox_scenes(project_id,position);"
         )?;
         Ok(())
     }
 
     // Writing assignments are independent of script revisions. Reuse only
     // the stable scene coordinates, never permissions, ownership or briefs.
-    pub(super) fn paged_schedule(&self, id: &str, revision: i64) -> Result<bool> {
+    pub(crate) fn paged_schedule(&self, id: &str, revision: i64) -> Result<bool> {
         let (head, marker) = self.0.query_row(
             "SELECT revision,substr(document,1,8) FROM projects JOIN revisions USING(id,revision)
              WHERE id=?1 AND archived=0", [id],
@@ -202,6 +203,56 @@ impl Store {
         Ok(true)
     }
 
+    // Build the editorial projection once per manuscript revision. The
+    // schedule supplies exact titles, including destinations later in the
+    // story. No scene text or review notes are retained in the index.
+    pub(crate) fn paged_reviews(&self, id: &str, revision: i64) -> Result<bool> {
+        if !self.paged_schedule(id, revision)? {
+            return Ok(false);
+        }
+        if self
+            .0
+            .prepare_cached(
+                "SELECT 1 FROM temp.inbox_heads WHERE project_id=?1 AND revision=?2 AND reviewed=1",
+            )?
+            .exists(params![id, revision])?
+        {
+            return Ok(true);
+        }
+        let source = self.script_wording_source(id, revision)?;
+        let mut context = crate::scene_reviews::Context::new(&source.header);
+        let mut titles = self
+            .0
+            .prepare("SELECT scene_id,title FROM temp.inbox_scenes WHERE project_id=?1")?;
+        let mut rows = titles.query([id])?;
+        while let Some(row) = rows.next()? {
+            context.destination(row.get(0)?, &row.get::<_, String>(1)?);
+        }
+        let mut write=self.0.prepare("UPDATE temp.inbox_scenes SET heading=?3,writing=?4,words=?5,lines=?6 WHERE project_id=?1 AND scene_id=?2")?;
+        source.visit(|scene, _| {
+            if !scene.omitted {
+                let size = measure(&scene);
+                if write.execute(params![
+                    id,
+                    scene.id,
+                    scene.heading,
+                    context.digest(&scene)?.as_slice(),
+                    size.words as i64,
+                    size.lines as i64
+                ])? != 1
+                {
+                    return Err(Error::Corrupt);
+                }
+            }
+            Ok(())
+        })?;
+        self.0.execute(
+            "UPDATE temp.inbox_heads SET reviewed=1 WHERE project_id=?1 AND revision=?2",
+            params![id, revision],
+        )?;
+        Ok(true)
+    }
+
     fn inbox_books(&self, caller: Caller<'_>, agenda: Agenda) -> Result<Vec<Book>> {
         self.init_inbox()?;
         let condition = match agenda {
@@ -239,11 +290,14 @@ impl Store {
             {
                 continue;
             }
-            if (cached != Some(book.revision) || (matches!(agenda, Agenda::Reviews) && !reviewed))
-                && !(matches!(agenda, Agenda::Assignments)
-                    && self.paged_schedule(&book.id, book.revision)?)
-            {
-                index(&self.0, &self.active_snapshot(&book.id, false)?, agenda)?;
+            if cached != Some(book.revision) || (matches!(agenda, Agenda::Reviews) && !reviewed) {
+                let paged = match agenda {
+                    Agenda::Assignments => self.paged_schedule(&book.id, book.revision)?,
+                    Agenda::Reviews => self.paged_reviews(&book.id, book.revision)?,
+                };
+                if !paged {
+                    index(&self.0, &self.active_snapshot(&book.id, false)?, agenda)?;
+                }
             }
             books.push(book);
         }

@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  ClipboardCheck,
   Columns3,
   FolderOpen,
   FolderTree,
@@ -146,6 +147,7 @@ const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptCards = lazy(() => import("./ScriptCards"))
+const ScriptReviews = lazy(() => import("./ScriptReviews"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptWorld = lazy(() => import("./ScriptWorld"))
@@ -215,6 +217,7 @@ export default function ScriptBrowser({
     }
   }, [place])
   const [assigning, assign] = useState(false)
+  const [editorial, signOff] = useState(false)
   const [textScope, setTextScope] = useState(!!place.text)
   const [filtering, setFiltering] = useState(false)
   const [history, showHistory] = useState(false)
@@ -772,7 +775,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!cards || !!worldOpen || planning || assigning || dialogueOpen || exporting || !!subtitles || leaving
+    !!cards || !!worldOpen || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1128,6 +1131,11 @@ export default function ScriptBrowser({
                 run={() => setStudio(true)}
               >
                 <AudioLines />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("sroTitle")} disabled={busy || !page} run={() => signOff(true)}>
+                <ClipboardCheck />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -1918,6 +1926,28 @@ export default function ScriptBrowser({
               </strong>
               <p>{t("pgTransfer")}</p>
             </Popup>
+          )}
+          {editorial && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptReviews
+                entry={{...entry, revision:page.revision, title:page.title,initialScene:row?.omitted ? undefined : row?.id}}
+                username={user?.username}
+                unsentEdits={unsentEdits}
+                close={(version) => {
+                  signOff(false)
+                  if (version !== page.revision) refreshDialogueReader()
+                }}
+                write={(locate) => {
+                  signOff(false)
+                  revision.current = undefined
+                  committed.current = undefined
+                  list(false)
+                  setThreadMode(false)
+                  depart()
+                  visit({ ...start, locate })
+                }}
+              />
+            </Suspense>
           )}
           {assigning && canBranch && page && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>

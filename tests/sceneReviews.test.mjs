@@ -79,3 +79,16 @@ test("only pending decisions for the signed in reviewer enter the personal filte
   assert.equal(queueRows(p, q, "").counts.new, 1)
   assert.equal(queueRows(p, q, "").counts.all, 1)
 })
+
+test("paged queue results retain manuscript positions and historical destination labels", () => {
+  const part = { ...scene, position: 617 }
+  const queue = queueRows({ scenes: [part] }, { entries: {} }, "#617")
+  assert.equal(queue.rows[0].position, 617)
+  assert.equal(queue.counts.new, 1)
+  const page = { characters: book.characters, scenes: [part], targets: { other: "Pier" }, priorSources: [] }
+  assert.deepEqual(reading(page, part, t), source)
+  assert.equal(
+    align(source, reading({ ...page, targets: { other: "Dock" } }, part, t)).filter((p) => p.changed).length,
+    1,
+  )
+})

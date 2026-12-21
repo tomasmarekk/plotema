@@ -101,6 +101,7 @@ export async function commitScriptRevision<T>(
     import("./castMergeModel").CastPlan |
     import("./castNameModel").Edits |
     import("./scriptCardsModel").CardWrite |
+    ReturnType<typeof import("./conversations").conversationPatch> |
     { storylineId?: string; change: { kind: string } } |
     import("./scriptSetupModel").SetupWrite |
     import("./scriptPresenceModel").Listing |

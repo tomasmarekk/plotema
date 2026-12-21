@@ -34,6 +34,7 @@ import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
 import type { Frame } from "./PlayState"
 import { TopicDraft } from "./TopicDraft"
+import { useStructureSearch } from "./useStructureSearch"
 import { addReturn, incoming, returns, setOnce, type Edge } from "./conversations"
 import "./conversations.css"
 
@@ -45,6 +46,8 @@ type Props = {
   edit: (scene: string, value?: Choice) => void
   map: () => void
   change: (next: Project) => void
+  commit?: (next: Project) => Promise<Project>
+  failed?: (error: unknown) => void
   launch: (path: string[]) => void
 }
 type Context = ReturnType<typeof useIndex>
@@ -82,6 +85,57 @@ function Lines({ scene, index }: { scene: Scene; index: Context }) {
     </div>
   )
 }
+function Reply({
+  scene,
+  project,
+  index,
+  failed,
+}: Pick<Props, "scene" | "project" | "failed"> & { index: Context }) {
+  const t = useT()
+  const [detail, receive] = useState<{ project: Project; scene: Scene; full?: Scene; error?: unknown }>()
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!project.paged) return
+    const task = new AbortController()
+    const position = project.scenes.indexOf(scene)
+    call<{ scene: Scene }>(
+      "scriptScene",
+      {
+        id: project.id,
+        revision: project.revision,
+        position,
+        sceneId: scene.id,
+      },
+      task.signal,
+    )
+      .then(({ scene: full }) => {
+        if (!task.signal.aborted) receive({ project, scene, full })
+      })
+      .catch((error) => {
+        if (task.signal.aborted) return
+        receive({ project, scene, error })
+        failed?.(error)
+      })
+    return () => task.abort()
+  }, [project, scene, attempt])
+  if (!project.paged) return <Lines scene={scene} index={index} />
+  const current = detail?.project === project && detail.scene === scene ? detail : undefined
+  if (current?.error)
+    return (
+      <div role="alert">
+        {failure(t, current.error)}
+        <Button size="sm" variant="secondary" onPress={() => retry(attempt + 1)}>
+          {t("retry")}
+        </Button>
+      </div>
+    )
+  return current?.full ? (
+    <Lines scene={current.full} index={index} />
+  ) : (
+    <Spinner size="sm" aria-label={t("loading")} />
+  )
+}
+
 function Links({
   items,
   index,
@@ -112,27 +166,49 @@ function Links({
     </div>
   )
 }
-type PathProps = { index: Context; start: Scene; launch: Props["launch"]; project: Project }
-function Rehearse({ index, start, launch, project }: PathProps) {
+type PathProps = Pick<Props, "launch" | "project" | "failed"> & { index: Context; start: Scene }
+function Rehearse({ index, start, launch, project, failed }: PathProps) {
   const t = useT()
   const [path, follow] = useState<string[]>([])
-  const [result, receive] = useState<{ project: Project; path: string[]; frame?: Frame; error?: unknown }>()
+  const [result, receive] = useState<{
+    project: Project
+    path: string[]
+    frame?: Frame
+    scene?: Scene
+    error?: unknown
+  }>()
   useEffect(() => {
-    let current = true
-    call<Frame>("play", { project, path, start: start.id, initial: [] })
-      .then((frame) => {
-        if (current) receive({ project, path, frame })
+    const task = new AbortController()
+    const request = { path, start: start.id, initial: [] }
+    async function run() {
+      if (project.paged) {
+        const { id, revision } = project
+        return call<{ frame: Frame; scene: Scene }>(
+          "scriptPlay",
+          {
+            id,
+            revision,
+            route: { ...request, initialValues: {} },
+          },
+          task.signal,
+        )
+      }
+      return { frame: await call<Frame>("play", { project, ...request }, task.signal) }
+    }
+    run()
+      .then((value) => {
+        if (!task.signal.aborted) receive({ project, path, ...value })
       })
       .catch((error) => {
-        if (current) receive({ project, path, error })
+        if (task.signal.aborted) return
+        receive({ project, path, error })
+        if (project.paged) failed?.(error)
       })
-    return () => {
-      current = false
-    }
+    return () => task.abort()
   }, [project, path, start.id])
   const valid = result?.project === project && result.path === path
   const frame = valid ? result.frame : undefined
-  const here = frame && index.scenes.get(frame.sceneId)
+  const here = frame && (result?.scene ?? index.scenes.get(frame.sceneId))
   const available = new Set(frame?.available),
     blocked = new Map(frame?.blocked.map((row) => [row.id, row]))
   const steps = path.map((id, i) => ({ id, i }))
@@ -298,14 +374,28 @@ export default function ConversationDesk(props: Props) {
         </div>
       </div>
       {test ? (
-        <Rehearse key={scene.id} start={scene} {...{ project, index, launch: props.launch }} />
+        <Rehearse
+          key={scene.id}
+          start={scene}
+          {...{ project, index, launch: props.launch, failed: props.failed }}
+        />
       ) : (
         <Topics key={scene.id} {...props} index={index} />
       )}
     </div>
   )
 }
-function Topics({ project, scene, index, go, choose, edit, change }: Props & { index: Context }) {
+function Topics({
+  project,
+  scene,
+  index,
+  go,
+  choose,
+  edit,
+  change,
+  commit,
+  failed,
+}: Props & { index: Context }) {
   const t = useT()
   const [selected, select] = useState(""),
     [query, search] = useState(""),
@@ -320,6 +410,7 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
   current.current = project
   const routes = useMemo(() => returns(index, scene), [index, scene])
   const all = scene.choices
+  const searchResult = useStructureSearch(project.paged ? project : undefined, query, failed, true)
   const matches = useMemo(() => {
     const q = fold(query).trim()
     const hit = new Map<string, boolean>()
@@ -329,6 +420,7 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
       )
         return false
       if (!q || fold(c.label + " " + c.id).includes(q)) return true
+      if (searchResult.ids?.has(c.target)) return true
       if (!hit.has(c.target)) {
         const s = index.scenes.get(c.target)
         hit.set(
@@ -340,7 +432,8 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
       }
       return hit.get(c.target)
     })
-  }, [all, query, filter, routes, index])
+  }, [all, query, filter, routes, index, searchResult.ids])
+  const incomplete = searchResult.pending || !!searchResult.error
   const checked = matches.filter((c) => marked.has(c.id))
   const choice = matches.find((c) => c.id === selected) ?? matches[0]
   const list = useRef<HTMLDivElement>(null)
@@ -366,7 +459,8 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
   const next = target && addReturn(project, target, scene, label)
   async function apply(next: Project, id?: string) {
     if (next === project) throw { code: "chCheck" }
-    await call("validate", { project: next })
+    if (commit) next = await commit(next)
+    else await call("validate", { project: next })
     if (current.current !== project) throw { code: "chLost" }
     change(next)
     if (id) {
@@ -433,6 +527,15 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
           {t("chAdd")}
         </Button>
       </div>
+      {searchResult.pending && <Spinner size="sm" aria-label={t("loading")} />}
+      {!!searchResult.error && (
+        <div role="alert">
+          {failure(t, searchResult.error)}
+          <Button size="sm" variant="secondary" onPress={searchResult.retry}>
+            {t("retry")}
+          </Button>
+        </div>
+      )}
       {!!error && <p role="alert">{failure(t, error)}</p>}
       {!!all.length && !routes.hasExit && (
         <div className="ch-warning">
@@ -449,7 +552,7 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
       ) : (
         <div className="ch-split">
           <section className="ch-topics" aria-label={t("chTopics")}>
-            <div className="ch-bulk ch-row">
+            <div className="ch-bulk ch-row" inert={incomplete} aria-busy={searchResult.pending}>
               <SelectionMark
                 label={t("chAll")}
                 checked={!!matches.length && checked.length === matches.length}
@@ -487,7 +590,7 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
               )}
             </div>
             <div className="ch-list" ref={list}>
-              {!matches.length && <p className="ch-empty">{t("noResults")}</p>}
+              {!incomplete && !matches.length && <p className="ch-empty">{t("noResults")}</p>}
               <Windowed
                 items={matches}
                 size={40}
@@ -596,7 +699,7 @@ function Topics({ project, scene, index, go, choose, edit, change }: Props & { i
                     </Icon>
                   </div>
                   <h3>{dest.title}</h3>
-                  <Lines scene={dest} index={index} />
+                  <Reply scene={dest} project={project} index={index} failed={failed} />
                 </div>
                 {inbound.length > 0 && <p className="ch-note">{t("chMultiple")}</p>}
                 <Links items={prior} label="chDepends" {...{ index, edit }} />

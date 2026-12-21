@@ -40,6 +40,7 @@ import {
   Layers3,
   ListOrdered,
   MessagesSquare,
+  MessageSquareText,
   MoveVertical,
   Network,
   Plus,
@@ -153,6 +154,7 @@ const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
+const ScriptConversations = lazy(() => import("./ScriptConversations"))
 const ScriptCards = lazy(() => import("./ScriptCards"))
 const ScriptReviews = lazy(() => import("./ScriptReviews"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
@@ -286,6 +288,7 @@ export default function ScriptBrowser({
   const dialogueSession = useRef(initialVisit?.dialogue)
   const dialogueHistory = useRef<import("./dialogueHistory").DialogueHistory | undefined>(undefined)
   const [screenplay, showScreenplay] = useState<"setup" | "proof">()
+  const [conversations, showConversations] = useState(false)
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
   const [worldOpen, showWorld] = useState<
@@ -810,7 +813,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!screenplay || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
+    !!screenplay || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1152,6 +1155,11 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
                 <Columns3 />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("conversations")} disabled={busy || !row || !page} run={() => showConversations(true)}>
+                <MessageSquareText />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -2132,6 +2140,37 @@ export default function ScriptBrowser({
                   companion.current = { scene, revision: page.revision }
                   revision.current = undefined
                   follow(scene)
+                }}
+              />
+            </Suspense>
+          )}
+          {conversations && canBranch && page && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptConversations
+                id={id}
+                title={page.title}
+                current={row.id}
+                revision={page.revision}
+                unsentEdits={unsentEdits}
+                denied={() => {
+                  showConversations(false)
+                  onAccess?.(null)
+                }}
+                saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
+                map={(start, version) => {
+                  showConversations(false)
+                  if (version !== page.revision) refreshDialogueReader()
+                  showMap({ start, revision: version })
+                }}
+                close={(reload, scene) => {
+                  showConversations(false)
+                  if (scene) {
+                    depart()
+                    list(false)
+                    setThreadMode(false)
+                    revision.current = undefined
+                    visit({ ...start, locate: scene, fallbackToStart: true })
+                  } else if (reload) refreshDialogueReader()
                 }}
               />
             </Suspense>

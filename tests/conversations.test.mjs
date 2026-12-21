@@ -8,6 +8,7 @@ import {
   addTopics,
   allowGroup,
   blankTopic,
+  conversationPatch,
   draftIssue,
   incoming,
   removeTopic,
@@ -188,4 +189,30 @@ test("index a 10,000-scene loop iteratively and materialize only the requested r
   assert.equal(r.kind(hub.choices[0]), "route")
   assert.equal(r.path(hub.choices[0]).length, sceneLimit - 1)
   assert.equal(r.hasExit, false)
+})
+
+test("paged menu writes carry stable IDs and new lines without copying existing scene excerpts", () => {
+  const p = makeProject("Night train", "Waiting room")
+  p.paged = true
+  const existing = makeScene("Arrivals")
+  p.scenes.push(existing)
+  const hub = p.scenes[0]
+  hub.blocks[0].text = "An incomplete excerpt."
+  const choice = makeChoice(existing.id, "Leave the station")
+  hub.choices = [choice]
+  const next = addTopics(p, hub, draft())
+  const { conversation } = conversationPatch(p, next)
+  assert.deepEqual(conversation.menu[2], { keep: { id: choice.id, once: false } })
+  assert.equal(conversation.group.title, "At the lock")
+  assert.equal(conversation.replies.length, 3)
+  assert.equal(conversation.replies[0].back.label, "More")
+  assert.equal(conversation.replies[2].back, undefined)
+  assert.equal(JSON.stringify(conversation).includes("An incomplete excerpt."), false)
+  const once = setOnce(p, hub, new Set([choice.id]), true)
+  assert.deepEqual(conversationPatch(p, once).conversation.menu, [{ keep: { id: choice.id, once: true } }])
+  const back = addReturn(p, existing, hub, "Wait")
+  assert.equal(conversationPatch(p, back).conversation.sceneId, existing.id)
+  assert.throws(() => conversationPatch(p, p))
+  hub.sourceBlockCount = 399999
+  assert.equal(draftIssue(p, hub, draft()), "chMax")
 })

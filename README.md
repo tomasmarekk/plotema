@@ -1622,12 +1622,14 @@ The shared stretch can include up to 64 scenes without spoken lines. The selecte
 
 ## Writing a conversation
 
-Open **Conversations** with **Ctrl+G** or use **Edit conversation** beside the choices in a scene. Select the scene where the reader chooses a question. Any scene can serve as the starting point.
+In the Full editor, open **Conversations** with **Ctrl+G** or use **Edit conversation** beside the choices in a scene. In a paged script, choose **Conversations** in the script toolbar. Start with the scene where the reader chooses a question. Use **Conversation scene** to switch to a different one.
 
 1. Choose **New topics**. Enter a question, a reply and an optional speaker. An action can stand in for a spoken answer. **Add another topic** carries the speaker forward. In **Ask after**, select a preceding question to make the new one a follow-up.
 2. Keep the existing exits or add a choice leading to another scene or a new ending. Review the return wording and the optional outline group. **Create topics** inserts the new questions before existing choices, each with a separate reply scene and a return choice. One undo removes the entire insertion.
 3. Search by prompt, speaker or reply. Use the checkboxes to change several responses to **Once** or **Repeatable**. The bulk action applies to selected rows matching the current filter, including other pages. **Open reply in script** lets you write the full exchange. When several choices share a reply, check the other incoming links before changing its lines or adding a return.
 4. Choose **Rehearse** to play from the selected scene with the project defaults. Take a question, return and check which follow-ups opened. Select a step to rewind to just before that decision. **Open this path in Play** carries the route into the inspector, where you can save a story test.
+
+In a paged script, the list shows a short excerpt. Selecting a topic loads the full reply. Wait for the search to finish before selecting all matching responses. Each saved batch creates a project revision. Use **Undo** and **Redo** in the conversation toolbar during that session. If a teammate has saved first, use **Copy changes** to keep your proposed menu before reopening the latest revision. Review the current choices before reapplying your edits.
 
 **Use once per playthrough** remembers the individual choice. Two prompts can share a reply and remain independent. Under **Previous choices**, select up to 32 other choices from anywhere in the project. Each can require **Taken** or **Not yet taken**. Match all or any within that group. The result must also satisfy the flag and variable conditions. Starting midway through a story gives you an empty choice history. Start earlier to reproduce a conversation that depends on a previous scene.
 

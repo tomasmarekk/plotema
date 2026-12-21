@@ -16,10 +16,12 @@ import {
   organize,
   outlineTree,
   pathToScene,
-  sceneLimit,
+  sceneCapacity,
   validTitle,
 } from "./outline.ts"
 
+// Paged lists carry one excerpt, plus the counts and speaker used by the draft form.
+export type TopicScene = Scene & { sourceBlockCount?: number; firstSpeaker?: string | null }
 export type Edge = { scene: Scene; choice: Choice }
 export type Topic = {
   id: string
@@ -103,8 +105,10 @@ export function draftIssue(p: Project, scene: Scene, d: Draft) {
   const added = count + Number(d.exit === "new")
   const lines = count * 3 + Number(d.exit !== "keep") + Number(d.exit === "new")
   if (
-    p.scenes.length + added > sceneLimit ||
-    p.scenes.reduce((n, s) => n + s.blocks.length + s.choices.length, 0) + lines > 100000
+    p.scenes.length + added > sceneCapacity(p) ||
+    p.scenes.reduce((n, s: TopicScene) => n + (s.sourceBlockCount ?? s.blocks.length) + s.choices.length, 0) +
+      lines >
+      (p.paged ? 400000 : 100000)
   )
     return "chMax"
   if (!count || !d.returnLabel.trim() || (d.wrap && (!validTitle(d.group) || !allowGroup(p, scene))))
@@ -216,4 +220,36 @@ export function setOnce(p: Project, scene: Scene, marked: Set<string>, value: bo
 }
 export function removeTopic(items: Topic[], id: string) {
   return items.filter((t) => t.id !== id).map((t) => (t.after === id ? { ...t, after: "" } : t))
+}
+
+// Only encode the one edited menu and newly authored replies. Never
+// submit a card excerpt as an existing paragraph or a complete scene.
+export function conversationPatch(base: Project, draft: Project) {
+  const prior = new Map(base.scenes.map((s) => [s.id, s]))
+  const changed = draft.scenes.filter((s) => prior.has(s.id) && prior.get(s.id)!.choices !== s.choices)
+  if (changed.length !== 1) throw { code: "chCheck" }
+  const hub = changed[0]
+  const kept = new Set(prior.get(hub.id)!.choices.map((c) => c.id))
+  const menu = hub.choices.map((c) => (kept.has(c.id) ? { keep: { id: c.id, once: !!c.once } } : { add: c }))
+  const replies = draft.scenes
+    .filter((s) => !prior.has(s.id))
+    .map((s) => {
+      const [block] = s.blocks
+      const [back] = s.choices
+      return {
+        id: s.id,
+        title: s.title,
+        blockId: block.id,
+        text: block.text,
+        speaker: block.speaker,
+        back: back && { id: back.id, label: back.label },
+      }
+    })
+  const parent =
+    replies.length && draft.outline ? pathToScene(draft.outline, replies[0].id).at(-1) : undefined
+  const group =
+    parent?.kind === "conversation" && !groupIndex(outlineTree(base)).some((g) => g.group.id === parent.id)
+      ? { id: parent.id, title: parent.title }
+      : undefined
+  return { conversation: { sceneId: hub.id, menu, replies, group } }
 }

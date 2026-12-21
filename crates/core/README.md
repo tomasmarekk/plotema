@@ -189,7 +189,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `scriptProof` | Paged project `id`, `revision`, `start`, `end` and `options` | Page layout for the selected scenes |
 | `scriptProofPdf` | Same as `scriptProof` plus optional `pages` | Base64 PDF of the selected pages |
 | `scriptCards` | Paged project `id`, `revision`, zero-based `offset` | Card fields and measures for up to 256 scenes, plus the catalog on the first page |
-| `saveScriptCards` | Paged project `id`, `revision`, either an `order` or card edits, optional `requestId` | Saved revision as `{id,revision,updatedAt}` |
+| `saveScriptCards` | Paged project `id`, `revision`, an `order`, a `conversation` or card edits, optional `requestId` | Saved revision as `{id,revision,updatedAt}` |
 | `bookmarkList` | `id` | The current editor's `{revision,version,folders,items}` |
 | `bookmarkSave` | `id`, `revision`, `version`, `folders`, `items` | Updated collection without a new script revision |
 | `collectionList` | `id` | Personal and shared [scene collection](#scene-collections) summaries |
@@ -447,6 +447,14 @@ For a fresh preview, use a zero-based inclusive `start` and exclusive `end` in m
 Start with `scriptCards` at offset zero, then advance by the actual number of rows until reaching `total`. Keep the same project and revision. The first page carries the outline, starting scene, storylines, character and location labels and file metadata. Each row has `stats` and a `scene` for display. The cast includes speaking and listening characters. The preview includes at most three nonempty blocks of up to 420 characters each. Use `scriptScene` to open a full scene. Never save preview blocks or inferred credits as authored content.
 
 For Structure and the scene table, request `structure: true` on every page. This includes the scene notes and counts words using the same whitespace boundaries as the Full outline. Ordinary card reads omit notes and use production word counts. To save a hierarchy, send a complete `outline` with `saveScriptCards`. Optional top-level fields are `startSceneId`, `notes` (an array of changes with `id`, `before` and `after`) and `continuations` (an array with `source`, a new choice `id` and `target`). A continuation requires a source without choices and a newly inserted target. Existing choices and translated text are preserved.
+
+For Conversations use `conversation: true` on every `scriptCards` read. Each scene includes its menu with rules, the first nonblank excerpt (up to 420 characters), `sourceBlockCount` and `firstSpeaker`. The catalog includes character labels, variables and the outline. Fetch the complete reply with `scriptScene`. To find a speaker or a line beyond the excerpt, use `scriptStructureSearch` with the same project and revision, `conversation: true`, `query` and the usual `on` and `off` labels. Match prompt and scene titles locally.
+
+Send a single `conversation` object to `saveScriptCards` alongside `id`, `revision` and a unique `requestId`. Retry a lost receipt with the same payload. Keep other card edits separate.
+
+- `sceneId` identifies the scene whose menu changes. Include each existing choice exactly once in the ordered `menu` as `{"keep":{"id":"ask","once":true}}`. The stored target, rules and translations follow its ID. Insert new choices with `{"add":choice}`, including the target, label, empty condition and effect, optional `once` and optional `prior` requirements. Use the choice editor for other rule changes.
+- `replies` contains new scenes in insertion order. Each supplies `id`, `title`, `blockId`, `text`, `speaker` and a `back` object with its own `id` and `label`. Use an empty speaker for an action. A new ending goes last, with empty text and speaker and no `back`. Each new scene needs a corresponding new choice. Use an empty array when changing only the menu.
+- Optional `group` supplies `id` and `title` for the conversation in the outline. Its children are the new replies. The ending follows the group. A rejected edit leaves both the menu and the outline unchanged.
 
 To apply a plan, send `saveScriptCards` the same placement request as `cardApply`. Use the usual `cardPlan*`, `cardStats` and `cardReport` commands in either storage mode. Plans remain associated with the same project when its storage changes.
 

@@ -641,3 +641,142 @@ fn concurrent_deletion_and_fresh_reference_resolve_together_in_either_direction(
         }
     }
 }
+
+fn topic_edit() -> Value {
+    let mut reveal = choice("reveal", "cargo");
+    reveal["prior"] = prior("tide", true);
+    json!({"id":"p","revision":2,"requestId":uuid::Uuid::new_v4().to_string(),
+    "conversation":{"sceneId":"desk",
+     "menu":[{"add":{"id":"tide","label":"What time is high water?","target":"wharf","once":true,"condition":"","effect":""}},
+         {"add":reveal},{"keep":{"id":"listen","once":true}},{"keep":{"id":"ask","once":false}},
+         {"keep":{"id":"leave","once":false}},{"keep":{"id":"silent","once":false}},
+         {"add":choice("finish","shore")}],
+     "group":{"id":"sea","title":"By the quay"},
+     "replies":[
+         {"id":"wharf","title":"The tide","blockId":"line-wharf","text":"Three bells.","speaker":"pilot","back":{"id":"return1","label":"Ask again"}},
+         {"id":"cargo","title":"The hold","blockId":"line-cargo","text":"The hatch opens.","speaker":"","back":{"id":"return2","label":"Ask again"}},
+         {"id":"shore","title":"Go ashore","blockId":"line-shore","text":"","speaker":""}
+     ]}})
+}
+
+#[test]
+fn conversation_batches_preserve_original_routes_translations_and_the_rehearsed_path() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["characters"] =
+        json!([{"id":"pilot","name":"Maël","color":"#578ccc","description":"Private biography"}]);
+    p["scenes"][0]["section"] = json!("Arrival");
+    p["scenes"][0]["notes"] = json!("Private instructions");
+    p["scenes"][0]["blocks"][0]["meta"] =
+        json!({"translations":{"fr":{"status":"final","text":"Table"}}});
+    p["scenes"][0]["choices"][0]["translations"] =
+        json!({"fr":{"status":"final","text":"Le bateau"}});
+    p["scenes"][1]["blocks"].as_array_mut().unwrap().push(
+        json!({"id":"distant","kind":"dialogue","speaker":"pilot","text":"The turning point"}),
+    );
+    call(&mut db, "save", json!({"project":p}));
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    let cards = |revision| json!({"id":"p","revision":revision,"offset":0,"conversation":true});
+    let source = call(&mut db, "scriptCards", cards(2));
+    assert_eq!(
+        source["rows"][0]["scene"]["choices"][2]["prior"],
+        prior("ask", true)
+    );
+    assert_eq!(source["rows"][1]["scene"]["firstSpeaker"], "pilot");
+    assert_eq!(source["rows"][1]["scene"]["sourceBlockCount"], 2);
+    for field in ["Private", "Le bateau", "Table", "turning point"] {
+        assert!(!source.to_string().contains(field))
+    }
+    let search = |query: &str| json!({"id":"p","revision":2,"query":query,"on":"On","off":"Off","conversation":true});
+    assert_eq!(
+        call(&mut db, "scriptStructureSearch", search("maEl the turning"))["ids"],
+        json!(["archive"])
+    );
+    assert_eq!(
+        call(&mut db, "scriptStructureSearch", search("Private"))["ids"],
+        json!([])
+    );
+    let edit = topic_edit();
+    let saved = call(&mut db, "saveScriptCards", edit.clone());
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(call(&mut db, "saveScriptCards", edit.clone()), saved);
+    assert_eq!(
+        db.call("saveScriptCards", topic_edit()).unwrap_err().code(),
+        "conflict"
+    );
+    let board = call(&mut db, "scriptCards", cards(3));
+    assert_eq!(board["total"], 7);
+    assert_eq!(
+        board["catalog"]["outline"][0]["children"][1]["kind"],
+        "conversation"
+    );
+    assert_eq!(board["catalog"]["outline"][0]["children"][2]["id"], "shore");
+    assert_eq!(board["rows"][1]["scene"]["blocks"][0]["kind"], "dialogue");
+    assert_eq!(board["rows"][2]["scene"]["blocks"][0]["kind"], "action");
+    let run = |path: Vec<&str>| json!({"id":"p","revision":3,"route":{"start":"desk","initial":[],"initialValues":{},"path":path}});
+    let before = call(&mut db, "scriptPlay", run(vec![]));
+    assert_eq!(
+        before["frame"]["available"],
+        json!(["tide", "listen", "ask", "silent", "finish"])
+    );
+    let path = ["tide", "return1"];
+    let result = call(&mut db, "scriptPlay", run(path.to_vec()));
+    assert_eq!(
+        result["frame"]["available"],
+        json!(["reveal", "listen", "ask", "silent", "finish"])
+    );
+    let full = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+    assert_eq!(full["scenes"][0]["blocks"], p["scenes"][0]["blocks"]);
+    assert_eq!(full["scenes"][0]["notes"], p["scenes"][0]["notes"]);
+    assert_eq!(
+        full["scenes"][0]["choices"][3]["translations"],
+        p["scenes"][0]["choices"][0]["translations"]
+    );
+    assert_eq!(full["scenes"][0]["choices"][4]["prior"], prior("ask", true));
+    assert_eq!(full["scenes"][1]["section"], "By the quay");
+    assert_eq!(full["scenes"][3]["section"], "Arrival");
+    assert_eq!(
+        play(&mut db, &full, &path)["available"],
+        result["frame"]["available"]
+    );
+    assert_eq!(
+        db.call("saveScriptCards", edit).unwrap_err().code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn invalid_topics_cannot_remove_existing_choices_or_leave_half_a_conversation() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["characters"] = json!([{"id":"pilot","name":"Pilot","color":"#578ccc","description":""}]);
+    call(&mut db, "save", json!({"project":p}));
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    for (path, bad) in [
+        ("/conversation/menu/0/add/target", json!("end")),
+        ("/conversation/menu/2/keep/id", json!("ask")),
+        ("/conversation/replies/0/blockId", json!("line-desk")),
+        ("/conversation/replies/1/id", json!("archive")),
+        ("/conversation/replies/0/speaker", json!("unknown")),
+        (
+            "/conversation/menu/1/add/prior/tests/0/choice",
+            json!("missing"),
+        ),
+        ("/conversation/replies/0/back/label", json!("  ")),
+    ] {
+        let mut q = topic_edit();
+        *q.pointer_mut(path).unwrap() = bad;
+        invalid(&mut db, "saveScriptCards", q);
+    }
+    let mut overwrite = topic_edit();
+    overwrite["conversation"]["menu"]
+        .as_array_mut()
+        .unwrap()
+        .remove(2);
+    invalid(&mut db, "saveScriptCards", overwrite);
+    let mut mixed = topic_edit();
+    mixed["notes"] = json!([{"id":"desk","before":"","after":"new"}]);
+    invalid(&mut db, "saveScriptCards", mixed);
+    let result = call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    assert_eq!(result["scenes"], p["scenes"]);
+}

@@ -1,5 +1,6 @@
 //! Scene cards share the same plans and reports as a Full project. A client
 //! receives only the fields used on the board, never the source document.
+mod conversation;
 use super::super::{INSERT, LOOKUP, encode_manifest, paged, put_group, read_scene};
 use super::{Directory, Entry, TABLE, decode_group, write};
 use crate::{
@@ -26,23 +27,11 @@ struct Read {
     offset: usize,
     #[serde(default)]
     structure: bool,
+    #[serde(default)]
+    conversation: bool,
 }
 
-fn row(scene: &Scene, structure: bool) -> Value {
-    // Match the three-line preview on the wall. Participants must include
-    // speakers and listeners from later lines, even in a very long scene.
-    let mut seen = HashSet::new();
-    let cast: Vec<_> = scene
-        .cast_ids
-        .iter()
-        .flatten()
-        .chain(scene.blocks.iter().flat_map(|b| {
-            std::iter::once(&b.speaker).chain(b.meta.as_ref().and_then(|m| m.listener.as_ref()))
-        }))
-        .filter(|id| !id.is_empty() && seen.insert(*id))
-        .collect();
-    let preview: Vec<_> = scene.blocks.iter().filter(|b|!b.text.is_empty()).take(3)
-        .map(|b|json!({"id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text.chars().take(420).collect::<String>()})).collect();
+fn row(scene: &Scene, structure: bool, conversation: bool) -> Value {
     let choices: Vec<_> = scene
         .choices
         .iter()
@@ -66,6 +55,41 @@ fn row(scene: &Scene, structure: bool) -> Value {
             item
         })
         .collect();
+    if conversation {
+        // Only a short sample is needed in the topic list. The inspector
+        // reads the chosen destination at the same revision.
+        let sample = scene.blocks.iter().find(|b| !b.text.trim().is_empty());
+        let first = scene.blocks.iter().find(|b| !b.speaker.is_empty());
+        let blocks: Vec<_> = sample
+            .into_iter()
+            .map(|b| {
+                json!({
+                    "id":b.id,"kind":b.kind,"speaker":b.speaker,
+                    "text":b.text.chars().take(420).collect::<String>()
+                })
+            })
+            .collect();
+        return json!({"stats":card_report::measure(scene),"scene":{
+            "id":scene.id, "title":scene.title,"heading":scene.heading,
+            "status":scene.status,"section":scene.section, "omitted":scene.omitted,
+            "productionNumber":scene.production_number,"blocks":blocks,"choices":choices,
+            "sourceBlockCount":scene.blocks.len(), "firstSpeaker":first.map(|b| &b.speaker)
+        }});
+    }
+    // Match the three-line preview on the wall. Participants must include
+    // speakers and listeners from later lines, even in a very long scene.
+    let mut seen = HashSet::new();
+    let cast: Vec<_> = scene
+        .cast_ids
+        .iter()
+        .flatten()
+        .chain(scene.blocks.iter().flat_map(|b| {
+            std::iter::once(&b.speaker).chain(b.meta.as_ref().and_then(|m| m.listener.as_ref()))
+        }))
+        .filter(|id| !id.is_empty() && seen.insert(*id))
+        .collect();
+    let preview: Vec<_> = scene.blocks.iter().filter(|b|!b.text.is_empty()).take(3)
+        .map(|b|json!({"id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text.chars().take(420).collect::<String>()})).collect();
     let mut result = json!({"stats":card_report::measure(scene),"scene":{
         "id":scene.id, "title":scene.title,"heading":scene.heading, "synopsis":scene.synopsis,
         "status":scene.status,"section":scene.section, "omitted":scene.omitted,
@@ -94,6 +118,7 @@ struct Save {
     id: String,
     revision: i64,
     order: Option<Order>,
+    conversation: Option<conversation::Plan>,
     outline: Option<Vec<OutlineItem>>,
     #[serde(default)]
     edits: Vec<Edit>,
@@ -170,7 +195,7 @@ fn chapters(
 
 impl Save {
     fn prepare(self, mut project: Project, touched: &mut HashSet<String>) -> Result<Project> {
-        if let Some(order) = self.order {
+        if self.order.is_some() || self.conversation.is_some() {
             if self.outline.is_some()
                 || !self.edits.is_empty()
                 || !self.assets.is_empty()
@@ -181,7 +206,11 @@ impl Save {
             {
                 return Err(Invalid("Apply a card plan separately from edits"));
             }
-            return card_order::arranged(project, order, true);
+            return match (self.order, self.conversation) {
+                (Some(order), None) => card_order::arranged(project, order, true),
+                (None, Some(plan)) => plan.apply(project, touched),
+                _ => Err(Invalid("Apply a conversation separately from card order")),
+            };
         }
         let first = project.scenes[0].id.clone();
         let mut positions: HashMap<_, _> = project
@@ -309,7 +338,9 @@ impl Store {
             revision,
             offset,
             structure,
+            conversation,
         } = parse(payload)?;
+        let structure = structure || conversation;
         let (_, directory, project) = self.read_script_metadata(&id, revision)?;
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
@@ -321,7 +352,11 @@ impl Store {
         let mut bytes = 0;
         let mut rows = Vec::new();
         for at in offset..total.min(offset + 256) {
-            let card = row(&self.read_member_at(&id, manifest, at, 0)?, structure);
+            let card = row(
+                &self.read_member_at(&id, manifest, at, 0)?,
+                structure,
+                conversation,
+            );
             bytes += serde_json::to_vec(&card).map_err(|_| Corrupt)?.len();
             if !rows.is_empty() && bytes > 1024 * 1024 {
                 break;
@@ -336,6 +371,13 @@ impl Store {
                 .iter()
                 .map(|p| json!({"id":p.id,"name":p.name,"color":p.color}))
                 .collect();
+            if conversation {
+                page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
+                    "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
+                    "outline":project.outline,"characters":characters,"variables":project.variables.as_deref().unwrap_or_default()
+                });
+                return Ok(page);
+            }
             let locations: Vec<_> = project
                 .locations
                 .iter()
@@ -376,7 +418,7 @@ impl Store {
         caller: Caller<'_>,
         prepare: impl FnOnce(Project, &mut HashSet<String>) -> Result<Project>,
     ) -> Result<Value> {
-        let (head, directory, previous, metadata) = self.script_metadata(&id, revision)?;
+        let (head, directory, mut previous, metadata) = self.script_metadata(&id, revision)?;
         let Directory::Shared { manifest, .. } = directory else {
             return Err(Corrupt);
         };
@@ -405,6 +447,7 @@ impl Store {
         for (i, card) in scenes.into_iter().enumerate() {
             entries.push(Entry::new(&card, i, 0));
             let original_scene = original.get(&card.id);
+            let mut record_menu = false;
             let scene = if let Some((key, section)) = original_scene {
                 if *section == card.section && !touched.contains(&card.id) {
                     keys.push(*key);
@@ -428,6 +471,32 @@ impl Store {
                     production_lines.extend(scene.blocks.iter().map(|b| b.id.clone()));
                     production_lines.extend(scene.choices.iter().map(|c| c.id.clone()));
                 }
+                // The verified projection omits translations. Recover them
+                // by choice ID, even when a new topic precedes an old one.
+                if scene.choices.len() != card.choices.len()
+                    || scene
+                        .choices
+                        .iter()
+                        .zip(&card.choices)
+                        .any(|(a, b)| a.id != b.id || a.once != b.once)
+                {
+                    record_menu = true;
+                    // Keep the old header without decoding or copying the manuscript again.
+                    let blocks = std::mem::take(&mut scene.blocks);
+                    previous.scenes.push(scene.clone());
+                    scene.blocks = blocks;
+                    let mut stored: HashMap<_, _> =
+                        scene.choices.drain(..).map(|c| (c.id.clone(), c)).collect();
+                    for mut c in card.choices {
+                        if let Some(original) = stored.remove(&c.id) {
+                            c.translations = original.translations;
+                        }
+                        scene.choices.push(c);
+                    }
+                    if !stored.is_empty() {
+                        return Err(Corrupt);
+                    }
+                }
                 scene.cast_ids = card.cast_ids;
                 scene.production_number = card.production_number;
                 scene.omitted = card.omitted;
@@ -437,11 +506,6 @@ impl Store {
                 scene.heading = card.heading;
                 scene.synopsis = card.synopsis;
                 scene.notes = card.notes;
-                // The only allowed link edit is appending a continuation
-                // to an empty choice list. Keep translated choices intact.
-                if scene.choices.is_empty() {
-                    scene.choices = card.choices;
-                }
                 scene.location_id = card.location_id;
                 scene.floor_id = card.floor_id;
                 scene.pin = card.pin;
@@ -466,10 +530,12 @@ impl Store {
                 changed = true;
             }
             keys.push(key);
-            // New scenes use the standard addition index. Existing lines
-            // only need their production changes recorded below.
             if original_scene.is_none() {
                 next.scenes.push(scene);
+            } else if record_menu {
+                let mut after = scene;
+                after.blocks.clear();
+                next.scenes.push(after);
             }
         }
         if changed {

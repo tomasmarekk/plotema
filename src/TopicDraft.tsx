@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react"
 import { Button } from "@heroui/react"
 import { Plus, Trash2, TriangleAlert } from "lucide-react"
-import { type Project, type Scene, number, sceneLabel } from "./model"
+import { type Project, number, sceneLabel } from "./model"
 import { useT } from "./i18n"
 import {
   addTopics,
@@ -11,13 +11,14 @@ import {
   removeTopic,
   type Draft,
   type Topic,
+  type TopicScene,
 } from "./conversations"
 import { Field, Popup, Picker, Icon, SelectionMark } from "./ui"
 import { Lookup } from "./KnowledgeEditor"
 
 type Props = {
   project: Project
-  scene: Scene
+  scene: TopicScene
   exit: boolean
   close: () => void
   apply: (next: Project, select: string) => Promise<void>
@@ -27,7 +28,7 @@ export function TopicDraft({ project, scene, exit, close, apply }: Props) {
   const t = useT()
   const group = useMemo(() => allowGroup(project, scene), [project, scene])
   const [draft, set] = useState<Draft>(() => ({
-    items: [blankTopic(scene.blocks.find((b) => b.speaker)?.speaker)],
+    items: [blankTopic(scene.firstSpeaker ?? scene.blocks.find((b) => b.speaker)?.speaker)],
     wrap: group,
     group: scene.title,
     exit: scene.choices.length ? "keep" : "new",

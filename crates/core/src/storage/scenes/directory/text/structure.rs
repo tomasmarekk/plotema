@@ -21,6 +21,8 @@ struct Request {
     query: String,
     on: String,
     off: String,
+    #[serde(default)]
+    conversation: bool,
 }
 
 struct Needle {
@@ -127,6 +129,23 @@ impl Needle {
     }
 }
 
+// Match the speaker and the complete source text, including dialogue
+// beyond a card preview. Keep the same Latin accent folding as navigation.
+fn conversation_key(text: &str) -> String {
+    let mut latin = false;
+    text.to_lowercase()
+        .nfd()
+        .filter(|&ch| {
+            if latin && unicode_normalization::char::is_combining_mark(ch) {
+                return false;
+            }
+            latin = ch.is_ascii_lowercase();
+            true
+        })
+        .nfc()
+        .collect()
+}
+
 impl Store {
     pub(crate) fn script_structure_search(&self, payload: Value) -> Result<Value> {
         let Request {
@@ -135,6 +154,7 @@ impl Store {
             query,
             on,
             off,
+            conversation,
         } = parse(payload)?;
         if query.is_empty()
             || query.len() > super::super::paged::SCENE
@@ -148,7 +168,18 @@ impl Store {
             return Err(Corrupt);
         };
         let needle = Needle::new(&query);
-        let linked = needle.linked(&project, &on, &off)?;
+        let linked = if conversation {
+            HashSet::new()
+        } else {
+            needle.linked(&project, &on, &off)?
+        };
+        let speakers: HashMap<_, _> = project
+            .characters
+            .iter()
+            .filter(|_| conversation)
+            .map(|c| (c.id.as_str(), conversation_key(&c.name)))
+            .collect();
+        let topic = conversation_key(query.trim());
         let mut index = self.1.text.borrow_mut();
         index.prepare(self, manifest, &id, revision, None)?;
         let mut ids = Vec::new();
@@ -158,7 +189,19 @@ impl Store {
             };
             // Unlike a public reading copy, Structure includes omitted scenes.
             if linked.contains(scene.id.as_str())
-                || scene.blocks.iter().any(|block| needle.paragraph(block))
+                || scene.blocks.iter().any(|block| {
+                    if !conversation {
+                        return needle.paragraph(block);
+                    }
+                    let speaker = speakers
+                        .get(block.speaker.as_ref())
+                        .map_or("", String::as_str);
+                    if !topic.contains(' ') {
+                        return speaker.contains(&topic)
+                            || conversation_key(&block.text).contains(&topic);
+                    }
+                    format!("{speaker} {}", conversation_key(&block.text)).contains(&topic)
+                })
             {
                 ids.push(&scene.id);
             }

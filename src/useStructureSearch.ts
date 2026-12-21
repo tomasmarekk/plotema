@@ -8,6 +8,7 @@ export function useStructureSearch(
   source: Project | undefined,
   text: string,
   onFailure?: (e: unknown) => void,
+  conversation = false,
 ) {
   const t = useT()
   const on = t("onValue")
@@ -16,8 +17,8 @@ export function useStructureSearch(
   const [attempt, retry] = useState(0)
   // Key the request on the saved snapshot. Editing a local cell only changes the local filter.
   const key = useMemo(
-    () => (source && query ? { source, query, on, off, attempt } : undefined),
-    [source, query, on, off, attempt],
+    () => (source && query ? { source, query, on, off, attempt, conversation } : undefined),
+    [source, query, on, off, attempt, conversation],
   )
   const [result, setResult] = useState<{ key: typeof key; ids?: Set<string>; error?: unknown }>()
   const notify = useEffectEvent((error: unknown) => onFailure?.(error))
@@ -28,7 +29,7 @@ export function useStructureSearch(
       const { id, revision } = key.source
       call<StructureHits>(
         "scriptStructureSearch",
-        { id, revision, query: key.query, on: key.on, off: key.off },
+        { id, revision, query: key.query, on: key.on, off: key.off, conversation: key.conversation || undefined },
         task.signal,
       )
         .then((hits) => {

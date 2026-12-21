@@ -221,3 +221,185 @@ test("an intervening reply invalidates a paged preview before a single suggestio
   await button(page, "Read script").click()
   await expect(page.locator(".read-chapter")).toContainText("white light")
 })
+
+async function openDirectory(page: Page, project: Project) {
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Comments", exact: true }).click()
+  const directory = page.locator(".pg-directory")
+  await expect(directory.locator(".pg-threads")).toBeVisible()
+  return directory
+}
+
+test("review proposals across comment pages and scenes after a concurrent edit without losing the assignment", async ({
+  page,
+  browser,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(110000)
+  await signIn(page, "editor")
+  const project = await setup(page)
+  const { id } = project
+  const access = await api(page, "projectAccess", { id })
+  const first = project.scenes[0]
+  const notes = []
+  let seed = 976
+  for (let i = 2; i < 526; i++) {
+    const scene = makeScene("Log " + i)
+    if (i < 482) {
+      scene.notes = Array.from({ length: 1550 }, () => {
+        seed = (seed * 48271) % 2147483647
+        return seed.toString(16).padStart(8, "0") + " 潮"
+      }).join("")
+      notes.push({ id: scene.id, before: scene.notes, after: "" })
+    }
+    project.scenes.push(scene)
+  }
+  const last = project.scenes.at(-1)!
+  last.blocks = [makeBlock("action", "A distant horn sounds."), makeBlock("action", "Do not change this.")]
+  expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+  await api(page, "expandScript", { id, revision: 1, project })
+  const propose = (
+    sceneId: string,
+    position: number,
+    kind: string,
+    targetId: string,
+    suggestion: string,
+    body: string,
+  ) =>
+    api(page, "reviewCreate", {
+      id,
+      requestId: crypto.randomUUID(),
+      priority: "normal",
+      suggestion,
+      body,
+      anchor: { revision: 2, sceneId, position, kind, targetId },
+    })
+  for (let i = 0; i < 41; i++) {
+    await propose(first.id, 0, "choice", first.choices[0].id, "Decision " + i, "Another alternative")
+  }
+  await propose(last.id, 525, "block", last.blocks[0].id, "Two horns answer.", "Match the lens.")
+  const peer = await browser.newPage({ viewport: { width: 1380, height: 840 } })
+  const errors: string[] = [],
+    reads: string[] = [],
+    writes: object[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  try {
+    await signIn(peer, "reviewer")
+    const readOnly = await openDirectory(peer, project)
+    await expect(readOnly.getByRole("option")).toHaveCount(40)
+    await expect(button(readOnly, "Review suggestions")).toHaveCount(0)
+    await page.bringToFront()
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      reads.push(action)
+      if (action === "reviewUpdate" && payload.action === "acceptBatch" && payload.revision === 3) {
+        writes.push(payload)
+        if (writes.length === 1) {
+          expect((await route.fetch()).ok()).toBe(true)
+          return route.abort("failed")
+        }
+      }
+      await route.continue()
+    })
+    const directory = await openDirectory(page, project)
+    await expect(directory.getByRole("option")).toHaveCount(40)
+    const review = button(directory, "Review suggestions")
+    await expect(review).toContainText("43")
+    await review.click()
+    const desk = page.locator(".sgb-desk")
+    const choose = desk.getByRole("button", { name: /^Select non-overlapping edits/ })
+    await expect(choose).toContainText("2")
+    await choose.click()
+    await button(desk, "Preview selection").click()
+    await expect(desk.locator(".sgb-report")).toHaveCount(2)
+    await expect(desk.locator(".sgb-report h3").first()).toContainText(first.title)
+    await expect(desk.locator(".sgb-report h3").last()).toContainText(last.title)
+    await expect(desk.locator(".rev-approvals")).toContainText("Recorded → Pickup")
+    await expect(desk.locator(".rev-approvals")).toContainText("fr → In review")
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await page.screenshot({
+        path: process.env.PLOTEMA_PAGE_SHOTS + "/project-review-" + browserName + ".png",
+        animations: "disabled",
+      })
+    const apply = button(desk, "Accept selection")
+    const concurrent = "A change by the other editor."
+    last.blocks[1].text = concurrent
+    await api(page, "saveScriptScene", {
+      id,
+      sceneId: last.id,
+      position: 525,
+      revision: 2,
+      title: last.title,
+      heading: last.heading,
+      synopsis: last.synopsis,
+      notes: last.notes,
+      removed: [],
+      blocks: last.blocks,
+    })
+    if (await apply.isEnabled()) await apply.click()
+    await expect(desk.locator(".sgb-notice")).toContainText("no longer matches")
+    await expect(apply).toBeDisabled()
+    const threads = async () => (await api<ReviewList>(page, "reviewList", { id })).threads!
+    const before = await threads()
+    expect(before).toHaveLength(43)
+    expect(before.every((t) => t.suggestion?.status === "pending")).toBe(true)
+    await button(desk, "Back").click()
+    await button(desk, "Close").click()
+    const query = directory.getByRole("searchbox")
+    await query.fill("match the lens")
+    await expect(review).toContainText("· 2")
+    await review.click()
+    await expect(desk.locator(".sgb-nav")).toHaveCount(2)
+    await choose.click()
+    await button(desk, "Preview selection").click()
+    await expect(desk.locator(".sgb-report")).toHaveCount(2)
+    await apply.click()
+    await expect(desk).toHaveCount(0)
+    await expect(page.locator(".read-chapter")).toContainText("white light")
+    await expect(query).toHaveValue("match the lens")
+    await expect(review).toHaveCount(0)
+    expect(writes).toHaveLength(2)
+    expect(writes[1]).toEqual(writes[0])
+    expect(writes[0]).toMatchObject({
+      items: [
+        { threadId: 1, version: 1 },
+        { threadId: 43, version: 1 },
+      ],
+    })
+    const after = await threads()
+    expect(after.filter((t) => t.id !== 1 && t.id !== 43)).toEqual(
+      before.filter((t) => t.id !== 1 && t.id !== 43),
+    )
+    for (const key of [1, 43]) {
+      const thread = after.find((t) => t.id === key)!
+      expect(thread.suggestion).toMatchObject({ status: "accepted", revision: 4 })
+      expect(thread.events[0]).toEqual(before.find((t) => t.id === key)!.events[0])
+      expect(thread.events.at(-1)).toMatchObject({ authorId: users.editor.username, action: "accept" })
+    }
+    const assignment = await api<{ assignment: { writer: string; version: number } }>(page, "sceneBrief", {
+      id,
+      sceneId: first.id,
+      revision: 4,
+    })
+    expect(assignment.assignment).toMatchObject({ writer: "@alex", version: 1 })
+    expect(reads).not.toContain("openProject")
+    expect(reads).not.toContain("get")
+    await api(page, "saveScriptCards", { id, revision: 4, notes })
+    const full = await api<Project>(page, "compactScript", { id, revision: 5 })
+    expect(full.id).toBe(id)
+    for (const scene of project.scenes.slice(2, 482)) scene.notes = ""
+    first.blocks[0].text = "Wait 🌒 for the white light."
+    first.blocks[0].meta!.status = "review"
+    first.blocks[0].meta!.voice = "pickup"
+    first.blocks[0].meta!.translations!.fr.status = "review"
+    last.blocks[0].text = "Two horns answer."
+    expect(full.scenes).toEqual(project.scenes)
+    expect(await threads()).toEqual(after)
+    expect(await api(page, "projectAccess", { id })).toEqual(access)
+    expect(errors).toEqual([])
+  } finally {
+    await peer.close()
+  }
+})

@@ -458,6 +458,15 @@
   color: var(--danger);
 }
 
+.pg-directory .sgb-launch {
+  flex: none;
+  margin: 0 14px 8px;
+  min-height: 32px;
+  height: auto;
+  padding-block: 6px;
+  white-space: normal;
+  font-size: 12px;
+}
 .pg-thread-filters {
   padding: 10px 12px 6px;
 }

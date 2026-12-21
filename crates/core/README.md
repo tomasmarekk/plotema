@@ -225,7 +225,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `restoreText` | `id`, expected head `revision`, `lineId`, `fromRevision`, optional `locale` | New head with the selected wording and affected approvals updated |
 | `restore` | `id`, current `revision`, `fromRevision` | New head containing the selected snapshot |
 | `archive`, `unarchive` | `id`, current `revision` | New head with changed library visibility |
-| `reviewList` | `id`, optional `sceneId` or `overview`, optional last seen review version in `since` | `version`, current script `revision` and `threads` or `overview` when needed |
+| `reviewList` | `id`, optional `sceneId`, `overview` or `proposals`, optional last seen review version in `since` | `version`, current script `revision` and `threads` or `overview` when needed |
 | `reviewCreate` | Review identity, `anchor`, `body`, `priority`, optional `assignee` | `threadId` |
 | `reviewReply` | Review identity, `threadId`, `body` | `threadId` |
 | `reviewBatchPreview` | Project `id`, saved `revision`, `items` of `{threadId,version}` | `revision` and proposed `lines` in script order |
@@ -986,6 +986,10 @@ The initial note creates thread version 1. Every subsequent event increments bot
 | `accept` | Current script `revision` | Apply one pending suggestion |
 | `decline` | None | Close a suggestion without changing the script |
 | `acceptBatch` | Current `revision` and `items` in place of a single thread ID and version | Apply a selection in one script revision |
+
+In a paged script, `overview.pending` counts pending wording suggestions across the current filter. To open the full selection, send the same filter as `proposals` instead of `overview` to `reviewList`. This scope ignores the page offset. It returns matching pending `threads` with replies and a read-only `context` containing the relevant passages in script order, speaker names, emphasis and approval flags. Directions retain enough information about the next paragraph to flag pickups. Translated text, scene notes and unrelated paragraphs are omitted. Missing passages remain in the thread list for review. Narrow the filter if the projected scene data exceeds 32 MiB.
+
+Start a new selection with no `since` value. While it is open, keep the initial revision and passages fixed and compare thread versions on refresh. Reopen after a revision change, even if the review cursor is unchanged.
 
 Editors can submit 1–128 distinct pending suggestions to `reviewBatchPreview`. Each result line has `kind`, `sceneId`, `targetId` and the complete proposed `text`. Send the same revision and ordered items with a review identity and `action` of `acceptBatch` to `reviewUpdate`. The server recomputes the result, checks every thread version and writes one acceptance event per thread in the same transaction. A successful retry returns the saved revision even after later edits. For paged acceptances the receipt contains `threadId` and `paged` with `id`, `revision` and `updatedAt`. Refresh the affected scenes by ID. Both single and batch acceptance verify the original speaker, paragraph type, cue extension, choice destination and full source text by stable line ID. A reservation conflict on any affected scene prevents the entire batch.
 

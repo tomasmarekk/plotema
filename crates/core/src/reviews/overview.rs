@@ -144,6 +144,7 @@ impl Query {
         id: &str,
         revision: i64,
         routes: Option<&HashMap<i64, super::ReviewRoute>>,
+        mut selected: Option<&mut Vec<i64>>,
     ) -> Result<Value> {
         let db = &store.0;
         let edited = match (&self.scope, routes) {
@@ -164,6 +165,7 @@ impl Query {
              WHERE project_id=?1 AND thread_id=?2 ORDER BY version LIMIT 1",
         )?;
         let mut matches = 0;
+        let mut pending = 0;
         let mut page = Vec::with_capacity(PAGE);
         while let Some(row) = rows.next()? {
             let thread: Thread =
@@ -230,7 +232,16 @@ impl Query {
                 continue;
             }
             matches += 1;
-            if matches <= self.offset || page.len() >= PAGE {
+            if matches!(
+                thread.suggestion.as_ref().map(|s| &s.status),
+                Some(super::Status::Pending)
+            ) {
+                pending += 1;
+                if let Some(ids) = &mut selected {
+                    ids.push(thread.id);
+                }
+            }
+            if selected.is_some() || matches <= self.offset || page.len() >= PAGE {
                 continue;
             }
             let event: String = message
@@ -243,6 +254,8 @@ impl Query {
                 "author":post.author,"body":snippet(&post.body),"assignee":thread.assignee,
                 "priority":thread.priority,"resolved":thread.resolved}));
         }
-        Ok(json!({"offset":self.offset,"matches":matches,"pageSize":PAGE,"rows":page}))
+        Ok(
+            json!({"offset":self.offset,"matches":matches,"pending":pending,"pageSize":PAGE,"rows":page}),
+        )
     }
 }

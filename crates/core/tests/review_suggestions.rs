@@ -1126,3 +1126,141 @@ fn paged_reviewers_propose_but_only_authorized_writers_can_publish_or_replay() {
         "forbidden"
     );
 }
+
+#[test]
+fn filtered_proposals_keep_passage_order_and_approval_context_without_other_script_data() {
+    let mut store = setup();
+    let mut project = read(&mut store, "get");
+    project["scenes"][0]["notes"] = json!("Invisible notes");
+    store
+        .call(
+            "expandScript",
+            json!({"id":"p","revision":1,"project":project}),
+        )
+        .unwrap();
+    let mut first = suggest(paged(anchor("block", "cue"), 2), "(softly)");
+    first["priority"] = json!("high");
+    store.call("reviewCreate", first).unwrap();
+    store
+        .call(
+            "reviewCreate",
+            suggest(paged(anchor("choice", "go"), 2), "Head inside"),
+        )
+        .unwrap();
+    let mut comment = suggest(paged(anchor("block", "other"), 2), "Ordinary");
+    comment.as_object_mut().unwrap().remove("suggestion");
+    comment["body"] = json!("Ordinary comment");
+    store.call("reviewCreate", comment).unwrap();
+    store.call("reviewReply",json!({"id":"p","threadId":1,"author":"Sam","body":"Lower voice","requestId":Uuid::new_v4().to_string()})).unwrap();
+    let overview = store
+        .call("reviewList", json!({"id":"p","overview":{}}))
+        .unwrap();
+    assert_eq!(overview["overview"]["pending"], 2);
+    assert_eq!(overview["overview"]["matches"], 3);
+    assert!(overview.get("context").is_none());
+    let pending = store
+        .call(
+            "reviewList",
+            json!({"id":"p","proposals":{"status":"high","query":"voice","offset":40}}),
+        )
+        .unwrap();
+    let threads = pending["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0]["events"][1]["body"], "Lower voice");
+    let context = &pending["context"];
+    assert_eq!(context["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(context["characters"], json!([{"id":"a","name":"Ari"}]));
+    let scene = &context["scenes"][0];
+    assert_eq!(scene["choices"], json!([]));
+    let blocks = scene["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["text"], "(quietly)");
+    assert_eq!(blocks[1]["text"], "");
+    assert_eq!(blocks[1]["meta"]["voice"], "recorded");
+    assert_eq!(
+        blocks[1]["meta"]["translations"],
+        json!({"fr":{"status":"final"}})
+    );
+    let encoded = pending.to_string();
+    for secret in [
+        "You think?",
+        "Ordinary comment",
+        "Invisible notes",
+        "With wonder",
+        "Le ciel",
+        "bright sky",
+        "Head inside",
+        "Bleiben",
+    ] {
+        assert!(!encoded.contains(secret), "{secret}");
+    }
+    let unchanged = store
+        .call(
+            "reviewList",
+            json!({"id":"p","proposals":{},"since":pending["version"]}),
+        )
+        .unwrap();
+    assert_eq!(unchanged, json!({"version":4,"revision":2}));
+    for extra in [
+        json!({"sceneId":"dock"}),
+        json!({"overview":{}}),
+        json!({"includeThread":1}),
+    ] {
+        let mut req = extra;
+        req["id"] = json!("p");
+        req["proposals"] = json!({});
+        reject(&mut store, "reviewList", req, "invalid");
+    }
+}
+
+#[test]
+fn proposal_scope_follows_moved_paragraphs_and_excludes_decided_threads() {
+    let mut store = setup();
+    store
+        .call("reviewCreate", suggest(quote(), "blue"))
+        .unwrap();
+    store
+        .call("reviewCreate", suggest(anchor("choice", "go"), "Leave"))
+        .unwrap();
+    store
+        .call("reviewCreate", suggest(anchor("block", "other"), "Do you?"))
+        .unwrap();
+    let mut p = read(&mut store, "get");
+    let line = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(1);
+    p["scenes"][1]["blocks"] = json!([line]);
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().pop();
+    store
+        .call("expandScript", json!({"id":"p","revision":1,"project":p}))
+        .unwrap();
+    let q = json!({"id":"p","proposals":{"scope":"suggestions"}});
+    let all = store.call("reviewList", q.clone()).unwrap();
+    assert_eq!(all["threads"].as_array().unwrap().len(), 3);
+    let scenes = all["context"]["scenes"].as_array().unwrap();
+    assert_eq!(scenes.len(), 2);
+    assert_eq!(
+        scenes[0]["choices"][0]["translations"],
+        json!({"de":{"status":"final"}})
+    );
+    assert_eq!(scenes[1]["id"], "boat");
+    assert_eq!(scenes[1]["blocks"][0]["id"], "line");
+    assert_eq!(
+        scenes[1]["blocks"][0]["emphasis"].as_array().unwrap().len(),
+        4
+    );
+    let moved = store
+        .call(
+            "reviewList",
+            json!({"id":"p","proposals":{"scope":"moved"}}),
+        )
+        .unwrap();
+    assert_eq!(moved["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(moved["threads"][0]["id"], 1);
+    assert_eq!(moved["context"]["scenes"][0]["id"], "boat");
+    store
+        .call("reviewUpdate", decide_batch(batch(2, &[1, 2])))
+        .unwrap();
+    let left = store.call("reviewList", q).unwrap();
+    assert_eq!(left["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(left["threads"][0]["id"], 3);
+    assert_eq!(left["context"]["scenes"], json!([]));
+}

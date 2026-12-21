@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, ListBox, Pagination, SearchField, Spinner } from "@heroui/react"
-import { Check, ChevronDown, CircleCheck, Flag, RefreshCw, SlidersHorizontal, X } from "lucide-react"
+import { Check, ChevronDown, CircleCheck, FileDiff, Flag, RefreshCw, SlidersHorizontal, X } from "lucide-react"
 import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { Access, AccessCheck } from "./projectAccess"
@@ -21,6 +21,7 @@ type Summary = ThreadLocation & {
   resolved: boolean
 }
 type Results = {
+  pending?: number
   matches: number
   pageSize: number
   offset: number
@@ -40,6 +41,8 @@ export function ScriptThreads({
   search,
   change,
   open,
+  review,
+  reviewing,
   busy,
   onAccess,
 }: {
@@ -49,6 +52,8 @@ export function ScriptThreads({
   search: ThreadSearch
   change: (next: ThreadSearch) => void
   open: (row: ThreadLocation) => void
+  review?: (filter: ReturnType<typeof overviewFor>) => void
+  reviewing: boolean
   busy: boolean
   onAccess?: AccessCheck
 }) {
@@ -64,6 +69,9 @@ export function ScriptThreads({
     access.current = onAccess
   }, [onAccess])
   useEffect(() => {
+    // The full-screen decision desk polls its own scope. Re-read the
+    // directory immediately on return, including a newly empty last page.
+    if (reviewing) return
     let active = true
     let since: number | undefined
     let revision: number | undefined
@@ -121,7 +129,7 @@ export function ScriptThreads({
       window.clearTimeout(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [id, search, change, reload, overview, here, author, user])
+  }, [id, search, change, reload, overview, here, author, user, reviewing])
   const again = () => retry((value) => value + 1)
   const count = result?.matches ?? 0
   const step = result?.pageSize ?? 0
@@ -174,6 +182,19 @@ export function ScriptThreads({
           <RefreshCw />
         </Icon>
       </div>
+      {review && !error && !!result?.pending && (
+        <Button
+          className="sgb-launch"
+          size="sm"
+          variant="secondary"
+          isDisabled={busy}
+          aria-label={t("sgBatchTitle")}
+          onPress={() => review({ ...overview, offset: 0 })}
+        >
+          <FileDiff size={15} />
+          {t("sgBatchTitle")} · {result.pending}
+        </Button>
+      )}
       {search.scope !== "all" && (
         <div className="pg-thread-scope row">
           <span className="ellipsis">{t(search.scope)}</span>

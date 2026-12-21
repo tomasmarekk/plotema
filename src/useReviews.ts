@@ -26,6 +26,7 @@ interface Options {
   position?: number
   initialThread?: number
   initialFilter?: ReviewFilter
+  proposals?: ReturnType<typeof import("./reviewPlace").overviewFor>
   replyDrafts?: ReplyDrafts
   onAccess?: import("./projectAccess").AccessCheck
   project: Project
@@ -56,7 +57,7 @@ type Update =
   | { action: "assign"; assignee: string }
   | { action: "prioritize"; priority: ReviewPriority }
   | { action: "reattach"; anchor: ReturnType<typeof anchorInput> }
-type Collection = Required<Omit<ReviewList, "access">>
+type Collection = Required<Omit<ReviewList, "access">> & { context?: Project }
 const empty: Thread[] = []
 const identityKey = "comment-author"
 export type Reviews = ReturnType<typeof useReviews>
@@ -76,7 +77,8 @@ export function unsentText(reviews: Pick<Reviews, "draft" | "replies">, t: Trans
 }
 
 export function useReviews({
-  project,
+  project: manuscript,
+  proposals,
   user,
   sceneId,
   position,
@@ -93,12 +95,16 @@ export function useReviews({
   onAccess,
   readOnly,
 }: Options) {
-  const { id } = project
-  // A paged review desk is scoped to a single scene and remounts on navigation.
+  const { id } = manuscript
+  const [saved, setSaved] = useState<Collection>()
+  // A proposal review pins the first reading. Later comment events can
+  // invalidate checked versions but must never replace the text being decided.
+  const project = saved?.context ?? manuscript
+  // A scene desk remounts on navigation. The proposals scope spans the directory.
   const scope = position === undefined ? undefined : sceneId
   const scopedRevision = scope ? project.revision : undefined
   const loadedRevision = useRef<number | undefined>(undefined)
-  const [saved, setSaved] = useState<Collection>()
+  const source = proposals ? manuscript : undefined
   const version = useRef(-1)
   const [error, warn] = useState<unknown>()
   const [failure, report] = useState<unknown>()
@@ -120,14 +126,14 @@ export function useReviews({
   }
   const unsent = !!draft || Object.values(replies).some((text) => text.trim())
   useEffect(() => {
-    if (!unsent || position !== undefined) return
+    if (!unsent || position !== undefined || proposals) return
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
       event.returnValue = true
     }
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [position, unsent])
+  }, [position, unsent, proposals])
   const mutating = useRef(false)
   const accessCheck = useRef(onAccess)
   useLayoutEffect(() => {
@@ -140,8 +146,9 @@ export function useReviews({
   const refresh = useCallback(async () => {
     const request = ++sequence.current
     try {
-      const next = await call<ReviewList>("reviewList", {
+      const next = await call<ReviewList & { context?: Pick<Project, "scenes" | "characters"> }>("reviewList", {
         id,
+        proposals,
         sceneId: scope,
         includeThread: scope ? initialThread : undefined,
         // Script changes can move a thread without a new comment event.
@@ -149,12 +156,16 @@ export function useReviews({
       })
       if (request === sequence.current && next.access) accessCheck.current?.(next.access)
       if (next.version < version.current) return
+      if (source && next.threads && !next.context) throw { code: "invalid" }
       if (next.threads && request === sequence.current) loadedRevision.current = scopedRevision
       version.current = next.version
       setSaved((prev) => {
         if (prev && prev.version === next.version && prev.revision >= next.revision) return prev
         return {
           threads: next.threads ?? prev?.threads ?? [],
+          context: prev?.context ?? (source && next.context
+            ? { ...source, ...next.context, revision: next.revision }
+            : undefined),
           version: next.version,
           revision: Math.max(next.revision, prev?.revision ?? 0),
         }
@@ -165,7 +176,7 @@ export function useReviews({
       if ((e as Failure)?.code === "forbidden") accessCheck.current?.(null)
       warn(e)
     }
-  }, [id, scope, initialThread, scopedRevision])
+  }, [id, scope, initialThread, scopedRevision, proposals, source])
   const managed = !!onAccess
   useEffect(() => {
     let stopped = false

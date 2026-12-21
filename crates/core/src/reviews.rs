@@ -1,4 +1,5 @@
 //! Editorial threads live in the workspace, outside authors' revision history.
+mod context;
 mod edited;
 mod overview;
 mod suggestion;
@@ -68,6 +69,7 @@ pub(super) struct List {
     #[serde(rename = "sceneId")]
     scene_id: Option<String>,
     overview: Option<overview::Query>,
+    proposals: Option<overview::Query>,
     #[serde(rename = "includeThread")]
     include_thread: Option<i64>,
     since: Option<i64>,
@@ -506,9 +508,13 @@ impl Store {
         }
         if let Some(id) = &request.scene_id {
             valid_id(id)?;
-            if request.overview.is_some() {
-                return Err(Invalid("Use one comment scope"));
-            }
+        }
+        if usize::from(request.scene_id.is_some())
+            + usize::from(request.overview.is_some())
+            + usize::from(request.proposals.is_some())
+            > 1
+        {
+            return Err(Invalid("Use one comment scope"));
         }
         if request
             .include_thread
@@ -516,22 +522,42 @@ impl Store {
         {
             return Err(Invalid("A thread requires a scene"));
         }
-        if let Some(query) = &request.overview {
+        if let Some(query) = request.overview.as_ref().or(request.proposals.as_ref()) {
             query.validate()?;
         }
         let state = state(&self.0, &request.id)?;
         let mut response = json!({"revision": state.revision, "version": state.version});
         if request.since != Some(state.version) {
             let routes = if state.threads > 0
-                && (request.overview.is_some() || request.scene_id.is_some())
+                && (request.overview.is_some()
+                    || request.proposals.is_some()
+                    || request.scene_id.is_some())
             {
                 self.review_routes(&request.id, state.revision)?
             } else {
                 None
             };
-            if let Some(query) = request.overview {
+            if let Some(query) = request.proposals {
+                let mut selected = Vec::new();
+                query.page(
+                    self,
+                    &request.id,
+                    state.revision,
+                    routes.as_ref(),
+                    Some(&mut selected),
+                )?;
+                let threads = list_threads(
+                    &self.0,
+                    &request.id,
+                    None,
+                    Some(&json!(selected).to_string()),
+                )?;
+                response["context"] =
+                    context::context(self, &request.id, state.revision, routes.as_ref(), &threads)?;
+                response["threads"] = threads;
+            } else if let Some(query) = request.overview {
                 response["overview"] =
-                    query.page(self, &request.id, state.revision, routes.as_ref())?;
+                    query.page(self, &request.id, state.revision, routes.as_ref(), None)?;
             } else {
                 let scene = request.scene_id.as_deref();
                 let selected = scene.zip(routes.as_ref()).map(|(scene, routes)| {

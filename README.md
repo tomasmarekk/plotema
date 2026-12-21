@@ -2052,7 +2052,9 @@ Use the optional comment to explain the change. **Send suggestion** starts a dis
 
 ### Accept several suggestions together
 
-Open **Comments** and use the filters or search to narrow the inbox. Choose **Review suggestions** to see pending edits grouped by passage in script order. For example, two reviewers might shorten the opening and rewrite the last question in the same line. Accept both together to preserve the original selection for each edit.
+In a paged script, choose the **Comments** tab beside **Scenes** to review suggestions across the entire project. The **Comments** button above the reader opens the current scene instead.
+
+Use the filters or search to narrow the inbox. Choose **Review suggestions** to see pending edits from every matching page grouped by passage in script order. For example, two reviewers might shorten the opening and rewrite the last question in the same line. Accept both together to preserve the original selection for each edit.
 
 1. Select the proposals you want. **Select non-overlapping edits** skips competing versions, changed or missing passages and threads with an unsent reply. Choose between alternatives yourself. You can combine adjacent selections. A whole paragraph or choice takes one proposal.
 2. Check the combined wording. Search within the window to find a passage, author or comment. Selections stay checked when you change the search. Use **Selected** to inspect the passages you picked.

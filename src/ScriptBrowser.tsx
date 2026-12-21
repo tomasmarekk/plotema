@@ -159,6 +159,7 @@ const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptMap = lazy(() => import("./ScriptMap"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
+const ProjectSuggestions = lazy(() => import("./SuggestionBatch").then((m) => ({ default: m.ProjectSuggestions })))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
 
 export default function ScriptBrowser({
@@ -289,6 +290,10 @@ export default function ScriptBrowser({
   const [branch, editBranch] = useState<{ choice?: Choice }>()
   const [placing, arrange] = useState<Placement>()
   const placed = useRef<{ sceneId: string; previous: number; insert: boolean } | undefined>(undefined)
+  const [proposals, reviewProposals] = useState<ReturnType<typeof import("./reviewPlace").overviewFor>>()
+  useEffect(() => {
+    if (readOnly || user?.role === "reviewer") reviewProposals(undefined)
+  }, [readOnly, user?.role])
   const [threadMode, setThreadMode] = useState(initialVisit?.reviews?.visible ?? false)
   const [originalSearch] = useState(() => threadSearchFor(initialVisit?.reviews))
   const [threadSearch, searchThreads] = useState(originalSearch)
@@ -793,7 +798,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!cards || !!worldOpen || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
+    !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1304,6 +1309,8 @@ export default function ScriptBrowser({
                       user={user}
                       change={searchThreads}
                       open={discuss}
+                      review={canBranch && page && user?.role !== "reviewer" ? reviewProposals : undefined}
+                      reviewing={!!proposals}
                       onAccess={onAccess}
                       busy={busy}
                     />
@@ -1639,6 +1646,22 @@ export default function ScriptBrowser({
                 )}
               </div>
             </div>
+          )}
+          {proposals && canBranch && page && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ProjectSuggestions
+                entry={{ ...entry, title: page.title, revision: page.revision }}
+                filter={proposals}
+                replyDrafts={replyDrafts}
+                user={user}
+                onAccess={onAccess}
+                close={(receipt, latest) => {
+                  reviewProposals(undefined)
+                  if (receipt) updated?.(receipt.revision - 1, receipt)
+                  if (receipt || latest !== page.revision) refreshDialogueReader()
+                }}
+              />
+            </Suspense>
           )}
           {dialogueOpen && !studio && canBranch && page && (
             <ScriptDialogue

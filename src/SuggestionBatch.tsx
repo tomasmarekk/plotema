@@ -13,7 +13,12 @@ import {
   X,
 } from "lucide-react"
 import { failure, useT } from "./i18n"
-import { Field, Icon, SelectionMark } from "./ui"
+import { Field, Icon, Popup, SelectionMark } from "./ui"
+import { commitScriptRevision, type TeamUser } from "./api"
+import type { Project, Summary } from "./model"
+import type { AccessCheck } from "./projectAccess"
+import type { ReplyDrafts, overviewFor } from "./reviewPlace"
+import type { SavedRevision } from "./ScriptRewrite"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import { marks, Passage, SuggestionDiff } from "./Suggestion"
@@ -31,7 +36,7 @@ import {
   type ReviewItem,
   type Thread,
 } from "./reviewModel"
-import type { BatchPreview, Reviews } from "./useReviews"
+import { useReviews, type BatchPreview, type Reviews } from "./useReviews"
 import "./suggestionBatch.css"
 
 type Group = ReturnType<typeof pendingPassages>[number]
@@ -567,4 +572,48 @@ export function SuggestionBatch({ reviews: r }: Props) {
       {open && <Desk reviews={r} close={() => set(false)} />}
     </>
   )
+}
+
+export function ProjectSuggestions({
+  entry, filter, user, replyDrafts, onAccess, close,
+}: {
+  entry: Summary
+  filter: ReturnType<typeof overviewFor>
+  user?: TeamUser
+  replyDrafts?: ReplyDrafts
+  onAccess?: AccessCheck
+  close: (receipt: SavedRevision | undefined, latest: number) => void
+}) {
+  const t = useT()
+  const [source] = useState<Project>(() => ({
+    id: entry.id, title: entry.title, updatedAt: entry.updatedAt, revision: entry.revision,
+    paged: true, scenes: [], characters: [],
+  }))
+  const receipt = useRef<SavedRevision | undefined>(undefined)
+  const reviews = useReviews({
+    project: source, proposals: filter, sceneId: "", visible: true, user, onAccess, replyDrafts,
+    navigate: () => {},
+    acceptSuggestion: async (revision, data) => {
+      const { paged } = await commitScriptRevision<{ paged?: SavedRevision }>(
+        "reviewUpdate", { ...data, revision },
+      )
+      if (paged?.id !== source.id || paged.revision !== revision + 1) throw { code: "conflict" }
+      receipt.current = paged
+    },
+  })
+  const leave = () => close(receipt.current, reviews.latest)
+  if (!reviews.loaded)
+    return (
+      <Popup title={t("sgBatchTitle")} close={leave}>
+        {reviews.error ? (
+          <>
+            <p role="alert">{failure(t, reviews.error)}</p>
+            <Button size="sm" variant="secondary" onPress={() => void reviews.refresh()}>
+              {t("retry")}
+            </Button>
+          </>
+        ) : <Spinner aria-label={t("loading")} />}
+      </Popup>
+    )
+  return <Desk reviews={reviews} close={leave} />
 }

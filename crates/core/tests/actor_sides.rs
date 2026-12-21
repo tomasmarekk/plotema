@@ -57,8 +57,21 @@ fn reference() -> Value {
     json!({"id":"p","key":KEY})
 }
 
-fn commands() -> [(&'static str, Value); 7] {
+fn commands() -> [(&'static str, Value); 11] {
     [
+        (
+            "sidesCatalog",
+            json!({"id":"p","revision":1,"characterId":"lead","offset":0}),
+        ),
+        ("sidesSearch", json!({"id":"p","revision":1,"query":"door"})),
+        (
+            "sidesScene",
+            json!({"id":"p","revision":1,"sceneId":"hall"}),
+        ),
+        (
+            "sidesCompare",
+            json!({"id":"p","revision":1,"sourceRevision":1,"plan":plan()}),
+        ),
         ("sidesList", json!({"id":"p"})),
         ("sidesGet", reference()),
         ("sidesSave", draft()),
@@ -488,4 +501,181 @@ fn caps_apply_to_total_paragraphs_and_excerpts_including_disjoint_ranges() {
     reject(&mut store, "sidesSave", draft.clone(), "invalid");
     draft["plan"]["excerpts"][199]["lastId"] = json!("b19999");
     assert_eq!(call(&mut store, "sidesSave", draft)["version"], 1);
+}
+
+#[test]
+fn sides_across_growth_and_return_keep_draft_identity_and_only_load_requested_text() {
+    let mut store = setup();
+    let first = call(&mut store, "sidesSave", draft());
+    let mut large = call(&mut store, "get", json!({"id":"p"}));
+    large["scenes"][0]["blocks"].as_array_mut().unwrap().insert(
+        2,
+        json!({"id":"middle","kind":"action","speaker":"","text":"A pause."}),
+    );
+    let mut notes = Vec::new();
+    for i in 0..525 {
+        let id = format!("tail{i}");
+        let before = format!("Internal {} {i}", "x".repeat(16500));
+        notes.push(json!({"id":id,"before":before,"after":""}));
+        large["scenes"].as_array_mut().unwrap().push(json!({
+            "id":id,"title":format!("Departure {i}"),"heading":"","synopsis":"","notes":before,"status":"draft",
+            "choices":[],"blocks":[{"id":format!("line{i}"),"speaker":"","kind":"action","text":format!("Street {i}."),
+                "meta":{"listener":"lead"}}]
+        }));
+    }
+    assert!(large.to_string().len() > 8 * 1024 * 1024);
+    call(
+        &mut store,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":large}),
+    );
+    assert_eq!(call(&mut store, "sidesGet", reference()), first);
+    let mut source = json!({"id":"p","revision":2,"characterId":"lead","offset":0,"excerpts":plan()["excerpts"]});
+    let catalog = call(&mut store, "sidesCatalog", source.clone());
+    assert_eq!(catalog["rows"][0]["speaking"], 1);
+    assert_eq!(
+        catalog["rows"][0]["spans"],
+        json!([{"index":1,"first":1,"last":4,"spoken":1,"nonblank":true}])
+    );
+    assert_eq!(catalog["rows"][1]["number"], "02");
+    assert_eq!(catalog["rows"][2]["number"], "04");
+    for token in [
+        "A pause.",
+        "Are we alone?",
+        "PRIVATE OMITTED",
+        "PRIVATE NOTE",
+        "PRIVATE BIOGRAPHY",
+        "PRIVATE TRANSLATION",
+        "Internal ",
+    ] {
+        assert!(!catalog.to_string().contains(token));
+    }
+    assert!(catalog["next"].as_u64().unwrap() < catalog["total"].as_u64().unwrap());
+    source["offset"] = catalog["next"].clone();
+    let tail = call(&mut store, "sidesCatalog", source.clone());
+    assert_eq!(tail["next"], tail["total"]);
+    let last = tail["rows"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["number"], "528");
+    assert_eq!(last["present"], true);
+    assert_eq!(last["speaking"], 0);
+    for (word, positions) in [
+        ("sTrEEt 524.", json!([527])),
+        ("PRIVATE SPOILER", json!([])),
+        ("PRIVATE TRANSLATION", json!([])),
+        ("alone?", json!([0])),
+    ] {
+        assert_eq!(
+            call(
+                &mut store,
+                "sidesSearch",
+                json!({"id":"p","revision":2,"query":word})
+            )["positions"],
+            positions
+        );
+    }
+    let scene = json!({"id":"p","revision":2,"sceneId":"hall"});
+    let current = call(&mut store, "sidesScene", scene.clone());
+    assert!(current.to_string().contains("A pause."));
+    for hidden in [
+        "PRIVATE TRANSLATION",
+        "PRIVATE NOTE",
+        "PRIVATE LINE NOTE",
+        "PRIVATE OPTION",
+        "PRIVATE BIOGRAPHY",
+    ] {
+        assert!(!current.to_string().contains(hidden));
+    }
+    let mut earlier = scene.clone();
+    earlier["sourceRevision"] = json!(1);
+    assert!(
+        !call(&mut store, "sidesScene", earlier)
+            .to_string()
+            .contains("A pause.")
+    );
+    assert_eq!(
+        call(
+            &mut store,
+            "sidesScene",
+            json!({"id":"p","revision":2,"sceneId":"unused"})
+        ),
+        Value::Null
+    );
+    let comparison = json!({"id":"p","revision":2,"sourceRevision":1,"plan":plan()});
+    assert_eq!(
+        call(&mut store, "sidesCompare", comparison.clone())["changed"],
+        json!([false, true])
+    );
+    let mut next = draft();
+    next["version"] = json!(1);
+    reject(&mut store, "sidesSave", next.clone(), "conflict");
+    next["revision"] = json!(2);
+    let updated = call(&mut store, "sidesSave", next.clone());
+    assert_eq!(updated["key"], KEY);
+    assert_eq!(updated["version"], 2);
+    reject(&mut store, "sidesSave", next, "conflict");
+    let mut render = render();
+    render["revision"] = json!(2);
+    let plain = call(&mut store, "sidesText", render.clone());
+    assert!(plain.as_str().unwrap().contains("A pause."));
+    assert!(!plain.as_str().unwrap().contains("PRIVATE"));
+    assert!(
+        !call(&mut store, "sidesPreview", render.clone())
+            .to_string()
+            .contains("PRIVATE")
+    );
+    assert!(
+        STANDARD
+            .decode(call(&mut store, "sidesPdf", render).as_str().unwrap())
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    call(
+        &mut store,
+        "saveScriptCards",
+        json!({"id":"p","revision":2,"notes":notes}),
+    );
+    reject(&mut store, "sidesCatalog", source, "conflict");
+    reject(&mut store, "sidesScene", scene, "conflict");
+    reject(&mut store, "sidesCompare", comparison, "conflict");
+    call(&mut store, "compactScript", json!({"id":"p","revision":3}));
+    assert_eq!(call(&mut store, "sidesGet", reference()), updated);
+    let back = json!({"id":"p","revision":4,"sourceRevision":2,"plan":plan()});
+    assert_eq!(
+        call(&mut store, "sidesCompare", back)["changed"],
+        json!([false, false])
+    );
+    assert_eq!(
+        call(
+            &mut store,
+            "sidesScene",
+            json!({"id":"p","revision":4,"sourceRevision":2,"sceneId":"hall"})
+        ),
+        current
+    );
+}
+
+#[test]
+fn sides_review_only_compares_visible_context_and_flags_disappearing_ranges() {
+    let mut store = setup();
+    let mut next = call(&mut store, "get", json!({"id":"p"}));
+    next["characters"][1]["name"] = json!("New reader");
+    next["scenes"][0]["heading"] = json!("EXT. DOOR");
+    next["scenes"][0]["blocks"][2]["meta"]["direction"] = json!("Another internal direction");
+    next["scenes"][1]["productionNumber"] = json!("2");
+    next["scenes"][1]["omitted"] = json!(true);
+    call(&mut store, "save", json!({"project":next}));
+    for (headings, names, changed) in [
+        (false, false, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        let mut review = plan();
+        review["includeHeadings"] = json!(headings);
+        review["revealCast"] = json!(names);
+        let q = json!({"id":"p","revision":2,"sourceRevision":1,"plan":review});
+        assert_eq!(
+            call(&mut store, "sidesCompare", q)["changed"],
+            json!([true, changed])
+        );
+    }
 }

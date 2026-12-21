@@ -1,5 +1,7 @@
 //! Actor sides reference the saved screenplay. Workspace drafts never become
 //! part of the project, a review payload or its exports.
+mod source;
+
 use crate::{
     Error::{Conflict, Corrupt, Invalid, NotFound},
     Result, Store,
@@ -284,6 +286,10 @@ pub(super) fn handles(action: &str) -> bool {
     matches!(
         action,
         "sidesList"
+            | "sidesCatalog"
+            | "sidesSearch"
+            | "sidesScene"
+            | "sidesCompare"
             | "sidesGet"
             | "sidesSave"
             | "sidesDelete"
@@ -313,6 +319,9 @@ impl Store {
             .optional()?
             .ok_or(NotFound)?;
         match action {
+            "sidesCatalog" | "sidesSearch" | "sidesScene" | "sidesCompare" => {
+                source::query(self, &id, head, action, payload)
+            }
             "sidesList" if fields.is_empty() => list(db, &id),
             "sidesGet" => {
                 let Get { key } = parse(payload)?;
@@ -340,7 +349,7 @@ impl Store {
                 if revision != head {
                     return Err(Conflict);
                 }
-                let project = self.snapshot(&id, None, true)?;
+                let project = self.print_source(&id, None)?;
                 if action == "sidesSave" {
                     return save(db, &project, parse(payload)?);
                 }

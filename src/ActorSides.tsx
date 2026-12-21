@@ -32,21 +32,24 @@ import {
   type SidesPlan,
   type SidesDraft,
   type SidesListing,
-  sideScenes,
-  sideSummary,
+  type SceneEntry,
   validLabels,
   invalidSideField,
-  compareSides,
 } from "./sidesModel"
-import { Builder, SideField } from "./SidesBuilder"
+import { loadSidesBook, selectionSummary, type SideBook, useSideReading, withSpans } from "./sidesSource"
+import { Builder, SideField, SourceStatus } from "./SidesBuilder"
 import { SidesProof } from "./SidesProof"
 import "./sides.css"
 
 export type SidesGuard = RefObject<((finish: () => void) => boolean) | null>
-type Props = { character: string; close: () => void; flush: () => Promise<Project>; guard: SidesGuard }
+type DeskProps = { character: string; close: (reload?: boolean) => void; guard: SidesGuard }
+type Props = DeskProps & (
+  | { flush: () => Promise<Project>; script?: never }
+  | { script: Pick<Project, "id" | "revision">; flush?: never }
+)
 type Dialog = "save" | "copy" | "delete" | "person" | "list" | "discard" | "review"
 type Focus = { index: number; excerpt?: Excerpt }
-function blank(project: Project, id: string, t: Translate): SidesPlan {
+function blank(project: SideBook, id: string, t: Translate): SidesPlan {
   const name = project.characters.find((c) => c.id === id)?.name ?? ""
   return {
     characterId: id,
@@ -66,25 +69,28 @@ function issue(e: unknown) {
 
 // Capture one saved revision on entry. The server checks that exact revision
 // again for every save, preview and download.
-export function ActorSides({ character, close, flush, guard }: Props) {
+export function ActorSides({ character, close, flush, script, guard }: Props) {
   const t = useT()
-  const [project, load] = useState<Project>()
+  const [project, load] = useState<SideBook>()
+  const id = script?.id
+  const revision = script?.revision
   const [error, warn] = useState<unknown>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
-    let active = true
-    flush().then(
-      (p) => {
-        if (active) load(p)
-      },
-      (e) => {
-        if (active) warn(e)
-      },
-    )
-    return () => {
-      active = false
+    const controller = new AbortController()
+    const { signal } = controller
+    async function start() {
+      try {
+        const saved = flush ? await flush() : { id: id!, revision }
+        const book = await loadSidesBook(saved.id, saved.revision, character, [], signal)
+        if (!signal.aborted) load(book)
+      } catch (e) {
+        if (!signal.aborted) warn(issue(e))
+      }
     }
-  }, [flush, attempt])
+    void start()
+    return () => controller.abort()
+  }, [flush, id, revision, character, attempt])
   if (!project)
     return (
       <Popup title={t("sdTitle")} close={close}>
@@ -109,7 +115,7 @@ export function ActorSides({ character, close, flush, guard }: Props) {
   return <Desk project={project} character={character} guard={guard} close={close} />
 }
 
-function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"> & { project: Project }) {
+function Desk({ project: initial, character, guard, close }: DeskProps & { project: SideBook }) {
   const [project, refresh] = useState(initial)
   const t = useT(),
     { id, revision } = project
@@ -120,7 +126,7 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
   const [busy, wait] = useState(false)
   const [error, warn] = useState<unknown>()
   const [dialog, prompt] = useState<Dialog>()
-  const [review, compare] = useState<{ draft?: SidesDraft; old: Project; current: Project }>()
+  const [review, compare] = useState<{ draft?: SidesDraft; old: number; current: SideBook; changed: boolean[] }>()
   const [proof, preview] = useState(false)
   const [focus, setFocus] = useState<Focus>()
   const [q, query] = useState("")
@@ -128,8 +134,7 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
   const [session, reset] = useState(0)
   const lock = useRef(false),
     after = useRef<() => void>(() => {})
-  const index = useMemo(() => sideScenes(project, plan.characterId), [project, plan.characterId])
-  const summary = useMemo(() => sideSummary(index, plan), [index, plan])
+  const summary = useMemo(() => selectionSummary(project, plan), [project, plan])
   const ready = summary.valid && project.characters.some((c) => c.id === plan.characterId)
   const canSave = ready && validLabels(plan)
   const hide = () => {
@@ -137,8 +142,9 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
     compare(undefined)
     query("")
   }
-  function change(patch: Partial<SidesPlan>) {
+  function change(patch: Partial<SidesPlan>, source?: SceneEntry) {
     if (lock.current) return
+    if (patch.excerpts) refresh(withSpans(project, patch.excerpts, source))
     mark(true)
     warn(null)
     set((p) => ({ ...p, ...patch }))
@@ -183,7 +189,7 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
   }
   function enter(draft?: SidesDraft, current = project) {
     refresh(current)
-    set(draft?.plan ?? blank(current, character, t))
+    set(draft?.plan ?? blank(current, current.characterId, t))
     remember(draft)
     mark(!!draft && draft.revision !== current.revision)
     preview(false)
@@ -206,26 +212,23 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
       () =>
         void run(async () => {
           const draft = await call<SidesDraft>("sidesGet", { id, key })
-          const current = await call<Project>("get", { id })
-          if (draft.revision === current.revision) {
-            enter(draft, current)
-            return
-          }
-          const old =
-            draft.revision === revision
-              ? project
-              : await call<Project>("get", { id, revision: draft.revision })
-          compare({ draft, old, current })
-          prompt("review")
+          await reviewPlan(draft.plan, draft.revision, draft)
         }),
     )
   }
-  function reviewCurrent() {
-    void run(async () => {
-      const current = await call<Project>("get", { id })
-      compare({ old: project, current })
-      prompt("review")
+  async function reviewPlan(selection: SidesPlan, old: number, draft?: SidesDraft) {
+    const current = await loadSidesBook(id, undefined, selection.characterId, selection.excerpts)
+    if (draft && draft.revision === current.revision) return enter(draft, current)
+    const result = await call<{ revision: number; changed: boolean[] }>("sidesCompare", {
+      id, revision: current.revision, sourceRevision: old, plan: selection,
     })
+    if (result.revision !== current.revision || result.changed.length !== selection.excerpts.length)
+      throw { code: "sdConflict" }
+    compare({ draft, old, current, changed: result.changed })
+    prompt("review")
+  }
+  function reviewCurrent() {
+    void run(() => reviewPlan(plan, revision))
   }
   function acceptReview() {
     if (!review) return
@@ -272,16 +275,21 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
     if (characterId !== plan.characterId) {
       // A replacement may be a different performer. Never reuse their
       // address or substitute an internal name for a chosen public alias.
-      change({ characterId, role: "", recipient: "" })
-      setFocus(undefined)
-      reset((n) => n + 1)
+      void run(async () => {
+        const book = await loadSidesBook(id, revision, characterId, plan.excerpts)
+        refresh(book)
+        set({ ...plan, characterId, role: "", recipient: "" })
+        mark(true)
+        setFocus(undefined)
+        reset((n) => n + 1)
+      })
     }
     hide()
   }
   function back() {
     if (lock.current || dialog) return
     if (proof) preview(false)
-    else leave(close)
+    else leave(() => close(revision !== initial.revision))
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -403,7 +411,7 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
           ) : (
             <Builder
               key={session}
-              {...{ plan, project, index, summary, focus, setFocus, change }}
+              {...{ plan, project, summary, focus, setFocus, change }}
               choose={() => {
                 query("")
                 prompt("person")
@@ -541,6 +549,7 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
           {dialog === "review" && review && (
             <Changes
               old={review.old}
+              rows={review.changed}
               project={review.current}
               plan={review.draft?.plan ?? plan}
               name={review.draft?.name ?? saved?.name ?? t("sdNew")}
@@ -555,13 +564,17 @@ function Desk({ project: initial, character, guard, close }: Omit<Props, "flush"
   )
 }
 
-function Reading({ project, range, label }: { project: Project; range?: SideRange; label: string }) {
+function Reading({ revision, range, speakers, label }: {
+  revision: number
+  range?: SideRange
+  speakers?: Record<string, string>
+  label: string
+}) {
   const t = useT()
-  const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
   return (
     <section>
       <strong>
-        {label} · {t("revision")} {project.revision}
+        {label} · {t("revision")} {revision}
       </strong>
       {range ? (
         <div className="sd-before">
@@ -577,7 +590,7 @@ function Reading({ project, range, label }: { project: Project; range?: SideRang
             {(b, i) => (
               <div key={b.id}>
                 <small>
-                  {range.first + i + 1} · {b.kind === "dialogue" ? names.get(b.speaker) : t(b.kind)}
+                  {range.first + i + 1} · {b.kind === "dialogue" ? speakers?.[b.speaker] : t(b.kind)}
                 </small>
                 <p dir="auto">
                   <Emphasized text={b.text} emphasis={b.emphasis} />
@@ -598,6 +611,7 @@ function Changes({
   name,
   local,
   old,
+  rows,
   project,
   close,
   accept,
@@ -605,22 +619,23 @@ function Changes({
   plan: SidesPlan
   name: string
   local: boolean
-  old: Project
-  project: Project
+  old: number
+  rows: boolean[]
+  project: SideBook
   close: () => void
   accept: () => void
 }) {
   const t = useT(),
     grid = useGridLabels()
-  const rows = useMemo(() => compareSides(old, project, plan), [old, project, plan])
-  const changed = rows.map((r, i) => (r.changed ? i : -1)).filter((i) => i >= 0)
-  const [index, show] = useState(changed[0] ?? 0)
-  const [seen, track] = useState(new Set([index]))
-  const select = (i: number) => {
-    show(i)
-    track((prev) => new Set([...prev, i]))
-  }
-  const current = rows[index]
+  const changed = rows.map((r, i) => (r ? i : -1)).filter((i) => i >= 0)
+  const [index, select] = useState(changed[0] ?? 0)
+  const [seen, track] = useState(new Set<number>())
+  const before = useSideReading(project, plan.excerpts[index], old)
+  const after = useSideReading(project, plan.excerpts[index])
+  const ready = before.data !== undefined && after.data !== undefined
+  useEffect(() => {
+    if (ready) track((prev) => prev.has(index) ? prev : new Set([...prev, index]))
+  }, [ready, index])
   const next = changed.find((i) => !seen.has(i))
   return (
     <Popup
@@ -629,7 +644,7 @@ function Changes({
       button={t("sdApprove")}
       close={close}
       submit={accept}
-      disabled={next !== undefined}
+      disabled={!ready || next !== undefined}
     >
       <p>{t(local ? "sdRefresh" : "sdOutdated")}</p>
       <div className="sd-review" key={index}>
@@ -650,14 +665,18 @@ function Changes({
               <ChevronRight />
             </Button>
           ) : (
-            <span className={current.changed ? "sd-warn" : ""}>
-              {t(current.changed ? "sdChanged" : "sdSame")}
+            <span className={rows[index] ? "sd-warn" : ""}>
+              {t(rows[index] ? "sdChanged" : "sdSame")}
             </span>
           )}
         </div>
         <div className="sd-pair">
-          <Reading project={old} range={current.before} label={t(local ? "sdExcerpt" : "sdCompare")} />
-          <Reading project={project} range={current.after} label={t("notePresent")} />
+          {ready ? (
+            <>
+              <Reading revision={old} {...before} label={t(local ? "sdExcerpt" : "sdCompare")} />
+              <Reading revision={project.revision} {...after} label={t("notePresent")} />
+            </>
+          ) : <SourceStatus {...(before.error ? before : after)} />}
         </div>
       </div>
     </Popup>

@@ -23,7 +23,7 @@ import type { Project } from "./model"
 
 type Request = { id: string; revision: number; plan: SidesPlan }
 type Props = {
-  project: Project
+  project: Pick<Project, "id" | "revision">
   plan: SidesPlan
   summary: SideSummary
   change: (patch: Partial<SidesPlan>) => void

@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo, useLayoutEffect } from "react"
-import { Button, Input, Label, TextField } from "@heroui/react"
+import { Button, Input, Label, Spinner, TextField } from "@heroui/react"
 import {
   BookOpen,
   Check,
@@ -17,8 +17,8 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
 } from "lucide-react"
-import { type Project, move, number } from "./model"
-import { useT, type Key } from "./i18n"
+import { move, number } from "./model"
+import { failure, useT, type Key } from "./i18n"
 import { Icon, Menu, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { Emphasized } from "./Emphasized"
@@ -28,15 +28,29 @@ import {
   type Excerpt,
   type SceneEntry,
   type SidesPlan,
-  matchingScenes,
   openPassage,
   sideExcerpt,
   trimExcerpt,
-  resolveExcerpt,
   meets,
   invalidSideField,
   sizeOf,
 } from "./sidesModel"
+
+import { type SideBook, type SideRow, useSideReading, useSideSearch, whole } from "./sidesSource"
+
+export function SourceStatus({ error, retry }: { error?: unknown; retry: () => void }) {
+  const t = useT()
+  return (
+    <div className="sd-empty">
+      {error ? (
+        <>
+          <strong role="alert">{failure(t, (error as { code?: string }).code === "conflict" ? { code: "sdConflict" } : error)}</strong>
+          <Button size="sm" variant="secondary" onPress={retry}>{t("retry")}</Button>
+        </>
+      ) : <Spinner aria-label={t("loading")} />}
+    </div>
+  )
+}
 
 export function SideField({
   label,
@@ -76,11 +90,10 @@ export function SideField({
   )
 }
 
-type PlanProps = { plan: SidesPlan; summary: SideSummary; change: (patch: Partial<SidesPlan>) => void }
+type PlanProps = { plan: SidesPlan; summary: SideSummary; change: (patch: Partial<SidesPlan>, source?: SceneEntry) => void }
 type Focus = { index: number; excerpt?: Excerpt }
 export function Builder({
   project,
-  index,
   plan,
   summary,
   change,
@@ -88,13 +101,13 @@ export function Builder({
   focus,
   setFocus,
 }: PlanProps & {
-  project: Project
-  index: Map<string, SceneEntry>
+  project: SideBook
   choose: () => void
   focus?: Focus
   setFocus: (next: Focus) => void
 }) {
   const t = useT()
+  const index = project.rows
   const person = project.characters.find((c) => c.id === plan.characterId)
   const [q, query] = useState("")
   const [scope, filter] = useState<Key>(() =>
@@ -103,10 +116,8 @@ export function Builder({
   const [marked, select] = useState<string[]>([])
   const [pane, show] = useState("source")
   const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
-  const scenes = useMemo(
-    () => matchingScenes(index, q, scope === "castAppearances" ? "cpTitle" : scope),
-    [index, q, scope],
-  )
+  const search = useSideSearch(project, q, scope)
+  const { scenes } = search
   const slots = useMemo(() => {
     const map = new Map<string, number[]>()
     plan.excerpts.forEach((e, i) => {
@@ -119,11 +130,11 @@ export function Builder({
   // Bulk selection takes whole scenes. Once a range is trimmed, only
   // Add excerpt can include it until the writer restores the full scene.
   const pending = focus?.index === -1 ? focus.excerpt : undefined
-  const source = pending && index.get(pending.sceneId)?.scene
+  const source = pending && index.get(pending.sceneId)
   const trimmed =
     pending &&
     source &&
-    (pending.firstId !== source.blocks[0].id || pending.lastId !== source.blocks.at(-1)?.id)
+    (pending.firstId !== source.firstId || pending.lastId !== source.lastId)
       ? pending.sceneId
       : undefined
   const available = scenes.filter((s) => !slots.has(s.scene.id) && s.scene.id !== trimmed)
@@ -134,12 +145,13 @@ export function Builder({
   )
   const over =
     bulk.length + plan.excerpts.length > 200 ||
-    bulk.reduce((n, s) => n + s.scene.blocks.length, summary.paragraphs) > 20000
+    bulk.reduce((n, s) => n + s.size, summary.paragraphs) > 20000
   const editing = focus?.index ?? (plan.excerpts.length ? 0 : -1)
-  const selectedScene = scenes[0]?.scene
+  const selectedScene = scenes[0]
   const excerpt =
-    editing >= 0 ? plan.excerpts[editing] : (focus?.excerpt ?? (selectedScene && sideExcerpt(selectedScene)))
-  const range = excerpt && resolveExcerpt(index, plan.characterId, excerpt)
+    editing >= 0 ? plan.excerpts[editing] : (focus?.excerpt ?? (selectedScene && whole(selectedScene)))
+  const reading = useSideReading(project, excerpt)
+  const { range } = reading
   const included = range && summary.ranges.some((r, i) => i !== editing && r && meets(range, r))
   const atLimit =
     editing < 0 &&
@@ -148,22 +160,22 @@ export function Builder({
     setFocus({ index: i })
     show("source")
   }
-  const view = (source: SceneEntry) => {
+  const view = (source: SideRow) => {
     const first = slots.get(source.scene.id)?.[0]
     if (first !== undefined) edit(first)
     else {
-      setFocus({ index: -1, excerpt: sideExcerpt(source.scene) })
+      setFocus({ index: -1, excerpt: whole(source) })
       show("source")
     }
   }
   const add = (entries: Excerpt[]) => {
     const ids = new Set(entries.map((e) => e.sceneId))
     select(marked.filter((id) => !ids.has(id)))
-    change({ excerpts: [...plan.excerpts, ...entries] })
+    change({ excerpts: [...plan.excerpts, ...entries] }, range?.source)
     edit(plan.excerpts.length)
   }
   const revise = (next: Excerpt) => {
-    if (editing >= 0) change({ excerpts: plan.excerpts.map((e, i) => (i === editing ? next : e)) })
+    if (editing >= 0) change({ excerpts: plan.excerpts.map((e, i) => (i === editing ? next : e)) }, range?.source)
     else {
       select(marked.filter((id) => id !== next.sceneId))
       setFocus({ index: -1, excerpt: next })
@@ -227,6 +239,7 @@ export function Builder({
                 aria-label={t("filterScenes")}
                 placeholder={t("filterScenes")}
                 value={q}
+                maxLength={1024}
                 onChange={(e) => query(e.target.value)}
               />
               {q && (
@@ -256,7 +269,7 @@ export function Builder({
             </div>
           </div>
           <div className="sd-scroller" key={q + scope}>
-            {!scenes.length && (
+            {search.pending || search.error ? <SourceStatus {...search} /> : !scenes.length && (
               <div className="sd-empty">
                 <Search />
                 <strong>{t("noResults")}</strong>
@@ -349,7 +362,7 @@ export function Builder({
               fullWidth
               variant="secondary"
               isDisabled={!bulk.length || over}
-              onPress={() => add(bulk.map((s) => sideExcerpt(s.scene)))}
+              onPress={() => add(bulk.map(whole))}
             >
               <ListPlus />
               {t("sdAdd")}
@@ -357,7 +370,7 @@ export function Builder({
           </div>
         </aside>
         <main className="sd-source">
-          {range && excerpt ? (
+          {reading.pending || reading.error ? <SourceStatus {...reading} /> : range && excerpt ? (
             <>
               <div className="sd-source-head">
                 <div className="row">

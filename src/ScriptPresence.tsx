@@ -22,9 +22,10 @@ type Props = {
   saved: (receipt: Receipt, character: Character) => void
   visit: (target: { scene: SceneRow; first?: string }) => void
   close: (reload: boolean, personId?: string) => void
+  sides: (personId: string) => void
 }
 
-export default function ScriptPresence({ book, selected, current, saved, visit, close }: Props) {
+export default function ScriptPresence({ book, selected, current, saved, visit, close, sides }: Props) {
   const t = useT()
   const [initial] = useState(book)
   const [project, show] = useState<Project>()
@@ -194,6 +195,7 @@ export default function ScriptPresence({ book, selected, current, saved, visit, 
                 assets={assets}
                 exchanges={exchanges}
                 selected={selected}
+                sides={busy || stale || request.current ? undefined : sides}
                 sceneId={current.id}
                 flush={flush}
                 change={change}

@@ -369,7 +369,7 @@ impl Store {
     // Both page rendering and bookmark recovery use this exact snapshot.
     // A private address must not leak via title pages or a prior locked layout.
     fn edition_project(&self, id: &str, revision: Option<i64>) -> Result<Project> {
-        let mut project = self.edition_source(id, revision)?;
+        let mut project = self.print_source(id, revision)?;
         if let Some(page) = &mut project.title_page {
             page.contact.clear();
         }

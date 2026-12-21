@@ -19,6 +19,7 @@ import {
   Combine,
   CopyPlus,
   Download,
+  Files,
   Images,
   Link2,
   Grid3X3,
@@ -190,6 +191,7 @@ function AppearancesList({
 
 const ScriptCastAction = lazy(() => import("./ScriptCastAction"))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
+const ActorSides = lazy(() => import("./ActorSides").then((m) => ({ default: m.ActorSides })))
 const ScriptPresence = lazy(() => import("./ScriptPresence"))
 const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
@@ -197,6 +199,7 @@ type Intent =
   | { kind: "table" }
   | { kind: "breakdown" }
   | { kind: "presence" }
+  | { kind: "sides" }
   | { kind: "copy" }
   | { kind: "merge" }
   | { kind: "rename" }
@@ -223,6 +226,16 @@ export default function ScriptCast({
   const [book, receive] = useState<Roster>()
   const [world, navigate] = useState<WorldView & { revision: number }>()
   const [brief, preview] = useState(false)
+  const [sides, prepareSides] = useState<string>()
+  const sidesGuard = useRef<((finish: () => void) => boolean) | null>(null)
+  useEffect(() => {
+    if (!sides) return
+    function closing(e: Event) {
+      if (sidesGuard.current?.(() => prepareSides(undefined))) e.preventDefault()
+    }
+    window.addEventListener("plotema:before-close", closing)
+    return () => window.removeEventListener("plotema:before-close", closing)
+  }, [sides])
   const [presence, matrix] = useState(false)
   const [breakdown, compare] = useState(false)
   const [table, showTable] = useState(false)
@@ -305,6 +318,7 @@ export default function ScriptCast({
     if (
       next.kind === "breakdown" ||
       next.kind === "presence" ||
+      next.kind === "sides" ||
       next.kind === "table" ||
       next.kind === "copy" ||
       next.kind === "merge" ||
@@ -317,6 +331,7 @@ export default function ScriptCast({
       else if (next.kind === "copy") copy(true)
       else if (next.kind === "breakdown") compare(true)
       else if (next.kind === "presence") matrix(true)
+      else if (next.kind === "sides") prepareSides(base?.id)
       else showTable(true)
       return
     }
@@ -538,7 +553,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown || presence || !!world}
+      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || !!sides || breakdown || presence || !!world}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -618,6 +633,22 @@ export default function ScriptCast({
                       {profile.role || profile.occupation || profile.aliases || t("character")}
                     </small>
                   </div>
+                  {draft.id && !assigning && (
+                    <Tooltip delay={500}>
+                      <Button
+                        className="sk-brief"
+                        size="sm"
+                        variant="secondary"
+                        aria-label={t("sdTitle")}
+                        isDisabled={busy || stale}
+                        onPress={() => request({ kind: "sides" })}
+                      >
+                        <Files size={15} />
+                        <span>{t("sdTitle")}</span>
+                      </Button>
+                      <Tooltip.Content>{t("sdTitle")}</Tooltip.Content>
+                    </Tooltip>
+                  )}
                   {draft.id && !assigning && (
                     <Tooltip delay={500}>
                       <Button
@@ -978,6 +1009,19 @@ export default function ScriptCast({
               <ScriptLibrary kind="cast" project={book} done={copied} close={() => copy(false)} />
             </Suspense>
           )}
+          {sides && book && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ActorSides
+                character={sides}
+                guard={sidesGuard}
+                script={{ id, revision: book.revision }}
+                close={(reload) => {
+                  prepareSides(undefined)
+                  if (reload) close(true)
+                }}
+              />
+            </Suspense>
+          )}
           {brief && draft?.id && book && (
             <ActorBrief
               character={draft}
@@ -1012,6 +1056,10 @@ export default function ScriptCast({
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
               <ScriptPresence
                 book={book}
+                sides={(personId) => {
+                  matrix(false)
+                  prepareSides(personId)
+                }}
                 selected={base.id}
                 current={current}
                 saved={(receipt, character) => {

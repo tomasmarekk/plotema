@@ -1762,6 +1762,16 @@ For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and
 
 Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
 
+## Actor sides
+
+Owners and editors can use the same commands in either storage mode. Pass the active project `id` on every call. Read the source at the current saved `revision`. An intervening save returns a conflict.
+
+- `sidesCatalog` accepts `characterId`, `offset` and optional `excerpts`. Start at zero and pass the returned `revision` and `next` offset until `next` equals `total`. Only the first call may omit the revision. The cursor includes cast members and skipped scenes. Pages contain character labels, scene summaries and resolved paragraph bounds for the requested excerpts. Missing bounds require review.
+- `sidesSearch` accepts a nonblank `query` of up to 4,096 UTF-8 bytes and returns matching zero-based manuscript positions. Filter these against the catalog for the selected character.
+- `sidesScene` takes `sceneId` and an optional historical `sourceRevision`. It returns one scene with speaker names and script text, or null for a missing, omitted or empty scene. It excludes line metadata, timing, choices and scene notes.
+- `sidesCompare` takes the saved `sourceRevision` and a `plan`. Each entry in `changed` corresponds to one excerpt in plan order. Comparison includes paragraph content, the printed scene number and any enabled headings and cast names. Missing or reversed bounds always require review.
+- `sidesList`, `sidesGet`, `sidesSave` and `sidesDelete` use the project’s shared draft library. Saving checks both the script revision and the draft version. Reuse the draft key across script revisions. `sidesPreview`, `sidesText` and `sidesPdf` take a plan and render the current saved source without modifying it.
+
 ## Script editions
 
 Both storage modes share the archive and all edition commands. For a paged script, request `scriptEditionCover` before configuring a new edition. It checks editor access and the current revision, then returns `id`, `revision`, `title` and optional `titlePage` without contact details. No scene records are needed in the client.

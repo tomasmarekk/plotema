@@ -518,10 +518,10 @@ impl Store {
         Ok(count)
     }
 
-    // Resolve each edition against the storage format of its own revision.
-    // Page locks, printed labels and performer packets use only source text.
+    // Resolve print work against the storage format of its own revision.
+    // Page locks, actor sides and performer packets use only source text.
     // Never use this projection to save a script or return an editable project.
-    pub(crate) fn edition_source(&self, id: &str, revision: Option<i64>) -> Result<Project> {
+    pub(crate) fn print_source(&self, id: &str, revision: Option<i64>) -> Result<Project> {
         let (stored, blob) = self.revision_bytes(id, revision, true)?;
         if !is_paged(&blob) {
             let document = super::unpack(&self.0, id, &blob)?;

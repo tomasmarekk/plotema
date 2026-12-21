@@ -2159,7 +2159,9 @@ When a script line disappears or moves to another scene, the panel remains in th
 
 ## Preparing actor sides
 
-Open **Characters**, select a role and choose **Actor sides**. In the Full editor you can also start from the selected row in **Character presence**. Sides give an actor the dialogue, action and other voices needed for a reading. The workspace saves any pending script edits first. You can arrange and save sides without changing the script or its approvals.
+In either editor, open **Characters**, select a role and choose **Actor sides**. You can also start from the selected row in **Character presence**. Sides give an actor the dialogue, action and other voices needed for a reading. Save any pending changes to the character before opening sides. Arranging and saving sides leaves the script and its approvals unchanged.
+
+The same drafts stay available as your project grows into a paged script or returns to the Full editor. Search covers the entire script. Open a scene to read and trim its text. If a revision changes the selected passages, you can compare them across both storage formats and update the existing draft.
 
 1. Find a scene by number, title, heading or words from the script. Start with appearances, narrow to speaking scenes or search all scenes for context. Omitted scenes and scenes with no text stay out of the list.
 2. Select a scene title to read it. Use **Start here** and **End here** to include both boundary paragraphs, or select a paragraph number to isolate one line. Choose **Add excerpt**. To add entire scenes in script order, check the scene boxes and choose **Add whole scenes**. Trimming a pending scene removes it from this bulk selection.

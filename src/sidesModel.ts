@@ -24,14 +24,17 @@ export type SidesDraft = {
   plan: SidesPlan
 }
 export type SidesListing = Omit<SidesDraft, "plan"> & { characterId: string; count: number }
+export type SideScene = Pick<Scene, "id" | "title" | "heading" | "productionNumber" | "blocks" | "section">
 export type SceneEntry = {
-  scene: Scene
+  scene: SideScene
   number: string
   speaking: number
   present: boolean
   positions: Map<string, number>
 }
-export type SideRange = { source: SceneEntry; first: number; last: number; spoken: number; nonblank: boolean }
+export type Span = { first: number; last: number; spoken: number; nonblank: boolean }
+export type SummaryRange = Span & { source: { scene: Pick<Scene, "id" | "title">; number: string } }
+export type SideRange = Span & { source: SceneEntry }
 export function sideScenes(project: Project, character: string) {
   const map = new Map<string, SceneEntry>()
   project.scenes.forEach((s, i) => {
@@ -55,7 +58,7 @@ export function sideScenes(project: Project, character: string) {
   return map
 }
 export function sideExcerpt(
-  scene: Scene,
+  scene: SideScene,
   first = 0,
   last = scene.blocks.length - 1,
   direction = "",
@@ -83,16 +86,16 @@ export function resolveExcerpt(
   return { source, first, last, spoken, nonblank }
 }
 
-export function meets(a: SideRange, b: SideRange) {
+export function meets(a: SummaryRange, b: SummaryRange) {
   return a.source.scene.id === b.source.scene.id && a.first <= b.last && b.first <= a.last
 }
 // Allow multiple disjoint passages from the same scene. Start an additional
 // passage at the first gap, without taking text from a later excerpt.
-export function openPassage(entry: SceneEntry, ranges: (SideRange | undefined)[]) {
+export function openPassage(entry: SceneEntry, ranges: (SummaryRange | undefined)[]) {
   let first = 0
   const { scene } = entry
   const starts = ranges
-    .filter((r): r is SideRange => r?.source.scene.id === scene.id)
+    .filter((r): r is SummaryRange => r?.source.scene.id === scene.id)
     .sort((a, b) => a.first - b.first)
   for (const r of starts) {
     if (first < r.first && scene.blocks.slice(first, r.first).some((b) => b.text.trim()))
@@ -127,6 +130,10 @@ export function validLabels(p: SidesPlan) {
 }
 export function sideSummary(index: Map<string, SceneEntry>, plan: SidesPlan) {
   const ranges = plan.excerpts.map((e) => resolveExcerpt(index, plan.characterId, e))
+  return summarizeRanges(plan, ranges)
+}
+
+export function summarizeRanges(plan: SidesPlan, ranges: (SummaryRange | undefined)[]) {
   let paragraphs = 0,
     lines = 0
   const missing = new Set<number>(),
@@ -152,7 +159,7 @@ export function sideSummary(index: Map<string, SceneEntry>, plan: SidesPlan) {
   const valid = ranges.length > 0 && !missing.size && !overlaps.size && !notes.size && !limit
   return { ranges, paragraphs, lines, missing, notes, overlaps, limit, valid }
 }
-export type SideSummary = ReturnType<typeof sideSummary>
+export type SideSummary = ReturnType<typeof summarizeRanges>
 
 export function matchingScenes(index: Map<string, SceneEntry>, query: string, scope: string) {
   const lower = query.trim().toLowerCase()

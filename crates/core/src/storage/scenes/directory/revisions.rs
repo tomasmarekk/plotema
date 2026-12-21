@@ -415,6 +415,47 @@ impl Store {
         Ok(index)
     }
 
+    // The caller has already checked the active head and editor grant in
+    // this transaction. Historical excerpts use their own immutable keys,
+    // including after changes to the project's storage format.
+    pub(crate) fn with_sides_source<T>(
+        &self,
+        id: &str,
+        head: i64,
+        revision: i64,
+        visit: impl FnOnce(
+            &Project,
+            usize,
+            &HashMap<String, usize>,
+            &mut dyn FnMut(usize) -> Result<Scene>,
+        ) -> Result<T>,
+    ) -> Result<T> {
+        let index = self.revision_index(id, revision, head)?;
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            let project = self.snapshot(id, Some(revision), true)?;
+            return visit(&project, project.scenes.len(), &index.positions, &mut |i| {
+                project.scenes.get(i).cloned().ok_or(Corrupt)
+            });
+        }
+        let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+        let header = reading::decode_header(id, revision, &manifest)?;
+        let pages = ReferencePages {
+            store: self,
+            index: &index,
+        };
+        let mut lookup = self.0.prepare_cached(LOOKUP)?;
+        visit(
+            &header,
+            index.rows.len(),
+            &index.positions,
+            &mut |position| {
+                let row = index.rows.get(position).ok_or(Corrupt)?;
+                pages.scene(&mut lookup, row)
+            },
+        )
+    }
+
     pub(crate) fn script_revision_page(&self, payload: Value) -> Result<Value> {
         let Page {
             id,

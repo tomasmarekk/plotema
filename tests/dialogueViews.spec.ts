@@ -1095,3 +1095,61 @@ test("paged field drafts survive a conflicting write and omitted checks block th
   })
   expect(result.counts.priority.value).toBe(42)
 })
+
+test("the All dialogue preset restores the same workbook order and scope across both storage switches", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(80000)
+  await page.setViewportSize({ width: 1540, height: 980 })
+  await signIn(page, "editor")
+  const input = productionScript()
+  input.scenes[47].omitted = true
+  input.scenes[47].productionNumber = "48A"
+  const project = await call(page, "save", { project: input })
+  const { id } = project
+  const all = project.scenes.filter((s) => !s.omitted).map((s) => s.blocks[0].id)
+  const sorted = all.slice(4).reverse()
+  await call(page, "viewSave", {
+    id,
+    viewId: "calls",
+    name: "Priority calls",
+    version: 0,
+    settings: productionSettings(),
+    shared: false,
+  })
+  const library = await call<SavedView[]>(page, "viewList", { id })
+  async function check(grid: Locator, revision: number) {
+    async function verify(from: string, name: string, first: string, count: number, expected: string[]) {
+      await button(grid, "Views · " + from).click()
+      await modal(page).locator(".dv-row").filter({ hasText: name }).click()
+      await expect(grid.locator("[data-line-id]").first()).toHaveAttribute("data-line-id", first)
+      await expect(button(grid, "Export results · CSV · " + count)).toBeEnabled()
+      await button(grid, "Excel review").click()
+      const review = page.getByRole("dialog", { name: "Excel review", exact: true })
+      await expect(review.locator(".xr-preview")).toContainText("Lines · " + expected.length)
+      await expect(review.locator(".xr-row").first()).toContainText("Tide " + first.slice(3) + " · 今日")
+      const sent = page.waitForRequest(
+        (r) => r.url().endsWith("/api/call") && r.postDataJSON().action === "workbookExport",
+      )
+      const exported = page.waitForEvent("download")
+      await button(review, "Export workbook").click()
+      expect((await sent).postDataJSON().payload).toEqual({ id, revision, lineIds: expected })
+      expect((await exported).suggestedFilename()).toMatch(/\.xlsx$/i)
+      await button(review, "Close").click()
+      await expect(review).toHaveCount(0)
+    }
+    await verify("All dialogue", "Priority calls", "cue96", 92, sorted)
+    await verify("Priority calls", "All dialogue", "cue1", 96, all)
+    expect(await call<SavedView[]>(page, "viewList", { id })).toEqual(library)
+  }
+  await check(await enter(page), 1)
+  await call(page, "expandScript", { id, revision: 1, project })
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  await check(page.getByRole("dialog", { name: "Dialogue", exact: true }), 2)
+  await call(page, "compactScript", { id, revision: 2 })
+  await page.reload()
+  await check(await enter(page), 3)
+})

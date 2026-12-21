@@ -143,7 +143,7 @@ function downloadName(title: string, format: string) {
 
 // Keep verified UTF-8 parts in the browser. The desktop save dialog takes
 // one string, so only that path needs to join the whole export.
-export function csvParts() {
+export function textParts(format: "csv" | "txt") {
   const parts: (string | Uint8Array<ArrayBuffer>)[] = []
   const encoder = new TextEncoder()
   return {
@@ -154,8 +154,8 @@ export function csvParts() {
     },
     save(title: string) {
       return desktop
-        ? download(title, "csv", parts.join(""))
-        : downloadBlob(downloadName(title, "csv"), new Blob(parts, { type: "application/octet-stream" }))
+        ? download(title, format, parts.join(""))
+        : downloadBlob(downloadName(title, format), new Blob(parts, { type: "application/octet-stream" }))
     },
   }
 }

@@ -3,9 +3,9 @@
 use super::{metadata::MetadataChange, roster};
 use crate::{
     Caller,
-    Error::{Corrupt, NotFound},
+    Error::{Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{Kind, Project, Voice},
+    model::{Kind, MAX_BYTES, MAX_LINES, Project, Voice, valid_id},
     parse,
     storage::decode,
 };
@@ -20,6 +20,8 @@ struct Read {
     id: String,
     revision: i64,
     offset: usize,
+    #[serde(default)]
+    breakdown: bool,
 }
 
 #[derive(Deserialize)]
@@ -42,12 +44,41 @@ struct Counts {
     pickup: usize,
 }
 
+fn word_count(text: &str) -> usize {
+    text.unicode_words().count()
+}
+
 impl Store {
+    // The full editor can contain unsaved dialogue. Only the spoken text is
+    // needed for word segmentation. Group it by role without sending profiles.
+    pub(crate) fn cast_words(&self, payload: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Draft {
+            id: String,
+            groups: Vec<Vec<String>>,
+        }
+        let Draft { id, groups } = parse(payload)?;
+        valid_id(&id)?;
+        if groups.len() > MAX_LINES
+            || groups.iter().map(Vec::len).sum::<usize>() > MAX_LINES
+            || groups.iter().flatten().map(String::len).sum::<usize>() > MAX_BYTES
+        {
+            return Err(Invalid("Cast dialogue exceeds the full editor limits"));
+        }
+        let counts = groups
+            .iter()
+            .map(|lines| lines.iter().map(|s| word_count(s)).sum::<usize>())
+            .collect::<Vec<_>>();
+        Ok(json!(counts))
+    }
+
     pub(crate) fn script_cast_table(&self, payload: Value) -> Result<Value> {
         let Read {
             id,
             revision,
             offset,
+            breakdown,
         } = parse(payload)?;
         let (_, _, project) = self.read_script_metadata(&id, revision)?;
         let mut bytes = 0;
@@ -59,15 +90,20 @@ impl Store {
             .iter()
             .take(512)
         {
-            bytes += serde_json::to_vec(person).map_err(|_| Corrupt)?.len();
+            let row = if breakdown {
+                json!({"id":person.id,"name":person.name,"actor":person.profile.as_ref().and_then(|p|p.actor.as_deref()).unwrap_or_default()})
+            } else {
+                serde_json::to_value(person).map_err(|_| Corrupt)?
+            };
+            bytes += serde_json::to_vec(&row).map_err(|_| Corrupt)?.len();
             if !rows.is_empty() && bytes > 1024 * 1024 {
                 break;
             }
-            rows.push(person);
+            rows.push(row);
         }
         let mut page = json!({"id":id, "revision":revision, "offset":offset,
             "total":project.characters.len(), "rows":rows});
-        if offset == 0 {
+        if offset == 0 && !breakdown {
             let portraits: HashSet<_> = project
                 .characters
                 .iter()
@@ -145,7 +181,7 @@ impl Store {
                 present.insert(person);
                 let row = totals.entry(person).or_default();
                 row.lines += 1;
-                row.words += block.text.unicode_words().count();
+                row.words += word_count(&block.text);
                 match block
                     .meta
                     .as_ref()

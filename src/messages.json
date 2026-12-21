@@ -7887,6 +7887,17 @@
       "ja": "演者用資料",
       "ko": "배우용 자료"
     },
+    "castFinalOnly": {
+      "en": "Only final lines",
+      "cs": "Pouze finální repliky",
+      "de": "Nur finale Dialogzeilen",
+      "es": "Solo líneas finales",
+      "fr": "Répliques finales uniquement",
+      "pt-BR": "Apenas falas finais",
+      "zh-CN": "仅限已定稿的台词",
+      "ja": "確定済みのセリフのみ",
+      "ko": "최종 확정된 대사만"
+    },
     "castBriefHint": {
       "en": "Choose what to share. Private notes and custom fields stay out of this file.",
       "cs": "Vyberte, co chcete sdílet. Soukromé poznámky a vlastní pole se do souboru nezahrnou.",

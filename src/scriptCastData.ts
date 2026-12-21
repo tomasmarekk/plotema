@@ -2,24 +2,31 @@ import { call } from "./api"
 import type { Asset, Character } from "./model"
 import type { Roster } from "./ScriptRoster"
 import type { CastData } from "./castSheetModel"
+import type { CastIdentity } from "./castModel"
 
-type Page = Pick<CastData, "id" | "revision" | "storylines"> & {
+type Source = Pick<Roster, "id" | "revision" | "total">
+type Page<T> = Pick<CastData, "id" | "revision" | "storylines"> & {
   total: number
   offset: number
-  rows: Character[]
+  rows: T[]
   assets?: Asset[]
 }
 
-export async function readCast(
-  { id, revision, total }: Pick<Roster, "id" | "revision" | "total">,
+async function readRows<T>(
+  { id, revision, total }: Source,
+  breakdown: boolean,
   signal: AbortSignal,
   update?: (loaded: number) => void,
 ) {
-  const characters: Character[] = []
-  let first: Page | undefined
+  const characters: T[] = []
+  let first: Page<T> | undefined
   do {
     const offset = characters.length
-    const part = await call<Page>("scriptCastTable", { id, revision, offset }, signal)
+    const part = await call<Page<T>>(
+      "scriptCastTable",
+      { id, revision, offset, ...(breakdown && { breakdown }) },
+      signal,
+    )
     signal.throwIfAborted()
     if (
       part.id !== id ||
@@ -34,5 +41,16 @@ export async function readCast(
     characters.push(...part.rows)
     update?.(characters.length)
   } while (characters.length < total)
+  return { characters, first }
+}
+
+export async function readIdentities(book: Source, signal: AbortSignal) {
+  const { characters } = await readRows<CastIdentity>(book, true, signal)
+  if (new Set(characters.map((row) => row.id)).size !== book.total) throw { code: "invalid" }
+  return characters
+}
+
+export async function readCast(book: Source, signal: AbortSignal, update?: (loaded: number) => void) {
+  const { characters, first } = await readRows<Character>(book, false, signal, update)
   return { characters, storylines: first.storylines, assets: new Map(first.assets?.map((a) => [a.id, a])) }
 }

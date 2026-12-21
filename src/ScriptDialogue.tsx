@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
 import { ArrowUpRight, CheckCheck, ClipboardPaste, Download, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
-import { call, commitScriptRevision, csvParts, type Failure } from "./api"
+import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
 import { Icon, PageJump, SelectionMark } from "./ui"
@@ -566,7 +566,7 @@ export default function ScriptDialogue({
     return runTask(size, async (signal, update) => {
       // The exact revision and filters already identify a fully checked view.
       const lineIds = reportSelection()
-      const parts = csvParts()
+      const parts = textParts("csv")
       // Leave the field out when the server only supports the original 512-row protocol.
       const maxRows = page.csvMaxRows && Math.min(page.csvMaxRows, 8192)
       let count = 0,

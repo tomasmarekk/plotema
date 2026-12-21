@@ -419,6 +419,8 @@ impl Store {
             "previewScriptMerge" => self.merge_script_cast(payload, caller, false),
             "scriptMergeLines" => self.script_merge_lines(payload),
             "scriptCastCounts" => self.script_cast_counts(payload),
+            "scriptActorBrief" => self.script_actor_brief(payload),
+            "castWords" => self.cast_words(payload),
             "scriptAppearances" => self.script_appearances(payload),
             "scriptCopyInfo" => self.script_copy_info(payload),
             "createPagedScript" => self.create_paged_script(payload, caller),

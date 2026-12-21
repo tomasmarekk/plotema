@@ -3,6 +3,8 @@ import test from "node:test"
 import { breakdownCsv, castBreakdown, filterBreakdown } from "../src/castModel.ts"
 import {
   actorBrief,
+  briefLines,
+  briefBody,
   appearancePage,
   connections,
   findAppearances,
@@ -12,6 +14,16 @@ import {
   patchProfile,
   setRelationship,
 } from "../src/castModel.ts"
+
+import { castCounts, withWords } from "../src/castSheetModel.ts"
+
+function breakdown(characters, scenes) {
+  const groups = []
+  const counts = castCounts(indexCast(scenes), "", groups)
+  const cast = characters.map(({ id, name, profile }) => ({ id, name, actor: profile?.actor ?? "" }))
+  const words = groups.map((lines) => lines.join(" ").split(/\s+/).filter(Boolean).length)
+  return castBreakdown(cast, withWords(counts, words))
+}
 
 const dialogue = (id, speaker, listener, text) => ({
   id,
@@ -34,6 +46,7 @@ function fixture() {
     ],
     ["a", "b"],
   )
+  first.status = "final"
   first.storylineIds = ["story"]
   const characters = [
     {
@@ -197,7 +210,7 @@ test("the cast breakdown counts dialogue work independently of listening and sil
   const { characters, scenes } = fixture()
   scenes[0].blocks[1].meta.voice = "recorded"
   scenes[0].blocks[2].meta.voice = "pickup"
-  const rows = castBreakdown(characters, indexCast(scenes))
+  const rows = breakdown(characters, scenes)
   assert.deepEqual(
     rows.map(({ id, scenes, lines, words, pending, recorded, pickup }) => [
       id,
@@ -218,7 +231,7 @@ test("the cast breakdown counts dialogue work independently of listening and sil
 
 test("filtering combines actor, name and workload without changing the source order", () => {
   const { characters, scenes } = fixture()
-  const rows = castBreakdown(characters, indexCast(scenes))
+  const rows = breakdown(characters, scenes)
   const filters = { name: "a", actor: "CASTING", unassigned: false, metric: "scenes", op: "≥", value: "2" }
   const sort = { column: "scenes", direction: "ascending" }
   const ids = (patch) => filterBreakdown(rows, { ...filters, ...patch }, sort).map((v) => v.id)
@@ -235,7 +248,7 @@ test("filtering combines actor, name and workload without changing the source or
 
 test("breakdown CSV includes only supplied rows and neutralizes spreadsheet expressions", () => {
   const { characters, scenes } = fixture()
-  const rows = castBreakdown(characters, indexCast(scenes))
+  const rows = breakdown(characters, scenes)
   const row = { ...rows[1], character: '  =F(1,"test")', castActor: "\t+1\nSecond line", notes: "PRIVATE" }
   const csv = breakdownCsv([row], (key) => key)
   assert.match(csv, /^\ufeff"ID","character","castActor"/)
@@ -243,4 +256,25 @@ test("breakdown CSV includes only supplied rows and neutralizes spreadsheet expr
   assert.ok(csv.includes('"\'\t+1\nSecond line"'))
   assert.doesNotMatch(csv, /PRIVATE|Private casting|Same line|Hidden|Another speaker/)
   assert.ok(csv.endsWith("\r\n"))
+})
+
+test("actor handoff defaults to final active dialogue and carries scene numbering across chunks", () => {
+  const { characters, scenes } = fixture()
+  scenes[0].blocks[3].meta.status = "review"
+  scenes[1].omitted = true
+  scenes[1].blocks.push(dialogue("cut", "a", "", "Cut"))
+  scenes[2].blocks.push(dialogue("silent", "a", "", " \t\n"), dialogue("again", "a", "", "At sea."))
+  scenes[2].blocks.at(-1).meta.status = "final"
+  const rows = indexCast(scenes).get("a").appearances
+  const t = (key) => key
+  const final = actorBrief(characters[0], rows, new Set(["lines"]), t)
+  assert.equal(final, "A\n\nscene 01\n[2] Same line.\n\nscene 03\n[3] At sea.\n")
+  const draft = briefLines("a", rows, false)
+  assert.equal(draft.spoken, 3)
+  assert.equal(briefLines("a", rows, true).spoken, 3)
+  assert.equal(
+    briefBody(draft.rows.slice(0, 1), t) + briefBody(draft.rows.slice(1), t, 0),
+    briefBody(draft.rows, t),
+  )
+  assert.equal(draft.rows[1].block, 3)
 })

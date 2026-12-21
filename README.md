@@ -935,6 +935,16 @@ The character sheet opens a filtered list of facts. You can bookmark a fact, kee
 
 Playable checks follow available choices from the entry scene using the project's starting values. Results can include both a success and a conflict. An incomplete report may have missed other outcomes. Use **Check this fact** to spend the search budget on one fact. A project can contain 1,000 facts and 10,000 events, with up to 128 distinct characters per fact. Editable projects and revision history preserve this information. Runtime builds exclude it.
 
+## Preparing for a voice session
+
+In **Characters**, open **Cast breakdown** for the recording workload. Filter by character, performer or a minimum number of pickups, then choose **Export results** to download every matching row as CSV. Select a character to return to the profile. Both editors use the same Unicode word boundaries. Word counts are estimates, especially for languages that use dictionary-based segmentation.
+
+Open a profile and choose **Actor brief** to prepare a text file. The character name is always included. Select details such as name pronunciation or voice direction to share them. The preview reflects the current profile, including unsaved edits. Exporting leaves those edits in place.
+
+- **Lines** includes the character’s own source dialogue in script order. Scene and paragraph numbers let the performer refer back to the manuscript. Repeated lines keep their separate positions. Omitted scenes, private fields, other speakers, translations and stage directions stay out of the file.
+- **Only final lines** is on by default. A line’s own status takes precedence over its scene status. Clear the option to include working dialogue, or clear **Lines** for a profile-only handoff. The count shows included lines out of all nonblank lines spoken in active scenes.
+- Check every selected field for spoilers. Use the arrows to preview long scripts. **Export .txt** includes all matching pages. If another editor changes a paged script during export, reopen the latest revision and review the selection again.
+
 ## Editing several character profiles
 
 Open **Characters → Character table**. Each row represents one character. Select their name to open the full profile. Use **Views** to switch between voice, profile and biography columns. **Arrange columns** lets you reorder fields, show private notes or add a custom column such as *Recording unit*. A new column adds data to a profile only when you enter a value. Removing a column from the view keeps that data.
@@ -2266,7 +2276,7 @@ Use a matching Plotema release when recovering. For a hosted workspace, the admi
 | PDF | Selected pages with embedded fonts, scene bookmarks and the chosen title details. |
 | Fountain and FDX | Linear screenplay exchange with title details, scene numbers, inline emphasis, dual dialogue and manual breaks. Optionally include outline headings, summaries and branch notes. FDX support is experimental. Check layout in the receiving editor. |
 | CSV | Production data, cast reports or a translation batch. Review returned translations against source IDs and context before applying. |
-| Actor brief | A text file containing the selected public fields and the character's own dialogue. Check the preview for story spoilers. |
+| Actor brief | A text file with the character name, selected profile fields and optional dialogue. Only final lines are selected by default. Check the preview for story spoilers. |
 
 A project export includes only the current revision. Preserve a [workspace backup](#workspace-backups) for complete history. The database is unencrypted. Uploaded media remains available to older revisions after removal from the current project. There is no automatic garbage collection. Keep workspace and project files private unless you intend to share their full contents.
 

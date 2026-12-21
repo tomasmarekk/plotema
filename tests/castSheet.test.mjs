@@ -3,6 +3,7 @@ import test from "node:test"
 import { indexCast } from "../src/castModel.ts"
 import {
   castCounts,
+  withWords,
   castDelta,
   acceptedCast,
   freshCast,
@@ -59,7 +60,7 @@ test("storyline scope skips omitted appearances and searches only the displayed 
     ]),
   )
   const find = (text, story = "", missing) =>
-    matching(roles, castCounts(credits, story, false), {
+    matching(roles, castCounts(credits, story), {
       ...freshCast(),
       columns: ["actor", "field:Team"],
       query: text,
@@ -98,7 +99,13 @@ test("live counts follow silent roles, listeners and speaking work inside the se
     { id: "cut", omitted: true, storylineIds: ["north"], blocks: [line("c", "Six", "pickup")] },
   ]
   const credits = indexCast(scenes, [{ id: "north", beats: [{ sceneId: "main" }, { sceneId: "main" }] }])
-  const counts = castCounts(credits, "north", true)
+  const groups = []
+  const raw = castCounts(credits, "north", groups)
+  assert.deepEqual([...raw.keys()], ["c", "a", "b"])
+  assert.deepEqual(groups, [[], ["One two", "Three", "Four"], []])
+  assert.throws(() => withWords(raw, [4]))
+  assert.throws(() => withWords(raw, [0, -1, 0]))
+  const counts = withWords(raw, [0, 4, 0])
   assert.deepEqual(counts.get("a"), { scenes: 1, lines: 3, words: 4, recorded: 1, pending: 1, pickup: 1 })
   assert.equal(counts.get("b").scenes, 1)
   assert.equal(counts.get("b").lines, 0)
@@ -109,12 +116,12 @@ test("live counts follow silent roles, listeners and speaking work inside the se
     groups: [{ rules: [{ column: "count:pickup", op: "gt", value: "0" }] }],
   }
   assert.deepEqual(matching(roles, counts, q), [roles[0]])
-  const all = castCounts(credits, "", false)
+  const all = castCounts(credits, "")
   assert.deepEqual(matching(roles, all, { ...q, story: "" }), [roles[0], roles[1]])
   assert.equal(all.get("b").lines, 1)
   assert.equal(all.get("c").pickup, 0)
   assert.equal(validCastView(q, { storylines: [] }), false)
-  assert.deepEqual(matching(roles, castCounts(credits, "missing", false), { ...q, story: "missing" }), [])
+  assert.deepEqual(matching(roles, castCounts(credits, "missing"), { ...q, story: "missing" }), [])
 })
 
 test("apply rule groups, text search and multi-level sorting without changing the source", () => {

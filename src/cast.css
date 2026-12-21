@@ -1,4 +1,5 @@
 .cast-breakdown {
+  min-height: 0;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -7,6 +8,7 @@
   font-variant-numeric: tabular-nums;
 }
 .cast-breakdown-head {
+  flex-wrap: wrap;
   padding: 6px 12px;
   min-height: 45px;
   border-bottom: var(--hair);
@@ -628,24 +630,6 @@
   width: 14px;
   color: var(--muted);
 }
-.cast-public {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 9px 18px;
-}
-.cast-public label {
-  font-size: 13px;
-}
-.cast-preview {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  padding: 16px;
-  background: var(--surface-secondary);
-  border-radius: 8px;
-  font:
-    14px/1.46 "Courier Prime",
-    monospace;
-}
 .cast-context-tabs.properties .work-tabs .tabs__tab {
   padding-inline: 9px;
   font-size: 12px;
@@ -812,4 +796,8 @@
     gap: 0;
     top: 8px;
   }
+}
+
+.cast-breakdown-issue {
+  padding: 8px 12px;
 }

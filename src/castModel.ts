@@ -27,7 +27,7 @@ export type BreakdownFilter = {
 }
 type BreakdownRow = { id: string; character: string; castActor: string } & Record<Measure, number>
 
-export function creditCounts(appearances: Appearance[], words?: Intl.Segmenter | null) {
+export function creditCounts(appearances: Appearance[], text?: string[]) {
   const row = {
     scenes: appearances.length,
     lines: 0,
@@ -41,28 +41,24 @@ export function creditCounts(appearances: Appearance[], words?: Intl.Segmenter |
       if (!spoken) continue
       row.lines++
       row[block.meta?.voice ?? "pending"]++
-      if (words) {
-        for (const part of words.segment(block.text)) if (part.isWordLike) row.words++
-      } else if (words === null) row.words += block.text.match(/\S+/g)?.length ?? 0
+      text?.push(block.text)
     }
   }
   return row
 }
 
 // Keep production totals separate from profile data and the script itself.
-export function castBreakdown(cast: Character[], credits: Map<string, Credits>): BreakdownRow[] {
-  const words =
-    typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "word" }) : null
-  return cast.map((c) => {
-    const role = credits.get(c.id)
-    const appearances = role?.appearances ?? []
-    return {
-      id: c.id,
-      character: c.name,
-      castActor: c.profile?.actor?.trim() ?? "",
-      ...creditCounts(appearances, words),
-    }
-  })
+export type CastIdentity = { id: string; name: string; actor: string }
+export function castBreakdown(
+  cast: CastIdentity[],
+  counts: Map<string, ReturnType<typeof creditCounts>>,
+): BreakdownRow[] {
+  return cast.map(({ id, name, actor }) => ({
+    id,
+    character: name,
+    castActor: actor.trim(),
+    ...(counts.get(id) ?? creditCounts([])),
+  }))
 }
 
 export function filterBreakdown(rows: BreakdownRow[], filter: BreakdownFilter, sort: CastSort) {
@@ -239,31 +235,50 @@ export function briefOptions(c: Character) {
   ] as const
 }
 
+export type BriefLine = { scene: number; block: number; text: string }
+
+export function briefLines(id: string, appearances: Appearance[], finalOnly: boolean) {
+  const rows: BriefLine[] = []
+  let spoken = 0
+  for (const { index, scene, lines } of appearances) {
+    if (scene.omitted) continue
+    for (const { block, index: position } of lines) {
+      if (block.kind !== "dialogue" || block.speaker !== id || !/[^\p{White_Space}\p{Cc}]/u.test(block.text))
+        continue
+      spoken++
+      if (!finalOnly || (block.meta?.status ?? scene.status) === "final")
+        rows.push({ scene: index, block: position, text: block.text })
+    }
+  }
+  return { rows, spoken }
+}
+
+export function briefHeader(c: Character, fields: ReadonlySet<string>, t: Translate) {
+  const parts = [c.name]
+  for (const [label, value] of briefOptions(c)) {
+    if (value?.trim() && fields.has(label)) parts.push(t(label) + "\n" + value)
+  }
+  return parts.join("\n\n")
+}
+
+// Scene headings appear once even if a chunk ends in the middle of a speech.
+export function briefBody(rows: BriefLine[], t: Translate, previous = -1) {
+  const parts = []
+  for (const { scene, block, text } of rows) {
+    if (previous !== scene) parts.push("\n\n" + t("scene") + " " + String(scene + 1).padStart(2, "0"))
+    parts.push("\n[" + (block + 1) + "] " + text)
+    previous = scene
+  }
+  return parts.join("")
+}
+
 export function actorBrief(
   c: Character,
   appearances: Appearance[],
   fields: ReadonlySet<string>,
   t: Translate,
+  finalOnly = true,
 ) {
-  const parts = [c.name]
-  for (const [label, value] of briefOptions(c)) {
-    if (value?.trim() && fields.has(label)) parts.push(t(label) + "\n" + value)
-  }
-  if (fields.has("lines")) {
-    for (const { index, lines } of appearances) {
-      const spoken = lines.filter(
-        ({ block }) => block.kind === "dialogue" && block.speaker === c.id && block.text.trim(),
-      )
-      if (spoken.length) {
-        // Scene titles, directions and other performers' cues can contain spoilers.
-        parts.push(
-          [
-            t("scene") + " " + String(index + 1).padStart(2, "0"),
-            ...spoken.map((line) => "[" + (line.index + 1) + "] " + line.block.text),
-          ].join("\n"),
-        )
-      }
-    }
-  }
-  return parts.join("\n\n") + "\n"
+  const lines = fields.has("lines") ? briefLines(c.id, appearances, finalOnly).rows : []
+  return briefHeader(c, fields, t) + briefBody(lines, t) + "\n"
 }

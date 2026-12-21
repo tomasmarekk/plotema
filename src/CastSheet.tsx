@@ -19,8 +19,8 @@ import {
   Undo2,
   X,
 } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { call } from "./api"
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCastTotals } from "./useCastTotals"
 import { failure, useGridLabels, useT } from "./i18n"
 import { Icon, Menu, Popup, SelectionMark } from "./ui"
 import { Portrait } from "./CastPortrait"
@@ -34,8 +34,6 @@ import {
   type ApplySheet,
   type CastData,
   type CastCell,
-  type CastTotals,
-  type Counts,
   fields,
   cell,
   customColumns,
@@ -43,7 +41,6 @@ import {
   matching,
   type CastSettings,
   type CastView,
-  castCounts,
   countFor,
   freshCast,
   layoutFits,
@@ -195,38 +192,6 @@ function width(k: Column) {
   return 200
 }
 
-// Profile changes leave production totals intact. Keep the current scope
-// across table saves, but never filter another storyline with stale counts.
-function useCounts(
-  { id, revision }: CastData,
-  credits: Map<string, Credits> | undefined,
-  story: string,
-  needed: boolean,
-  words: boolean,
-) {
-  const local = useMemo(() => credits && castCounts(credits, story, words), [credits, story, words])
-  const [remote, set] = useState<{ story: string; counts?: Counts; error?: unknown }>()
-  const current = remote?.story === story ? remote : undefined
-  useEffect(() => {
-    if (credits || !needed || current) return
-    const task = new AbortController()
-    void call<Record<string, CastTotals>>("scriptCastCounts", { id, revision, story }, task.signal).then(
-      (rows) => {
-        if (!task.signal.aborted) set({ story, counts: new Map(Object.entries(rows)) })
-      },
-      (error) => {
-        if (!task.signal.aborted) set({ story, error })
-      },
-    )
-    return () => task.abort()
-  }, [credits, id, revision, story, needed, current])
-  return {
-    counts: local ?? current?.counts,
-    error: needed && current?.error,
-    retry: () => set(undefined),
-  }
-}
-
 export function CastSheet<T extends CastData>({
   session,
   project,
@@ -253,12 +218,12 @@ export function CastSheet<T extends CastData>({
   const [panel, present] = useState<"layout" | "filters" | "sort" | "views" | "save">()
   const metrics = measures(settings)
   const measuring = valid && (!!story || !!metrics.length)
-  const { counts, error, retry } = useCounts(
+  const { counts, error, retry } = useCastTotals(
     project,
     credits,
     story,
     measuring || (valid && panel === "filters"),
-    metrics.includes("count:words"),
+    metrics.includes("count:words") || panel === "filters",
   )
   const waiting = measuring && !counts
   const options = properties(columns, t)
@@ -809,7 +774,6 @@ export function CastSheet<T extends CastData>({
             panel={panel}
             project={project}
             counts={counts}
-            credits={credits}
             valid={valid}
             state={state}
             apply={update}

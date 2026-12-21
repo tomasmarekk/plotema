@@ -1,0 +1,56 @@
+.cast-public {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 9px 18px;
+}
+.cast-public label {
+  font-size: 13px;
+}
+.cast-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  background: var(--surface-secondary);
+  border-radius: 8px;
+  font:
+    14px/1.46 "Courier Prime",
+    monospace;
+}
+
+.cast-brief .modal__heading {
+  overflow-wrap: anywhere;
+  padding-inline-end: 1.5rem;
+}
+.cast-brief .modal__footer {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cast-brief .cast-preview {
+  flex: none;
+  overflow: auto;
+  max-height: 36dvh;
+  min-height: 72px;
+  margin: 0;
+  unicode-bidi: plaintext;
+}
+.cast-approval {
+  gap: 8px 18px;
+  padding-top: 12px;
+  border-top: var(--hair);
+  font-size: 13px;
+}
+.cast-approval span[role="status"],
+.cast-pages {
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cast-pages {
+  margin-inline-end: auto;
+}
+@media (max-width: 500px) {
+  .cast-pages {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}

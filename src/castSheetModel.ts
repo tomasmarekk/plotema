@@ -170,20 +170,24 @@ export function validCastView(s: CastSettings, project: CastData) {
 }
 export type CastTotals = ReturnType<typeof creditCounts>
 export type Counts = Map<string, CastTotals>
-export function castCounts(credits: Map<string, Credits>, story: string, words: boolean) {
-  const segmenter = words
-    ? typeof Intl.Segmenter === "function"
-      ? new Intl.Segmenter(undefined, { granularity: "word" })
-      : null
-    : undefined
+export function castCounts(credits: Map<string, Credits>, story: string, groups?: string[][]) {
   const out: Counts = new Map()
   for (const [id, role] of credits) {
     const scenes = role.appearances.filter(
       (a) => !a.scene.omitted && (!story || a.stories.some((s) => s.id === story)),
     )
-    if (scenes.length) out.set(id, creditCounts(scenes, segmenter))
+    if (!scenes.length) continue
+    const text = groups && []
+    out.set(id, creditCounts(scenes, text))
+    if (text) groups?.push(text)
   }
   return out
+}
+// Rust counts the text in the same insertion order as the local credit map.
+export function withWords(counts: Counts, totals: number[]): Counts {
+  if (totals.length !== counts.size || totals.some((v) => !Number.isSafeInteger(v) || v < 0))
+    throw { code: "invalid" }
+  return new Map(Array.from(counts, ([id, row], i) => [id, { ...row, words: totals[i] }]))
 }
 export function countFor(counts: Counts, id: string, k: Measure) {
   return counts.get(id)?.[k.slice(6) as Quantity] ?? 0

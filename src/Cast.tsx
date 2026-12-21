@@ -11,20 +11,8 @@ import { RelationshipDesk } from "./RelationshipDesk"
 import { RelationshipEditor } from "./RelationshipEditor"
 import { WorldReferences } from "./WorldLinks"
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react"
+import { Button, ColorSwatchPicker, Input, Label, Pagination, Tabs, TextArea, TextField } from "@heroui/react"
 import {
-  Button,
-  Checkbox,
-  ColorSwatchPicker,
-  Input,
-  Label,
-  Pagination,
-  Table,
-  Tabs,
-  TextArea,
-  TextField,
-} from "@heroui/react"
-import {
-  ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
@@ -35,7 +23,6 @@ import {
   ChartNoAxesGantt,
   ChartSpline,
   Brain,
-  ChevronDown,
   Download,
   Files,
   Sheet,
@@ -44,7 +31,6 @@ import {
   Network,
   PanelLeft,
   Plus,
-  Search,
   Table2,
   Trash2,
   UserRound,
@@ -52,12 +38,9 @@ import {
   MessageSquareQuote,
   X,
 } from "lucide-react"
-import { download } from "./api"
 import { AssetPicker } from "./Assets"
 import {
-  actorBrief,
   appearancePage,
-  briefOptions,
   connections,
   findAppearances,
   findCast,
@@ -68,16 +51,7 @@ import {
   type Appearance,
   type Credits,
 } from "./castModel"
-import {
-  breakdownCsv,
-  castBreakdown,
-  castColumns,
-  filterBreakdown,
-  quantities,
-  type BreakdownFilter,
-  type CastSort,
-} from "./castModel"
-import { failure, useGridLabels, useT, type Key } from "./i18n"
+import { useGridLabels, useT, type Key } from "./i18n"
 import {
   number,
   sceneLabel,
@@ -89,7 +63,9 @@ import {
   type Project,
   type Relationship,
 } from "./model"
-import { Icon, Menu, Picker, Popup } from "./ui"
+import { Icon, Picker } from "./ui"
+import { ActorBrief } from "./ActorBrief"
+import { CastBreakdown, SearchBox } from "./CastBreakdown"
 import "./cast.css"
 
 const CastCopy = lazy(() => import("./CastCopy"))
@@ -134,21 +110,6 @@ const pages = [
 ] as const
 const emptyCredits: Credits = { appearances: [], spoken: 0 }
 const rosterPageSize = 60
-
-function SearchBox({ label, value, set }: { label: string; value: string; set: (v: string) => void }) {
-  const t = useT()
-  return (
-    <div className="cast-search search row">
-      <Search size={14} />
-      <Input aria-label={label} placeholder={label} value={value} onChange={(e) => set(e.target.value)} />
-      {value && (
-        <Icon label={t("clear")} run={() => set("")}>
-          <X />
-        </Icon>
-      )}
-    </div>
-  )
-}
 
 // Keep a temporary blank local while the writer replaces a required name.
 // The workspace only receives valid values, including during autosave.
@@ -347,7 +308,8 @@ export function Cast(props: Props) {
     return (
       <>
         {mergeDialog}
-        <Breakdown
+        <CastBreakdown
+          book={{ id: project.id, revision: project.revision, total: project.characters.length }}
           merge={() => merge(true)}
           presence={() => trace(true)}
           cast={project.characters}
@@ -573,227 +535,6 @@ export function Cast(props: Props) {
           </div>
         )}
       </div>
-    </section>
-  )
-}
-
-const defaults: BreakdownFilter = {
-  name: "",
-  actor: "",
-  unassigned: false,
-  metric: "lines",
-  op: "≥",
-  value: "",
-}
-
-function Breakdown({
-  merge,
-  presence,
-  cast,
-  credits,
-  close,
-  open,
-}: {
-  merge: () => void
-  presence: () => void
-  cast: Character[]
-  credits: Map<string, Credits>
-  close: () => void
-  open: (id: string) => void
-}) {
-  const t = useT(),
-    l = useGridLabels()
-  const [filter, set] = useState(defaults)
-  const [sort, order] = useState<CastSort>({ column: "lines", direction: "descending" })
-  const [page, turn] = useState(0)
-  const [error, fail] = useState<unknown>()
-  const [saving, busy] = useState(false)
-  const viewport = useRef<HTMLDivElement>(null)
-  const all = useMemo(() => castBreakdown(cast, credits), [cast, credits])
-  const rows = useMemo(() => filterBreakdown(all, filter, sort), [all, filter, sort])
-  const totals = rows.reduce(
-    (v, r) => ({ lines: v.lines + r.lines, words: v.words + r.words, pickup: v.pickup + r.pickup }),
-    { lines: 0, words: 0, pickup: 0 },
-  )
-  const size = 40,
-    last = Math.max(0, Math.ceil(rows.length / size) - 1)
-  const start = Math.min(page, last) * size,
-    visible = rows.slice(start, start + size)
-  useLayoutEffect(() => {
-    if (viewport.current) viewport.current.scrollTop = 0
-  }, [start, filter, sort])
-  function apply(patch: Partial<BreakdownFilter>) {
-    turn(0)
-    set({ ...filter, ...patch })
-  }
-  async function save() {
-    fail(undefined)
-    busy(true)
-    try {
-      await download(t("castBreakdown"), "csv", breakdownCsv(rows, t))
-    } catch (e) {
-      fail(e)
-    } finally {
-      busy(false)
-    }
-  }
-  return (
-    <section className="cast-breakdown" aria-label={t("castBreakdown")}>
-      <div className="cast-breakdown-head row">
-        <Icon label={t("back")} run={close}>
-          <ArrowLeft />
-        </Icon>
-        <h2>{t("castBreakdown")}</h2>
-        <span className="ordinal">
-          {rows.length} / {all.length}
-        </span>
-        <span className="spacer" />
-        {!!cast.length && (
-          <Icon label={t("cpTitle")} run={presence}>
-            <ChartNoAxesGantt />
-          </Icon>
-        )}
-        {cast.length > 1 && (
-          <Icon label={t("cmMerge")} className="cm-open" run={merge}>
-            <Combine />
-          </Icon>
-        )}
-        <Button size="sm" variant="secondary" isDisabled={saving || !rows.length} onPress={() => void save()}>
-          <Download />
-          {l("exportAll")} · CSV
-        </Button>
-      </div>
-      {!!error && <p role="alert">{failure(t, error)}</p>}
-      <div className="cast-breakdown-filter row wrap">
-        <SearchBox label={t("name")} value={filter.name} set={(name) => apply({ name })} />
-        {!filter.unassigned && (
-          <SearchBox label={t("castActor")} value={filter.actor} set={(actor) => apply({ actor })} />
-        )}
-        <Checkbox isSelected={filter.unassigned} onChange={(unassigned) => apply({ unassigned })}>
-          <Checkbox.Content>
-            <Checkbox.Control>
-              <Checkbox.Indicator />
-            </Checkbox.Control>
-            <Label>{t("castUnassigned")}</Label>
-          </Checkbox.Content>
-        </Checkbox>
-        <div className="cast-threshold row">
-          <Menu
-            label={l("filterHint")}
-            items={quantities.map((id) => ({ id, label: t(id) }))}
-            select={(metric) => apply({ metric: metric as BreakdownFilter["metric"] })}
-          >
-            {t(filter.metric)}
-            <ChevronDown />
-          </Menu>
-          <Menu
-            label={t("compare")}
-            items={["≥", "=", "≤"].map((id) => ({ id, label: id }))}
-            select={(op) => apply({ op })}
-          >
-            {filter.op}
-            <ChevronDown />
-          </Menu>
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            aria-label={t(filter.metric) + " " + filter.op}
-            placeholder={t("all")}
-            value={filter.value}
-            onChange={(e) => apply({ value: e.target.value })}
-          />
-        </div>
-        <Icon label={l("clear")} run={() => apply(defaults)}>
-          <X />
-        </Icon>
-      </div>
-      <Table variant="secondary" className="cast-table">
-        <Table.ScrollContainer ref={viewport}>
-          <Table.Content
-            key={start}
-            aria-label={t("castBreakdown")}
-            sortDescriptor={sort}
-            onRowAction={(id) => open(String(id))}
-            onSortChange={(v) => {
-              order(v as CastSort)
-              turn(0)
-            }}
-          >
-            <Table.Header>
-              {castColumns.map((key) => (
-                <Table.Column key={key} id={key} isRowHeader={key === "character"} allowsSorting>
-                  {({ sortDirection }) => (
-                    <Table.SortableColumnHeader sortDirection={sortDirection}>
-                      {t(key)}
-                    </Table.SortableColumnHeader>
-                  )}
-                </Table.Column>
-              ))}
-            </Table.Header>
-            <Table.Body renderEmptyState={() => <p className="cast-empty">{t("noResults")}</p>}>
-              {visible.map((r) => (
-                <Table.Row key={r.id} id={r.id} textValue={r.character}>
-                  {castColumns.map((key) => (
-                    <Table.Cell key={key}>
-                      {key === "character" ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={t("castProfile") + " · " + r.character}
-                          onPress={() => open(r.id)}
-                        >
-                          <span className="ellipsis" title={r.character}>
-                            {r.character}
-                          </span>
-                          <ArrowUpRight />
-                        </Button>
-                      ) : key === "castActor" ? (
-                        <span className="ellipsis" title={r.castActor}>
-                          {r.castActor || "—"}
-                        </span>
-                      ) : (
-                        <span className={key === "pickup" && r.pickup ? "cast-pickups" : ""}>{r[key]}</span>
-                      )}
-                    </Table.Cell>
-                  ))}
-                </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Content>
-        </Table.ScrollContainer>
-        <Table.Footer>
-          <span>
-            {t("castTotal")} · {t("lines")} {totals.lines} · {totals.words} {t("words")} · {t("pickup")}{" "}
-            {totals.pickup}
-          </span>
-          <Pagination size="sm" aria-label={t("characters")}>
-            <Pagination.Summary>
-              {rows.length ? start + 1 : 0}–{start + visible.length} / {rows.length}
-            </Pagination.Summary>
-            <Pagination.Content>
-              <Pagination.Item>
-                <Pagination.Previous
-                  isDisabled={!start}
-                  aria-label={l("previous")}
-                  onPress={() => turn(page - 1)}
-                >
-                  <Pagination.PreviousIcon />
-                </Pagination.Previous>
-              </Pagination.Item>
-              <Pagination.Item>
-                <Pagination.Next
-                  isDisabled={page >= last}
-                  aria-label={l("next")}
-                  onPress={() => turn(page + 1)}
-                >
-                  <Pagination.NextIcon />
-                </Pagination.Next>
-              </Pagination.Item>
-            </Pagination.Content>
-          </Pagination>
-        </Table.Footer>
-      </Table>
     </section>
   )
 }
@@ -1070,7 +811,7 @@ function CharacterSheet({
           <Appearances items={credits.appearances} go={go} cast={project.characters} />
         </Tabs.Panel>
       </Tabs>
-      {brief && <Brief c={c} credits={credits} close={() => preview(false)} />}
+      {brief && <ActorBrief character={c} credits={credits} close={() => preview(false)} />}
     </>
   )
 }
@@ -1295,52 +1036,5 @@ function Appearances({ items, go, cast }: { items: Appearance[]; go: Props["go"]
         </section>
       ))}
     </div>
-  )
-}
-
-function Brief({ c, credits, close }: { c: Character; credits: Credits; close: () => void }) {
-  const t = useT()
-  const [fields, set] = useState(() => new Set<string>(["lines"]))
-  const options: Key[] = briefOptions(c)
-    .filter(([, value]) => !!value?.trim())
-    .map(([label]) => label)
-  if (credits.spoken) options.push("lines")
-  const text = actorBrief(c, credits.appearances, fields, t)
-  return (
-    <Popup
-      title={t("castBrief") + " · " + c.name}
-      close={close}
-      button={t("export") + " .txt"}
-      wide
-      submit={async () => {
-        if (await download(c.name.slice(0, 90) + " – " + t("castBrief"), "txt", text)) close()
-      }}
-    >
-      <p>{t("castBriefHint")}</p>
-      {!!options.length && (
-        <div className="cast-public row wrap">
-          {options.map((key) => (
-            <Checkbox
-              key={key}
-              isSelected={fields.has(key)}
-              onChange={(v) => {
-                const next = new Set(fields)
-                if (v) next.add(key)
-                else next.delete(key)
-                set(next)
-              }}
-            >
-              <Checkbox.Content>
-                <Checkbox.Control>
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                <Label>{t(key)}</Label>
-              </Checkbox.Content>
-            </Checkbox>
-          ))}
-        </div>
-      )}
-      <pre className="cast-preview">{text}</pre>
-    </Popup>
   )
 }

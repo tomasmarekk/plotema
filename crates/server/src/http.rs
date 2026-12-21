@@ -141,7 +141,8 @@ impl Readers {
         match action {
             "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
             | "scriptCharacters" | "scriptTiming" | "scriptSubtitles" | "scriptStoryboard"
-            | "scriptDialogue" | "scriptLineFields" | "reviewList" => self.script.as_ref(),
+            | "scriptDialogue" | "scriptLineFields" | "scriptActorBrief" | "scriptCastCounts"
+            | "scriptCastTable" | "reviewList" => self.script.as_ref(),
             "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
                 self.media.as_ref()
             }

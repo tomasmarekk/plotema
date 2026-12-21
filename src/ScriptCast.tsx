@@ -27,6 +27,7 @@ import {
   Plus,
   Save,
   Sheet,
+  Table2,
   UserRound,
   UserRoundPen,
   UsersRound,
@@ -44,6 +45,8 @@ import ScriptArcs from "./ScriptArcs"
 import ScriptRelationships from "./ScriptRelationships"
 import { Icon, Popup, renderTab, tabPanel } from "./ui"
 import { Pager, RosterList, RosterFiles, useDuplicate, type Roster } from "./ScriptRoster"
+import { ActorBrief } from "./ActorBrief"
+import { CastBreakdown } from "./CastBreakdown"
 import "./script-cast.css"
 
 type Receipt = Pick<Project, "id" | "revision" | "updatedAt"> & {
@@ -185,6 +188,7 @@ const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
 type Intent =
   | { kind: "table" }
+  | { kind: "breakdown" }
   | { kind: "copy" }
   | { kind: "merge" }
   | { kind: "rename" }
@@ -208,6 +212,8 @@ export default function ScriptCast({
   const panelId = useId()
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
+  const [brief, preview] = useState(false)
+  const [breakdown, compare] = useState(false)
   const [table, showTable] = useState(false)
   const [copying, copy] = useState(false)
   const [operation, openAction] = useState<"merge" | "rename">()
@@ -281,12 +287,19 @@ export default function ScriptCast({
     }
     if (next.kind === "close") return close(stale || (!!book && book.revision !== revision))
     if (!book || stale) return
-    if (next.kind === "table" || next.kind === "copy" || next.kind === "merge" || next.kind === "rename") {
+    if (
+      next.kind === "breakdown" ||
+      next.kind === "table" ||
+      next.kind === "copy" ||
+      next.kind === "merge" ||
+      next.kind === "rename"
+    ) {
       uploads.current.clear()
       link(book.assets)
       set(base)
       if (next.kind === "merge" || next.kind === "rename") openAction(next.kind)
       else if (next.kind === "copy") copy(true)
+      else if (next.kind === "breakdown") compare(true)
       else showTable(true)
       return
     }
@@ -480,7 +493,7 @@ export default function ScriptCast({
       saved({ id, revision, updatedAt, character: base })
     },
   }
-  function action(kind: "copy" | "rename" | "merge" | "table", key: Key, Glyph: typeof Sheet) {
+  function action(kind: "breakdown" | "copy" | "rename" | "merge" | "table", key: Key, Glyph: typeof Sheet) {
     const label = t(key)
     return (
       <Tooltip delay={500}>
@@ -505,7 +518,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation}
+      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -525,6 +538,7 @@ export default function ScriptCast({
             {!assigning && book && action("copy", "ccOpen", CopyPlus)}
             {current && book?.character && action("rename", "cnTitle", UserRoundPen)}
             {current && book?.character && book.total > 1 && action("merge", "cmMerge", Combine)}
+            {!assigning && !!book?.total && action("breakdown", "castBreakdown", Table2)}
             {!assigning && draft?.id && action("table", "cwTable", Sheet)}
             <Icon label={t("close")} disabled={busy} run={() => request({ kind: "close" })}>
               <X />
@@ -583,6 +597,22 @@ export default function ScriptCast({
                       {profile.role || profile.occupation || profile.aliases || t("character")}
                     </small>
                   </div>
+                  {draft.id && !assigning && (
+                    <Tooltip delay={500}>
+                      <Button
+                        className="sk-brief"
+                        size="sm"
+                        variant="secondary"
+                        aria-label={t("castBrief")}
+                        isDisabled={busy || stale || !valid}
+                        onPress={() => preview(true)}
+                      >
+                        <Download size={15} />
+                        <span>{t("castBrief")}</span>
+                      </Button>
+                      <Tooltip.Content>{t("castBrief")}</Tooltip.Content>
+                    </Tooltip>
+                  )}
                   <small>
                     {t("revision")} {book.revision}
                   </small>
@@ -893,6 +923,36 @@ export default function ScriptCast({
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
               <ScriptLibrary kind="cast" project={book} done={copied} close={() => copy(false)} />
             </Suspense>
+          )}
+          {brief && draft?.id && book && (
+            <ActorBrief
+              character={draft}
+              script={{ id, revision: book.revision }}
+              close={() => preview(false)}
+            />
+          )}
+          {breakdown && book && (
+            <Modal.Backdrop
+              isOpen
+              isDismissable={false}
+              onOpenChange={(v) => {
+                if (!v) compare(false)
+              }}
+            >
+              <Modal.Container size="full" placement="center">
+                <Modal.Dialog className="sk-table" aria-label={t("castBreakdown")}>
+                  <CastBreakdown
+                    key={book.revision}
+                    book={book}
+                    close={() => compare(false)}
+                    open={(personId) => {
+                      compare(false)
+                      request({ kind: "choose", personId })
+                    }}
+                  />
+                </Modal.Dialog>
+              </Modal.Container>
+            </Modal.Backdrop>
           )}
           {table && book && base && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>

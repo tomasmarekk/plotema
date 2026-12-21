@@ -1,12 +1,9 @@
-import { useMemo, useState } from "react"
-import type { Credits } from "./castModel"
+import { useState } from "react"
 import { useGridLabels, useT } from "./i18n"
 import { TableViews } from "./TableViews"
 import { TableConditions, TableSort } from "./TableOptions"
 import { Popup } from "./ui"
 import {
-  castCounts,
-  measures,
   type CastData,
   type Counts,
   freshCast,
@@ -22,7 +19,6 @@ type Props = {
   panel: "views" | "save" | "filters" | "sort"
   project: CastData
   counts?: Counts
-  credits?: Map<string, Credits>
   state: CastView
   valid: boolean
   apply: (v: CastView) => void
@@ -53,21 +49,15 @@ function Summary({ settings: s }: { settings: CastSettings }) {
     </span>
   )
 }
-export function CastViews({ panel, project, counts, credits, state, valid, apply, close }: Props) {
+export function CastViews({ panel, project, counts, state, valid, apply, close }: Props) {
   const t = useT()
   const { settings } = state
   const options = properties(settings.columns, t)
   const [groups, set] = useState(settings.groups)
   const ready = groups.every((g) => g.rules.every(validCastRule))
-  const needsWords =
-    panel === "filters" && measures({ ...settings, groups, sorts: [] }).includes("count:words")
-  const totals = useMemo(
-    () => (credits && needsWords ? castCounts(credits, settings.story, true) : counts),
-    [counts, credits, settings.story, needsWords],
-  )
   const preview =
-    ready && totals && valid
-      ? matching(project.characters, totals, { ...settings, groups, sorts: [] }).length
+    ready && counts && valid
+      ? matching(project.characters, counts, { ...settings, groups, sorts: [] }).length
       : undefined
   function change(patch: Partial<CastSettings>) {
     apply({ ...state, settings: { ...settings, ...patch } })

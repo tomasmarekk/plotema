@@ -413,7 +413,6 @@ impl Store {
             "scriptCharacterArcs" => self.script_character_arcs(payload),
             "saveScriptArc" => self.save_script_arc(payload, caller),
             "scriptStorylines" => self.script_storylines(payload),
-            "saveScriptStoryline" => self.save_script_storyline(payload, caller),
             "scriptRelationships" => self.script_relationships(payload),
             "saveScriptRelationship" => self.save_script_relationship(payload, caller),
             "scriptCharacters" => self.script_characters(payload),
@@ -449,6 +448,7 @@ impl Store {
             | "applyScriptWorkbook"
             | "saveScriptCards"
             | "saveScriptSetup"
+            | "saveScriptStoryline"
             | "saveScriptPresence"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),

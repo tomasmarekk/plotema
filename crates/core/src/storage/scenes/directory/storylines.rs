@@ -3,7 +3,7 @@
 use super::{PAGE, SceneRequest, fold, metadata::MetadataChange};
 use crate::{
     Caller,
-    Error::{Invalid, NotFound},
+    Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     bible::{AnchorKind, Beat, BeatAnchor, Storyline},
     model::{Project, Status, check_color, check_name},
@@ -231,6 +231,10 @@ enum Change {
     Outline {
         cards: Vec<Card>,
     },
+    MoveBeat {
+        beat_id: String,
+        index: usize,
+    },
     RemoveBeat {
         beat_id: String,
     },
@@ -350,6 +354,15 @@ fn apply(next: &mut Project, key: &str, new: bool, change: Change) -> Result<Opt
             }
             Ok(Some(beats[start].id.clone()))
         }
+        Change::MoveBeat { beat_id, index } => {
+            let from = beats.iter().position(|b| b.id == beat_id).ok_or(NotFound)?;
+            if index >= beats.len() {
+                return Err(Invalid("Beat position outside storyline"));
+            }
+            let beat = beats.remove(from);
+            beats.insert(index, beat);
+            Ok(Some(beat_id))
+        }
         Change::RemoveBeat { beat_id } => {
             let index = beats.iter().position(|b| b.id == beat_id).ok_or(NotFound)?;
             beats.remove(index);
@@ -367,6 +380,47 @@ fn apply(next: &mut Project, key: &str, new: bool, change: Change) -> Result<Opt
         }
         Change::Storyline { .. } => unreachable!(),
     }
+}
+
+// The receipt table already checked the author, exact payload and unchanged
+// revision. Recover generated IDs by position, even for repeated beat names.
+pub(super) fn replay(project: &Project, payload: Value) -> Result<Value> {
+    let Edit {
+        storyline_id,
+        change,
+        ..
+    } = parse(payload)?;
+    let stories = project.storylines.as_deref().unwrap_or_default();
+    let story = match (&change, &storyline_id) {
+        (Change::RemoveStoryline, _) => None,
+        (_, Some(id)) => Some(stories.iter().find(|s| s.id == *id).ok_or(Corrupt)?),
+        (_, None) => Some(stories.last().ok_or(Corrupt)?),
+    };
+    let beat_id = match change {
+        Change::MoveBeat { beat_id, .. }
+        | Change::Beat {
+            beat_id: Some(beat_id),
+            ..
+        } => Some(beat_id),
+        Change::Beat { index, .. } => {
+            let beats = &story.ok_or(Corrupt)?.beats;
+            let beat = match index {
+                Some(at) => beats.get(at),
+                None => beats.last(),
+            };
+            Some(beat.ok_or(Corrupt)?.id.clone())
+        }
+        Change::Outline { cards } => {
+            let beats = &story.ok_or(Corrupt)?.beats;
+            let first = beats.len().checked_sub(cards.len()).ok_or(Corrupt)?;
+            Some(beats.get(first).ok_or(Corrupt)?.id.clone())
+        }
+        _ => None,
+    };
+    Ok(
+        json!({"id":project.id,"revision":project.revision,"updatedAt":project.updated_at,
+        "storylineId":story.map(|s| &s.id),"beatId":beat_id}),
+    )
 }
 
 impl Store {

@@ -24,6 +24,7 @@ export type StoryEdit =
   | { kind: "beat"; story: Track; row?: BeatRow; scene?: SceneRow }
   | { kind: "outline"; story: Track }
 export type StoryReceipt = {
+  id: string
   revision: number
   updatedAt: number
   storylineId: string | null
@@ -39,7 +40,7 @@ type Props = {
   summary: string
   references: number
   unsentEdits?: UnsentEdits
-  saved: (receipt: StoryReceipt) => void
+  save: (storylineId: string | undefined, change: { kind: string }) => Promise<void>
   close: (stale: boolean) => void
 }
 
@@ -67,7 +68,7 @@ export function ScriptStoryForm({
   summary,
   references,
   unsentEdits,
-  saved,
+  save,
   close,
 }: Props) {
   const t = useT()
@@ -183,13 +184,7 @@ export function ScriptStoryForm({
           ? { kind, cards: outline.parts.map(({ title, description }) => ({ title, description })) }
           : { kind, beatId, title: title.trim(), description, status, sceneId, anchor, index }
     try {
-      const result = await call<StoryReceipt>("saveScriptStoryline", {
-        id,
-        revision,
-        storylineId: story?.id,
-        change,
-      })
-      saved(result)
+      await save(story?.id, change)
     } catch (e) {
       fail(e)
       ask(undefined)

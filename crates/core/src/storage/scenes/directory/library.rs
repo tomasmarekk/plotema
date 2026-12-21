@@ -313,6 +313,7 @@ impl Store {
             "saveScriptSetup" => self.save_script_setup(payload, caller),
             "saveScriptPresence" => self.save_script_presence(payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
+            "saveScriptStoryline" => self.save_script_storyline(payload, caller),
             "applyScriptName" => self.edit_script_name(payload, caller, true),
             "applyScriptMerge" => self.merge_script_cast(payload, caller, true),
             "applyScriptCast" => self.cast_sheet(action, payload, caller),
@@ -384,6 +385,7 @@ impl Store {
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
                     | "saveScriptCards"
+                    | "saveScriptStoryline"
                     | "saveScriptSetup"
                     | "saveScriptPresence"
                     | "castCopyApply"
@@ -406,6 +408,9 @@ impl Store {
             }
             if paged_result {
                 let (_, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if action == "saveScriptStoryline" {
+                    return super::storylines::replay(&project, payload);
+                }
                 if matches!(action, "applyScriptMerge" | "applyScriptName") {
                     let key = if action == "applyScriptMerge" {
                         "keepId"

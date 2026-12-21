@@ -1,7 +1,20 @@
-import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import {
+  useId,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react"
 import { Button, ListBox, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
+  Redo2,
+  Undo2,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -11,9 +24,9 @@ import {
   Plus,
   X,
 } from "lucide-react"
-import { call, type Failure } from "./api"
+import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { palette, type Beat } from "./model"
+import { palette, uid, type Beat } from "./model"
 import { fold } from "./navigation"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
@@ -63,7 +76,7 @@ type Props = {
   current: SceneRow
   title: string
   unsentEdits?: UnsentEdits
-  saved: (receipt: StoryReceipt) => void
+  saved: (receipt: Pick<StoryReceipt, "id" | "revision" | "updatedAt">) => void
   close: (reload: boolean, target?: { scene: SceneRow; anchor?: Beat["anchor"] }) => void
 }
 function Search({ label, value, update }: { label: string; value: string; update: (s: string) => void }) {
@@ -139,12 +152,16 @@ function Sequence({
   current,
   open,
   visit,
+  move,
+  focus,
 }: {
   panelId: string
   sheet: Sheet
   filter: Filter
   current: SceneRow
   open: (row: BeatRow, scene?: SceneRow) => void
+  move: (row: BeatRow, delta: number) => void
+  focus: { current: number }
   visit: (scene: SceneRow, anchor?: Beat["anchor"]) => void
 }) {
   const t = useT()
@@ -154,7 +171,17 @@ function Sequence({
     const el = list.current
     if (!el) return
     el.scrollTop = 0
-    el.querySelector("[data-selected=true]")?.scrollIntoView({ block: "nearest" })
+    const selected = el.querySelector("[data-selected=true]")
+    selected?.scrollIntoView({ block: "nearest" })
+    if (focus.current) {
+      const arrows = selected?.querySelectorAll<HTMLButtonElement>(".psl-sort button")
+      const button = arrows?.[focus.current < 0 ? 0 : 1]
+      const target = button?.disabled
+        ? selected?.querySelector<HTMLButtonElement>(".psl-sort button:enabled")
+        : button
+      target?.focus({ preventScroll: true })
+      focus.current = 0
+    }
   }, [sheet])
   const label = (s: SceneRow) => (s.number || s.position + 1) + " · " + s.title
   return (
@@ -220,9 +247,25 @@ function Sequence({
                   <small>{t("arcUnplaced")}</small>
                 )}
               </div>
-              <Icon label={t("arcEditBeat") + " · " + beat.title} run={() => open(row, scene)}>
-                <Pencil />
-              </Icon>
+              <div className="psl-controls">
+                {filter.view === "beats" && !filter.query.trim() && (
+                  <div className="psl-sort">
+                    <Icon label={t("up") + " · " + beat.title} disabled={!index} run={() => move(row, -1)}>
+                      <ArrowUp />
+                    </Icon>
+                    <Icon
+                      label={t("down") + " · " + beat.title}
+                      disabled={index + 1 === sheet.matches}
+                      run={() => move(row, 1)}
+                    >
+                      <ArrowDown />
+                    </Icon>
+                  </div>
+                )}
+                <Icon label={t("arcEditBeat") + " · " + beat.title} run={() => open(row, scene)}>
+                  <Pencil />
+                </Icon>
+              </div>
             </article>
           )
         })
@@ -248,7 +291,27 @@ export default function ScriptStorylines({
   const [edit, open] = useState<StoryEdit>()
   const [error, fail] = useState<unknown>()
   const [listOnly, list] = useState(false)
+  const [undo, remember] = useState<{ revision: number; filter: Filter }[]>([])
+  const [redo, forward] = useState<typeof undo>([])
+  const [busy, wait] = useState(false)
+  const writing = useRef(false)
+  const request = useRef<{ key: string; requestId: string } | undefined>(undefined)
+  const focus = useRef(0)
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const redoButton = useRef<HTMLButtonElement>(null)
+  const historyFocus = useRef<"undo" | "redo" | undefined>(undefined)
   const sceneId = current.id
+  useEffect(() => {
+    function guard(e: Event) {
+      if (writing.current) e.preventDefault()
+    }
+    window.addEventListener("beforeunload", guard)
+    window.addEventListener("plotema:before-close", guard)
+    return () => {
+      window.removeEventListener("beforeunload", guard)
+      window.removeEventListener("plotema:before-close", guard)
+    }
+  }, [])
   useEffect(() => {
     let live = true
     let timer: number
@@ -279,22 +342,113 @@ export default function ScriptStorylines({
   const ready = !!sheet && result.filter === filter && sheet.revision === revision
   const story = sheet?.catalog.find((c) => c.id === sheet.storylineId)
   const stale = (error as Failure)?.code === "conflict"
+  useLayoutEffect(() => {
+    if (!ready || busy || !historyFocus.current) return
+    const action = historyFocus.current === "undo" ? undoButton : redoButton
+    action.current?.focus({ preventScroll: true })
+    historyFocus.current = undefined
+  }, [ready, busy])
   function exit() {
-    if (!edit) close(stale || revision !== initial)
+    if (!edit && !writing.current) close(stale || !!request.current || revision !== initial)
   }
   function select(storylineId: string) {
     list(false)
     if (storylineId !== story?.id) choose({ ...start, storylineId })
   }
-  function success(receipt: StoryReceipt) {
-    open(undefined)
-    list(false)
-    if (receipt.revision !== revision) {
+  function begin(data: object) {
+    if (writing.current || !ready || error) throw { code: "conflict" }
+    const key = JSON.stringify([revision, data])
+    if (request.current?.key !== key) request.current = { key, requestId: uid() }
+    writing.current = true
+    wait(true)
+    return { id, revision, requestId: request.current.requestId }
+  }
+  function finish() {
+    writing.current = false
+    wait(false)
+  }
+  async function save(storylineId: string | undefined, change: { kind: string }, moved?: string) {
+    const data = { storylineId, change }
+    const token = begin(data)
+    try {
+      const receipt = await commitScriptRevision<StoryReceipt>("saveScriptStoryline", { ...token, ...data })
+      if (receipt.id !== id || (receipt.revision !== revision && receipt.revision !== revision + 1))
+        throw { code: "conflict" }
+      request.current = undefined
+      open(undefined)
+      list(false)
+      if (receipt.revision !== revision) {
+        const locate = moved ?? (edit?.kind === "beat" ? edit.row?.beat.id : undefined)
+        const previous = { ...filter, storylineId: story?.id, locate: locate ?? filter.locate }
+        remember([...undo.slice(-39), { revision, filter: previous }])
+        forward([])
+        pin(receipt.revision)
+        saved(receipt)
+      }
+      choose({ ...start, storylineId: receipt.storylineId ?? undefined, locate: receipt.beatId ?? undefined })
+    } finally {
+      finish()
+    }
+  }
+  function move({ beat, index }: BeatRow, delta: number) {
+    if (!story || writing.current || filter.query.trim() || filter.view !== "beats") return
+    const change = { kind: "moveBeat", beatId: beat.id, index: index + delta }
+    focus.current = delta
+    void save(story.id, change, beat.id).catch((e) => {
+      focus.current = 0
+      fail(e)
+    })
+  }
+  async function travel(future: boolean) {
+    const target = (future ? redo : undo).at(-1)
+    if (!target || writing.current || !ready || edit || error) return
+    const data = { fromRevision: target.revision }
+    const token = begin(data)
+    try {
+      const receipt = await commitScriptRevision<Pick<StoryReceipt, "id" | "revision" | "updatedAt">>(
+        "restoreScriptRevision",
+        { ...token, ...data },
+      )
+      if (receipt.id !== id || receipt.revision !== revision + 1) throw { code: "conflict" }
+      request.current = undefined
+      const step = { revision, filter }
+      historyFocus.current = (future ? redo.length > 1 : undo.length === 1) ? "redo" : "undo"
+      remember(future ? [...undo, step] : undo.slice(0, -1))
+      forward(future ? redo.slice(0, -1) : [...redo, step])
       pin(receipt.revision)
       saved(receipt)
+      list(false)
+      choose(target.filter)
+    } catch (e) {
+      fail(e)
+    } finally {
+      finish()
     }
-    choose({ ...start, storylineId: receipt.storylineId ?? undefined, locate: receipt.beatId ?? undefined })
   }
+  const shortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      edit ||
+      !(e.ctrlKey || e.metaKey) ||
+      e.isComposing ||
+      e.defaultPrevented ||
+      !(e.target instanceof HTMLElement) ||
+      !e.target.closest(".psl-dialog") ||
+      e.target.closest("input,textarea,[contenteditable=true]")
+    )
+      return
+    const key = e.key.toLowerCase()
+    if (key !== "z" && key !== "y") return
+    e.preventDefault()
+    e.stopPropagation()
+    void travel(e.shiftKey || key === "y")
+  })
+  useEffect(() => {
+    function handle(e: KeyboardEvent) {
+      shortcut(e)
+    }
+    window.addEventListener("keydown", handle, true)
+    return () => window.removeEventListener("keydown", handle, true)
+  }, [])
   const spinner = <Spinner size="sm" aria-label={t("loading")} />
   const add = (
     <Button
@@ -311,13 +465,13 @@ export default function ScriptStorylines({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={!!edit}
+      isKeyboardDismissDisabled={!!edit || busy}
       onOpenChange={(v) => {
         if (!v) exit()
       }}
     >
       <Modal.Container size="full" placement="center">
-        <Modal.Dialog className="psl-dialog" aria-label={t("storylines")}>
+        <Modal.Dialog className="psl-dialog" aria-label={t("storylines")} aria-busy={busy}>
           <div className="psl-head">
             {story ? (
               <Icon className="psl-toggle" label={t("ctAllStories")} run={() => list(!listOnly)}>
@@ -328,10 +482,27 @@ export default function ScriptStorylines({
             <Modal.Heading>{t("storylines")}</Modal.Heading>
             <small className="ellipsis">{title}</small>
             <span className="spacer" />
-            <small>
+            <small className="psl-revision" role="status">
               {t("revision")} {revision}
             </small>
-            <Icon label={t("close")} run={exit}>
+            {busy && spinner}
+            <Icon
+              ref={undoButton}
+              label={t("undo")}
+              disabled={busy || !ready || !!error || !undo.length}
+              run={() => void travel(false)}
+            >
+              <Undo2 />
+            </Icon>
+            <Icon
+              ref={redoButton}
+              label={t("redo")}
+              disabled={busy || !ready || !!error || !redo.length}
+              run={() => void travel(true)}
+            >
+              <Redo2 />
+            </Icon>
+            <Icon label={t("close")} disabled={busy} run={exit}>
               <X />
             </Icon>
           </div>
@@ -360,7 +531,7 @@ export default function ScriptStorylines({
               {add}
             </div>
           ) : (
-            <div className="psl-content" data-list={listOnly}>
+            <div className="psl-content" inert={busy} data-list={listOnly}>
               <aside>
                 {add}
                 <Catalog items={sheet.catalog} selected={story.id} choose={select} />
@@ -441,11 +612,15 @@ export default function ScriptStorylines({
                     sheet={sheet}
                     filter={filter}
                     current={current}
+                    move={move}
+                    focus={focus}
                     open={(row, scene) => open({ kind: "beat", story, row, scene })}
                     visit={(scene, anchor) => close(true, { scene, anchor })}
                   />
                 ) : (
-                  <div className="psl-empty" {...tabPanel(panelId, filter.view)}>{spinner}</div>
+                  <div className="psl-empty" {...tabPanel(panelId, filter.view)}>
+                    {spinner}
+                  </div>
                 )}
                 <div className="psl-foot">
                   <small role="status">
@@ -498,7 +673,7 @@ export default function ScriptStorylines({
               color={palette[sheet.catalog.length % palette.length]}
               edit={edit}
               unsentEdits={unsentEdits}
-              saved={success}
+              save={save}
               close={(changed) => (changed ? close(true) : open(undefined))}
             />
           )}

@@ -1021,3 +1021,185 @@ fn structure_filter_searches_saved_fields_without_exposing_matching_passages() {
         assert!(db.call(SEARCH, invalid).is_err());
     }
 }
+
+const STORY: &str = "saveScriptStoryline";
+
+#[test]
+fn storyline_receipts_replay_generated_ids_but_never_claim_a_later_revision() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    let mut write = |rev: i64, story: Value, change: Value| {
+        let request = json!({"id":"film","revision":rev,"storylineId":story,
+            "requestId":uuid::Uuid::new_v4().to_string(),"change":change});
+        let receipt = db.call(STORY, request.clone()).unwrap();
+        assert_eq!(db.call(STORY, request.clone()).unwrap(), receipt);
+        assert_eq!(receipt["revision"], rev + 1);
+        let mut collision = request.clone();
+        collision["change"]["title"] = json!("Rewritten");
+        assert_eq!(db.call(STORY, collision).unwrap_err().code(), "conflict");
+        (request, receipt)
+    };
+    let (old, created) = write(
+        1,
+        Value::Null,
+        json!({"kind":"storyline","title":"Flight","summary":"","color":"#33BB55","status":"draft"}),
+    );
+    let story = &created["storylineId"];
+    let (_, pasted) = write(
+        2,
+        story.clone(),
+        json!({"kind":"outline","cards":[{"title":"Arrival","description":""},{"title":"Arrival","description":""}]}),
+    );
+    let (_, inserted) = write(
+        3,
+        story.clone(),
+        json!({"kind":"beat","title":"Arrival","description":"First","status":"draft","index":0}),
+    );
+    assert_ne!(pasted["beatId"], inserted["beatId"]);
+    let (_, last) = write(
+        4,
+        story.clone(),
+        json!({"kind":"beat","title":"Arrival","description":"Last","status":"draft"}),
+    );
+    let (_, moved) = write(
+        5,
+        story.clone(),
+        json!({"kind":"moveBeat","beatId":last["beatId"],"index":1}),
+    );
+    assert_eq!(last["beatId"], moved["beatId"]);
+    write(
+        6,
+        story.clone(),
+        json!({"kind":"beat","beatId":last["beatId"],"title":"Return","description":"Last","status":"final"}),
+    );
+    write(
+        7,
+        story.clone(),
+        json!({"kind":"removeBeat","beatId":inserted["beatId"]}),
+    );
+    let (_, empty) = write(
+        8,
+        Value::Null,
+        json!({"kind":"storyline","title":"Empty","summary":"","color":"#33BB55","status":"draft"}),
+    );
+    let (_, removed) = write(
+        9,
+        empty["storylineId"].clone(),
+        json!({"kind":"removeStoryline"}),
+    );
+    assert!(removed["storylineId"].is_null());
+    assert_eq!(db.call(STORY, old).unwrap_err().code(), "conflict");
+    let view = db
+        .call(
+            "scriptStorylines",
+            json!({"id":"film","revision":10,"sceneId":"a"}),
+        )
+        .unwrap();
+    assert_eq!(view["matches"], 3);
+    assert_eq!(view["beats"][0]["beat"]["id"], last["beatId"]);
+    assert_eq!(view["beats"][1]["beat"]["id"], pasted["beatId"]);
+    for (beat, index) in [(last["beatId"].clone(), 3), (json!("missing"), 0)] {
+        assert!(
+            db.call(
+                STORY,
+                json!({"id":"film","revision":10,"storylineId":story,
+            "change":{"kind":"moveBeat","beatId":beat,"index":index}})
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn shared_anchored_beats_move_independently_of_reserved_cards_and_replay_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["choices"] =
+        json!([{"id":"exit","label":"Ship out","target":"b","condition":"","effect":""}]);
+    p["scenes"][1]["blocks"] =
+        json!([{"id":"sail","kind":"action","speaker":"","text":"Leave harbour."}]);
+    p["storylines"] = json!([
+        {"id":"route","title":"Route","summary":"","color":"#33BB55","status":"draft","beats":[
+         {"id":"start","title":"Start","description":"","sceneId":"a","anchor":{"kind":"choice","id":"exit"},"status":"final"},
+         {"id":"depart","title":"Depart","description":"","sceneId":"b","anchor":{"kind":"line","id":"sail"},"status":"draft"}]},
+        {"id":"night","title":"Night","summary":"","color":"#6677AA","status":"draft","beats":[
+         {"id":"second","title":"Second","description":"","sceneId":"b","status":"draft"}]}]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    db.enable_project_access().unwrap();
+    let users = accounts();
+    let [admin, writer, second, _, reader] = &users;
+    db.managed_call(
+        admin,
+        &users,
+        "updateProjectAccess",
+        json!({"id":"film","version":0,"owner":"writer","members":[
+        {"username":"second","access":"editor"},{"username":"reader","access":"reviewer"}]}),
+    )
+    .unwrap();
+    db.managed_call(
+        writer,
+        &users,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"a","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let step = json!({"id":"film","revision":1,"storylineId":"route","requestId":uuid::Uuid::new_v4().to_string(),
+        "change":{"kind":"moveBeat","beatId":"depart","index":0}});
+    let receipt = db
+        .managed_call(second, &users, STORY, step.clone())
+        .unwrap();
+    assert_eq!(
+        db.managed_call(second, &users, STORY, step.clone())
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        db.managed_call(reader, &users, STORY, step.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    assert_eq!(
+        db.managed_call(writer, &users, STORY, step)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.managed_call(second, &users, EDIT, apply(2, order()))
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let read = |rev, story: &str, view: &str| json!({"id":"film","sceneId":"b","revision":rev,"storylineId":story,"view":view});
+    for (story, view, first) in [
+        ("route", "beats", "depart"),
+        ("route", "script", "start"),
+        ("night", "beats", "second"),
+    ] {
+        let rows = db
+            .managed_call(second, &users, "scriptStorylines", read(2, story, view))
+            .unwrap();
+        assert_eq!(rows["beats"][0]["beat"]["id"], first);
+    }
+    let undone = db
+        .managed_call(
+            second,
+            &users,
+            "restoreScriptRevision",
+            json!({"id":"film","revision":2,"fromRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(undone["revision"], 3);
+    let restored = db
+        .managed_call(
+            second,
+            &users,
+            "scriptStorylines",
+            read(3, "route", "beats"),
+        )
+        .unwrap();
+    assert_eq!(restored["beats"][0]["beat"]["anchor"]["id"], "exit");
+    assert_eq!(restored["beats"][1]["beat"]["anchor"]["id"], "sail");
+}

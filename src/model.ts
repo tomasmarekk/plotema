@@ -541,11 +541,11 @@ export function move<T>(list: T[], index: number, delta: number) {
   return next
 }
 
-export function search(project: Project, query: string, t?: Translate) {
-  const q = query.trim().toLocaleLowerCase()
+export function search(project: Project, query: string, t?: Translate, saved?: ReadonlySet<string>) {
+  const q = query.trim().normalize("NFC").toLowerCase()
   if (!q) return project.scenes
   const names = choiceNames(project, t)
-  const match = (str: string) => str.toLocaleLowerCase().includes(q)
+  const match = (str: string) => str.normalize("NFC").toLowerCase().includes(q)
   const speakers = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
   const places = new Set(project.locations?.filter((p) => match(p.name)).map((p) => p.id))
   const grouped = new Set<string>()
@@ -570,6 +570,7 @@ export function search(project: Project, query: string, t?: Translate) {
   const vars = variableIndex(project.variables)
   return project.scenes.filter(
     (s) =>
+      saved?.has(s.id) ||
       grouped.has(s.id) ||
       s.castIds?.some((id) => speakers.has(id)) ||
       (!!s.locationId && places.has(s.locationId)) ||
@@ -583,14 +584,16 @@ export function search(project: Project, query: string, t?: Translate) {
         s.id,
         s.section ?? "",
       ].some(match) ||
-      s.blocks.some(
-        (b) =>
-          match(b.text) ||
-          match(b.id) ||
-          speakers.has(b.speaker) ||
-          speakers.has(b.meta?.listener ?? "") ||
-          [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
-      ) ||
+      // Paged cards contain excerpts. Only the revision index can answer text queries.
+      (!project.paged &&
+        s.blocks.some(
+          (b) =>
+            match(b.text) ||
+            match(b.id) ||
+            speakers.has(b.speaker) ||
+            speakers.has(b.meta?.listener ?? "") ||
+            [b.meta?.tags, b.meta?.assignee, b.meta?.direction].some((v) => v && match(v)),
+        )) ||
       s.choices.some((c) => {
         const { condition, effect } = choiceLabels(c, vars, t, names)
         return [c.id, c.label, condition, effect].some(match)

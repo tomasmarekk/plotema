@@ -344,11 +344,13 @@ export default function ScriptCards({
                 )}
               </div>
             )}
-            {draft && scene ? (
+            {base && draft && scene ? (
               <div className="script-cards-content" inert={busy}>
                 {structure ? (
                   <Suspense fallback={<Spinner aria-label={t("loading")} />}>
                     <ScriptStructure
+                      source={base}
+                      invalid={invalid}
                       cellDraft={setCell}
                       project={draft}
                       scene={scene}

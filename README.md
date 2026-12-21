@@ -1203,7 +1203,7 @@ Projects with older section labels appear as groups of consecutive scenes. The f
 
 ### Editing an outline as a table
 
-Choose **Structure → Scene table**. To work on one episode, select its group in the tree first or choose it above the table. The table follows script order through nested groups. Search and status filters apply across pages. Search also finds locations and cast members without dialogue. Omitted scenes are labeled and remain editable.
+Choose **Structure → Scene table**. To work on one episode, select its group in the tree first or choose it above the table. The table follows script order through nested groups. Search and status filters apply across pages. In both editors, search covers the entire script, including text beyond card previews, line directions, tags, assignees, choice rules, linked world entries and timeline events. It also finds locations and cast members without dialogue. Changes to scene details and groups affect results before you save. In a paged script, wait for the results before pasting into filtered rows. Omitted scenes are labeled and remain editable.
 
 Click a scene name, heading, synopsis or notes cell to edit the full text above the table. The letter identifies the field and the number gives its position in the full script. The left column shows production numbers when assigned. Click that number to open the scene in **Script**. Location and cast are shown for reference.
 

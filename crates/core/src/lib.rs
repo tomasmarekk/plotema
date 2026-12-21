@@ -504,6 +504,7 @@ impl Store {
             "scriptProofPdf" => self.script_proof(payload, true),
             "scriptReadingCopy" => self.script_reading_copy(payload),
             "scriptCards" => self.script_cards(payload),
+            "scriptStructureSearch" => self.script_structure_search(payload),
             "scriptCopyTarget" => self.script_copy_target(payload),
             "castCopyApply" | "worldCopyApply" if payload["paged"] == true => {
                 self.commit_script_revision(action, payload, caller)

@@ -46,7 +46,25 @@ fn row(scene: &Scene, structure: bool) -> Value {
     let choices: Vec<_> = scene
         .choices
         .iter()
-        .map(|c| json!({"id":c.id,"target":c.target,"label":c.label}))
+        .map(|c| {
+            let mut item = json!({"id":c.id,"target":c.target,"label":c.label});
+            if structure {
+                // Rule labels depend on the language and locally edited scene
+                // names. Send just the inputs to the shared formatter.
+                item["condition"] = json!(c.condition);
+                item["effect"] = json!(c.effect);
+                if c.once {
+                    item["once"] = json!(true);
+                }
+                if let Some(logic) = &c.logic {
+                    item["logic"] = json!(logic);
+                }
+                if let Some(prior) = &c.prior {
+                    item["prior"] = json!(prior);
+                }
+            }
+            item
+        })
         .collect();
     let mut result = json!({"stats":card_report::measure(scene),"scene":{
         "id":scene.id, "title":scene.title,"heading":scene.heading, "synopsis":scene.synopsis,
@@ -329,6 +347,15 @@ impl Store {
                 "outline":project.outline,"characters":characters,"locations":locations,
                 "assets":project.assets.as_deref().unwrap_or_default(),"storylines":project.storylines.as_deref().unwrap_or_default()
             });
+            if structure {
+                let variables: Vec<_> = project
+                    .variables
+                    .iter()
+                    .flatten()
+                    .map(|v| json!({"id":v.id,"name":v.name,"kind":v.kind,"options":v.options}))
+                    .collect();
+                page["catalog"]["variables"] = json!(variables);
+            }
         }
         Ok(page)
     }

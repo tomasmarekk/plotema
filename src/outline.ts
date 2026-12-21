@@ -355,25 +355,3 @@ export function metrics(
   map.set("", visit(tree))
   return map
 }
-
-// Match complete fields only. An excerpt cannot answer a manuscript text query.
-export function structureSearch(project: Project, query: string) {
-  const pattern = query.trim().toLocaleLowerCase()
-  if (!pattern) return project.scenes
-  const match = (text?: string) => text?.toLocaleLowerCase().includes(pattern)
-  const cast = new Set(project.characters.filter((c) => match(c.name)).map((c) => c.id))
-  const places = new Set(project.locations?.filter((p) => match(p.name)).map((p) => p.id))
-  const inGroup = new Set<string>()
-  for (const { group, start, count } of groupIndex(outlineTree(project))) {
-    if (match(group.title) || match(group.summary))
-      for (let i = start; i < start + count; i++) inGroup.add(project.scenes[i].id)
-  }
-  return project.scenes.filter(
-    (s) =>
-      inGroup.has(s.id) ||
-      s.castIds?.some((id) => cast.has(id)) ||
-      (s.locationId && places.has(s.locationId)) ||
-      [s.title, s.heading, s.synopsis, s.notes, s.id, s.section, s.productionNumber].some(match) ||
-      (s.productionNumber && match("#" + s.productionNumber)),
-  )
-}

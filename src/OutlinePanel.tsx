@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react"
-import { Button, Input } from "@heroui/react"
+import { Button, Input, Spinner } from "@heroui/react"
 import {
   ArrowDown,
   ArrowUp,
@@ -47,7 +47,8 @@ import {
   Workflow,
   X,
 } from "lucide-react"
-import { Language, useT, type Key } from "./i18n"
+import { useStructureSearch } from "./useStructureSearch"
+import { Language, failure, useT, type Key } from "./i18n"
 import { Icon, Menu, StatusIcon, WritingArea, type Item } from "./ui"
 import { Initials, type ScriptProps } from "./Script"
 import { sceneLabel, search, type Project, type Scene, type OutlineItem, type Character } from "./model"
@@ -62,7 +63,6 @@ import {
   pathToScene,
   relocate,
   sceneStart,
-  structureSearch,
   type Position,
   type OutlineRow,
   type Counts,
@@ -90,6 +90,8 @@ type Props = OutlineActions & {
   choose: (id: string) => void
   groupId: string
   selectGroup: (id: string) => void
+  filterSource?: Project
+  onFilterError?: (error: unknown) => void
   measured?: ReadonlyMap<string, Pick<Counts, "words" | "lines">>
   canReference?: boolean
   cellDraft?: (draft?: import("./SceneTable").CellDraft) => void
@@ -455,22 +457,24 @@ export function Outline(props: Props) {
   const activeKey = selectedGroup ? identify(selectedGroup.group) : sceneKey(scene.id)
   const filtered = !!query.trim() || status !== "all"
   const language = useContext(Language)
+  const hits = useStructureSearch(props.filterSource, query, props.onFilterError)
+  const unavailable = hits.pending || !!hits.error
   const matches = useMemo(
     () =>
-      filtered
+      unavailable ? new Set<string>() : filtered
         ? new Set(
-            (measured ? structureSearch(project, query) : search(project, query, t))
+            search(project, query, t, hits.ids)
               .filter(
                 (s) => status === "all" || s.status === status || (status === "pin" && pins.includes(s.id)),
               )
               .map((s) => s.id),
           )
         : undefined,
-    [project, query, status, pins, filtered, language, measured],
+    [project, query, status, pins, filtered, language, unavailable, hits.ids],
   )
   const rows = useMemo(
-    () => flattenOutline(project, tree, closed, matches, query),
-    [project, tree, closed, matches, query],
+    () => unavailable ? [] : flattenOutline(project, tree, closed, matches, query),
+    [project, tree, closed, matches, query, unavailable],
   )
   useLayoutEffect(() => () => drag.current?.(), [rows, project])
   const stats = useMemo(
@@ -848,12 +852,22 @@ export function Outline(props: Props) {
     )
   }
   const startGroup = selectedGroup?.group.id ?? ""
+  const empty = hits.pending ? (
+    <p role="status"><Spinner size="sm" aria-label={t("loading")} /></p>
+  ) : hits.error ? (
+    <div role="alert" className="row wrap">
+      {failure(t, hits.error)}
+      <Button size="sm" variant="secondary" onPress={hits.retry}>{t("retry")}</Button>
+    </div>
+  ) : (
+    <p>{t("noResults")}</p>
+  )
   const list = (
-    <nav ref={nav} aria-label={label} onScroll={(e) => scroll(e.currentTarget.scrollTop)}>
+    <nav ref={nav} aria-busy={hits.pending} aria-label={label} onScroll={(e) => scroll(e.currentTarget.scrollTop)}>
       <div style={{ height: rows.length * row, paddingTop: first * row }}>
         {rows.slice(first, last).map((r, i) => renderRow(r, first + i))}
       </div>
-      {!rows.length && <p>{t("noResults")}</p>}
+      {!rows.length && empty}
     </nav>
   )
   const searchTools = (
@@ -861,8 +875,8 @@ export function Outline(props: Props) {
       <div className="search row">
         <Search size={14} />
         <Input
-          aria-label={t(measured ? "cbPattern" : "filterScenes")}
-          placeholder={t(measured ? "cbPattern" : "filterScenes")}
+          aria-label={t("filterScenes")}
+          placeholder={t("filterScenes")}
           value={query}
           onChange={(e) => filter(e.target.value)}
         />
@@ -947,6 +961,7 @@ export function Outline(props: Props) {
         scope={table}
         group={openTable}
         matches={matches}
+        empty={empty}
         search={searchTools}
         clear={clear}
         flush={props.flush}
@@ -994,7 +1009,7 @@ export function Outline(props: Props) {
         <div className="structure-sheet">
           <div className="structure-header">
             <span>
-              {label} · {matches?.size ?? project.scenes.length}
+              {label} · {unavailable ? "…" : matches?.size ?? project.scenes.length}
             </span>
             <span className="outline-type">{t("type")}</span>
             <span className="outline-summary">{t("synopsis")}</span>

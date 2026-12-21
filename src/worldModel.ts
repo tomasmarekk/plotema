@@ -257,8 +257,9 @@ export function matchesEntry(
   sensitive = false,
   t?: Translate,
 ) {
-  const term = sensitive ? query.trim() : norm(query)
-  const match = (text: string) => (sensitive ? text.includes(term) : text.toLowerCase().includes(term))
+  const term = sensitive ? query.trim() : norm(query.normalize("NFC"))
+  const match = (text: string) =>
+    sensitive ? text.includes(term) : text.normalize("NFC").toLowerCase().includes(term)
   return (
     !term ||
     [e.name, e.aliases, e.tags, e.description, e.id, template.name].some(match) ||

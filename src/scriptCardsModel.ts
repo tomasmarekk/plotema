@@ -11,6 +11,18 @@ export type CardPage = {
   rows: { scene: Scene; stats: Stat }[]
 }
 
+export type StructureHits = Pick<CardPage, "id" | "revision" | "total"> & { ids: string[] }
+
+export function structureMatches(source: Project, hits: StructureHits) {
+  if (hits.id !== source.id || hits.revision !== source.revision || hits.total !== source.scenes.length)
+    throw { code: "conflict" }
+  if (!Array.isArray(hits.ids) || hits.ids.length > hits.total) throw { code: "invalid" }
+  const ids = new Set(hits.ids)
+  if (ids.size !== hits.ids.length || source.scenes.filter((s) => ids.has(s.id)).length !== ids.size)
+    throw { code: "invalid" }
+  return ids
+}
+
 export async function collectCards(
   id: string,
   revision: number,

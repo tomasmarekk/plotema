@@ -139,10 +139,22 @@ impl Readers {
 
     fn for_action(&self, action: &str) -> Option<&Mutex<Store>> {
         match action {
-            "list" | "scriptPage" | "scriptScene" | "scriptSceneChanges" | "scriptCast"
-            | "scriptCharacters" | "scriptTiming" | "scriptSubtitles" | "scriptStoryboard"
-            | "scriptDialogue" | "scriptLineFields" | "scriptActorBrief" | "scriptCastCounts"
-            | "scriptCastTable" | "reviewList" => self.script.as_ref(),
+            "list"
+            | "scriptPage"
+            | "scriptScene"
+            | "scriptSceneChanges"
+            | "scriptCast"
+            | "scriptCharacters"
+            | "scriptTiming"
+            | "scriptSubtitles"
+            | "scriptStoryboard"
+            | "scriptDialogue"
+            | "scriptLineFields"
+            | "scriptActorBrief"
+            | "scriptCastCounts"
+            | "scriptCastTable"
+            | "scriptStructureSearch"
+            | "reviewList" => self.script.as_ref(),
             "scriptAssets" | "scriptAsset" | "scriptMediaPage" | "scriptLinkPage" => {
                 self.media.as_ref()
             }
@@ -634,7 +646,20 @@ mod capacity {
         for action in ["scriptReferencePage", "referenceVersions"] {
             assert!(readers.for_action(action).unwrap().try_lock().is_err());
         }
-        assert!(readers.for_action("scriptPage").unwrap().try_lock().is_ok());
+        {
+            let _reader = readers
+                .for_action("scriptPage")
+                .unwrap()
+                .try_lock()
+                .unwrap();
+            assert!(
+                readers
+                    .for_action("scriptStructureSearch")
+                    .unwrap()
+                    .try_lock()
+                    .is_err()
+            );
+        }
         assert!(readers.for_action("reviewList").unwrap().try_lock().is_ok());
         for action in [
             "recordingQueue",

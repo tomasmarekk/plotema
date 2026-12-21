@@ -785,7 +785,11 @@ fn card_writes_recheck_membership_and_content_reservations_before_commit() {
     db.managed_call(admin, &users, "updateProjectAccess", grant(1, "reviewer"))
         .unwrap();
     for user in [reader, second] {
-        for (action, payload) in [(BOARD, board(2)), (EDIT, edit.clone())] {
+        for (action, payload) in [
+            (BOARD, board(2)),
+            (EDIT, edit.clone()),
+            (SEARCH, filter_text(2, "line")),
+        ] {
             assert_eq!(
                 db.managed_call(user, &users, action, payload)
                     .unwrap_err()
@@ -817,6 +821,15 @@ fn card_board_above_full_limits_reorders_and_restores_without_losing_translation
         .call(BOARD, json!({"id":"film","revision":2,"offset":9984}))
         .unwrap();
     assert_eq!(after["total"], n);
+    let late = db.call(SEARCH, filter_text(2, "Voice 10036 /")).unwrap();
+    assert_eq!(late["total"], n);
+    assert_eq!(late["ids"], json!(["card10036"]));
+    let warm = db.call(SEARCH, filter_text(2, "voice 1003")).unwrap();
+    assert_eq!(warm["ids"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        db.call(SEARCH, filter_text(2, "Essai 10036")).unwrap()["ids"],
+        json!([])
+    );
     assert_eq!(after["rows"].as_array().unwrap().len(), 53);
     assert!(after.get("catalog").is_none());
     let mut order: Vec<_> = p["scenes"]
@@ -831,6 +844,12 @@ fn card_board_above_full_limits_reorders_and_restores_without_losing_translation
     change["shared"] = json!(false);
     let plan = db.call("cardPlanSave", change).unwrap();
     db.call(EDIT, apply(2, plan["order"].clone())).unwrap();
+    assert_eq!(
+        db.call(SEARCH, filter_text(2, "voice")).unwrap_err().code(),
+        "conflict"
+    );
+    let moved = db.call(SEARCH, filter_text(3, "Voice 1003")).unwrap();
+    assert_eq!(moved["ids"][0], "card10036");
     let update = json!({"id":"film","revision":3,"edits":[{"id":"card10036","synopsis":"Flashback"},{"id":"b","status":"draft"}]});
     db.call(EDIT, update).unwrap();
     let read = |db: &mut Store, revision, position| {
@@ -916,4 +935,89 @@ fn nested_structure_checks_the_entire_batch_and_preserves_choice_and_line_transl
     assert_eq!(scenes[1]["choices"][0]["id"], "continue");
     assert_eq!(scenes[2]["notes"], "Dusk");
     assert_eq!(scenes[2]["section"], "Signals");
+}
+
+const SEARCH: &str = "scriptStructureSearch";
+fn filter_text(revision: i64, query: &str) -> Value {
+    json!({"id":"film","revision":revision,"query":query,"on":"Enabled","off":"Disabled"})
+}
+
+#[test]
+fn structure_filter_searches_saved_fields_without_exposing_matching_passages() {
+    let mut p = project();
+    let mut db = Store::open(":memory:").unwrap();
+    p["scenes"][0]["blocks"] = json!([
+        {"id":"start","kind":"action","speaker":"","text":"Regular sentence."},
+        {"id":"direction","kind":"action","speaker":"","text":"Stage left."},
+        {"id":"second","kind":"transition","speaker":"","text":"CUT TO:"},
+        {"id":"late-cue","kind":"dialogue","speaker":"","text":"The ΩΣ sign at Café Aurora. 灯台",
+        "meta":{"tags":"Unit 92","assignee":"River West","direction":"Very quietly.","translations":{"fr":{"status":"draft","text":"Translated secret"}}}}
+    ]);
+    p["scenes"][0]["notes"] = json!("Local-only header");
+    p["scenes"][1]["productionNumber"] = json!("17");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["blocks"] =
+        json!([{"id":"omitted","kind":"action","speaker":"","text":"Last light at the quay."}]);
+    p["world"] = json!({
+        "templates":[{"id":"item","name":"Possession","color":"#11AAee","fields":[
+            {"id":"year","name":"Vintage","kind":"number"},
+            {"id":"owner","name":"Owned","kind":"switch"},
+            {"id":"place","name":"Origin","kind":"list","options":[{"id":"unknown-id","name":"Unset"},{"id":"coast-id","name":"Coastline"}]}
+        ]}],
+        "entries":[{"id":"compass","name":"Compass","templateId":"item","aliases":"Needle","description":"An heirloom","tags":"found",
+          "status":"draft","values":{"place":"coast-id","year":1862,"owner":false},
+          "links":[{"kind":"scene","target":"c","label":"appears here"}],"assetIds":[]}]
+    });
+    p["events"] = json!([{"id":"crossing","title":"Lantern festival","description":"Line of boats","color":"#11AAee","status":"draft",
+        "start":12,"duration":2,"sceneId":"d","characterIds":[],"storylineIds":[],"branch":"River West","after":[]}]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let matches = |db: &mut Store, q: &str| db.call(SEARCH, filter_text(1, q)).unwrap();
+    for q in [
+        "CAFE\u{301}",
+        "ως",
+        "ΩΣ",
+        "灯台",
+        "LATE-CUE",
+        "unit 92",
+        "very QUIETLY",
+    ] {
+        assert_eq!(
+            matches(&mut db, q),
+            json!({"id":"film","revision":1,"total":4,"ids":["a"]}),
+            "{q}"
+        );
+    }
+    assert_eq!(matches(&mut db, "quay")["ids"], json!(["b"]));
+    assert_eq!(matches(&mut db, "river west")["ids"], json!(["a", "d"]));
+    for q in [
+        "needle",
+        "possessION",
+        "coastline",
+        "disabled",
+        "owned",
+        "1862",
+        "appears here",
+        "heirloom",
+    ] {
+        assert_eq!(matches(&mut db, q)["ids"], json!(["c"]), "{q}");
+    }
+    for q in ["festival", "boats"] {
+        assert_eq!(matches(&mut db, q)["ids"], json!(["d"]));
+    }
+    // Local headers come from the current draft. Do not mix in their old values.
+    for q in [
+        "Local-only header",
+        "coast-id",
+        "Unset",
+        "Translated secret",
+    ] {
+        assert_eq!(matches(&mut db, q)["ids"], json!([]), "{q}");
+    }
+    for invalid in [
+        filter_text(1, ""),
+        filter_text(2, "quay"),
+        json!({"id":"film","revision":1,"query":"a","on":"Yes","off":"No","extra":true}),
+    ] {
+        assert!(db.call(SEARCH, invalid).is_err());
+    }
 }

@@ -22,6 +22,8 @@ const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
 type Props = {
+  source: Project
+  invalid: (e: unknown) => void
   cellDraft: (draft?: import("./SceneTable").CellDraft) => void
   project: Project
   scene: Scene
@@ -63,6 +65,8 @@ export default function ScriptStructure(props: Props) {
         scene={scene}
         change={change}
         measured={props.measured}
+        filterSource={props.source}
+        onFilterError={props.invalid}
         cellDraft={props.cellDraft}
         flush={props.flush}
         choose={focus}

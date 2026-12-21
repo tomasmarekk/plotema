@@ -2,10 +2,10 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { example } from "../src/example.ts"
 import { cardData, moveCards, createCard, changeCards } from "../src/cardModel.ts"
-import { collectCards, cardPatch, orderedCards } from "../src/scriptCardsModel.ts"
-import { sceneCapacity, canAddScene, insertScene, metrics, structureSearch } from "../src/outline.ts"
+import { collectCards, cardPatch, orderedCards, structureMatches } from "../src/scriptCardsModel.ts"
+import { sceneCapacity, canAddScene, insertScene, metrics } from "../src/outline.ts"
 import { propose, applyTable } from "../src/sceneTableModel.ts"
-import { makeScene } from "../src/model.ts"
+import { makeScene, search } from "../src/model.ts"
 
 test("page boundaries retain stable IDs and reject stale, duplicate or incomplete card rows", async () => {
   const { scenes, ...catalog } = example()
@@ -85,10 +85,10 @@ test("structure keeps measured counts and matches complete metadata without trea
   assert.equal(counts.get("scene/watch").words, 121)
   assert.equal(counts.get("scene/watch").lines, 7)
   assert.equal(counts.get("group/call").words, 121 + counts.get("group/verify").words)
-  assert.equal(structureSearch(p, "storm warning")[0].id, first.id)
-  assert.equal(structureSearch(p, p.characters[0].name)[0].id, first.id)
-  assert.deepEqual(structureSearch(p, "The lost ferry").map((s) => s.id), ["answer", "log"])
-  assert.deepEqual(structureSearch(p, "preview fragment"), [])
+  assert.equal(search(p, "storm warning")[0].id, first.id)
+  assert.equal(search(p, p.characters[0].name)[0].id, first.id)
+  assert.deepEqual(search(p, "The lost ferry").map((s) => s.id), ["answer", "log"])
+  assert.deepEqual(search(p, "preview fragment"), [])
 })
 
 test("a structure patch carries continuations, notes and playback without copying existing choices", () => {
@@ -136,4 +136,22 @@ test("table append respects the storage limit and preserves the existing ten tho
   const large = { ...base, scenes: [...base.scenes, ...base.scenes] }
   assert.equal(propose(large, request).error, "stLimit")
   assert.equal(applyTable(large, report), large)
+})
+
+test("structure combines saved manuscript matches with current headings, groups and choices in draft order", () => {
+  const p = { ...example(), paged: true, revision: 3 }
+  const reply = { id: p.id, revision: 3, total: p.scenes.length, ids: ["log"] }
+  const found = structureMatches(p, reply)
+  const draft = structuredClone(p)
+  draft.scenes[0].title = "A late cafe\u0301"
+  draft.scenes[1].choices[0].label = "Café by the docks"
+  draft.scenes[2].synopsis = "The café returns"
+  assert.deepEqual(search(draft, "  CAFÉ ", undefined, found).map((s) => s.id), ["watch", "answer", "log"])
+  draft.scenes[0].title = "Sundown"
+  assert.deepEqual(search(draft, "café", undefined, found).map((s) => s.id), ["answer", "log"])
+  assert.deepEqual(search(draft, "Sundown", undefined, new Set()).map((s) => s.id), ["watch"])
+  for (const other of [{ id: "another" }, { revision: 4 }, { total: 1 }])
+    assert.throws(() => structureMatches(p, { ...reply, ...other }), { code: "conflict" })
+  for (const ids of [["log", "log"], ["unknown"], "watch", null])
+    assert.throws(() => structureMatches(p, { ...reply, ids }), { code: "invalid" })
 })

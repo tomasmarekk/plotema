@@ -350,7 +350,7 @@ test("paged structure saves a live cell and pastes through filters and page boun
   await button(bar, "Save").click()
   await expect(bar).toContainText("2")
   expect((await read(2)).rows[0].scene.notes).toBe("Keep the wind")
-  const filter = desk.getByRole("textbox", { name: /Filter by title/ })
+  const filter = desk.getByRole("textbox", { name: "Filter scenes", exact: true })
   await filter.fill("Sequence 2")
   await button(desk, "37 · Synopsis").click()
   await button(desk, "Paste cells").click()

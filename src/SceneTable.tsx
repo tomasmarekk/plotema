@@ -31,6 +31,7 @@ type Props = {
   scope: string
   group: (id: string) => void
   matches?: Set<string>
+  empty: ReactNode
   search: ReactNode
   clear: () => void
   close: () => void
@@ -62,6 +63,7 @@ export default function SceneTable({
   scope,
   group,
   matches,
+  empty,
   search,
   clear,
   close,
@@ -286,7 +288,7 @@ export default function SceneTable({
               <Table.Column id="location">{t("location")}</Table.Column>
               <Table.Column id="cast">{t("cbCast")}</Table.Column>
             </Table.Header>
-            <Table.Body renderEmptyState={() => <p>{t("noResults")}</p>}>
+            <Table.Body renderEmptyState={() => empty}>
               {visible.map(({ scene: s, index: i, group: path }) => {
                 const location = places.get(s.locationId ?? "")
                 const names = cast(s, people)

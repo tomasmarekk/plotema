@@ -1,6 +1,7 @@
 //! Literal paragraph search. One connection keeps a projection of at most one
 //! script. Only verified immutable groups can be reused after a scene save.
 mod dialogue;
+mod structure;
 
 use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
 use crate::{
@@ -223,6 +224,9 @@ struct Passage {
 #[derive(Deserialize)]
 struct Cue {
     listener: Option<Box<str>>,
+    tags: Option<Box<str>>,
+    direction: Option<Box<str>>,
+    assignee: Option<Box<str>>,
     voice: Option<Voice>,
 }
 
@@ -233,7 +237,7 @@ struct Paragraph {
     id: Box<str>,
     kind: Kind,
     speaker: Box<str>,
-    meta: Option<Cue>,
+    meta: Option<Box<Cue>>,
     text: Box<str>,
     #[serde(skip)]
     folded: Box<str>,
@@ -278,9 +282,14 @@ impl Passage {
                     id: b.id.as_str().into(),
                     kind: b.kind,
                     speaker: b.speaker.as_str().into(),
-                    meta: b.meta.as_ref().map(|m| Cue {
-                        listener: m.listener.as_deref().map(Into::into),
-                        voice: m.voice,
+                    meta: b.meta.as_ref().map(|m| {
+                        Box::new(Cue {
+                            listener: m.listener.as_deref().map(Into::into),
+                            voice: m.voice,
+                            tags: m.tags.as_deref().map(Into::into),
+                            direction: m.direction.as_deref().map(Into::into),
+                            assignee: m.assignee.as_deref().map(Into::into),
+                        })
                     }),
                     text: b.text.as_str().into(),
                     folded: Box::default(),

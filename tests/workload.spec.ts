@@ -288,3 +288,194 @@ test("a compact screen reveals the selected lines without overflowing the report
     expect(overflow, selector).toBeLessThanOrEqual(1)
   }
 })
+
+async function pagedGrid(page: Page, project: Project) {
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  return page.getByRole("dialog", { name: "Dialogue", exact: true })
+}
+
+test("paged workload compares an earlier full checkpoint and follows transferred dialogue above the editor limit", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(95000)
+  await signIn(page, "editor")
+  const project = await rewrite(page)
+  let seed = 3617
+  for (let i = 0; i < 465; i++) {
+    const scene = makeScene("Log " + i)
+    scene.notes = Array.from({ length: 1650 }, () => {
+      seed = (seed * 48271) % 2147483647
+      return seed.toString(16).padStart(8, "0") + " 潮"
+    }).join("")
+    project.scenes.push(scene)
+  }
+  expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+  const { id } = project
+  await request(page, "expandScript", { id, revision: 2, project })
+  const errors: string[] = [],
+    actions: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+  })
+  const table = await pagedGrid(page, project)
+  await button(table, "Workload").click()
+  await expect(totals(page)).toHaveText(["5", "15", "4", "4", "1"])
+  await compare(page)
+  await expect(totals(page)).toHaveText(["1", "1", "1", "1", "1"])
+  await row(page, "Lee").locator('[data-key="removed"]').click()
+  await expect(detail(page)).toContainText("The storm passed")
+  await expect(detail(page).locator("footer button")).toBeDisabled()
+  await row(page, "Lee").locator('[data-key="left"]').click()
+  await expect(detail(page)).toContainText("Get on board")
+  await row(page, "River").locator('[data-key="edited"]').click()
+  await expect(detail(page)).toContainText("We leave tomorrow")
+  await detail(page).locator("input").fill("tomorrow")
+  await expect(detail(page)).toContainText("We leave tonight")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/compare-" + browserName + ".png",
+      animations: "disabled",
+    })
+  await choose(page, "Group by", "Sound stage")
+  await expect(row(page, "Stage One").locator('[data-key="lines"]')).toHaveText("2")
+  await row(page, "Stage One").locator('[data-key="lines"]').click()
+  await button(detail(page), "Select in Dialogue · 2").click()
+  await button(top(page), "Confirm").click()
+  for (const key of ["rewrite", "transfer"])
+    await expect(table.locator('[data-line-id="' + key + '"]').getByRole("checkbox")).toBeChecked()
+  await button(table, "Workload").click()
+  await expect(button(desk(page), "Line scope")).toContainText("Selected lines · 2")
+  await compare(page)
+  await expect(totals(page)).toHaveText(["0", "0", "1", "1", "1"])
+  await choose(page, "Line scope", "All dialogue")
+  await expect(totals(page)).toHaveText(["1", "1", "1", "1", "1"])
+  await button(desk(page), "Export workbook").click()
+  const ready = page.waitForEvent("download")
+  await button(top(page), "Export").click()
+  const bytes = await readFile(await (await ready).path())
+  expect(bytes.includes(Buffer.from("xl/worksheets/sheet3.xml"))).toBe(true)
+  await row(page, "River").locator('[data-key="edited"]').click()
+  await button(detail(page), "Open in script · rewrite").click()
+  await expect(page.locator(".scene-writer textarea:focus")).toHaveValue("We leave tonight")
+  expect(actions).not.toContain("get")
+  expect(actions).not.toContain("openProject")
+  expect(errors).toEqual([])
+})
+
+test("paged workload pages a filtered language batch, selects every match and finds an old paged cue after compaction", async ({
+  page,
+  signIn,
+  browserName,
+}) => {
+  test.setTimeout(75000)
+  await signIn(page, "editor")
+  const project = await rewrite(page)
+  const { id } = project
+  for (let i = 1; i <= 86; i++)
+    project.scenes.push({
+      ...makeScene("Landing " + i),
+      blocks: [
+        line("cue" + i, "Call " + i + " · 今日", i % 2 ? "river" : "ava", {
+          voice: i % 3 === 0 ? "pickup" : "pending",
+          translations: { fr: { text: "Message " + i, status: i % 2 ? "draft" : "final" } },
+        }),
+      ],
+    })
+  await request(page, "expandScript", { id, revision: 2, project })
+  await request(page, "checkpointCreate", { id, revision: 3, name: "Studio call", note: "", color: "blue" })
+  const table = await pagedGrid(page, project)
+  await table.getByLabel("Search script", { exact: true }).fill("Call ")
+  await expect(button(table, "Export results · CSV · 86")).toBeVisible()
+  await button(table, "Workload").click()
+  await expect(button(desk(page), "Line scope")).toContainText("Filtered lines · 86")
+  await choose(page, "Group by", "Voice actor")
+  await choose(page, "Text language", "Français")
+  await expect(row(page, "Robin Gray").locator('[data-key="lines"]')).toHaveText("86")
+  await expect(detail(page).locator(".wl-batch")).toContainText("Translated words 172")
+  await button(detail(page), "Next page").click()
+  await expect(detail(page).locator(".wl-reading").first()).toHaveAttribute("data-id", "cue21")
+  await button(detail(page), "Previous page").click()
+  await expect(detail(page).locator(".wl-reading").first()).toHaveAttribute("data-id", "cue1")
+  await tab(page, "Progress").click()
+  await row(page, "Robin Gray").locator('[data-key="pickup"]').click()
+  await expect(button(detail(page), "Select in Dialogue · 28")).toBeEnabled()
+  await detail(page).locator("input").fill("Message 84")
+  await expect(detail(page).locator(".wl-reading").first()).toHaveAttribute("data-id", "cue84")
+  await expect(button(detail(page), "Select in Dialogue · 1")).toBeEnabled()
+  await page.setViewportSize({ width: 430, height: 760 })
+  await expect(detail(page).locator("input")).toHaveValue("Message 84")
+  await detail(page).scrollIntoViewIfNeeded()
+  await expect(button(detail(page), "Select in Dialogue · 1")).toBeEnabled()
+  await expect.poll(() => desk(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({
+      path: process.env.PLOTEMA_PAGE_SHOTS + "/narrow-" + browserName + ".png",
+      animations: "disabled",
+    })
+  await page.setViewportSize({ width: 1480, height: 940 })
+  await expect(detail(page).locator("input")).toHaveValue("Message 84")
+  await detail(page).locator("input").clear()
+  await button(detail(page), "Select in Dialogue · 28").click()
+  await button(top(page), "Confirm").click()
+  await expect(button(table, "Export selection · CSV · 28")).toBeEnabled()
+  await expect(table.locator('[data-line-id="cue3"]')).toContainText("Message 3")
+  await expect(table.locator('[data-line-id="cue3"]').getByRole("checkbox")).toBeChecked()
+  await expect(table.locator('[data-line-id="cue4"]').getByRole("checkbox")).not.toBeChecked()
+  await button(table, "Next page").click()
+  await button(table, "Next page").click()
+  await expect(table.locator('[data-line-id="cue84"]').getByRole("checkbox")).toBeChecked()
+  await page.reload()
+  const full = await request(page, "compactScript", { id, revision: 3 })
+  full.scenes.at(-1)!.blocks[0].text = "New wording"
+  await request(page, "save", { project: full })
+  await enter(page, full)
+  await button(desk(page), "Compare with").click()
+  await top(page)
+    .getByRole("button", { name: /Studio call/ })
+    .click()
+  await expect(totals(page)).toHaveText(["0", "0", "1", "0", "0"])
+  await row(page, "Ava").locator('[data-key="edited"]').click()
+  await expect(detail(page)).toContainText("Call 86 · 今日")
+  await expect(detail(page)).toContainText("New wording")
+  await button(detail(page), "Select in Dialogue · 1").click()
+  await button(top(page), "Confirm").click()
+  await expect(grid(page).locator('[data-marked="true"]')).toHaveAttribute("data-line-id", "cue86")
+})
+
+test("paged workload rejects stale confirmation without changing the existing grid selection", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await rewrite(page)
+  const { id } = project
+  await request(page, "expandScript", { id, revision: 2, project })
+  const table = await pagedGrid(page, project)
+  const check = (line: string) => table.locator('[data-line-id="' + line + '"]').getByRole("checkbox")
+  await check("new").press("Space")
+  await button(table, "Workload").click()
+  await expect(button(desk(page), "Line scope")).toContainText("Selected lines · 1")
+  await choose(page, "Line scope", "All dialogue")
+  await button(detail(page), "Select in Dialogue · 5").click()
+  project.scenes[0].blocks[0].text = "We leave at dawn"
+  await request(page, "saveScenes", { id, revision: 3, scenes: [project.scenes[0]] })
+  await button(top(page), "Confirm").click()
+  await expect(top(page).getByRole("alert")).toBeVisible()
+  await button(top(page), "Cancel").click()
+  await button(desk(page), "Close").click()
+  await expect(button(table, "Export selection · CSV · 1")).toBeEnabled()
+  await expect(check("new")).toBeChecked()
+  await expect(check("rewrite")).not.toBeChecked()
+  const saved = await request<{ scene: Project["scenes"][number] }>(page, "scriptScene", {
+    id,
+    revision: 4,
+    position: 0,
+    sceneId: project.scenes[0].id,
+  })
+  expect(saved.scene.blocks[0].text).toBe("We leave at dawn")
+})

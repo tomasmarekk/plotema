@@ -33,22 +33,31 @@ import {
   inspectMetric,
 } from "./workloadModel"
 import { WorkloadTable } from "./WorkloadTable"
+import type { WorkSelection } from "./useWorkloadPage"
 import { WorkloadDetail } from "./WorkloadDetail"
 import "./workload.css"
 
 type Props = {
   project: Project
-  selected: DialogueRow[]
-  filtered?: DialogueRow[]
+  selected: DialogueRow[] | Set<string> | { length: number; view: object }
+  filtered?: DialogueRow[] | { length: number; view: object }
   since?: number
   language: string
-  flush: () => Promise<Project>
+  flush?: () => Promise<Project>
   close: () => void
   open: (scene: string, id: string) => void
-  show: (rows: DialogueRow[], locale: string) => void
+  show: (ids: string[], locale: string) => void | Promise<void>
+  refreshScript?: () => void
 }
-type Answer = { request: WorkRequest; data?: Report; prior?: Project; error?: unknown }
-type Overlay = "help" | "compare" | "export" | DialogueRow[]
+type SummaryReport = Report & {
+  lineCount: number
+  locales: string[]
+  characters: Project["characters"]
+  assets: Project["assets"]
+  lineFields: Project["lineFields"]
+}
+type Answer = { request: WorkRequest; data?: Report; summary?: SummaryReport; error?: unknown }
+type Overlay = "help" | "compare" | "export" | WorkSelection
 const sets = { all: "dvBase", filtered: "wlVisible", selected: "wlSelected" } as const
 const labels = [
   "wlRuleLines",
@@ -145,39 +154,43 @@ export function RevisionComparison({
 
 function useReport(project: Project, request: WorkRequest, flush: Props["flush"]) {
   const [answer, receive] = useState<Answer>()
-  const previous = useRef<Project>(undefined)
   useEffect(() => {
-    let active = true
+    const task = new AbortController()
+    const { signal } = task
     async function load() {
-      const saved = await flush()
-      if (!active || saved !== project) return
-      const data = await call<Report>("dialogueWorkload", request)
-      if (!active) return
+      const saved = flush ? await flush() : project
+      if (signal.aborted || saved !== project) return
+      // An old checkpoint can be paged even after compaction. Never fetch
+      // the original project for comparison.
+      const windowed = !!(saved.paged || request.baseline)
+      const data = await call<Report>(
+        "dialogueWorkload",
+        windowed ? { ...request, summary: true } : request,
+        signal,
+      )
+      if (signal.aborted) return
       if (
         data.revision !== saved.revision ||
         data.baseline !== request.baseline ||
-        data.groupBy !== request.groupBy
+        data.groupBy !== request.groupBy ||
+        data.locale !== request.locale
       )
         throw { code: "conflict" }
-      const rev = data.baseline
-      const prior = !rev
-        ? undefined
-        : rev === project.revision
-          ? project
-          : previous.current?.revision === rev && previous.current.id === project.id
-            ? previous.current
-            : await call<Project>("get", { id: saved.id, revision: rev })
-      if (!active) return
-      if (prior?.revision !== rev) throw { code: "conflict" }
-      previous.current = prior
-      receive({ request, data, prior })
+      const summary = windowed ? (data as SummaryReport) : undefined
+      if (
+        summary &&
+        (!Number.isSafeInteger(summary.lineCount) ||
+          !Array.isArray(summary.locales) ||
+          !Array.isArray(summary.lineFields) ||
+          !Array.isArray(summary.characters))
+      )
+        throw { code: "invalid" }
+      receive({ request, data, summary })
     }
     void load().catch((error) => {
-      if (active) receive({ request, error })
+      if (!signal.aborted) receive({ request, error })
     })
-    return () => {
-      active = false
-    }
+    return () => task.abort()
   }, [project, request, flush])
   return answer?.request === request ? answer : undefined
 }
@@ -245,8 +258,9 @@ function Setting({
   )
 }
 
-function localeOptions(project: Project) {
+function localeOptions(project: Project, extra: string[] = []) {
   const options = new Map(Object.keys(languages).map((k) => [k.toLowerCase(), k]))
+  for (const key of extra) if (!options.has(key.toLowerCase())) options.set(key.toLowerCase(), key)
   for (const scene of project.scenes) {
     for (const block of scene.blocks) {
       if (!block.meta?.translations) continue
@@ -268,13 +282,15 @@ export default function WorkloadDesk({
   close,
   open,
   show,
+  refreshScript,
 }: Props) {
   const t = useT()
   const [groupBy, group] = useState("speaker")
   const [includeOmitted, include] = useState(false)
   const [locale, translate] = useState(language)
+  const selectedCount = selected instanceof Set ? selected.size : selected.length
   const [scope, restrict] = useState<keyof typeof sets>(
-    selected.length ? "selected" : filtered ? "filtered" : "all",
+    selectedCount ? "selected" : filtered ? "filtered" : "all",
   )
   const [baseline, compare] = useState(since)
   const [tab, view] = useState<Tab>(since ? "changes" : "overview")
@@ -282,17 +298,6 @@ export default function WorkloadDesk({
   const [refresh, reload] = useState(0)
   const [index, focus] = useState<number | null>(null)
   const [metric, filter] = useState<Metric>("lines")
-  const current = useMemo(() => rowIndex(project), [project])
-  const locales = useMemo(() => localeOptions(project), [project])
-  const fields = project.lineFields ?? []
-  const groupOptions = [
-    ...Object.entries(grouping).map(([id, k]) => ({ id, label: t(k) })),
-    ...fields.map((f) => ({ id: "field/" + f.id, label: f.name })),
-  ]
-  const heading = groupOptions.find((g) => g.id === groupBy)?.label ?? groupBy
-  const scopes: Option[] = [{ id: "all", label: t(sets.all) }]
-  if (filtered) scopes.push({ id: "filtered", label: t(sets.filtered) + " · " + filtered.length })
-  if (selected.length) scopes.push({ id: "selected", label: t(sets.selected) + " · " + selected.length })
   const picked = scope === "all" ? undefined : scope === "selected" ? selected : filtered
   const request = useMemo<WorkRequest>(
     () => ({
@@ -302,14 +307,45 @@ export default function WorkloadDesk({
       groupBy,
       includeOmitted,
       locale,
-      lineIds: scope === "all" ? undefined : (picked ?? []).map((row) => row.id),
+      ...(picked instanceof Set
+        ? { lineIds: [...picked] }
+        : Array.isArray(picked)
+          ? { lineIds: picked.map((row) => row.id) }
+          : picked
+            ? { view: picked.view }
+            : {}),
     }),
     [project, scope, baseline, groupBy, includeOmitted, locale, picked, refresh],
   )
   const answer = useReport(project, request, flush)
   const data = answer?.data
-  const prior = useMemo(() => (answer?.prior ? rowIndex(answer.prior) : undefined), [answer?.prior])
-  const rows = useMemo(() => (data ? pairRows(data, current, prior) : []), [data, current, prior])
+  const summary = answer?.summary
+  const tableProject = useMemo(
+    () =>
+      summary && project.paged
+        ? {
+            ...project,
+            characters: summary.characters,
+            assets: summary.assets,
+            lineFields: summary.lineFields,
+          }
+        : project,
+    [project, summary],
+  )
+  const rows = useMemo(
+    () => (data && !summary ? pairRows(data, rowIndex(project)) : []),
+    [data, project, summary],
+  )
+  const locales = useMemo(() => localeOptions(project, summary?.locales), [project, summary])
+  const fields = tableProject.lineFields ?? []
+  const groupOptions = [
+    ...Object.entries(grouping).map(([id, k]) => ({ id, label: t(k) })),
+    ...fields.map((f) => ({ id: "field/" + f.id, label: f.name })),
+  ]
+  const heading = groupOptions.find((g) => g.id === groupBy)?.label ?? groupBy
+  const scopes: Option[] = [{ id: "all", label: t(sets.all) }]
+  if (filtered) scopes.push({ id: "filtered", label: t(sets.filtered) + " · " + filtered.length })
+  if (selectedCount) scopes.push({ id: "selected", label: t(sets.selected) + " · " + selectedCount })
   const none = t("noteUnassigned"),
     on = t("onValue"),
     off = t("offValue")
@@ -377,7 +413,7 @@ export default function WorkloadDesk({
               variant="secondary"
               className="wl-export"
               aria-label={t("wlExport")}
-              isDisabled={!data?.lines.length}
+              isDisabled={!(summary?.lineCount ?? data?.lines.length)}
               onPress={() => present("export")}
             >
               <FileSpreadsheet />
@@ -443,7 +479,14 @@ export default function WorkloadDesk({
             {answer?.error ? (
               <div className="wl-empty">
                 <p role="alert">{failure(t, answer.error)}</p>
-                <Button variant="secondary" onPress={() => reload((v) => v + 1)}>
+                <Button
+                  variant="secondary"
+                  onPress={() =>
+                    refreshScript && (answer.error as { code?: string })?.code === "conflict"
+                      ? refreshScript()
+                      : reload((v) => v + 1)
+                  }
+                >
                   {t("retry")}
                 </Button>
               </div>
@@ -452,12 +495,17 @@ export default function WorkloadDesk({
                 <Totals data={data} tab={tab} choose={(k) => showDetails(null, k)} />
                 <div ref={panes} className="wl-panes">
                   <WorkloadTable
-                    {...{ data, project, groups, heading, index, metric, tab }}
+                    project={tableProject}
+                    {...{ data, groups, heading, index, metric, tab }}
                     inspect={showDetails}
                     changeTab={view}
                     compare={() => present("compare")}
                   />
-                  <WorkloadDetail {...{ data, rows, groups, index, metric, inspect, open }} mark={present} />
+                  <WorkloadDetail
+                    request={summary ? request : undefined}
+                    {...{ data, rows, groups, index, metric, inspect, open }}
+                    mark={present}
+                  />
                 </div>
               </>
             ) : (
@@ -502,12 +550,12 @@ export default function WorkloadDesk({
               </div>
             </Popup>
           )}
-          {Array.isArray(overlay) && (
+          {typeof overlay === "object" && (
             <Popup
-              title={t("wlShow") + " · " + overlay.length}
+              title={t("wlShow") + " · " + overlay.count}
               close={clear}
               button={t("confirm")}
-              submit={() => show(overlay, locale)}
+              submit={async () => show(await overlay.read(), locale)}
             >
               <p className="wl-copy">{t("wlShowHint")}</p>
             </Popup>

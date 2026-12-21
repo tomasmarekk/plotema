@@ -500,3 +500,248 @@ fn archive_and_editor_grants_are_enforced_for_reports_and_workbooks() {
         );
     }
 }
+
+fn window(db: &mut Store, query: &Value, part: Value) -> Value {
+    let mut req = query.clone();
+    req.as_object_mut()
+        .unwrap()
+        .extend(part.as_object().unwrap().clone());
+    db.call(REPORT, req).unwrap()
+}
+
+#[test]
+fn workload_reports_match_across_both_switches_and_keep_production_data_private() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["lineFields"] = json!([{"id":"studio","kind":"list","name":"Stage","options":[{"id":"near","name":"Near"},{"id":"far","name":"Far"}]}]);
+    p["scenes"][0]["blocks"][0]["meta"]["values"] = json!({"studio":"near"});
+    p["scenes"][0]["section"] = json!("First act");
+    p["scenes"][1]["section"] = json!("First act");
+    let mut p = save(&mut db, p);
+    let mut moved = p["scenes"][0]["blocks"].as_array_mut().unwrap().remove(0);
+    moved["speaker"] = json!("b");
+    moved["text"] = json!("Call again.");
+    p["scenes"][1]["blocks"] = json!([moved]);
+    p["characters"][1]["profile"]["actor"] = json!("Basil");
+    save(&mut db, p);
+    let mut controls = vec![];
+    for by in [
+        "actor",
+        "scene",
+        "location",
+        "chapter",
+        "speaker",
+        "assignee",
+        "field/studio",
+    ] {
+        let mut req = request(2, by);
+        req["baseline"] = json!(1);
+        req["locale"] = json!("fr-CA");
+        let expected = db.call(REPORT, req.clone()).unwrap();
+        controls.push((req, expected));
+    }
+    db.call("expandScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    for (req, expected) in &controls {
+        let mut q = req.clone();
+        q["revision"] = json!(3);
+        let mut complete = db.call(REPORT, q.clone()).unwrap();
+        complete["revision"] = json!(2);
+        assert_eq!(&complete, expected);
+        let summary = window(&mut db, &q, json!({"summary":true}));
+        assert_eq!(summary["lineCount"], 3);
+        assert_eq!(summary["lines"], json!([]));
+        assert_eq!(summary["totals"], expected["totals"]);
+        assert_eq!(summary["groups"], expected["groups"]);
+        assert!(!summary.to_string().contains("Private"));
+        assert!(!summary.to_string().contains("Call again"));
+        let details = window(&mut db, &q, json!({"detail":{"metric":"both"}}));
+        assert_eq!(details["total"], 3);
+        assert_eq!(details["active"], 2);
+        assert_eq!(details["words"], expected["totals"]["words"]);
+        assert_eq!(details["target"], expected["totals"]["targetWords"]);
+        assert_eq!(details["ms"], expected["totals"]["speechMs"]);
+        assert!(!details.to_string().contains("Private"));
+        for (i, row) in details["rows"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(row["line"], expected["lines"][i]);
+        }
+        assert!(
+            db.call("workloadWorkbook", q)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .starts_with("UEs")
+        );
+    }
+    let mut q = request(3, "speaker");
+    q["baseline"] = json!(1);
+    q["locale"] = json!("fr-CA");
+    for (metric, n) in [
+        ("added", 0),
+        ("removed", 1),
+        ("moved", 1),
+        ("recast", 2),
+        ("left", 1),
+        ("entered", 1),
+        ("edited", 1),
+        ("missing", 1),
+        ("translated", 1),
+        ("remaining", 1),
+        ("pending", 0),
+        ("recorded", 1),
+        ("pickup", 1),
+        ("notFinal", 2),
+        ("lines", 2),
+        ("beforeLines", 3),
+    ] {
+        let detail = window(&mut db, &q, json!({"detail":{"metric":metric}}));
+        assert_eq!(detail["total"], n, "{metric}");
+    }
+    for query in ["KEEP WALKING", "Basil", "ton chemin", "CALL AGAIN"] {
+        let page = window(
+            &mut db,
+            &q,
+            json!({"detail":{"metric":"moved","query":query}}),
+        );
+        assert_eq!(page["total"], 1);
+        assert_eq!(page["rows"][0]["prior"]["block"]["text"], "Keep walking.");
+        assert_eq!(page["rows"][0]["current"]["sceneIndex"], 1);
+        assert_eq!(page["rows"][0]["current"]["block"]["text"], "Call again.");
+    }
+    let removed = window(
+        &mut db,
+        &q,
+        json!({"detail":{"metric":"removed","query":"Who?"}}),
+    );
+    assert_eq!(removed["total"], 1);
+    assert_eq!(removed["active"], 0);
+    assert!(removed["rows"][0]["current"].is_null());
+    db.call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    q["revision"] = json!(4);
+    q["baseline"] = json!(3);
+    let same = window(&mut db, &q, json!({"detail":{"metric":"both"}}));
+    assert_eq!(same["total"], 2);
+    assert_eq!(same["rows"][0]["current"], same["rows"][0]["prior"]);
+    assert_eq!(
+        window(&mut db, &q, json!({"summary":true}))["totals"]["edited"],
+        0
+    );
+}
+
+#[test]
+fn workload_drilldown_respects_view_and_checked_ids_and_revalidates_its_cache() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = save(&mut db, project());
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let mut q = request(2, "actor");
+    q["view"] = json!({"query":"walking","omitted":true});
+    q["baseline"] = json!(1);
+    let one = window(&mut db, &q, json!({"summary":true}));
+    assert_eq!(one["totals"]["lines"], 1);
+    assert_eq!(one["totals"]["beforeLines"], 1);
+    assert_eq!(one["scoped"], true);
+    let ids = window(
+        &mut db,
+        &q,
+        json!({"detail":{"metric":"both","index":0,"idsOnly":true}}),
+    );
+    assert_eq!(ids["lineIds"], json!(["a1"]));
+    assert_eq!(ids["rows"], json!([]));
+    for part in [
+        json!({"index":1,"metric":"both"}),
+        json!({"metric":"other"}),
+        json!({"offset":1,"metric":"lines"}),
+        json!({"metric":"lines","query":"x".repeat(257)}),
+    ] {
+        let mut bad = q.clone();
+        bad["detail"] = part;
+        assert_eq!(db.call(REPORT, bad).unwrap_err().code(), "invalid");
+    }
+    let mut checked = q.clone();
+    checked["lineIds"] = json!(["a1", "cut1", "blank"]);
+    assert_eq!(
+        db.call(REPORT, checked.clone()).unwrap_err().code(),
+        "invalid"
+    );
+    checked.as_object_mut().unwrap().remove("view");
+    checked["includeOmitted"] = json!(true);
+    assert_eq!(
+        window(&mut db, &checked, json!({"summary":true}))["lineCount"],
+        2
+    );
+    checked["lineIds"] = json!(["stage"]);
+    assert_eq!(db.call(REPORT, checked).unwrap_err().code(), "invalid");
+    assert_eq!(window(&mut db, &q, json!({"summary":true})), one);
+    p["scenes"][0]["blocks"][0]["text"] = json!("Return home");
+    db.call(
+        "saveScenes",
+        json!({"id":"p","revision":2,"scenes":[p["scenes"][0]]}),
+    )
+    .unwrap();
+    q["detail"] = json!({"metric":"lines"});
+    assert_eq!(db.call(REPORT, q.clone()).unwrap_err().code(), "conflict");
+    q["revision"] = json!(3);
+    assert_eq!(db.call(REPORT, q).unwrap()["total"], 0);
+}
+
+#[test]
+fn workload_keeps_all_filtered_ids_over_the_full_limit_and_pages_variable_text() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"] = json!([]);
+    let count = 1003;
+    let mut stream =
+        json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string();
+    for i in 0..count {
+        let blocks:Vec<_>=(0..100).map(|j|{
+            let n=i*100+j;
+            let mut state=n as u64+41;
+            let mut text=format!("Call {n} ");
+            for _ in 0..if n%347==0{1024}else{n%37+1}{
+                state=state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                text.push_str(["wind ", "سفر ", "雪 ", "tide ", "🌊 ", "e\u{301}cho ", "橋", "άνοιξη "][(state>>61)as usize]);
+            }
+            json!({"id":format!("n{n}"),"kind":"dialogue","text":text,"speaker":if j%2==0{"a"}else{"b"}})
+        }).collect();
+        stream.push('\n');
+        stream.push_str(&json!({"id":format!("s{i}"),"title":format!("Deck {i}"),"status":"draft","heading":"","synopsis":"","notes":"","choices":[],"blocks":blocks}).to_string());
+    }
+    db.import_paged(std::io::Cursor::new(stream)).unwrap();
+    let mut q = request(1, "actor");
+    q["view"] = json!({"query":"Call","omitted":true});
+    let summary = window(&mut db, &q, json!({"summary":true}));
+    assert_eq!(summary["totals"]["lines"], 100300);
+    assert_eq!(summary["groups"].as_array().unwrap().len(), 1);
+    assert!(summary.to_string().len() < 4096);
+    let mut offset = 0;
+    while offset < 100300 {
+        let batch = window(
+            &mut db,
+            &q,
+            json!({"detail":{"metric":"lines","index":0,"offset":offset,"idsOnly":true}}),
+        );
+        let ids = batch["lineIds"].as_array().unwrap();
+        assert_eq!(ids.len(), 32000.min(100300 - offset));
+        for (k, key) in ids.iter().enumerate() {
+            assert_eq!(key, &format!("n{}", offset + k));
+        }
+        offset += ids.len();
+    }
+    let page = window(
+        &mut db,
+        &q,
+        json!({"detail":{"metric":"lines","index":0,"offset":100280}}),
+    );
+    assert_eq!(page["rows"].as_array().unwrap().len(), 20);
+    assert_eq!(page["rows"][19]["line"]["id"], "n100299");
+    assert_eq!(page["ms"], summary["totals"]["speechMs"]);
+    let last = window(
+        &mut db,
+        &q,
+        json!({"detail":{"metric":"lines","query":"Call 100299 "}}),
+    );
+    assert_eq!(last["total"], 1);
+    assert_eq!(last["rows"][0]["line"]["id"], "n100299");
+}

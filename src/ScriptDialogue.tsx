@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react"
 import { Button, Modal, Pagination, SearchField, Spinner, Table, Tooltip } from "@heroui/react"
-import { ArrowUpRight, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
+import { ArrowUpRight, ChartNoAxesColumn, CheckCheck, ClipboardPaste, Download, FileSpreadsheet, Languages, ListFilter, Mic, Table2, X } from "lucide-react"
 import { call, commitScriptRevision, textParts, type Failure } from "./api"
 import { failure, languages, useGridLabels, useT } from "./i18n"
 import { sceneLabel, uid, type Scene, type Status, type Voice } from "./model"
@@ -19,11 +19,12 @@ import type { SavedRevision } from "./ScriptRewrite"
 import type { UnsentEdits } from "./sceneDraft"
 import { useProductionView, ViewBar, ViewPanel } from "./ScriptDialogueViews"
 import { editColumn, productionColumns } from "./productionViewModel"
-import { afterFieldChange, type ViewState } from "./dialogueView"
+import { afterFieldChange, changeLanguage, initialFilter, type ViewState } from "./dialogueView"
 import type { FieldTarget } from "./ScriptLineFields"
 import type { LineColumn } from "./grid"
 import "./script-dialogue.css"
 
+const WorkloadDesk = lazy(() => import("./WorkloadDesk"))
 const ScriptWorkbook = lazy(() => import("./ScriptWorkbook"))
 const ScriptLineFields = lazy(() => import("./ScriptLineFields"))
 const GridPaste = lazy(() => import("./GridPaste"))
@@ -149,6 +150,7 @@ export default function ScriptDialogue({
   const [editing, edit] = useState<Cell>()
   const [production, manage] = useState<ProductionEdit>()
   const [fields, showFields] = useState<FieldTarget>()
+  const [workload, showWorkload] = useState(false)
   const [workbook, showWorkbook] = useState(false)
   const [paste, setPaste] = useState<PasteScope>()
   const [saving, wait] = useState(false)
@@ -185,6 +187,16 @@ export default function ScriptDialogue({
     }),
     [id, revision, query, omitted, filter, view, language, t],
   )
+  const reportProject = useMemo(() => ({
+    id, revision, title, paged: true, updatedAt: 0, characters: [], scenes: [],
+  }), [id, revision, title])
+  const reportScope = useMemo(() => ({
+    query: request.query, omitted, lineFilter: request.lineFilter, production: request.production,
+  }), [request, omitted])
+  const settings = view?.settings
+  const restricted = !!(request.query || !omitted || settings?.since || settings?.groups.length ||
+    settings?.speaker || settings?.status || settings?.voice || filter?.speaker || filter?.listener ||
+    filter?.voice || filter?.translation)
   const [result, receive] = useState<{
     request: typeof request
     offset: number
@@ -194,6 +206,9 @@ export default function ScriptDialogue({
   const current = result?.request === request && result.offset === offset ? result : undefined
   const invalidView = !!view && !!tools.defs && !tools.valid
   const page = restoring || (view && !tools.valid) ? undefined : current?.data
+  // Keep the scope identity across resizes. A new report request replaces the
+  // detail panel, including the author's search and current page.
+  const workloadView = useMemo(() => ({ length: page?.total ?? 0, view: reportScope }), [page?.total, reportScope])
   const resumePage = result?.data?.resumePage ?? validation?.includePage ?? saved?.resumePage
   // Only keep the page control for a request with identical filters and revision.
   const navigation = page ?? (!current && result?.request === request ? result.data : undefined)
@@ -553,6 +568,38 @@ export default function ScriptDialogue({
       record({ source, seed: { ids: lines.map((b) => b.id), locale, speaker } })
     })
   }
+  async function selectWorkload(ids: string[], locale: string) {
+    if (!ids.length) return
+    const next = new Set(ids)
+    const target = ids[0]
+    let keep = locale === (language ?? "")
+    // A report may switch from a filtered view to the whole script.
+    // Preserve the layout, clearing filters only if they hide a result.
+    if (keep && restricted) {
+      for (let i = 0; i < ids.length && keep; i += 100_000) {
+        const resume = { lineIds: ids.slice(i, i + 100_000), anchor: target }
+        const check = await call<Resume>("scriptDialogue", { ...request, offset: 0, resume })
+        keep = !check.unavailable.length
+      }
+    }
+    if (!keep) {
+      const replacement = view && {
+        ...view,
+        settings: changeLanguage({
+          ...view.settings, ...initialFilter, locale: view.settings.locale, since: undefined, groups: [],
+        }, locale),
+      }
+      setScope({ query: "", offset: 0, omitted: true, view: replacement,
+        filter: !replacement && locale ? { locale } : undefined })
+    }
+    setUnavailable([])
+    select(next)
+    setAnchor({ id: target, translation: !!locale })
+    validate({ selected: next, anchor: target, includePage: resumePage, revisit: false })
+    fail(undefined)
+    showWorkload(false)
+  }
+
   function reportSelection() {
     return selected.size && selected.size !== page?.total ? [...selected] : undefined
   }
@@ -604,9 +651,9 @@ export default function ScriptDialogue({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || workbook || !!fields || !!tools.panel}
+      isKeyboardDismissDisabled={busy || filtering || !!editing || !!production || !!paste || workbook || workload || !!fields || !!tools.panel}
       onOpenChange={(v) => {
-        if (!v && !editing && !busy && !production && !paste && !workbook && !fields && !tools.panel) close()
+        if (!v && !editing && !busy && !production && !paste && !workbook && !workload && !fields && !tools.panel) close()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -677,6 +724,23 @@ export default function ScriptDialogue({
                 <X />
                 {t("findExclude")} · {selected.size}
               </Button>
+            )}
+            {page?.idBatch && !busy && (
+              <Tooltip delay={500}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="pd-command"
+                  aria-label={t("wlShort")}
+                  aria-description={t("wlTitle")}
+                  isDisabled={stale || restoring || !!unavailable.length}
+                  onPress={() => showWorkload(true)}
+                >
+                  <ChartNoAxesColumn />
+                  <span>{t("wlShort")}</span>
+                </Button>
+                <Tooltip.Content>{t("wlTitle")}</Tooltip.Content>
+              </Tooltip>
             )}
             {page?.pasteRows && !busy && (
               <Tooltip delay={500}>
@@ -998,6 +1062,28 @@ export default function ScriptDialogue({
               </Pagination.Content>
             </Pagination>
           </footer>
+          {workload && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <WorkloadDesk
+                project={reportProject}
+                selected={selected.size && selected.size === page.total
+                  ? workloadView : selected}
+                filtered={restricted ? workloadView : undefined}
+                since={settings?.since}
+                language={language ?? ""}
+                close={() => showWorkload(false)}
+                refreshScript={() => { showWorkload(false); refresh() }}
+                open={(sceneId, lineId) => {
+                  session.current = {
+                    id, revision, scope, selected, unavailable, resumePage,
+                    anchor: { id: lineId, translation: false },
+                  }
+                  open(sceneId, lineId)
+                }}
+                show={selectWorkload}
+              />
+            </Suspense>
+          )}
           {workbook && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptWorkbook

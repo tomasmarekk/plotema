@@ -46,6 +46,7 @@ struct ScriptCache {
     edits: RefCell<incremental::Cache>,
     text: RefCell<scenes::directory::TextIndex>,
     directory: RefCell<Option<scenes::directory::Cached>>,
+    workload: RefCell<Option<scenes::directory::workload::Cache>>,
     revisions: RefCell<Vec<std::sync::Arc<scenes::directory::revisions::Index>>>,
     references: RefCell<scenes::directory::revisions::References>,
     non_script_rows: Cell<u64>,

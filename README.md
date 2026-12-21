@@ -1144,12 +1144,12 @@ Filters and hidden columns are display preferences. Anyone with project editing 
 
 ## Comparing dialogue workload
 
-Open **Dialogue → Workload** or **Tools → Dialogue workload**. Plotema saves pending edits before calculating the report.
+Open **Dialogue → Workload** in either editor. The full editor also offers **Tools → Dialogue workload** and saves pending edits before calculating the report. In a paged script, the report uses the saved revision shown in Dialogue.
 
 1. Check **Line scope**. The report uses selected lines first. With no selection it follows active filters or uses **All dialogue**. A selection or filter follows the same current line IDs in both drafts. Choose **All dialogue** to see deleted lines. Omitted scenes are excluded by default.
 2. Group by **Voice actor** to combine roles with the same actor name, or choose a production field such as Studio. In **Progress**, approvals follow **Text language**. **To record** counts pending lines and pickups in the source language.
-3. Choose **Compare with** and pick a revision or checkpoint. In **Changes**, a line can be edited (source or translation), recast (speaker or actor) and moved (scene) at once. A transfer keeps its ID and changes groups. A line can count as removed if it becomes blank or its scene is omitted.
-4. Group search narrows the table only. Click a number to inspect its lines. Search the details to narrow the batch. **Select in Dialogue** replaces the previous selection with matching current lines and clears filters as needed.
+3. Choose **Compare with** and pick a revision or checkpoint. You can compare with checkpoints saved before the project switched editors. In **Changes**, a line can be edited (source or translation), recast (speaker or actor) and moved (scene) at once. A transfer keeps its ID and changes groups. A line can count as removed if it becomes blank or its scene is omitted.
+4. Group search narrows the table only. Click a number to inspect its lines. Search the details to narrow the batch by current or earlier wording. The word and time totals include matching lines on every page. **Select in Dialogue** selects all matching current lines, switches to the report language and clears filters as needed. Removed lines stay available for comparison.
 
 Each nonblank dialogue paragraph counts once across the script. Words follow Unicode word boundaries. Speaking time adds source cue durations, including overlaps. The ≈ symbol marks estimates.
 

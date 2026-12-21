@@ -10,6 +10,7 @@ export type WorkRequest = {
   locale?: string
   includeOmitted: boolean
   lineIds?: string[]
+  view?: object
 }
 export type Counts = Record<
   | "lines"

@@ -418,9 +418,9 @@ function DialogueTable({
     const settings = next.locale !== undefined ? changeLanguage(filter, next.locale) : filter
     apply({ ...view, settings: { ...settings, ...next } })
   }
-  function selectWorkload(matches: DialogueRow[], target: string) {
+  function selectWorkload(matches: string[], target: string) {
     if (!matches.length) return
-    const ids = new Set(matches.map((row) => row.id))
+    const ids = new Set(matches)
     const keep = target === locale && rows.filter((row) => ids.has(row.id)).length === ids.size
     let result = rows
     // Keep an existing view if every selected line is visible. Otherwise
@@ -439,8 +439,8 @@ function DialogueTable({
     const place = result.findIndex((row) => ids.has(row.id))
     check(ids)
     setPage(Math.max(0, Math.floor(place / pageSize)))
-    const first = result[place] ?? matches[0]
-    select(first.scene.id, first.id)
+    const first = result[place] ?? lines.find((line) => line.id === matches[0])
+    if (first) select(first.scene.id, first.id)
     toggleWorkload(false)
   }
   function schema(next: Project) {

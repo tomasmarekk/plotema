@@ -1,7 +1,8 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Button, Input } from "@heroui/react"
+import { Button, Input, Pagination, Spinner } from "@heroui/react"
 import { ArrowRight, ArrowUpRight, ChevronDown, ListChecks, Search, X } from "lucide-react"
-import { Language, useT, type Translate } from "./i18n"
+import { useWorkloadPage, type WorkSelection } from "./useWorkloadPage"
+import { Language, useT, failure, type Translate } from "./i18n"
 import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
 import { sceneLabel } from "./model"
@@ -19,6 +20,7 @@ import {
   type GroupRow,
   type Report,
   type WorkRow,
+  type WorkRequest,
 } from "./workloadModel"
 
 export function metricTitle(t: Translate, key: Metric) {
@@ -62,7 +64,8 @@ type DetailProps = {
   metric: Metric
   inspect: (index: number | null, metric: Metric) => void
   open: (scene: string, id: string) => void
-  mark: (rows: DialogueRow[]) => void
+  request?: WorkRequest
+  mark: (rows: WorkSelection) => void
 }
 
 function Reading({
@@ -123,7 +126,17 @@ function Reading({
   )
 }
 
-export function WorkloadDetail({ data, groups, rows, metric, index, inspect, open, mark }: DetailProps) {
+export function WorkloadDetail({
+  data,
+  groups,
+  rows,
+  metric,
+  index,
+  inspect,
+  open,
+  mark,
+  request,
+}: DetailProps) {
   const t = useT(),
     lang = useContext(Language)
   const [query, search] = useState("")
@@ -138,7 +151,7 @@ export function WorkloadDetail({ data, groups, rows, metric, index, inspect, ope
     () => matchingLines(rows, index, metric, data.locale, query),
     [rows, index, metric, data.locale, query],
   )
-  const batch = useMemo(() => {
+  const local = useMemo(() => {
     const active: DialogueRow[] = []
     let words = 0,
       target = 0,
@@ -154,12 +167,18 @@ export function WorkloadDetail({ data, groups, rows, metric, index, inspect, ope
     }
     return { active, words, target, ms, estimated }
   }, [matches])
-  const { active } = batch
+  const remote = useWorkloadPage(request, index, metric, query)
+  const batch = remote?.page ?? local
+  const count = remote ? remote.page?.total : matches.length
+  const selection = remote
+    ? remote.selection
+    : { count: local.active.length, read: async () => local.active.map((row) => row.id) }
+  const active = selection?.count ?? 0
   useLayoutEffect(() => search(""), [metric, index])
   const id = String(index) + "/" + metric + "/" + query
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0
-  }, [id, rows])
+  }, [id, rows, remote?.offset])
   return (
     <aside className="wl-detail" aria-label={t("wlDetails")}>
       <header>
@@ -185,7 +204,7 @@ export function WorkloadDetail({ data, groups, rows, metric, index, inspect, ope
             select={(k) => inspect(index, k as Metric)}
           >
             <span>{metricTitle(t, metric)}</span>
-            <b>{matches.length.toLocaleString(lang)}</b>
+            <b>{count?.toLocaleString(lang) ?? "…"}</b>
             <ChevronDown />
           </Menu>
         </div>
@@ -206,13 +225,60 @@ export function WorkloadDetail({ data, groups, rows, metric, index, inspect, ope
         </div>
       </header>
       <div ref={list} className="wl-readings">
-        {!matches.length && <p className="wl-empty">{t("wlNoLines")}</p>}
-        <Windowed key={id} items={matches} size={12} label={t("wlDetails")}>
-          {(row) => <Reading key={row.line.id} {...{ row, data, index, groups, open }} />}
-        </Windowed>
+        {remote?.error != null ? (
+          <div className="wl-empty" role="alert">
+            <p>{failure(t, remote.error)}</p>
+            <Button size="sm" variant="secondary" onPress={remote.retry}>
+              {t("retry")}
+            </Button>
+          </div>
+        ) : remote && !remote.page ? (
+          <div className="wl-empty">
+            <Spinner size="sm" aria-label={t("loading")} />
+          </div>
+        ) : !count ? (
+          <p className="wl-empty">{t("wlNoLines")}</p>
+        ) : remote ? (
+          <>
+            {(remote.offset > 0 || remote.end < count) && (
+              <Pagination aria-label={t("wlDetails")} size="sm" className="play-pages">
+                <Pagination.Summary aria-live="polite">
+                  {remote.offset + 1}–{remote.end} / {count}
+                </Pagination.Summary>
+                <Pagination.Content>
+                  <Pagination.Item>
+                    <Pagination.Previous
+                      aria-label={t("pgLocPrev")}
+                      isDisabled={!remote.offset}
+                      onPress={remote.previous}
+                    >
+                      <Pagination.PreviousIcon />
+                    </Pagination.Previous>
+                  </Pagination.Item>
+                  <Pagination.Item>
+                    <Pagination.Next
+                      aria-label={t("pgLocNext")}
+                      isDisabled={remote.end >= count}
+                      onPress={remote.next}
+                    >
+                      <Pagination.NextIcon />
+                    </Pagination.Next>
+                  </Pagination.Item>
+                </Pagination.Content>
+              </Pagination>
+            )}
+            {remote.page?.rows.map((row) => (
+              <Reading key={row.line.id} {...{ row, data, index, groups, open }} />
+            ))}
+          </>
+        ) : (
+          <Windowed key={id} items={matches} size={12} label={t("wlDetails")}>
+            {(row) => <Reading key={row.line.id} {...{ row, data, index, groups, open }} />}
+          </Windowed>
+        )}
       </div>
       <footer>
-        {active.length > 0 && (
+        {active > 0 && (
           <div className="wl-batch" aria-label={t("wlCurrent")} role="group">
             <span title={t("wlSourceWords")}>
               {t("wlSourceWords")} <b>{batch.words.toLocaleString(lang)}</b>
@@ -228,9 +294,9 @@ export function WorkloadDetail({ data, groups, rows, metric, index, inspect, ope
             </span>
           </div>
         )}
-        <Button size="sm" isDisabled={!active.length} onPress={() => mark(active)}>
+        <Button size="sm" isDisabled={!active} onPress={() => selection && mark(selection)}>
           <ListChecks />
-          {t("wlShow")} · {active.length.toLocaleString(lang)}
+          {t("wlShow")} · {active.toLocaleString(lang)}
         </Button>
       </footer>
     </aside>

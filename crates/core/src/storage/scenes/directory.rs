@@ -43,6 +43,7 @@ mod test_routes;
 mod text;
 mod transfer;
 mod translations;
+pub(crate) mod workload;
 mod world;
 use super::{GROUP_LIMIT, Key, LOOKUP, Manifest, paged, read_scene};
 use crate::{

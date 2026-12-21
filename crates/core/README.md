@@ -216,6 +216,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `wordApply` | Preview inputs, nonempty `lineIds` and the exact subset `overrideIds` acknowledging context or wording conflicts | Rechecks both snapshots and the document, then saves all selected wording as one revision |
 | `gridPastePreview` | `id`, saved `revision`, ordered `lineIds`, `text`, `columns`, `header`, `ordered`, `locale` | Proposed row changes, unchanged and blank counts or the first input issue |
 | `gridPasteApply` | Same payload and nonempty `picks` of changed line IDs | Rechecks the paste and saves the selected rows as one revision |
+| `dialogueWorkload` | `id`, saved `revision`, `groupBy`, `includeOmitted`, optional `baseline`, `locale`, `lineIds` or `view`, `summary` or `detail` | Group totals, a full report or a page of matching current and previous dialogue |
+| `workloadWorkbook` | Same report options without `summary` or `detail` | Base64 XLSX with counts, group names and line IDs, excluding dialogue text |
 | `workbookExport` | `id`, saved `revision`, ordered unique `lineIds` | Base64 XLSX review copy of the requested active dialogue |
 | `workbookPreview` | `id`, expected head `revision`, base64 XLSX `data` | Original revision, row counts, changed cells, context differences and diagnostics |
 | `workbookApply` | Preview inputs, nonempty `cells` and the exact subset `overrides` acknowledging context or wording conflicts | Rechecks the workbook and both revisions, then saves all selected cells in one revision |
@@ -1754,6 +1756,14 @@ When `scriptDialogue` returns `pasteRows: true`, pass the current filters and a 
 Use `previewScriptPaste` with the grid paste payload above, the returned `lineIds` and an additional `view` object containing `query`, `omitted` and the optional `lineFilter` from the sheet. The active target language must match a mapped translation. Empty `lineIds` allows matching by ID inside the filtered view, even when the view exceeds 20,000 lines. Ordered input requires the checked IDs in grid order. The preview includes scene title, speaker and source context, with original text supplied in the change itself when the wording changes. A `sceneLimit` issue means the comparison or scene batch is too large. Narrow the range and compare again.
 
 Send the same payload plus `picks` and a unique UUID `requestId` to `applyScriptPaste`. The server verifies the view, saved revision, permissions and scene reservations again. It publishes only the accepted rows in one revision and returns its receipt. To recover a lost response, repeat the identical write with the original request ID. Changing the content, user or current revision invalidates that retry.
+
+### Comparing dialogue workload
+
+Use the active project ID, exact saved revision, `includeOmitted` and a `groupBy` of `speaker`, `actor`, `scene`, `chapter`, `location`, `assignee` or `field/<id>`. Set a target `locale` for translation counts and an optional `baseline` revision at or before the current one. Both snapshots can be paged or full. A selection of `lineIds` must reference distinct current dialogue blocks. Alternatively, a paged script accepts a `view` with the same `omitted`, `query`, `lineFilter` and `production` as the Dialogue table. Each scoped comparison follows current IDs in the earlier script. Leave both scopes out to include deleted lines.
+
+Start large reports with `summary: true`. The response contains totals, groups in manuscript order, a combined `lineCount`, an empty `lines` array, language and grouping options and portrait metadata. Without either projection the response includes every line statistic, subject to a 16 MiB response limit. Use the same options for the workbook, which has a 32 MiB limit.
+
+For drill-down replace `summary` with a `detail` object. Send an optional zero-based group `index`, a `metric` such as `lines`, `pickup`, `missing`, `removed`, `edited`, `left` or `both`, a search `query` of up to 256 characters and a zero-based `offset`. The result includes up to 20 paired readings. Advance by the actual row count until reaching `total`. Search checks both versions. The current line count `active`, word counts `words` and `target`, and duration `ms` apply to all matching current lines. To select these, set `detail.idsOnly` to true and start at zero. Advance by the number of returned IDs until reaching `active`. Each batch has up to 32,000 IDs. Discard incomplete selections after any conflict.
 
 ### Reviewing source dialogue in a workbook
 

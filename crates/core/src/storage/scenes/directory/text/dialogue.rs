@@ -82,6 +82,37 @@ struct Window<'a> {
 
 impl Store {
     pub(crate) fn script_dialogue(&self, payload: Value) -> Result<Value> {
+        self.dialogue_page(payload, None)
+    }
+
+    // Resolve filtered results once, inside the authenticated read. Avoid
+    // sending hundreds of thousands of IDs to the client and back.
+    pub(crate) fn workload_scope(
+        &self,
+        id: &str,
+        revision: i64,
+        mut view: Value,
+    ) -> Result<Vec<String>> {
+        let options = view
+            .as_object_mut()
+            .ok_or(Invalid("Expected dialogue filters"))?;
+        if options.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "query" | "omitted" | "lineFilter" | "production"
+            )
+        }) {
+            return Err(Invalid("Invalid dialogue filters"));
+        }
+        options.insert("id".into(), json!(id));
+        options.insert("revision".into(), json!(revision));
+        options.insert("idsOnly".into(), json!(true));
+        let mut ids = Vec::new();
+        self.dialogue_page(view, Some(&mut ids))?;
+        Ok(ids)
+    }
+
+    fn dialogue_page(&self, payload: Value, workload: Option<&mut Vec<String>>) -> Result<Value> {
         let Request {
             id,
             revision,
@@ -309,6 +340,14 @@ impl Store {
             return Ok(
                 json!({"revision":revision,"lineIds":ids,"count":count,"scenes":scenes.len(),"omitted":cut,"sample":samples,"people":people}),
             );
+        }
+        if let Some(ids) = workload {
+            ids.extend(
+                plain
+                    .chain(custom)
+                    .map(|(_, _, _, line, _)| line.to_owned()),
+            );
+            return Ok(Value::Null);
         }
         let mut total: usize = 0;
         let mut anchor = None;

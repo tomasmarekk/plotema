@@ -1385,6 +1385,10 @@ Importing comments leaves script revisions and approvals intact. **Undo** in the
 
 ### Issuing pages to cast and crew
 
+**File → Script editions** opens the same archive in the Full editor and in a Paged script. When a project grows, continue the existing page sequence. Returning to the Full editor keeps every issued edition. Reprinting an earlier edition uses its saved pages, scene labels and cast, even if the script has changed since then.
+
+The archive uses the whole screenplay. For a script beyond the print limits of 2,000 pages, 125,000 lines or 12 MiB of printed text, use **Page preview** to print a scene range separately. A range print does not replace an issued edition.
+
 1. Open **File → Script editions → New edition**. Choose a name, color, date and paper settings. Review the saved script, then click **Issue edition** to archive the layout. The editor keeps the working script editable. Each edition covers the entire saved script and excludes the title page contact field. Nothing is sent automatically.
 2. After rewriting, choose **Continue page sequence**. Extra pages receive labels such as `1A`. An empty slot keeps its number and reads `PAGE OMITTED`. Unchanged pages retain their earlier issue stamps. Use **Compare pages** to check a page against the previous edition. Asterisks mark changes in the printed lines.
 3. Choose **Changed pages** for a replacement packet, or **By page label** for a selection such as `1, 1A–3, 5`. **Save selected PDF**, **Print** and **Page list CSV** use that selection. The CSV identifies each sheet by its printed label, issue, color, date and scene numbers.

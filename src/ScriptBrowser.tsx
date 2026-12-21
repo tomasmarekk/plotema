@@ -6,6 +6,7 @@ import { findShortcut } from "./shortcuts"
 import {
   ArrowLeft,
   Brain,
+  BookCopy,
   Boxes,
   CalendarRange,
   Target,
@@ -155,6 +156,7 @@ const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
+const PagedEditions = lazy(() => import("./ScriptEditions").then((m) => ({ default: m.PagedEditions })))
 const ScriptDelivery = lazy(() => import("./ScriptDelivery"))
 const ScriptConversations = lazy(() => import("./ScriptConversations"))
 const ScriptCards = lazy(() => import("./ScriptCards"))
@@ -289,7 +291,7 @@ export default function ScriptBrowser({
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef(initialVisit?.dialogue)
   const dialogueHistory = useRef<import("./dialogueHistory").DialogueHistory | undefined>(undefined)
-  const [screenplay, showScreenplay] = useState<"setup" | "proof">()
+  const [screenplay, showScreenplay] = useState<"setup" | "proof" | "editions">()
   const [delivery, showDelivery] = useState(false)
   const [deliveryOptions, configureDelivery] = useState<import("./deliveryModel").BuildOptions>()
   const [playtest, keepPlaytest] = useState<import("./PlaytestFeedback").ReturnedPlaytest>()
@@ -1059,8 +1061,9 @@ export default function ScriptBrowser({
                 items={[
                   { id: "setup", label: t("spSetup"), icon: <FileCog />, disabled: busy || !page || !row },
                   { id: "proof", label: t("spPages"), icon: <Printer />, disabled: busy || !page || !row },
+                  { id: "editions", label: t("edArchive"), icon: <BookCopy />, disabled: busy || !page },
                 ]}
-                select={(item) => showScreenplay(item === "setup" ? "setup" : "proof")}
+                select={(item) => showScreenplay(item === "editions" ? "editions" : item === "setup" ? "setup" : "proof")}
               >
                 <span>{t("file")}</span>
                 <ChevronDown size={14} />
@@ -2146,7 +2149,24 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
-          {screenplay && canBranch && page && row && (
+          {screenplay === "editions" && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <PagedEditions
+                key={page.revision}
+                id={id}
+                revision={page.revision}
+                denied={() => {
+                  showScreenplay(undefined)
+                  onAccess?.(null)
+                }}
+                close={(refresh) => {
+                  showScreenplay(undefined)
+                  if (refresh) refreshDialogueReader()
+                }}
+              />
+            </Suspense>
+          )}
+          {screenplay && screenplay !== "editions" && canBranch && page && row && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptScreenplay
                 key={page.revision}

@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
+import { growCastProject } from "./castGrowth"
 import type { Edition, EditionSummary } from "../src/editions"
 import { test, button, users } from "./accountServer"
 
@@ -254,4 +255,110 @@ test("a stale edition preview cannot freeze another writer's work", async ({ pag
   await button(page.getByRole("dialog", { name: "Issue edition", exact: true }), "Issue edition").click()
   await expect(modal(page).getByRole("alert")).toContainText("script or edition list has changed")
   expect(await call(page, "editionList", { id: project.id })).toEqual([])
+})
+
+async function screenplay(page: Page, grow: boolean) {
+  const script = makeProject("Night Service", "Switchboard")
+  const [office] = script.scenes
+  script.titlePage = { authors: "T. Reed", contact: "Private number" }
+  office.heading = "INT. SWITCHBOARD - NIGHT"
+  office.blocks = [makeBlock("action", "The last light goes out.")]
+  const platform = makeScene("Platform")
+  platform.heading = "EXT. PLATFORM - DAWN"
+  platform.pageBreakBefore = true
+  platform.blocks = [makeBlock("action", "A train arrives.")]
+  script.scenes.push(platform)
+  script.outline = script.scenes.map(({ id }) => ({ type: "scene" as const, id }))
+  const saved = await call(page, "save", { project: script })
+  const { id } = saved
+  const white = await call<Edition>(page, "editionCreate", {
+    id, revision: 1, latest: 0, base: null, name: "Table read", color: "white",
+    date: "2026-03-16", paper: "letter", includeTitle: true, showNumbers: true,
+  })
+  const original = await call<string>(page, "editionPdf", { id, seq: 1 })
+  saved.scenes[0].blocks[0].text = Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + ".").join("\n")
+  const notes = grow ? growCastProject(saved) : []
+  await call(page, "expandScript", { id, revision: 1, project: saved })
+  await button(page, "Refresh projects").click()
+  await button(page, script.title).click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  return { id, notes, original, white, office }
+}
+
+test("paged editions retain page locks, reprints and inserts across growth and return", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(90000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page, "editor")
+  const { id, white, original, notes } = await screenplay(page, true)
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action.startsWith("edition") || action === "scriptEditionCover") expect(payload.project).toBeUndefined()
+    await route.continue()
+  })
+  await archive(page)
+  const form = modal(page)
+  await expect(form.locator(".ed-new svg")).toContainText("T. Reed")
+  expect((await save(page)).toString("base64")).toBe(original)
+  await prepare(page, "Second unit")
+  await button(form, "Edition preview").click()
+  await expect(form.locator(".ed-new svg")).toContainText("BLUE")
+  await expect(form).not.toContainText("Private number")
+  await button(form, "Compare pages").click()
+  await expect(form.locator(".ed-old svg")).toContainText("The last light goes out.")
+  await expect(form.locator(".ed-new svg")).toContainText("Line 1.")
+  const out = process.env.PLOTEMA_PAGE_SHOTS
+  if (out) await page.screenshot({ animations: "disabled", path: out + "/locks-" + browserName + ".png" })
+  await button(form, "Next page").click()
+  await expect(form.locator(".ed-new svg")).toContainText("1A.")
+  await release(page)
+  const blue = await call<Edition>(page, "editionRead", { id, seq: 2 })
+  expect(blue.summary).toMatchObject({ revision: 2, base: 1, color: "blue" })
+  expect(blue.layout.pages.slice(0, 4).map((p) => p.label)).toEqual(["Title", "1", "1A", "2"])
+  expect(blue.changes[0].issued).toBe(1)
+  await form.getByRole("button", { name: /Selected pages/ }).click()
+  await page.getByRole("option", { name: "By page label", exact: true }).click()
+  await form.getByLabel("Page labels", { exact: true }).fill("1A")
+  const inserted = await save(page)
+  expect(inserted.toString("latin1")).toContain("/Count 1 /Kids")
+  await button(form, "Replacement pages").click()
+  await expect(button(form, "Page 1A · Insert")).toBeVisible()
+  await button(form, "Back").click()
+  await button(form, "Back").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  expect(actions).toContain("scriptEditionCover")
+  expect(actions.filter((action) => ["get", "save", "openProject", "scriptSetup"].includes(action))).toEqual([])
+  await call(page, "saveScriptCards", { id, revision: 2, notes })
+  const full = await call(page, "compactScript", { id, revision: 3 })
+  expect(full.id).toBe(id)
+  expect(full.titlePage?.contact).toBe("Private number")
+  expect(await call(page, "editionRead", { id, seq: 1 })).toEqual(white)
+  expect(await call(page, "editionRead", { id, seq: 2 })).toEqual(blue)
+  expect(await call(page, "editionPdf", { id, seq: 2, pages: [2] })).toBe(inserted.toString("base64"))
+})
+
+test("paged editions reject an obsolete proof and reload the reader without issuing it", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { id, office } = await screenplay(page, false)
+  await archive(page)
+  await prepare(page, "Cancelled draft")
+  const form = modal(page)
+  await button(form, "Edition preview").click()
+  await expect(button(form, "Issue edition")).toBeEnabled()
+  await call(page, "saveScriptCards", {
+    id, revision: 2, notes: [{ id: office.id, before: office.notes, after: "New private note" }],
+  })
+  await button(form, "Issue edition").click()
+  await button(page.getByRole("dialog", { name: "Issue edition", exact: true }), "Issue edition").click()
+  await expect(form.getByRole("alert")).toContainText("script or edition list has changed")
+  await expect(button(form, "Issue edition")).toBeDisabled()
+  await button(form, "Back").click()
+  await button(form, "Back").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  expect(await call(page, "editionList", { id })).toHaveLength(1)
 })

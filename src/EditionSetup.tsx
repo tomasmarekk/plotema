@@ -24,8 +24,10 @@ import { titleFields, titleKeys } from "./screenplaySetup"
 import { Icon, Picker, Popup } from "./ui"
 import "./editionSetup.css"
 
+export type EditionCover = Pick<Project, "id" | "revision" | "title" | "titlePage">
+
 type Props = {
-  project: Project
+  project: EditionCover
   latest?: EditionSummary
   initial?: EditionDraft
   back: () => void
@@ -62,7 +64,7 @@ function defaults(latest: EditionSummary | undefined, t: Translate): EditionDraf
   }
 }
 
-function Cover({ project }: { project: Project }) {
+function Cover({ project }: { project: EditionCover }) {
   const t = useT()
   return (
     <Disclosure className="edition-form-cover">

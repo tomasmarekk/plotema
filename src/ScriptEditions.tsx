@@ -17,10 +17,9 @@ import {
 } from "lucide-react"
 import { call, desktop, download, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import type { Project } from "./model"
 import { Icon, Popup } from "./ui"
 import { Windowed } from "./Windowed"
-import { EditionSetup } from "./EditionSetup"
+import { EditionSetup, type EditionCover } from "./EditionSetup"
 import { EditionViewer } from "./EditionViewer"
 import { EditionPacket } from "./EditionPacket"
 import {
@@ -34,7 +33,7 @@ import {
 } from "./editions"
 import "./editions.css"
 
-type Props = { project: Project; close: () => void }
+type Props = { project: EditionCover; close: () => void; denied?: () => void }
 type Pending = { draft: EditionDraft; plan: Edition; revision: number; latest: number }
 
 function EditionList({
@@ -82,7 +81,51 @@ function EditionList({
   )
 }
 
-export function ScriptEditions({ project, close }: Props) {
+type PagedProps = {
+  id: string
+  revision: number
+  denied: () => void
+  close: (refresh: boolean) => void
+}
+
+export function PagedEditions({ id, revision, denied, close }: PagedProps) {
+  const t = useT()
+  const [cover, setCover] = useState<EditionCover>()
+  const [attempt, retry] = useState(0)
+  const [error, fail] = useState<unknown>()
+  useEffect(() => {
+    const task = new AbortController()
+    fail(undefined)
+    call<EditionCover>("scriptEditionCover", { id, revision }, task.signal)
+      .then((result) => {
+        if (task.signal.aborted) return
+        if (result.id !== id || result.revision !== revision) throw { code: "conflict" }
+        setCover(result)
+      })
+      .catch((e) => {
+        if (task.signal.aborted) return
+        if ((e as Failure)?.code === "forbidden") return denied()
+        fail(e)
+      })
+    return () => task.abort()
+  }, [id, revision, attempt])
+  if (cover) return <ScriptEditions project={cover} denied={denied} close={() => close(true)} />
+  const stale = (error as Failure)?.code === "conflict"
+  return (
+    <Popup title={t("edArchive")} close={() => close(stale)}>
+      {error ? (
+        <>
+          <p role="alert">{failure(t, error)}</p>
+          <Button onPress={() => stale ? close(true) : retry(attempt + 1)}>
+            {t(stale ? "latest" : "retry")}
+          </Button>
+        </>
+      ) : <Spinner aria-label={t("loading")} />}
+    </Popup>
+  )
+}
+
+export function ScriptEditions({ project, close, denied }: Props) {
   const t = useT()
   const [list, update] = useState<EditionSummary[]>()
   const [chosen, select] = useState<number>()
@@ -96,6 +139,10 @@ export function ScriptEditions({ project, close }: Props) {
   const [left, showLeft] = useState(() => innerWidth >= 1100),
     [right, showRight] = useState(() => innerWidth > 740)
   const [error, fail] = useState<unknown>()
+  function report(error: unknown) {
+    if (denied && (error as Failure)?.code === "forbidden") return denied()
+    fail(error)
+  }
   const [sheets, printable] = useState<IssuedPage[]>([])
   const { id, revision } = project
   const latest = list?.[0]
@@ -119,7 +166,7 @@ export function ScriptEditions({ project, close }: Props) {
         if (active) update(items)
       },
       (e) => {
-        if (active) fail(e)
+        if (active) report(e)
       },
     )
     return () => {
@@ -136,7 +183,7 @@ export function ScriptEditions({ project, close }: Props) {
         if (guard.current === token) load(data)
       },
       (e) => {
-        if (guard.current === token) fail(e)
+        if (guard.current === token) report(e)
       },
     )
     return () => {
@@ -175,7 +222,10 @@ export function ScriptEditions({ project, close }: Props) {
   }
   async function preview(draft: EditionDraft) {
     const head = latest?.seq ?? 0
-    const plan = await call<Edition>("editionPlan", nextEditionRequest(project, head, draft))
+    const plan = await call<Edition>("editionPlan", nextEditionRequest(project, head, draft)).catch((e) => {
+      if ((e as Failure)?.code === "forbidden") denied?.()
+      throw e
+    })
     stage({ draft, plan, latest: head, revision })
     configure(false)
     fail(undefined)
@@ -196,7 +246,7 @@ export function ScriptEditions({ project, close }: Props) {
       showLeft(innerWidth >= 1100)
     } catch (e) {
       ask(false)
-      fail(e)
+      report(e)
     }
   }
   async function exportPages(format: "pdf" | "csv") {
@@ -219,7 +269,7 @@ export function ScriptEditions({ project, close }: Props) {
         content,
       )
     } catch (e) {
-      fail(e)
+      report(e)
     } finally {
       wait(false)
     }

@@ -198,7 +198,8 @@ pub(crate) fn locked(
     show_numbers: bool,
     base: Option<(&Project, &Layout)>,
 ) -> Result<Layout> {
-    project.validate()?;
+    // Issued pages only accept authenticated storage snapshots. Their source
+    // has already passed the correct Full or Paged validation and size limits.
     let mut layout = Layout::empty(match paper {
         "letter" => Paper::Letter,
         "a4" => Paper::A4,

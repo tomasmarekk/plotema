@@ -83,6 +83,13 @@ struct List {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Cover {
+    id: String,
+    revision: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Read {
     id: String,
     seq: usize,
@@ -108,6 +115,7 @@ pub(super) fn handles(action: &str) -> bool {
     matches!(
         action,
         "editionList"
+            | "scriptEditionCover"
             | "editionPlan"
             | "editionCreate"
             | "editionRead"
@@ -296,6 +304,16 @@ impl Store {
         caller: Caller<'_>,
     ) -> Result<Value> {
         match action {
+            "scriptEditionCover" => {
+                let Cover { id, revision } = parse(payload)?;
+                let source = self.script_wording_source(&id, revision)?;
+                let mut cover = json!({"id":id, "revision":revision, "title":source.header.title});
+                if let Some(mut page) = source.header.title_page.clone() {
+                    page.contact.clear();
+                    cover["titlePage"] = json!(page);
+                }
+                Ok(cover)
+            }
             "editionList" => {
                 let List { id } = parse(payload)?;
                 self.edition_list(&id)
@@ -351,7 +369,7 @@ impl Store {
     // Both page rendering and bookmark recovery use this exact snapshot.
     // A private address must not leak via title pages or a prior locked layout.
     fn edition_project(&self, id: &str, revision: Option<i64>) -> Result<Project> {
-        let mut project = self.snapshot(id, revision, true)?;
+        let mut project = self.edition_source(id, revision)?;
         if let Some(page) = &mut project.title_page {
             page.contact.clear();
         }

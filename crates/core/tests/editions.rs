@@ -617,8 +617,9 @@ fn packets_fail_closed_for_ambiguous_selections_and_incompatible_series() {
     }
 }
 
-fn commands() -> [(&'static str, Value); 9] {
+fn commands() -> [(&'static str, Value); 10] {
     [
+        ("scriptEditionCover", json!({"id":"p","revision":1})),
         ("editionList", json!({"id":"p"})),
         ("editionPlan", proposal(1, 0)),
         ("editionCreate", proposal(1, 0)),
@@ -773,5 +774,124 @@ fn damaged_proof_or_summary_never_prints_or_becomes_a_locked_base() {
             .unwrap_err()
             .code(),
         "storage"
+    );
+}
+
+#[test]
+fn locked_prints_and_distribution_follow_the_issued_revision_through_growth_and_return() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archive.sqlite");
+    let mut db = Store::open(&path).unwrap();
+    let mut script = save(&mut db, voices());
+    let first = call(&mut db, "editionCreate", proposal(1, 0));
+    let white = call(&mut db, "editionPdf", json!({"id":"p","seq":1}));
+    script["scenes"][1]["blocks"][0]["text"] = json!("Listen!\n".repeat(75));
+    script["scenes"][1]["blocks"][0]["meta"] = json!({
+        "translations":{"fr":{"text":"Private translation","status":"final"}}
+    });
+    let mut notes = Vec::new();
+    for i in 0..165 {
+        let id = format!("tail{i}");
+        let before = format!("Private note {i} {}", "x".repeat(53_000));
+        notes.push(json!({"id":id,"before":before,"after":""}));
+        script["scenes"].as_array_mut().unwrap().push(json!({
+            "id":id,"title":format!("Stop {i}"),"heading":"EXT. STATION","status":"draft",
+            "notes":before,"synopsis":"","choices":[],
+            "blocks":[{"id":format!("extra{i}"),"kind":"action","speaker":"","text":format!("Stop {i}.")}]
+        }));
+    }
+    assert!(serde_json::to_vec(&script).unwrap().len() > 8 * 1024 * 1024);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":script}),
+    );
+    let cover = call(
+        &mut db,
+        "scriptEditionCover",
+        json!({"id":"p","revision":2}),
+    );
+    assert_eq!(
+        cover,
+        json!({"id":"p","revision":2,"title":"Night crossing","titlePage":{"authors":"Ada"}})
+    );
+    assert_eq!(read(&mut db, 1), first);
+    assert_eq!(
+        call(&mut db, "editionPdf", json!({"id":"p","seq":1})),
+        white
+    );
+    let mut blue = proposal(2, 1);
+    blue["color"] = json!("blue");
+    let plan = call(&mut db, "editionPlan", blue.clone());
+    assert_eq!(list(&mut db).as_array().unwrap().len(), 1);
+    let second = call(&mut db, "editionCreate", blue.clone());
+    assert_eq!(plan["layout"], second["layout"]);
+    assert_eq!(plan["changes"], second["changes"]);
+    assert_eq!(second["summary"]["revision"], 2);
+    assert_eq!(second["changes"][1]["issued"], 1);
+    assert_eq!(second["changes"][2]["issued"], 2);
+    for secret in [
+        "Hidden office",
+        "Private translation",
+        "Private note",
+        "Personal details",
+    ] {
+        assert!(!second.to_string().contains(secret));
+    }
+    assert_eq!(
+        db.call("editionCreate", blue).unwrap_err().code(),
+        "conflict"
+    );
+    let performer = packet(2, Some(1), "roles", &["ari"]);
+    let products = [
+        ("editionPdf", json!({"id":"p","seq":2})),
+        ("editionCsv", json!({"id":"p","seq":2})),
+        ("editionPacket", performer.clone()),
+        ("editionPacketCsv", performer.clone()),
+        ("editionPacketPdf", performer),
+    ]
+    .map(|(action, req)| (action, req.clone(), call(&mut db, action, req)));
+    call(
+        &mut db,
+        "saveScriptCards",
+        json!({"id":"p","revision":2,"notes":notes}),
+    );
+    assert_eq!(
+        db.call("editionPlan", proposal(2, 2)).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call("scriptEditionCover", json!({"id":"p","revision":2}))
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let current = call(&mut db, "editionPlan", proposal(3, 2));
+    assert_eq!(current["summary"]["changed"], 0);
+    invalid(&mut db, "editionCreate", proposal(3, 2));
+    let mut compact = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+    assert_eq!(compact["titlePage"]["contact"], "Hidden office");
+    assert_eq!(
+        compact["scenes"][1]["blocks"][0]["meta"]["translations"]["fr"]["text"],
+        "Private translation"
+    );
+    compact["scenes"][0]["blocks"][0]["text"] = json!("Move now!");
+    compact["characters"][0]["name"] = json!("New name");
+    save(&mut db, compact);
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(read(&mut db, 2), second);
+    for (action, req, expected) in products {
+        assert_eq!(call(&mut db, action, req), expected, "{action}");
+    }
+    let third = call(&mut db, "editionCreate", proposal(5, 2));
+    assert_eq!(third["summary"]["base"], 2);
+    assert_eq!(third["changes"][1]["issued"], 3);
+    // The renamed speaker appears on both dialogue pages. The later
+    // action-only pages must retain the second edition's stamp.
+    assert_eq!(third["changes"][2]["issued"], 3);
+    assert_eq!(
+        third["changes"].as_array().unwrap().last().unwrap()["issued"],
+        2
     );
 }

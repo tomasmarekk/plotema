@@ -518,6 +518,25 @@ impl Store {
         Ok(count)
     }
 
+    // Resolve each edition against the storage format of its own revision.
+    // Page locks, printed labels and performer packets use only source text.
+    // Never use this projection to save a script or return an editable project.
+    pub(crate) fn edition_source(&self, id: &str, revision: Option<i64>) -> Result<Project> {
+        let (stored, blob) = self.revision_bytes(id, revision, true)?;
+        if !is_paged(&blob) {
+            let document = super::unpack(&self.0, id, &blob)?;
+            return crate::storage::verified_snapshot(id, stored, &document).map(|(p, _)| p);
+        }
+        let checked = if revision.is_some() {
+            // An archived edition must remain printable after compaction.
+            // Only the current revision has a live scene directory.
+            verify_contents(&self.0, id, stored, &blob, |_| Ok(()))?
+        } else {
+            verify(&self.0, id, stored, &blob, |_| Ok(()))?
+        };
+        Ok(checked.project)
+    }
+
     pub(crate) fn inspect_head(&self, id: &str, revision: i64) -> Result<Project> {
         let (_, blob) = self.revision_bytes(id, None, false)?;
         if is_paged(&blob) {

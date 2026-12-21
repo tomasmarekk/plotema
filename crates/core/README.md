@@ -315,6 +315,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `paginate` | `project`, `paper`, `includeTitle`, `showNumbers`, optional `firstSceneNumber` | Page dimensions, lines and positions |
 | `screenplayPdf` | Same as `paginate`, optional `pages` array | Base64 PDF |
 | `editionList` | `id` | Edition summaries, newest first |
+| `scriptEditionCover` | `id`, `revision` | Paged title and optional title-page details with contact excluded |
 | `editionPlan` | `id`, `revision`, `latest`, `base`, `name`, `color`, `date`, `paper`, `includeTitle`, `showNumbers` | Proposed proof without writing to the archive |
 | `editionCreate` | Same as `editionPlan` | Archived proof |
 | `editionRead` | `id`, `seq` | Archived proof |
@@ -1762,6 +1763,10 @@ For both print commands, set `paper` to `letter` or `a4`. Set `includeTitle` and
 Omit `pages` for the whole document. Otherwise supply a nonempty, strictly increasing list of included page numbers. Selecting pages preserves their numbering. Fonts and bookmarks are built from the selection. Layout is limited to 2,000 script pages, 125,000 body lines and 12 MiB of laid-out body text. Unsupported glyphs return `spGlyphs`. A PDF exceeding 32 MiB returns `spTooLarge`. Neither command saves a revision.
 
 ## Script editions
+
+Both storage modes share the archive and all edition commands. For a paged script, request `scriptEditionCover` before configuring a new edition. It checks editor access and the current revision, then returns `id`, `revision`, `title` and optional `titlePage` without contact details. No scene records are needed in the client.
+
+The renderer verifies the saved source of the proposed edition and resolves every locked base and reprint against the storage format of its own revision. A paged revision verifies the scene records and translations while retaining only the source script for pagination. Issuing, comparing and reprinting never convert the working project. Existing print, proof and archive limits still apply.
 
 Editors of an active project can plan, issue and reprint its saved screenplay. Supply the saved `revision` and the most recent edition sequence in `latest` (zero initially). Send `base: null` for fresh pagination or set `base` to the latest positive sequence for locked pages. A locked edition retains paper, title and numbering settings. A stale revision or sequence returns a conflict. Creation checks both values in one write transaction. A plan with no visible changes can be inspected but cannot be issued as a locked continuation.
 

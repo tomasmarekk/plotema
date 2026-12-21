@@ -1,5 +1,6 @@
 mod backups;
 mod capture;
+mod media_library;
 mod paged;
 mod recovery;
 mod scheduled;
@@ -344,6 +345,12 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             } else {
                 app.path().app_data_dir()?
             };
+            let local = if std::env::var_os("PLOTEMA_WORKSPACE").is_some() {
+                dir.clone()
+            } else {
+                app.path().app_local_data_dir()?
+            };
+            app.manage(Arc::new(media_library::Libraries::new(local)));
             let backups = Backups::start(dir.clone());
             let store = std::fs::create_dir_all(&dir)
                 .ok()
@@ -360,6 +367,7 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             paged::paged_script,
             capture::capture_file,
             backups::workspace_backup,
+            media_library::media_library,
             recovery::draft_recovery
         ])
         .build(context)

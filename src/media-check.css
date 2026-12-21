@@ -32,6 +32,19 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.mc-library {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: var(--hair);
+  border-radius: var(--radius);
+}
+.mc-library .mc-caption {
+  flex: 1 1 155px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
 .mc-progress {
   display: grid;
   grid-template-columns: 1fr auto;

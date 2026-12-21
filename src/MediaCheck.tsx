@@ -6,6 +6,7 @@ import { AssetMedia, KindFilter } from "./AssetBrowser"
 import { mediaSize, type AssetIndex } from "./assetIndex"
 import { failure, useT, type Key } from "./i18n"
 import { checkFiles, createFileScan, type CatalogItem, type CheckState } from "./mediaCheckModel"
+import { checkLibrary, chooseLibrary, forgetLibrary, savedLibrary, supportsLibraries, type Library } from "./mediaLibrary"
 import { Popup, Icon } from "./ui"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
@@ -59,6 +60,20 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
   const [report, publish] = useState<Awaited<ReturnType<typeof checkFiles>>>()
   const [progress, count] = useState<{ done: number; total: number; paused: boolean }>()
   const [active, preview] = useState("")
+  const [library, remember] = useState<Library | null>()
+  const [libraryError, warn] = useState(false)
+  const [updating, updateFolder] = useState(false)
+  const supported = supportsLibraries()
+  useEffect(() => {
+    if (!supported) return
+    let live = true
+    void savedLibrary(id).then((value) => {
+      if (live) remember(value ?? null)
+    }).catch(() => {
+      if (live) warn(true)
+    })
+    return () => { live = false }
+  }, [id, supported])
   const file = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
   const job = useRef<ReturnType<typeof createFileScan> | null>(null)
@@ -93,34 +108,59 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
 
   function reset() {
     job.current?.abort()
+    warn(false)
     publish(undefined)
     count(undefined)
     choose("all")
     search("")
     preview("")
   }
-  async function verify(input: HTMLInputElement) {
-    const files = input.files
-    if (!items || !files?.length) return
-    // Read the browser's list in place instead of duplicating every file.
-    const total = files.length
+  async function changeFolder(forget: boolean) {
+    updateFolder(true)
+    try {
+      if (forget) {
+        await forgetLibrary(id)
+        remember(null)
+      } else {
+        const picked = await chooseLibrary(id)
+        if (!picked) return
+        remember(picked)
+      }
+      reset()
+      fail(undefined)
+    } catch {
+      warn(true)
+    } finally {
+      updateFolder(false)
+    }
+  }
+
+  async function verify(input?: HTMLInputElement) {
+    const files = input?.files
+    if (!items || (input ? !files?.length : !library)) return
+    const total = files?.length ?? 0
     reset()
     fail(undefined)
     const run = createFileScan()
     job.current = run
     // Release the selection immediately on Cancel, including during a slow
     // disk read. A new scan may start before that read finally resolves.
-    run.signal.addEventListener("abort", () => { input.value = "" }, { once: true })
+    if (input) run.signal.addEventListener("abort", () => { input.value = "" }, { once: true })
     const update = (done: number) => count({ done, total, paused: !!run.waiting() })
     update(0)
     try {
-      const result = await checkFiles(items, files, run.signal, update, run.waiting)
+      const result = files
+        ? await checkFiles(items, files, run.signal, update, run.waiting)
+        : await checkLibrary(id, library!, items, run, update)
       if (!run.signal.aborted) publish(result)
     } catch (e) {
-      if (!run.signal.aborted) fail(e)
+      if (!run.signal.aborted) {
+        if (input) fail(e)
+        else warn(true)
+      }
     } finally {
       if (job.current === run) {
-        input.value = ""
+        if (input) input.value = ""
         job.current = null
         if (!run.signal.aborted) count(undefined)
       }
@@ -192,13 +232,13 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
               <Button
                 size="sm"
                 variant="secondary"
-                isDisabled={!items?.length}
+                isDisabled={updating || !items?.length}
                 onPress={() => file.current?.click()}
               >
                 <FileCheck2 size={15} />
                 {t("mcFiles")}
               </Button>
-              <Button size="sm" isDisabled={!items?.length} onPress={() => folder.current?.click()}>
+              <Button size="sm" isDisabled={updating || !items?.length} onPress={() => folder.current?.click()}>
                 <FolderOpen size={15} />
                 {t("mcFolder")}
               </Button>
@@ -222,6 +262,32 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
           />
         </div>
         <small>{t("mcHelp")}</small>
+        {supported && library !== undefined && !progress && (
+          <div className="mc-library row">
+            <div className="mc-caption">
+              {library && <strong dir="auto">{library.name || t("mcFolder")}</strong>}
+              <small>{t(library ? "mcSavedHere" : "mcRememberHelp")}</small>
+            </div>
+            <div className="mc-actions row">
+              {library && (
+                <Button size="sm" isDisabled={updating || !items?.length} onPress={() => void verify()}>
+                  <FileCheck2 size={15} />
+                  {t("mcScan")}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" isDisabled={updating || !items?.length} onPress={() => void changeFolder(false)}>
+                {!library && <FolderOpen size={15} />}
+                {t(library ? "mcRemap" : "mcRemember")}
+              </Button>
+              {library && (
+                <Button size="sm" variant="ghost" isDisabled={updating} onPress={() => void changeFolder(true)}>
+                  {t("mcForget")}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {libraryError && <p role="alert">{t("mcReconnect")}</p>}
         {!!error && <p role="alert">{failure(t, error)}</p>}
         {!error && !items && (
           <div className="row" role="status">
@@ -232,14 +298,15 @@ function Comparison({ id, revision, local, index, close, remoteRevision }: Props
         {progress && (
           <ProgressBar
             aria-label={progress.paused ? t("mcCheck") + " · " + t("glPaused") : t("mcCheck")}
-            valueLabel={progress.done + " / " + progress.total}
-            value={progress.done}
-            maxValue={progress.total}
+            valueLabel={progress.total ? progress.done + " / " + progress.total : String(progress.done)}
+            isIndeterminate={!progress.total}
+            value={progress.total ? progress.done : undefined}
+            maxValue={progress.total || undefined}
             className="mc-progress"
             size="sm"
           >
             <span>{t(progress.paused ? "glPaused" : "mcSelectedFiles")}</span>
-            <span>{progress.done} / {progress.total}</span>
+            <span>{progress.done}{progress.total ? " / " + progress.total : ""}</span>
             <ProgressBar.Track>
               <ProgressBar.Fill />
             </ProgressBar.Track>

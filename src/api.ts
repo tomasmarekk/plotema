@@ -16,6 +16,9 @@ let actor: string | undefined
 export function bindSession(session: Session) {
   actor = session.user?.username
 }
+export function mediaLibraryKey(projectId: string) {
+  return JSON.stringify([actor ?? null, projectId])
+}
 export type Failure = { code: string; message: string }
 
 async function request<T>(

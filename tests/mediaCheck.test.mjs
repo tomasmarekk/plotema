@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { checkFiles, createFileScan } from "../src/mediaCheckModel.ts"
+import { checkFiles, createComparison, createFileScan } from "../src/mediaCheckModel.ts"
 
 function item(id, name, data) {
   return { id, name, bytes: data.length, hash: createHash("sha256").update(data).digest("hex") }
@@ -250,4 +250,42 @@ test("cancel releases a paused final group without publishing a result", async (
   job.abort()
   assert.equal(job.waiting(), undefined)
   await assert.rejects(work, { name: "AbortError" })
+})
+
+test("streamed library pages retain pending names, failed sizes and duplicates across sources", async () => {
+  const job = createFileScan()
+  const assets = [
+    item("1", "Café.wav", "abc"),
+    item("2", "same.wav", "abc"),
+    item("3", "cue.wav", "test"),
+    item("4", "guide.wav", "source"),
+  ]
+  const updates = []
+  const comparison = createComparison(assets, job.signal, (n) => updates.push(n), job.waiting)
+  await comparison.addDigests([
+    { name: "copy.wav", size: 3, hash: assets[0].hash },
+    { name: "cue.wav", size: 9, hash: null },
+    { name: "unique.wav", size: 6, hash: null },
+  ])
+  await comparison.addFiles([new File(["abc"], "CAFE\u0301.wav")])
+  await comparison.addDigests([{ name: "renamed.wav", size: 3, hash: assets[0].hash }])
+  const report = comparison.finish()
+  assert.deepEqual(updates, [3, 4, 5])
+  assert.equal(report.files, 5)
+  assert.equal(report.failed, 1)
+  assert.deepEqual(
+    [...report.matches.values()].map((m) => m.state),
+    ["mcMatch", "mcRenamed", "mcChanged", "mcUnknown"],
+  )
+  assert.deepEqual(report.matches.get("2"), { state: "mcRenamed", name: "copy.wav", copies: 3 })
+})
+
+test("pausing on the last native batch waits for resume and cancellation discards it", async () => {
+  const job = createFileScan()
+  const comparison = createComparison([], job.signal, () => job.setPaused(true), job.waiting)
+  const pending = comparison.addDigests([])
+  assert.ok(job.waiting())
+  job.abort()
+  await assert.rejects(pending, { name: "AbortError" })
+  assert.throws(() => comparison.finish(), { name: "AbortError" })
 })

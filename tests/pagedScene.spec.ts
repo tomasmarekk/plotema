@@ -3470,6 +3470,10 @@ test.describe("paged cast", () => {
               area.top >= -1 &&
               area.bottom <= innerHeight + 1 &&
               actions.height > 0 &&
+              Array.from(dialog.querySelectorAll(".sk-top button")).every((element) => {
+                const b = element.getBoundingClientRect()
+                return !b.width || (b.left >= area.left && b.right <= area.right && b.top >= area.top)
+              }) &&
               Array.from(dialog.querySelectorAll(".sk-footer button")).every((element) => {
                 const button = element.getBoundingClientRect()
                 return (
@@ -6186,7 +6190,7 @@ test.describe("paged group map", () => {
     await button(map, "Back").click()
     await expect(scope).toContainText("1–32 / 67")
     await button(map, "Close").click()
-    expect((await read(page, 3)).scene.choices).toEqual(quay.choices.filter((_, n) => n !== 18))
+    expect((await read(page, 3)).scene.choices).toEqual(quay.choices.filter((_: unknown, n: number) => n !== 18))
   })
 
   test("a stale overview cannot inspect choices saved under a newer revision", async ({ page, signIn }) => {

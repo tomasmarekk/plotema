@@ -579,6 +579,52 @@
   }
 }
 
+@media (min-width: 1101px) {
+  .sk-catalog .sk-top {
+    gap: 6px;
+  }
+  .sk-top :is(.sk-copy, .sk-table-open) {
+    flex: 0 1 auto;
+    min-width: 32px;
+    padding-inline: 7px;
+  }
+  .sk-top :is(.sk-copy, .sk-table-open) span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sk-top :is(.sk-copy, .sk-table-open) svg {
+    flex: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .sk-catalog[data-pick="false"] .sk-top {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding-block: 4px 6px;
+  }
+  .sk-catalog[data-pick="false"] .sk-top .spacer {
+    display: none;
+  }
+  .sk-catalog[data-pick="false"] .sk-top .modal__heading {
+    grid-area: 1 / 2 / 2 / -2;
+    text-align: center;
+  }
+  .sk-top .sk-toggle {
+    grid-area: 1 / 1;
+    justify-self: start;
+  }
+  .sk-top > button:last-child {
+    grid-area: 1 / -2;
+    justify-self: end;
+  }
+  .sk-top :is(.sk-table-open, .sk-copy) {
+    grid-row: 2;
+    width: 100%;
+  }
+}
+
 @media (max-width: 660px) {
   .sk-identity .sk-brief {
     min-width: 32px;

@@ -455,7 +455,8 @@ impl Store {
             "alternateApply" if payload["paged"] == true => {
                 self.commit_script_revision(action, payload, caller)
             }
-            "recordingApply"
+            "draftApply"
+            | "recordingApply"
             | "recordingAudioLink"
             | "expandScript"
             | "compactScript"
@@ -525,7 +526,8 @@ impl Store {
             "draftReviewList" | "draftReviewGet" | "draftReviewSave" | "draftReviewDelete" => {
                 self.draft_review(action, payload, caller)
             }
-            "draftPreview" | "draftApply" => self.compare_draft(action, payload, caller),
+            "draftSource" => self.draft_source(payload),
+            "draftPreview" => self.compare_draft(action, payload, caller),
             "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
                 self.cast_sheet(action, payload, caller)
             }

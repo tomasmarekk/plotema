@@ -8,6 +8,7 @@ import { useDates } from "./RevisionParts"
 import { Lookup } from "./KnowledgeEditor"
 import { ImportProject } from "./Library"
 import { sceneLabel, type Project } from "./model"
+import { draftSource, type Manuscript } from "./draftSource"
 import { Windowed } from "./Windowed"
 import { wordChanges } from "./mergeModel"
 import { Popup } from "./ui"
@@ -28,14 +29,14 @@ import { AdditionReview } from "./DraftPlacement"
 import "./draft-compare.css"
 
 type Props = {
-  project: Project
+  project: Manuscript
   guard: RefObject<((finish: () => void) => boolean) | null>
   close: () => void
-  apply: (revision: number, data: Request) => Promise<Project>
+  apply: (revision: number, data: Request) => Promise<unknown>
   reload: () => Promise<number>
 }
 type Session = {
-  base: Project
+  base: Manuscript
   incoming: Project
   links: Links
   plan: Plan
@@ -45,19 +46,24 @@ type Session = {
 const empty: Links = { scenes: [], lines: [] }
 
 async function compare(
-  project: Project,
-  base: Project,
+  project: Manuscript,
+  base: Manuscript,
   incoming: Project,
   links: Links,
   revision = project.revision,
 ) {
-  const plan = await call<Plan>("draftPreview", {
+  const plan = await call<Plan & { removed?: number[] }>("draftPreview", {
     id: project.id,
     revision,
     fromRevision: base.revision,
     draft: incoming,
     ...links,
   })
+  if (plan.removed) {
+    for (const index of plan.removed)
+      plan.rows.push({ base: index, incoming: null, method: null, state: "removed" })
+    delete plan.removed
+  }
   return { base, incoming, links, plan, head: revision }
 }
 
@@ -68,7 +74,7 @@ export default function DraftCompare({ project, apply, close, reload, guard }: P
   const [history, load] = useState<Revision[]>()
   const [attempt, retry] = useState(0)
   const [revision, choose] = useState(project.revision === 1 ? "1" : "")
-  const [base, setBase] = useState<Project>()
+  const [base, setBase] = useState<Manuscript>()
   const [pending, retryDraft] = useState<Project>()
   const [session, open] = useState<Session>()
   const [error, warn] = useState<unknown>()
@@ -89,13 +95,22 @@ export default function DraftCompare({ project, apply, close, reload, guard }: P
   async function resume(summary: Summary, content: Content) {
     const request = content.comparison
     const links = { scenes: request.scenes, lines: request.lines }
-    const read = (revision: number) =>
-      revision === project.revision ? project : call<Project>("get", { id: project.id, revision })
-    const original = await read(request.fromRevision)
-    const previous = await read(request.revision)
-    async function restore(current: Project) {
+    const sources = new Map<number, Manuscript>()
+    if ("projected" in project) sources.set(project.revision, project)
+    const read = async (revision: number) => {
+      const source = sources.get(revision) ?? await draftSource(project.id, revision)
+      sources.set(revision, source)
+      return source
+    }
+    const original = request.fromRevision === project.revision ? project : await read(request.fromRevision)
+    async function restore(current: Manuscript) {
       const next = await compare(current, original, request.draft, links)
-      const books = { base: book(original), incoming: book(request.draft), current: book(current) }
+      // Compare two like-for-like projections, including hidden production
+      // changes, even when the editor has switched storage formats.
+      const changed = current.revision !== request.revision
+      const previous = changed ? await read(request.revision) : current
+      const live = changed ? await read(current.revision) : current
+      const books = { base: book(original), incoming: book(request.draft), current: book(live) }
       const state = recover(content, previous, books, next.plan)
       open({ ...next, restored: { summary, state } })
       browse(false)
@@ -168,7 +183,7 @@ export default function DraftCompare({ project, apply, close, reload, guard }: P
         setBase(
           Number(revision) === project.revision
             ? project
-            : await call<Project>("get", { id: project.id, revision: Number(revision) }),
+            : await draftSource(project.id, Number(revision)),
         )
       }
     >
@@ -230,10 +245,10 @@ function Review({
 }: Props & { session: Session; update: (s: Session) => void; back: () => void }) {
   const t = useT()
   const { base, incoming, plan, links, head } = session
-  const books = useMemo(
-    () => ({ base: book(base), incoming: book(incoming), current: book(project) }),
-    [base, incoming, project],
-  )
+  const books = useMemo(() => {
+    const current = book(project)
+    return { base: base === project ? current : book(base), incoming: book(incoming), current }
+  }, [base, incoming, project])
   const options = useMemo(() => additions(books, plan), [books, plan])
   const initial = session.restored
   const [queue, updateQueue] = useState(() => initial?.state.queue ?? emptyQueue())

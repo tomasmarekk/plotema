@@ -638,6 +638,7 @@ impl Store {
             | "draftReviewGet"
             | "draftReviewSave"
             | "draftReviewDelete"
+            | "draftSource"
             | "draftPreview"
             | "draftApply"
             | "pastePreview"
@@ -1011,7 +1012,7 @@ impl Store {
             "pastePreview" | "pasteApply" if access != Access::Reviewer => {}
             "gridPastePreview" | "gridPasteApply" if access != Access::Reviewer => {}
             "draftReviewList" | "draftReviewGet" | "draftReviewSave" | "draftReviewDelete"
-            | "draftPreview" | "draftApply"
+            | "draftSource" | "draftPreview" | "draftApply"
                 if access != Access::Reviewer => {}
             "castSheetExport" | "castSheetPreview" | "castSheetApply"
                 if access != Access::Reviewer => {}

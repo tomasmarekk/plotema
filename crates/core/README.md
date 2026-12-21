@@ -1017,6 +1017,14 @@ For managed uploads, the core records who supplied the actual file bytes, includ
 
 Back up the entire workspace database to preserve membership, upload records, media, review history, recording drafts and issued sessions. Restrict direct file access to trusted operators. Project permissions are enforced by the application and do not encrypt SQLite files. See the [access tests](tests/access.rs) and [media tests](tests/project_media.rs).
 
+## Comparing a returned manuscript
+
+Editors can request `draftSource` with `{"id":"quay","sourceRevision":12}`. Omit `sourceRevision` to read the current revision. The first page carries the title, cast names and aliases. Each page supplies the active `revision`, requested `sourceRevision`, zero-based scene `offset`, total scene `count` and up to 128 consecutive scenes. Send the same revisions and increase `offset` by the returned scene count until complete. Restart on a revision conflict. The projection omits production detail and translated text. Compare the opaque `reviewKey` on a scene, paragraph or choice to detect changes outside the displayed wording. Never save a projection as a project.
+
+`draftPreview` accepts the current `id` and `revision`, a saved `fromRevision` and a regular incoming `draft`. The two saved revisions can use different storage formats. For results over 200,000 rows, append each base index in `removed` to `rows` as a removed line with null incoming index and method. These rows leave production content intact. Preview with selected `picks` and `insertions` to inspect approval and recording impact. Include the returned additions stamp when committing placements.
+
+`draftApply` rechecks selections, saved review version, route impact and scene reservations in one transaction. Include a fresh UUID `requestId` and reuse it only to retry that exact submission. The response is the updated project for regular storage and `{id, revision, updatedAt}` for paged storage. A receipt cannot undo or acknowledge another editor’s later revision.
+
 ## Editorial review
 
 Each workspace keeps a separate discussion for each saved project. A comment leaves the script revision, its update time and its undo history untouched. Restoring an earlier script preserves the entire discussion, including references to removed passages. Archived projects reject review reads and writes until restored to the library. The error is `forbidden` in managed mode and `not_found` otherwise. Unmanaged servers can use `Store::review_project(id)` to read only the latest unarchived script for a reviewer.

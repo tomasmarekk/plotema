@@ -46,7 +46,7 @@ export function numberIssue(scene: Scene, value: string, reserved: Set<string>) 
   return reserved.has(value.toLowerCase()) ? "spUnique" : undefined
 }
 
-export function reservedNumbers(p: Project) {
+export function reservedNumbers(p: { scenes: Pick<Scene, "productionNumber">[] }) {
   return new Set(p.scenes.flatMap((s) => (s.productionNumber ? [s.productionNumber.toLowerCase()] : [])))
 }
 

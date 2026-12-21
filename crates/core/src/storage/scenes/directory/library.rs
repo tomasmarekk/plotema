@@ -320,6 +320,7 @@ impl Store {
         let session_restore =
             action == "restoreScriptRevision" && payload.get("recordingSessionId").is_some();
         let apply = |mut payload: Value| match action {
+            "draftApply" => self.compare_draft(action, payload, caller),
             "recordingApply" | "recordingAudioLink" => self.recording(action, payload, caller),
             "restoreScriptRevision" if session_restore => {
                 let session = payload
@@ -403,7 +404,8 @@ impl Store {
             if actor != principal
                 || stored != digest
                 || revision < committed
-                || ((recording || session_restore) && revision != committed)
+                || ((recording || session_restore || action == "draftApply")
+                    && revision != committed)
             {
                 return Err(Conflict);
             }
@@ -455,6 +457,9 @@ impl Store {
             if session_restore {
                 return self.recording_result(&id, revision, &payload["recordingSessionId"]);
             }
+            if action == "draftApply" && !paged::is_paged(&head.blob) {
+                return Ok(json!(self.read(&id, None)?));
+            }
             if paged_result != paged::is_paged(&head.blob) {
                 return Err(Conflict);
             }
@@ -487,7 +492,8 @@ impl Store {
                 }
                 if matches!(
                     action,
-                    "alternateApply"
+                    "draftApply"
+                        | "alternateApply"
                         | "applyScriptReplace"
                         | "applyScriptDialogue"
                         | "saveScriptLineFields"

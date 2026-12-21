@@ -212,7 +212,7 @@ fn invalid_selections_never_commit_a_partial_change_and_access_requires_an_edito
     let head = write(&mut db, "save", json!({"project":a})).unwrap();
     let mut plan = req(&head, &z);
     let valid = json!({"incoming":0,"base":0});
-    for action in ["draftPreview", "draftApply"] {
+    for action in ["draftSource", "draftPreview", "draftApply"] {
         assert_eq!(
             db.managed_call(&users[1], &users, action, plan.clone())
                 .unwrap_err()
@@ -684,4 +684,188 @@ fn backup_restores_comparison_content_and_upgrades_workspaces_that_predate_it() 
         .execute("DROP TABLE response_tests", [])
         .unwrap();
     assert!(backup::create(&file("legacy"), &file("broken.backup")).is_err());
+}
+
+#[test]
+fn paged_review_stages_localized_placements_once_and_survives_compaction() {
+    let (mut db, head, mut plan) = additions();
+    let projection = |db: &mut Store, revision: i64, source: i64| {
+        db.call(
+            "draftSource",
+            json!({"id":"p","revision":revision,"sourceRevision":source}),
+        )
+        .unwrap()
+    };
+    let full = projection(&mut db, 1, 1);
+    assert_eq!(full["count"], 2);
+    assert!(full["scenes"][0].get("notes").is_none());
+    assert!(!full.to_string().contains("Prête"));
+    assert!(!full.to_string().contains("Night shift"));
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let before = projection(&mut db, 2, 2);
+    assert_eq!(before["scenes"], full["scenes"]);
+    assert_eq!(before["paged"], true);
+    assert!(
+        db.call("draftSource", json!({"id":"p","revision":1}))
+            .is_err()
+    );
+    plan["revision"] = json!(2);
+    plan["draft"]["scenes"][0]["blocks"][0]["text"] = json!("Thunder.");
+    plan["picks"] = json!([{"incoming":0,"base":0}]);
+    let impact = report(&mut db, &plan);
+    assert_eq!(impact["translations"], 2);
+    assert_eq!(impact["affected"], 3);
+    assert_eq!(impact["pickups"], 1);
+    assert_eq!(impact["reviews"], 2);
+    assert_eq!(projection(&mut db, 2, 2), before);
+    denied(&mut db, &plan);
+    plan["stamp"] = impact["additions"]["stamp"].clone();
+    plan["requestId"] = json!("52891c8d-abfa-49e1-9e4f-2ea45bdada12");
+    let result = db.call("draftApply", plan.clone()).unwrap();
+    assert_eq!(result["revision"], 3);
+    assert_eq!(db.call("draftApply", plan.clone()).unwrap(), result);
+    assert!(result.get("scenes").is_none());
+    let mut other = plan.clone();
+    other["picks"][0]["text"] = json!("Other.");
+    denied(&mut db, &other);
+    let after = projection(&mut db, 3, 3);
+    assert_eq!(after["count"], 3);
+    assert_eq!(after["scenes"][2], before["scenes"][1]);
+    assert_ne!(
+        after["scenes"][0]["blocks"][3]["reviewKey"],
+        before["scenes"][0]["blocks"][1]["reviewKey"]
+    );
+    let saved = db
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    assert_eq!(saved["revision"], 4);
+    denied(&mut db, &plan);
+    assert_eq!(projection(&mut db, 4, 2)["scenes"], full["scenes"]);
+    assert_eq!(projection(&mut db, 4, 4)["scenes"], after["scenes"]);
+    let dock = &saved["scenes"][0];
+    assert_eq!(dock["blocks"][0]["text"], "Thunder.");
+    assert_eq!(dock["blocks"][3]["meta"]["voice"], "pickup");
+    assert_eq!(
+        dock["blocks"][3]["meta"]["translations"]["fr"],
+        json!({"text":"Prête ?","status":"review"})
+    );
+    assert_eq!(dock["choices"][0]["translations"]["fr"]["status"], "review");
+    assert_eq!(dock["choices"][0]["target"], saved["scenes"][1]["id"]);
+    assert_eq!(saved["scenes"][1]["choices"][0]["target"], "hill");
+    assert_eq!(saved["scenes"][2], head["scenes"][1]);
+    let mut follow = req(&saved, &saved);
+    follow["fromRevision"] = json!(3);
+    follow["draft"]["scenes"][0]["blocks"][0]["text"] = json!("Silence.");
+    follow["picks"] = json!([{"incoming":0,"base":0}]);
+    follow["requestId"] = json!("61e94c82-3a0c-4c15-9620-c7193bdb66ea");
+    let full = db.call("draftApply", follow.clone()).unwrap();
+    assert_eq!(full["scenes"][0]["blocks"][0]["text"], "Silence.");
+    assert_eq!(db.call("draftApply", follow).unwrap(), full);
+}
+
+#[test]
+fn paged_review_respects_other_writers_and_rolls_back_an_earlier_scene() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut incoming = draft(&mut db, START);
+    let id = incoming["id"].clone();
+    let gate = incoming["scenes"][1]["id"].clone();
+    db.call("createPagedScript", json!({"project":incoming}))
+        .unwrap();
+    let writer = Account {
+        username: "writer".into(),
+        display_name: "Writer".into(),
+        role: Role::Editor,
+    };
+    let other = Account {
+        username: "editor".into(),
+        display_name: "Editor".into(),
+        role: Role::Editor,
+    };
+    db.workspace_call(
+        Some(&writer),
+        "updateSceneReservation",
+        json!({"id":id,"sceneId":gate,"edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let mut edit = |action: &str, payload: Value| db.workspace_call(Some(&other), action, payload);
+    let before = edit("draftSource", json!({"id":id,"revision":1})).unwrap();
+    incoming["scenes"][0]["blocks"][0]["text"] = json!("Wait for me.");
+    incoming["scenes"][1]["blocks"][0]["text"] = json!("A busy street.");
+    let mut plan = json!({"id":id,"revision":1,"fromRevision":1,"draft":incoming,
+        "picks":[{"incoming":0,"base":0},{"incoming":3,"base":3}]});
+    assert_eq!(
+        edit("draftApply", plan.clone()).unwrap_err().code(),
+        "sceneReserved"
+    );
+    assert_eq!(
+        edit("draftSource", json!({"id":id,"revision":1})).unwrap(),
+        before
+    );
+    plan["picks"].as_array_mut().unwrap().pop();
+    assert_eq!(edit("draftApply", plan).unwrap()["revision"], 2);
+    let after = edit("draftSource", json!({"id":id,"revision":2})).unwrap();
+    assert_eq!(after["scenes"][0]["blocks"][0]["text"], "Wait for me.");
+    assert_eq!(after["scenes"][1], before["scenes"][1]);
+}
+
+#[test]
+#[ignore = "quarter-million spoken lines with variable multilingual source"]
+fn paged_comparison_keeps_the_last_line_addressable_in_a_partial_return() {
+    use std::io::Write;
+    let mut db = Store::open(":memory:").unwrap();
+    let mut project = json!({"id":"feature","revision":0,"updatedAt":0,"title":"Signals","scenes":[],
+        "characters":[{"id":"pilot","name":"Pilot","description":"","color":"#10acc8"}]});
+    let mut input = Vec::new();
+    writeln!(
+        input,
+        "{}",
+        json!({"format":"plotema-script/1","sceneCount":500,"project":project})
+    )
+    .unwrap();
+    for scene in 0..500 {
+        let blocks = (0..500)
+            .map(|offset| {
+                let i = scene * 500 + offset;
+                let seed = (i as u32).wrapping_mul(2654435761);
+                let line = format!(
+                    "#{} {{gate}} · {:08x} {}",
+                    i,
+                    seed,
+                    "港 · محطة · 🚆 ".repeat((seed % 9) as usize)
+                );
+                json!({"id":format!("l{i}"),"kind":"dialogue","text":line,"speaker":"pilot"})
+            })
+            .collect::<Vec<_>>();
+        let mut row = json!({"id":format!("s{scene}"),"title":format!("Platform {scene}"),"status":"draft",
+            "heading":"","notes":"","synopsis":"","blocks":blocks,"choices":[]});
+        writeln!(input, "{row}").unwrap();
+        if scene == 499 {
+            let mut last = row["blocks"].as_array_mut().unwrap().pop().unwrap();
+            last["text"] = json!("Ready for departure.");
+            row["blocks"] = json!([last]);
+            project["scenes"] = json!([row]);
+        }
+    }
+    assert!(input.len() > 8 * 1024 * 1024);
+    db.import_paged(std::io::Cursor::new(input)).unwrap();
+    let mut request = json!({"id":"feature","revision":1,"fromRevision":1,"draft":project});
+    let plan = report(&mut db, &request);
+    assert_eq!(plan["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["rows"][0]["base"], 249_999);
+    assert_eq!(plan["removed"].as_array().unwrap().len(), 249_999);
+    assert_eq!(plan["removed"][249_998], 249_998);
+    request["picks"] = json!([{"incoming":0,"base":249999}]);
+    assert_eq!(db.call("draftApply", request).unwrap()["revision"], 2);
+    let end = db
+        .call(
+            "draftSource",
+            json!({"id":"feature","revision":2,"offset":499}),
+        )
+        .unwrap();
+    assert_eq!(
+        end["scenes"][0]["blocks"][499]["text"],
+        "Ready for departure."
+    );
+    assert_eq!(end["scenes"][0]["blocks"][498]["id"], "l249998");
 }

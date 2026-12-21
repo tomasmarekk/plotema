@@ -27,6 +27,7 @@ import {
   FolderTree,
   Globe2,
   MapPin,
+  FileDiff,
   FileCheck2,
   FileCog,
   Printer,
@@ -89,6 +90,8 @@ import {
 import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
 import "./script-browser.css"
 
+type WordingLabel = "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
 
 function Snippet({ value }: { value: Excerpt }) {
@@ -149,6 +152,7 @@ const start: Place = { query: "", offset: 0 }
 const statuses = ["all", "draft", "review", "final"] as const
 
 const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
+const ScriptDraftCompare = lazy(() => import("./ScriptDraftCompare"))
 const Alternates = lazy(() => import("./Alternates").then((m) => ({ default: m.Alternates })))
 const History = lazy(() => import("./History").then((m) => ({ default: m.History })))
 const ScriptAssets = lazy(() => import("./ScriptAssets"))
@@ -240,9 +244,10 @@ export default function ScriptBrowser({
   const [history, showHistory] = useState(false)
   const [find, showFind] = useState<{ id: string; title: string; revision: number; replace: boolean }>()
   const [recent, rememberSearch] = useState<Recent[]>([])
+  const [comparing, showCompare] = useState(false)
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle"
+    revision: number; count: number; redo: boolean; requestId: string; label: WordingLabel
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -750,7 +755,7 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" = "altTitle",
+    label: WordingLabel = "altTitle",
     origin = sceneId,
     block?: string,
   ) {
@@ -857,7 +862,7 @@ export default function ScriptBrowser({
     }
   }
 
-  const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
+  const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
@@ -1133,6 +1138,11 @@ export default function ScriptBrowser({
             {!issue && canBranch && (
               <Icon label={t("altTitle")} disabled={busy || !page} run={() => showAlternates(true)}>
                 <TextQuote />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("cdTitle")} disabled={locked || !page} run={() => showCompare(true)}>
+                <FileDiff />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -1873,6 +1883,19 @@ export default function ScriptBrowser({
                 history={rememberSearch}
                 close={() => showFind(undefined)}
                 change={(base, saved, count) => publishWording(base, saved, count, false, "replace")}
+              />
+            </Suspense>
+          )}
+          {comparing && canBranch && page && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptDraftCompare
+                id={id}
+                revision={page.revision}
+                close={(refresh) => {
+                  showCompare(false)
+                  if (refresh) refreshDialogueReader()
+                }}
+                published={(base, saved, count) => publishWording(base, saved, count, false, "cdTitle")}
               />
             </Suspense>
           )}

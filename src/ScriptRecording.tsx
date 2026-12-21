@@ -1,7 +1,7 @@
 import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import { ChevronDown, ChevronLeft, ChevronRight, Mic, UserRound } from "lucide-react"
-import { call, recordingCommitter, type Failure } from "./api"
+import { call, revisionCommitter, type Failure } from "./api"
 import { historyAt, recordEdit, type DialogueHistory } from "./dialogueHistory"
 import type { SavedRevision } from "./ScriptRewrite"
 import type { SceneContent } from "./draftJournal"
@@ -45,7 +45,7 @@ type Filters = {
 type Place = { sceneId: string; lineId: string; position: number }
 
 export default function ScriptRecording({ position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, history, saved, close }: Props) {
-  const [saveRecording] = useState(recordingCommitter)
+  const [saveRecording] = useState(revisionCommitter)
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
   const [place, inspect] = useState<Place>()

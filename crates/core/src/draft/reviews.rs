@@ -203,7 +203,7 @@ impl Store {
         // Reuse the full production validator, but only mutate the in-memory
         // snapshot. Never persist an impact report or a route approval stamp.
         if !req.picks.is_empty() || !req.insertions.is_empty() {
-            apply(self, &mut head, &base, req, &plan, true)?;
+            apply(self, &mut head, base.as_ref(), req, &plan, None)?;
         }
         let selected = (req.picks.len() + req.insertions.len()) as i64;
         let (_, author) = caller.principal();

@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
+import { growCastProject } from "./castGrowth"
 test.use({
   managed: true,
   trace: "off",
@@ -773,4 +774,135 @@ test("Compare draft saves on exit and reopens the same page of results at 320 pi
   await expect(review(page)).toHaveAccessibleName(/1$/)
   await button(ui, "Close").click()
   await expect(ui).toHaveCount(0)
+})
+
+test("Compare draft carries a saved review through growth, lost acknowledgement, undo and compaction", async ({
+  page, browser, browserName, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { head, hall, ui } = await reviewAdditions(page)
+  const { id, title } = head
+  await ui.locator(".cd-item").filter({ hasText: "Can I get a ticket?" }).click()
+  await button(ui, "Place passage").click()
+  await dialog(page).getByLabel("Name · Visitor", { exact: true }).fill("Passenger")
+  await dialog(page).getByRole("combobox", { name: "Playback route" }).fill("Check the route")
+  await page.getByRole("option", { name: /Check the route/ }).click()
+  await button(dialog(page), "Add to review").click()
+  await ui.locator(".cd-item").filter({ hasText: "We have time." }).click()
+  await button(ui, "Custom wording").click()
+  await dialog(page).getByRole("textbox").fill("We still have a minute.")
+  await button(dialog(page), "Save").click()
+  await storeReview(page, "Late arrivals")
+  await button(ui, "Close").click()
+  await expect(ui).toHaveCount(0)
+
+  const project = structuredClone(head)
+  project.outline = project.scenes.map(({ id }) => ({ type: "scene", id }))
+  const notes = growCastProject(project)
+  await request(page, "expandScript", { id, revision: 1, project })
+  const reader = await browser.newPage({ viewport: { width: 1360, height: 822 } })
+  try {
+    await signIn(reader, "editor")
+    await button(reader, title).click()
+    const actions: string[] = [], receipts: string[] = [], offsets: number[] = []
+    await reader.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      actions.push(action)
+      if (action === "draftSource" && !payload.sourceRevision) offsets.push(payload.offset)
+      if (action === "draftApply") {
+        receipts.push(payload.requestId)
+        if (receipts.length === 1) {
+          expect((await route.fetch()).status()).toBe(200)
+          return route.abort("failed")
+        }
+      }
+      await route.continue()
+    })
+    await button(reader.locator(".pg-head"), "Compare draft").click()
+    await button(dialog(reader), "Saved comparisons").click()
+    await button(dialog(reader), "Open").click()
+    const work = desk(reader)
+    await expect(work.locator(".ds-transfer")).toContainText("Selections to revisit 0")
+    await expect(work.locator(".cd-item[aria-current]")).toContainText("We still have a minute.")
+    expect(offsets).toEqual([0, 128, 256, 384, 512])
+    await expect(review(reader)).toHaveAccessibleName(/2$/)
+    if (process.env.PLOTEMA_PAGE_SHOTS)
+      await reader.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-review.png", animations: "disabled"})
+    await storeReview(reader, "Late arrivals")
+    await review(reader).click()
+    await expect(dialog(reader).locator(".da-test")).toHaveCount(1)
+    await expect(dialog(reader).locator(".cd-final")).toContainText("We still have a minute.")
+    await button(dialog(reader), "Apply changes").click()
+    const bar = reader.locator(".pg-wording")
+    await expect(bar).toContainText("Compare draft")
+    expect(receipts).toHaveLength(2)
+    expect(receipts[0]).toBeTruthy()
+    expect(receipts[1]).toBe(receipts[0])
+    await button(bar, "Undo").click()
+    await button(bar, "Redo").click()
+    await expect(button(bar, "Undo")).toBeEnabled()
+    for (const action of ["get", "save", "compactScript", "copyScript"])
+      expect(actions).not.toContain(action)
+  } finally {
+    await reader.close()
+  }
+  await request(page, "saveScriptCards", { id, revision: 5, notes })
+  const saved = await request<Project>(page, "compactScript", { id, revision: 6 })
+  expect(saved.revision).toBe(7)
+  expect(saved.id).toBe(id)
+  expect(saved.scenes[0].blocks[2].text).toBe("We still have a minute.")
+  expect(saved.scenes[0].blocks[1]).toEqual(head.scenes[0].blocks[1])
+  expect(saved.scenes[0].choices[0].translations?.fr.status).toBe("review")
+  expect(saved.scenes[0].choices[0].target).toBe(hall.id)
+  expect(saved.scenes[1].blocks[0].speaker).toBe(saved.characters[2].id)
+  expect(saved.characters[2].name).toBe("Passenger")
+  // The comparison now references the oversized paged revision. The open
+  // Full editor must recover its text without loading that entire snapshot.
+  await library(page)
+  await button(dialog(page), "Open").click()
+  await expect(ui.locator(".ds-transfer")).toContainText("Selections to revisit 2")
+  await expect(ui.locator(".ds-transfer")).toContainText("#2 → #7")
+})
+
+test("Compare draft starts in a paged script and protects a partial return on close", async ({
+  page, signIn, browserName,
+}) => {
+  await signIn(page, "editor")
+  const head = await request<Project>(page, "save", { project: fixture() })
+  const { id, title } = head
+  const project = structuredClone(head)
+  project.outline = project.scenes.map(({ id }) => ({ type: "scene", id }))
+  const notes = growCastProject(project)
+  await request(page, "expandScript", { id, revision: 1, project })
+  await button(page, "Refresh projects").click()
+  await button(page, title).click()
+  await button(page.locator(".pg-head"), "Compare draft").click()
+  await dialog(page).getByRole("combobox").fill("#2")
+  await page.getByRole("option", { name: /#2/ }).click()
+  await button(dialog(page), "Continue").click()
+  const changed = structuredClone(head)
+  changed.scenes[1].blocks[0].text = "The signals are dark."
+  await file(page, "Stations.json", JSON.stringify(changed))
+  await button(dialog(page), "Compare").click()
+  const ui = desk(page)
+  await expect(ui).toBeVisible()
+  await page.setViewportSize({ width: 900, height: 660 })
+  await ui.locator(".cd-search input").fill("signals")
+  await ui.locator(".cd-item").click()
+  await button(ui, "Use incoming").click()
+  await expect(review(page)).toHaveAccessibleName(/1$/)
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-partial.png", animations: "disabled"})
+  await button(ui, "Close").click()
+  await expect(button(dialog(page), "Save")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await review(page).click()
+  await expect(dialog(page).locator(".cd-final ins")).toHaveText("The signals are dark.")
+  await button(dialog(page), "Apply changes").click()
+  await expect(page.locator(".pg-wording")).toContainText("Compare draft")
+  await request(page, "saveScriptCards", { id, revision: 3, notes })
+  const result = await request<Project>(page, "compactScript", { id, revision: 4 })
+  expect(result.scenes).toHaveLength(519)
+  expect(result.scenes.slice(0, 3)).toEqual(changed.scenes)
+  expect(result.scenes.at(-1)?.blocks).toEqual(project.scenes.at(-1)?.blocks)
 })

@@ -11,6 +11,7 @@ import {
 } from "./draftAdditions.ts"
 import { reservedNumbers } from "./sceneSplit.ts"
 import type { Project } from "./model"
+import type { Manuscript } from "./draftSource"
 
 export type Reference = { key: string; version: number }
 export type Summary = Reference & {
@@ -40,7 +41,7 @@ export const reference = ({ key, version }: Reference) => ({ key, version })
 
 // The row pairing alone cannot tell if the confirmed version of a conflict
 // has since changed again. Compare the actual production line and its cues.
-function stableLines(previous: Project, books: Books) {
+function stableLines(previous: Manuscript, books: Books) {
   const old = book(previous)
   const now = books.current
   return (id: string) => {
@@ -64,10 +65,10 @@ function stableLines(previous: Project, books: Books) {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-function stablePlacements(previous: Project, current: Project, queue: Queue, incoming: Project) {
+function stablePlacements(previous: Manuscript, current: Manuscript, queue: Queue, incoming: Project) {
   const before = new Map(previous.scenes.map((s, i) => [s.id, i]))
   const after = new Map(current.scenes.map((s, i) => [s.id, i]))
-  const routes = (p: Project) =>
+  const routes = (p: Manuscript) =>
     new Map(
       p.scenes.flatMap((s) =>
         s.choices.map((c) => [c.id, { scene: s.id, omitted: s.omitted, choice: c }] as const),
@@ -103,7 +104,7 @@ function stablePlacements(previous: Project, current: Project, queue: Queue, inc
   }
 }
 
-export function recover(content: Content, previous: Project, books: Books, plan: Plan): Recovery {
+export function recover(content: Content, previous: Manuscript, books: Books, plan: Plan): Recovery {
   const input = content.comparison
   const earlier = new Map(content.earlier)
   const changed = previous.revision !== books.current.p.revision

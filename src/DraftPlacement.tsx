@@ -5,7 +5,8 @@ import { useT, type Translate } from "./i18n"
 import { Field, Picker, Popup } from "./ui"
 import { Lookup } from "./KnowledgeEditor"
 import { Windowed } from "./Windowed"
-import { sceneLabel, type Scene, type Project, type Block } from "./model"
+import { sceneLabel, type Project, type Block } from "./model"
+import type { Manuscript, ManuscriptScene } from "./draftSource"
 import { numberIssue, reservedNumbers } from "./sceneSplit"
 import type { Books, Plan } from "./draftModel"
 import {
@@ -35,10 +36,10 @@ type Props = {
   active: string
   close: () => void
 }
-const sceneName = (s: Scene, i: number) => sceneLabel(s, i) + " · " + (s.heading || s.title)
+const sceneName = (s: ManuscriptScene, i: number) => sceneLabel(s, i) + " · " + (s.heading || s.title)
 const excerpt = (b: Block, i: number) => String(i + 1) + " · " + b.text.slice(0, 128)
-const roles = (p: Project) => new Map(p.characters.map((c) => [c.id, c]))
-function routes(p: Project, t: Translate) {
+const roles = (p: Manuscript) => new Map(p.characters.map((c) => [c.id, c]))
+function routes(p: Manuscript, t: Translate) {
   const targets = new Map(p.scenes.map((s, i) => [s.id, sceneName(s, i)]))
   return p.scenes.flatMap((s, i) =>
     s.omitted
@@ -359,7 +360,7 @@ function Excerpt({
   focus?: number
   item: Insertion
   incoming: Project
-  target: Scene
+  target: ManuscriptScene
   bindings: Map<string, Binding>
   people: ReturnType<typeof roles>
 }) {

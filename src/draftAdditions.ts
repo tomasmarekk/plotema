@@ -134,7 +134,7 @@ export function queuedLines(queue: Queue, books: Books) {
 }
 
 export const nameKey = (s: string) => s.trim().replace(/\s+/gu, " ").normalize("NFC").toLowerCase()
-export function castIndex(head: Project) {
+export function castIndex(head: import("./draftSource").Manuscript) {
   const names = new Map<string, string | null>()
   const known = new Set<string>()
   for (const c of head.characters) {

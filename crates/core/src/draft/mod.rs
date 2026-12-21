@@ -7,11 +7,12 @@ pub(crate) use reviews::init;
 
 use crate::{
     Budget, Caller, Commit,
-    Error::{Conflict, Invalid},
+    Error::Invalid,
     Result, Store, emphasis,
     line_history::{revise_block, revise_choice},
     model::{Kind, MAX_LINES, MAX_SCENES, Project, Status, Voice},
     parse,
+    storage::scenes::directory::drafts::DraftSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -231,8 +232,10 @@ fn compare(base: &Project, head: &Project, req: &Request) -> Result<Plan> {
     let scenes = matching::scenes(base, &req.draft, &req.scenes)?;
     let old = Document::read(base, base, None);
     let incoming = Document::read(&req.draft, base, Some(&scenes));
-    let current = Document::read(head, head, None);
+    let current = (!std::ptr::eq(head, base)).then(|| Document::read(head, head, None));
     let now = current
+        .as_ref()
+        .unwrap_or(&old)
         .lines
         .iter()
         .map(|l| (l.id, l))
@@ -280,12 +283,13 @@ struct Impact {
 
 fn apply(
     db: &Store,
-    head: &mut Project,
-    base: &Project,
+    snapshot: &mut DraftSnapshot,
+    base: Option<&Project>,
     req: &Request,
     plan: &Plan,
-    preview: bool,
+    commit: Option<Caller<'_>>,
 ) -> Result<Impact> {
+    let base = base.unwrap_or(&snapshot.project);
     let old = Document::read(base, base, None);
     let incoming = Document::read(&req.draft, base, Some(&plan.scenes));
     let mut selected = HashMap::new();
@@ -308,17 +312,34 @@ fn apply(
             || text
                 .chars()
                 .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-            || selected.insert(old.lines[pick.base].id, text).is_some()
+            || selected
+                .insert(old.lines[pick.base].id.to_owned(), text)
+                .is_some()
         {
             return Err(Invalid(BAD));
         }
     }
-    let added = additions::insert(db, head, req, plan, &incoming, preview)?;
+    drop(old);
+    let head = &mut snapshot.project;
+    let added = additions::insert(db, head, req, plan, &incoming, commit.is_none())?;
     let mut impact = Impact {
         additions: added.report,
         ..Impact::default()
     };
     for s in &mut head.scenes {
+        if let Some(pages) = &mut snapshot.pages {
+            let touched = s.blocks.iter().any(|b| {
+                selected.contains_key(b.id.as_str())
+                    || added.inserted.contains(&b.id)
+                    || added.cues.contains(&b.id)
+            }) || s
+                .choices
+                .iter()
+                .any(|c| selected.contains_key(c.id.as_str()) || added.paths.contains(&c.id));
+            if !pages.begin(db, &head.id, s, touched)? {
+                continue;
+            }
+        }
         let mut cue = false;
         let mut changes = vec![];
         for (i, b) in s.blocks.iter().enumerate() {
@@ -378,14 +399,23 @@ fn apply(
                         return Err(Invalid(BAD));
                     }
                     revise_choice(c, label.into())
+                } else {
+                    crate::line_history::review_choice_translations(c);
                 }
             }
+        }
+        if let Some(pages) = &mut snapshot.pages {
+            pages.stage(db, &head.id, s, commit)?;
         }
     }
     if !selected.is_empty() {
         return Err(Invalid(BAD));
     }
-    head.validate()?;
+    if let Some(pages) = snapshot.pages.take() {
+        pages.finish(db, head, commit)?;
+    } else {
+        head.validate()?;
+    }
     Ok(impact)
 }
 
@@ -394,7 +424,7 @@ impl Store {
         &self,
         req: &Request,
         historical: bool,
-    ) -> Result<(Project, Project, Plan)> {
+    ) -> Result<(DraftSnapshot, Option<Project>, Plan)> {
         if req.from_revision < 1
             || req.from_revision > req.revision
             || req.scenes.len() > MAX_SCENES
@@ -406,13 +436,19 @@ impl Store {
         {
             return Err(Invalid(BAD));
         }
-        let head = self.snapshot(&req.id, historical.then_some(req.revision), true)?;
-        if head.revision != req.revision {
-            return Err(Conflict);
-        }
-        let base = self.snapshot(&req.id, Some(req.from_revision), true)?;
         req.draft.validate()?;
-        let plan = compare(&base, &head, req)?;
+        let head = self.draft_snapshot(&req.id, req.revision, historical)?;
+        // A comparison with today's manuscript must not read and validate
+        // a second copy of every translated scene.
+        let base = if req.from_revision == req.revision {
+            None
+        } else {
+            Some(
+                self.draft_snapshot(&req.id, req.from_revision, true)?
+                    .project,
+            )
+        };
+        let plan = compare(base.as_ref().unwrap_or(&head.project), &head.project, req)?;
         Ok((head, base, plan))
     }
 
@@ -432,14 +468,34 @@ impl Store {
         }
         let (mut head, base, plan) = self.prepare_comparison(&req, false)?;
         if preview && req.picks.is_empty() && req.insertions.is_empty() {
+            // The unmatched tail can contain 400,000 rows. Its only variable
+            // field is the base index. Keep ordinary replies wire-compatible.
+            if plan.rows.len() > 2 * MAX_LINES {
+                let split = plan.rows.partition_point(|r| r.incoming.is_some());
+                let (rows, tail) = plan.rows.split_at(split);
+                let removed: Vec<_> = tail.iter().map(|r| r.base).collect();
+                return Ok(json!({"scenes":plan.scenes.found,"rows":rows,"removed":removed}));
+            }
             serde_json::to_writer(Budget(24 * 1024 * 1024), &plan.rows)
                 .map_err(|_| Invalid(LIMIT))?;
             return Ok(json!({"scenes":plan.scenes.found,"rows":plan.rows}));
         }
-        let impact = apply(self, &mut head, &base, &req, &plan, preview)?;
+        let paged = head.pages.is_some();
+        let impact = apply(
+            self,
+            &mut head,
+            base.as_ref(),
+            &req,
+            &plan,
+            (!preview).then_some(caller),
+        )?;
         if preview {
             return Ok(json!(impact));
         }
-        self.write(head, Commit::Save, caller)
+        if paged {
+            let p = head.project;
+            return Ok(json!({"id":p.id,"revision":p.revision,"updatedAt":p.updated_at}));
+        }
+        self.write(head.project, Commit::Save, caller)
     }
 }

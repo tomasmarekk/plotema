@@ -14,6 +14,7 @@ mod continuity;
 mod cues;
 mod delivery;
 mod dialogue_edit;
+pub(crate) mod drafts;
 mod edit;
 mod events;
 mod follow;

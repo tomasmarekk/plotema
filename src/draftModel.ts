@@ -67,7 +67,7 @@ export const filters = {
 } as const satisfies Record<string, Key>
 export type Filter = keyof typeof filters
 
-export function book(p: Project) {
+export function book<T extends import("./draftSource").Manuscript>(p: T) {
   const names = new Map(p.characters.map((c) => [c.id, c.name]))
   const targets = new Map(p.scenes.map((s) => [s.id, s.title]))
   const lines: Line[] = []
@@ -86,7 +86,7 @@ export function book(p: Project) {
   return { p, lines, groups, byId: new Map(lines.map((l) => [l.id, l])) }
 }
 export type Book = ReturnType<typeof book>
-export type Books = { base: Book; current: Book; incoming: Book }
+export type Books = { base: Book; current: Book; incoming: ReturnType<typeof book<Project>> }
 
 export function versions(row: Row, books: Books) {
   const base = row.base === null ? undefined : books.base.lines[row.base]

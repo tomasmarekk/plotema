@@ -251,6 +251,7 @@ export default function ScriptCast({
   const linked = new Set([...(profile.assetIds ?? []), ...(profile.portrait ? [profile.portrait] : [])])
   const local = assets.filter((a) => uploads.current.has(a.id))
   const available = !!book && book.fileCount + local.length > linked.size
+  const voiceCount = (profile.assetIds ?? []).filter((id) => byId.get(id)?.mime.startsWith("audio/")).length
   const patch = (fields: Partial<Character>) => {
     mark(false)
     set((c) => (c ? { ...c, ...fields } : c))
@@ -679,6 +680,7 @@ export default function ScriptCast({
                         <Label>{t("description")}</Label>
                         <TextArea rows={3} dir="auto" placeholder={t("characterHint")} />
                       </TextField>
+                      {field("arc", "castArc", 4)}
                       <div className="row sk-color">
                         <strong>{t("color")}</strong>
                         <ColorSwatchPicker
@@ -733,14 +735,13 @@ export default function ScriptCast({
                   )}
                   {tab === "castBiography" && (
                     <>
-                      {field("arc", "castArc", 3)}
                       <div className="sk-grid">
                         {field("goals", "castGoals", 4)}
                         {field("conflict", "castConflict", 4)}
                         {field("personality", "castPersonality", 4)}
                         {field("backstory", "castBackstory", 4)}
                       </div>
-                      {field("notes", "notes", 3)}
+                      {field("notes", "castPrivateNotes", 4)}
                     </>
                   )}
                   {tab === "castVoice" && (
@@ -752,9 +753,11 @@ export default function ScriptCast({
                       {field("voice", "castVoiceDirection", 5)}
                     </>
                   )}
-                  {tab === "assets" && (
+                  {(tab === "assets" || tab === "castVoice") && (
                     <>
-                      <strong>{t("castMedia")}</strong>
+                      <strong>
+                        {tab === "assets" ? t("castMedia") : t("castAudio") + " · " + voiceCount}
+                      </strong>
                       <AssetPicker
                         project={{
                           id,

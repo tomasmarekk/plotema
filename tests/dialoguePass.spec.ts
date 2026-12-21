@@ -1,3 +1,4 @@
+import { probeWave } from "./wave"
 import { expect, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import { makeProject, makeScene, type Asset, type Project } from "../src/model"
@@ -305,22 +306,7 @@ test("audition the linked recording from its cue without altering timing or draf
   await field.fill("On my signal.")
   await button(root, "Original recording").click()
   const audio = page.locator("audio.vp-audio")
-  // Probe the same PCM independently. Some ports report "probably" from
-  // canPlayType but return MEDIA_ERR_SRC_NOT_SUPPORTED on a valid WAV.
-  const codec = await page.evaluate(async (base64) => {
-    const url = URL.createObjectURL(
-      new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: "audio/wav" }),
-    )
-    const result = await new Promise<number>((resolve) => {
-      const probe = new Audio()
-      probe.preload = "metadata"
-      probe.onloadedmetadata = () => resolve(0)
-      probe.onerror = () => resolve(probe.error?.code ?? -1)
-      probe.src = url
-    })
-    URL.revokeObjectURL(url)
-    return result
-  }, wave().toString("base64"))
+  const codec = await probeWave(page, wave().toString("base64"))
   if (codec === 4) {
     test.info().annotations.push({
       type: "media",

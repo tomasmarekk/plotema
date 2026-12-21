@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test"
+
 export function wave() {
   const rate = 8000
   const wav = Buffer.alloc(44 + rate * 2 * 3)
@@ -21,4 +23,23 @@ export function wave() {
     )
   }
   return wav.toString("base64")
+}
+
+export async function probeWave(page: Page, encoded: string) {
+  // Probe the same PCM independently. Some ports report "probably" from
+  // canPlayType but return MEDIA_ERR_SRC_NOT_SUPPORTED on a valid WAV.
+  return page.evaluate(async (base64) => {
+    const url = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: "audio/wav" }),
+    )
+    const result = await new Promise<number>((resolve) => {
+      const probe = new Audio()
+      probe.preload = "metadata"
+      probe.onloadedmetadata = () => resolve(0)
+      probe.onerror = () => resolve(probe.error?.code ?? -1)
+      probe.src = url
+    })
+    URL.revokeObjectURL(url)
+    return result
+  }, encoded)
 }

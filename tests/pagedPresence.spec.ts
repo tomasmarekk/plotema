@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import { example } from "../src/example"
-import { makeScene, type Project } from "../src/model"
+import type { Project } from "../src/model"
+import { growCastProject } from "./castGrowth"
 
 test.use({
   managed: true,
@@ -88,21 +89,7 @@ test("compare and update scene credits after growth without rewriting dialogue",
   expect(original).toContain('"eli","Eli Ward","watch"')
   expect(original).not.toMatch(/Private Actor|North Point, this is/i)
   await page.reload()
-  const notes = []
-  let seed = 943
-  for (let i = saved.scenes.length; i < 519; i++) {
-    const scene = makeScene("Late station " + i)
-    scene.blocks[0].text = "Passing place " + i
-    const after = scene.notes
-    scene.notes = Array.from({ length: 1550 }, () => {
-      seed = (seed * 48271) % 2147483647
-      return seed.toString(16).padStart(8, "0") + " 港"
-    }).join("")
-    notes.push({ id: scene.id, before: scene.notes, after })
-    saved.scenes.push(scene)
-    saved.outline!.push({ type: "scene", id: scene.id })
-  }
-  expect(Buffer.byteLength(JSON.stringify(saved))).toBeGreaterThan(8 * 1024 * 1024)
+  const notes = growCastProject(saved)
   await request(page, "expandScript", { id, revision: 1, project: saved })
   await page.reload()
   const offsets: number[] = [],

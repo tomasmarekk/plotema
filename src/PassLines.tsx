@@ -13,11 +13,11 @@ import {
   Search,
   X,
 } from "lucide-react"
-import { useT, failure } from "./i18n"
+import { useT } from "./i18n"
 import { Icon, StatusIcon, Popup } from "./ui"
 import { sceneLabel, type Asset, type Character } from "./model"
 import { Emphasized } from "./Emphasized"
-import { call, download } from "./api"
+import { OriginalWave } from "./OriginalWave"
 import { AssetMedia } from "./Assets"
 import { formatClock } from "./timing"
 import { Windowed } from "./Windowed"
@@ -185,40 +185,6 @@ export function PassLines({
     </section>
   )
 }
-function OriginalWave({ clip }: { clip: Asset }) {
-  const t = useT(),
-    button = useRef<HTMLButtonElement>(null)
-  const [busy, working] = useState(false),
-    [error, warn] = useState<unknown>()
-  async function save() {
-    if (busy) return
-    // WebKit can leave the document body focused after clicking a download.
-    // Keep a live target inside this dialog so Escape still reaches the modal.
-    button.current?.focus({ preventScroll: true })
-    working(true)
-    warn(undefined)
-    try {
-      const media = await call<{ mime: string; base64: string }>("getAsset", { hash: clip.hash })
-      if (media.mime !== "audio/wav") throw { code: "mediaMissing" }
-      await download(clip.name.replace(/\.wav$/i, ""), "wav", media.base64)
-    } catch (e) {
-      warn(e)
-    } finally {
-      working(false)
-      if (document.activeElement === document.body) button.current?.focus({ preventScroll: true })
-    }
-  }
-  return (
-    <>
-      <small>{t("waSource")}</small>
-      {!!error && <p role="alert">{failure(t, error)}</p>}
-      <Button ref={button} isPending={busy} onPress={save}>
-        {t("waOriginal")}
-      </Button>
-    </>
-  )
-}
-
 type ContextProps = {
   pairs?: boolean
   selection?: { id: string; text: string; range: RangePair }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button, Input, Slider, Spinner } from "@heroui/react"
 import { ArrowUpRight, AudioLines, Image as Picture, SlidersHorizontal, ChevronDown, Check } from "lucide-react"
 import { useT, type Key } from "./i18n"
@@ -74,16 +74,17 @@ export function MediaUpload({ submit, close }: {
   )
 }
 
-export function AssetMedia({ asset, className = "" }: { asset?: CatalogItem; className?: string }) {
+type PreviewProps = { className?: string; audioFallback?: ReactNode }
+export function AssetMedia({ asset, ...props }: PreviewProps & { asset?: CatalogItem }) {
   const t = useT()
   // A cut replaces the old frame immediately, even before passive effect cleanup.
   return asset?.hash ? (
-    <MediaSource key={asset.hash} asset={asset} className={className} />
+    <MediaSource key={asset.hash} asset={asset} {...props} />
   ) : (
     <small>{t("mediaMissing")}</small>
   )
 }
-function MediaSource({ asset, className }: { asset: CatalogItem; className: string }) {
+function MediaSource({ asset, className = "", audioFallback }: PreviewProps & { asset: CatalogItem }) {
   const [url, set] = useState(""),
     [error, fail] = useState(false)
   const t = useT(),
@@ -105,6 +106,13 @@ function MediaSource({ asset, className }: { asset: CatalogItem; className: stri
       if (source) URL.revokeObjectURL(source)
     }
   }, [hash])
+  if (error && url && !image(asset) && audioFallback)
+    return (
+      <div className="row wrap">
+        <small role="status">{t("tmAudioError")}</small>
+        {audioFallback}
+      </div>
+    )
   if (error) return <small>{t("mediaMissing")}</small>
   if (!url) return <Spinner size="sm" />
   return image(asset) ? (

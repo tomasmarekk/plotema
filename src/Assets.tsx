@@ -21,6 +21,7 @@ import { type Asset, type Project } from "./model"
 import { useT } from "./i18n"
 import { Icon, Popup, Field, Menu } from "./ui"
 import { uploadMedia } from "./media"
+import { OriginalWave } from "./OriginalWave"
 import { AssetMedia, AssetList, AssetPreview, MediaUpload, UsageRow } from "./AssetBrowser"
 import MediaCheck from "./MediaCheck"
 import { AssetLinks } from "./AssetLinks"
@@ -114,7 +115,9 @@ export function AssetPicker({ project, ids, portrait, map, apply, library, uploa
               <Unlink />
             </Icon>
           </div>
-          {!image(a) && <AssetMedia asset={a} />}
+          {!image(a) && (
+            <AssetMedia asset={a} audioFallback={a.mime === "audio/wav" && <OriginalWave clip={a} />} />
+          )}
         </div>
       ))}
       {popup === "upload" && (

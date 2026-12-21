@@ -665,6 +665,7 @@ impl Store {
             | "rangePreview"
             | "rangeApply"
             | "passageExport"
+            | "dialogueCheckpoint"
             | "dialogueWorkload"
             | "workloadWorkbook"
             | "scriptReferencePage"
@@ -990,7 +991,8 @@ impl Store {
                 if access != Access::Reviewer => {}
             "rangePreview" | "rangeApply" | "passageExport" | "sceneSplitPreview"
                 if access != Access::Reviewer => {}
-            "dialogueWorkload" | "workloadWorkbook" if access != Access::Reviewer => {}
+            "dialogueCheckpoint" | "dialogueWorkload" | "workloadWorkbook"
+                if access != Access::Reviewer => {}
             action if story_tests::handles(action) && access != Access::Reviewer => {}
             action
                 if crate::runtime::responses::tests::handles(action)

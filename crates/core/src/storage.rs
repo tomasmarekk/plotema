@@ -47,6 +47,7 @@ struct ScriptCache {
     text: RefCell<scenes::directory::TextIndex>,
     directory: RefCell<Option<scenes::directory::Cached>>,
     workload: RefCell<Option<scenes::directory::workload::Cache>>,
+    dialogue_checkpoint: RefCell<Option<scenes::directory::DialogueCheckpoint>>,
     revisions: RefCell<Vec<std::sync::Arc<scenes::directory::revisions::Index>>>,
     references: RefCell<scenes::directory::revisions::References>,
     non_script_rows: Cell<u64>,
@@ -233,7 +234,7 @@ impl Store {
     }
 
     // An oversized historical script cannot be returned as an editable project.
-    // Only the version browser opts in to a pointer to the bounded scene APIs.
+    // Callers that can use bounded reads opt in to a revision pointer.
     pub(super) fn revision_preview(&self, id: &str, revision: i64) -> Result<Value> {
         match self.read(id, Some(revision)) {
             Ok(project) => Ok(json!(project)),

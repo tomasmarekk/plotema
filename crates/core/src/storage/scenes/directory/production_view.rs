@@ -1,7 +1,7 @@
 //! An ordered, revision-bound production view. The transient sort keys go
 //! away after the scan. Cache only the last matching line identities and
 //! coordinates on the authenticated directory for page, paste and CSV reads.
-mod checkpoint;
+pub(in crate::storage) mod checkpoint;
 
 use super::{Directory, Manifest, PAGE};
 use crate::{
@@ -425,7 +425,10 @@ impl Schema<'_> {
         let cmp = Collator::try_new(prefs, options).map_err(|_| Invalid(BAD))?;
         let mut earlier = s
             .since
-            .map(|revision| checkpoint::Checkpoint::load(store, id, revision))
+            .map(|revision| {
+                let (_, blob) = store.revision_bytes(id, Some(revision), true)?;
+                checkpoint::Checkpoint::load(store, id, revision, &blob)
+            })
             .transpose()?;
         let mut ordered = Vec::new();
         let mut position = 0;
@@ -440,7 +443,7 @@ impl Schema<'_> {
             if !scene.omitted || omitted {
                 let unchanged = earlier
                     .as_mut()
-                    .map(|prior| prior.unchanged(&scene))
+                    .map(|prior| prior.consume(&scene))
                     .transpose()?
                     .unwrap_or_default();
                 let scene_id: Arc<str> = scene.id.as_str().into();

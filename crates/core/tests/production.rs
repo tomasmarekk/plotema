@@ -767,7 +767,15 @@ fn production_order_and_resume_span_id_batches_with_variable_dialogue() {
             .to_string(),
         );
     }
+    // Compare a live draft against a cue beyond the full editor's line limit.
+    let mut last: Value = serde_json::from_str(stream.lines().next_back().unwrap()).unwrap();
     db.import_paged(std::io::Cursor::new(stream)).unwrap();
+    last["blocks"][99]["text"] = json!("Rewritten at the microphone");
+    let draft = json!({"id":"p","revision":1,"scenes":[last]});
+    assert_eq!(
+        call(&mut db, "dialogueCheckpoint", draft),
+        json!([["cue104099"]])
+    );
     order.sort_unstable();
     assert!(order.len() > 100_000);
     let catalog = call(
@@ -1044,4 +1052,121 @@ fn clearing_the_last_paged_field_matches_full_and_frees_the_column() {
     let full = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
     assert_eq!(full["scenes"], project()["scenes"]);
     assert_eq!(full["lineFields"], json!([]));
+}
+
+#[test]
+fn dialogue_checkpoint_compares_unsaved_scenes_in_order_without_mutating_the_revision() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = field_book();
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id":"cue","kind":"parenthetical","text":"(quietly)","speaker":""}),
+    );
+    let saved = save(&mut db, &p);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":saved}),
+    );
+    let request = |scenes: &Value, revision| json!({"id":"p","revision":revision,"scenes":scenes});
+    let action = "dialogueCheckpoint";
+    let original = &saved["scenes"];
+    let mut draft = original.clone();
+    draft[0]["blocks"][0]["text"] = json!("(shouting)");
+    draft[1]["blocks"][0]["meta"]["values"]["venue"] = json!("a");
+    draft[1]["blocks"][1]["text"] = json!("Background only");
+    draft.as_array_mut().unwrap().reverse();
+    for revision in [1, 2] {
+        assert_eq!(
+            call(&mut db, action, request(&draft, revision)),
+            json!([["third"], ["first"]])
+        );
+        assert_eq!(
+            call(&mut db, action, request(original, revision)),
+            json!([[], []])
+        );
+    }
+    let mut scene = original[0].clone();
+    let blocks = scene["blocks"].as_array_mut().unwrap();
+    blocks.insert(
+        1,
+        json!({"id":"extra","kind":"action","speaker":"","text":"Fade."}),
+    );
+    let query = |s: &Value| request(&json!([s]), 2);
+    assert_eq!(call(&mut db, action, query(&scene)), json!([["first"]]));
+    scene["blocks"].as_array_mut().unwrap().swap(2, 3);
+    assert_eq!(
+        call(&mut db, action, query(&scene)),
+        json!([["second", "first"]])
+    );
+    scene["blocks"].as_array_mut().unwrap().remove(1);
+    scene["id"] = json!("newscene");
+    assert_eq!(
+        call(&mut db, action, query(&scene)),
+        json!([["second", "first"]])
+    );
+    assert_eq!(
+        db.call(action, request(original, 3)).unwrap_err().code(),
+        "not_found"
+    );
+    assert_eq!(
+        call(&mut db, "compactScript", json!({"id":"p","revision":2}))["scenes"],
+        *original
+    );
+}
+
+#[test]
+fn dialogue_checkpoint_rejects_ambiguous_or_unbounded_input() {
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = save(&mut db, &legacy());
+    let q = json!({"id":"p","revision":1,"scenes":saved["scenes"]});
+    let reject = |db: &mut Store, payload| {
+        assert_eq!(
+            db.call("dialogueCheckpoint", payload).unwrap_err().code(),
+            "invalid"
+        );
+    };
+    for (field, value) in [
+        ("revision", json!(0)),
+        ("scenes", json!([])),
+        ("scenes", json!([q["scenes"][0], q["scenes"][0]])),
+        ("project", saved),
+    ] {
+        let mut bad = q.clone();
+        bad[field] = value;
+        reject(&mut db, bad);
+    }
+    let mut bad = q.clone();
+    bad["scenes"][0]["blocks"][0]["id"] = json!("second");
+    reject(&mut db, bad);
+    let mut large = q;
+    large["scenes"][0]["blocks"][0]["text"] = json!("x".repeat(8 * 1024 * 1024));
+    reject(&mut db, large);
+}
+
+#[test]
+fn dialogue_checkpoint_rechecks_grants_and_archive_state_on_cache_hits() {
+    use plotema_core::{Account, Role};
+    let people = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    let p = legacy();
+    let q = json!({"id":"p","revision":1,"scenes":p["scenes"]});
+    let action = "dialogueCheckpoint";
+    db.enable_project_access().unwrap();
+    let mut run = |who: usize, action: &str, body: Value| {
+        db.managed_call(&people[who], &people, action, body)
+    };
+    run(0, "createPagedScript", json!({"project":p})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    assert_eq!(run(1, action, q.clone()).unwrap(), json!([[]]));
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert_eq!(run(1, action, q.clone()).unwrap_err().code(), "forbidden");
+    assert_eq!(run(0, action, q.clone()).unwrap(), json!([[]]));
+    run(0, "archive", json!({"id":"p","revision":1})).unwrap();
+    assert_eq!(run(0, action, q).unwrap_err().code(), "forbidden");
 }

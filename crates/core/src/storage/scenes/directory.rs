@@ -27,6 +27,7 @@ mod paragraph;
 pub(in crate::storage) mod paragraph_links;
 mod playback;
 mod production_view;
+pub(in crate::storage) use production_view::checkpoint::Cache as DialogueCheckpoint;
 mod reading;
 pub(crate) mod receipts;
 mod recording;

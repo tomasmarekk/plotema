@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   lazy,
@@ -63,7 +62,6 @@ import {
   initialFilter,
   changeLanguage,
   catalog,
-  changedDialogue,
   viewRows,
   validSettings,
   sameView,
@@ -73,6 +71,7 @@ import {
   type ViewSettings,
   type ViewState,
 } from "./dialogueView"
+import { useDialogueCheckpoint } from "./useDialogueCheckpoint"
 import { ArrangeColumns, FilterLines, SortLines } from "./ViewOptions"
 import { DialogueViews, LineReport } from "./DialogueViews"
 import { LineFields, EditLineValues } from "./LineFields.tsx"
@@ -275,9 +274,7 @@ function DialogueTable({
   const sort = sorts[0]
   const [panel, present] = useState<Panel>()
   const [cells, setCells] = useState<CellSelection>()
-  const [baseline, load] = useState<Project>()
-  const [loadError, fail] = useState<unknown>()
-  const [retry, reload] = useState(0)
+  const { changed, ready: compared, error: loadError, reload } = useDialogueCheckpoint(project, since)
   const [room, resize] = useState(0)
   useLayoutEffect(() => {
     const area = viewport.current!
@@ -285,22 +282,6 @@ function DialogueTable({
     observer.observe(area)
     return () => observer.disconnect()
   }, [])
-  useEffect(() => {
-    let active = true
-    fail(undefined)
-    load(undefined)
-    if (since)
-      call<Project>("get", { id: project.id, revision: since })
-        .then((p) => {
-          if (active) load(p)
-        })
-        .catch((e) => {
-          if (active) fail(e)
-        })
-    return () => {
-      active = false
-    }
-  }, [project.id, since, retry])
   const defs = useMemo(
     () =>
       catalog(project, locale, t, {
@@ -315,10 +296,6 @@ function DialogueTable({
     () => !sameView(filter, current?.settings ?? view.preset?.settings ?? freshView(compact)),
     [filter, current, view.preset, compact],
   )
-  const changed = useMemo(
-    () => (baseline && baseline.revision === since ? changedDialogue(baseline, project) : undefined),
-    [baseline, project, since],
-  )
   const [page, setPage] = useState(saved?.page ?? 0)
   const [checked, check] = useState(() => saved?.checked ?? new Set<string>())
   const [editing, edit] = useState<string>()
@@ -332,7 +309,7 @@ function DialogueTable({
     () => (checked.size ? rows.filter((row) => checked.has(row.id)) : []),
     [rows, checked],
   )
-  const loaded = ready && (!since || !!changed)
+  const loaded = ready && compared
   const missing = checked.size - selectedRows.length
   const blocked = !loaded || !!missing
   const removal = useMemo(() => {
@@ -1005,11 +982,11 @@ function DialogueTable({
           </Button>
         </div>
       )}
-      {!!since && !changed && (
+      {!!since && !compared && (
         <div className="pg-error" role="status">
           {loadError ? failure(t, loadError) : t("loading")}
           {!!loadError && (
-            <Button size="sm" variant="ghost" onPress={() => reload(retry + 1)}>
+            <Button size="sm" variant="ghost" onPress={reload}>
               {t("retry")}
             </Button>
           )}
@@ -1213,7 +1190,7 @@ function DialogueTable({
               {!ready ? t("dvStale") : loadError ? failure(t, loadError) : t("loading")}
             </div>
             {ready && !!loadError && (
-              <Button size="sm" variant="ghost" onPress={() => reload(retry + 1)}>
+              <Button size="sm" variant="ghost" onPress={reload}>
                 {t("retry")}
               </Button>
             )}

@@ -656,6 +656,7 @@ impl Store {
                 world::csv(&project, ids.as_deref()).map(Value::String)
             }
             "lineReport" => report::csv(parse(payload)?).map(Value::String),
+            "dialogueCheckpoint" => self.dialogue_checkpoint(payload),
             "dialogueWorkload" | "workloadWorkbook" => self.workload(action, payload),
             "paginate" => Ok(json!(pagination::paginate(parse(payload)?)?)),
             "screenplayPdf" => pdf::export(payload).map(Value::String),

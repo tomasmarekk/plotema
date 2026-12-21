@@ -1153,3 +1153,107 @@ test("the All dialogue preset restores the same workbook order and scope across 
   await page.reload()
   await check(await enter(page), 3)
 })
+
+test("a saved dialogue filter compares an oversized checkpoint after compaction and tracks local edits", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(90000)
+  const errors: string[] = []
+  page.on("pageerror", (e) => errors.push(e.message))
+  await signIn(page, "editor")
+  const project = await call(page, "save", { project: productionScript() })
+  const { id } = project
+  project.scenes[0].blocks[0].text = "Old recording"
+  project.scenes[95].blocks[0].meta!.assignee = "Second unit"
+  let seed = 7243
+  for (let i = 0; i < 465; i++) {
+    const scene = makeScene("Field report " + i)
+    scene.notes = Array.from({ length: 1650 }, () => {
+      seed = (seed * 48271) % 2147483647
+      return seed.toString(16).padStart(8, "0") + " 潮"
+    }).join("")
+    project.scenes.push(scene)
+  }
+  expect(Buffer.byteLength(JSON.stringify(project))).toBeGreaterThan(8 * 1024 * 1024)
+  await call(page, "expandScript", { id, revision: 1, project })
+  await call(page, "checkpointCreate", { id, revision: 2, name: "Field read", note: "", color: "blue" })
+  await call(page, "viewSave", {
+    id, viewId: "large", name: "Session changes", version: 0, shared: false,
+    settings: { ...productionSettings(), groups: [], since: 2 },
+  })
+  await call(page, "restoreScriptRevision", { id, revision: 2, fromRevision: 1 })
+  const restored = await call(page, "compactScript", { id, revision: 3 })
+  expect(restored.id).toBe(id)
+  const grid = await enter(page)
+  await button(grid, "Views · All dialogue").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Session changes" }).click()
+  await expect(button(grid, "Export results · CSV · 2")).toBeEnabled()
+  const rows = grid.locator("[data-line-id]")
+  await expect(rows.locator(".pg-text")).toHaveText(["Tide 96 · 今日", "Tide 1 · 今日"])
+  await viewShot(page, "checkpoint-" + browserName)
+  const line = grid.locator('[data-line-id="cue1"]')
+  await line.locator(".pg-mark [data-slot=checkbox-control]").click()
+  await line.locator(".pg-text").click()
+  const compare = Promise.withResolvers<void>()
+  const save = Promise.withResolvers<void>()
+  const failRead = Promise.withResolvers<void>()
+  let interrupt = false
+  const drafts: Project["scenes"][] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "dialogueCheckpoint") {
+      drafts.push(payload.scenes)
+      if (interrupt) {
+        interrupt = false
+        await failRead.promise
+        return route.abort("failed")
+      }
+      await compare.promise
+    }
+    if (action === "save" || action === "saveScenes") await save.promise
+    await route.continue()
+  })
+  const exportLine = button(grid, "Export selection · CSV · 1")
+  try {
+    await line.locator("textarea").fill("Old recording")
+    await page.keyboard.press("Shift+Tab")
+    await expect.poll(() => drafts.length).toBe(1)
+    expect(drafts[0].map((s) => s.id)).toEqual(["landing1"])
+    expect(drafts[0][0].notes).toBe("")
+    await expect(exportLine).toBeDisabled()
+    await expect(button(grid, "Workload")).toBeDisabled()
+    await expect(rows.first().locator("textarea")).toBeFocused()
+    compare.resolve()
+    await expect(grid.getByRole("alert")).toContainText("None of the selected lines")
+    await expect(rows.first().locator("textarea")).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(rows.locator(".pg-text")).toHaveText(["Tide 96 · 今日"])
+    await expect(exportLine).toBeDisabled()
+    await page.keyboard.press("Control+z")
+    await expect(line).toHaveAttribute("data-marked", "true")
+    await expect(exportLine).toBeEnabled()
+
+    // A disconnected comparison must not discard text typed in the next cell.
+    interrupt = true
+    await line.locator(".pg-text").click()
+    await line.locator("textarea").fill("Take two")
+    await page.keyboard.press("Shift+Tab")
+    const next = rows.first().locator("textarea")
+    await next.fill("Still typing")
+    failRead.resolve()
+    const retry = button(grid, "Try again")
+    await expect(retry).toBeVisible()
+    await expect(exportLine).toBeDisabled()
+    await expect(next).toBeFocused()
+    await expect(next).toHaveValue("Still typing")
+    await page.keyboard.press("Escape")
+    await retry.click()
+    await expect(exportLine).toBeEnabled()
+    await expect(line.locator(".pg-text")).toHaveText("Take two")
+  } finally {
+    compare.resolve()
+    failRead.resolve()
+    save.resolve()
+  }
+  expect(errors).toEqual([])
+})

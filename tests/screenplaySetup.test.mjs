@@ -1,5 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { collectSetup, setupPatch } from "../src/scriptSetupModel.ts"
 import {
   matchingScenes,
   numberIssues,
@@ -221,4 +222,41 @@ test("search respects pending production numbers and keeps manuscript order acro
   assert.deepEqual(matchingScenes(p.scenes, rows, "approach"), [0])
   assert.equal(matchingScenes(p.scenes, rows, "RIVER").length, 28)
   assert.deepEqual(matchingScenes(p.scenes, rows, "Weather"), [])
+})
+
+test("paged headings cannot cross revisions, stall, repeat scenes or disclose a proof contact", async () => {
+  const { id, revision, title, scenes } = fixture()
+  const titlePage = { authors: "Ada Field", contact: "Private" }
+  const first = { id, revision, title, titlePage, offset: 0, total: 3, rows: scenes.slice(0, 2) }
+  const second = { id, revision, offset: 2, total: 3, rows: scenes.slice(2) }
+  const progress = []
+  const read = (part = second, initial = first, proof = false) =>
+    collectSetup(id, revision, proof, async (offset) => (offset ? part : initial), (n, total) => {
+      progress.push([n, total])
+    })
+  assert.deepEqual(await read(), { id, revision, title, titlePage, scenes })
+  assert.deepEqual(progress, [[2, 3], [3, 3]])
+  for (const patch of [
+    { id: "another" }, { revision: 9 }, { offset: 1 }, { total: 4 }, { rows: [] },
+    { rows: scenes.slice(1) }, { rows: [scenes[0]] },
+  ]) await assert.rejects(read({ ...second, ...patch }), (e) => ["invalid", "conflict"].includes(e.code))
+  await assert.rejects(read(second, first, true), { code: "invalid" })
+  const safe = { ...first, titlePage: undefined, hasContact: true }
+  assert.deepEqual(await read(second, safe, true), { id, revision, title, hasContact: true, scenes })
+  await assert.rejects(read({ ...second, titlePage }, safe, true), { code: "invalid" })
+})
+
+test("paged setup sends only edited scene headers and distinguishes keeping from clearing credits", () => {
+  const base = { ...fixture(), titlePage: { authors: "Field", contact: "Private" } }
+  const rows = setupRows(base.scenes)
+  assert.deepEqual(setupPatch(base, rows), { rows: [] })
+  rows[1] = { ...rows[1], number: "10A", pageBreak: true, omitted: true }
+  assert.deepEqual(setupPatch(base, rows), { rows: [rows[1]] })
+  assert.deepEqual(setupPatch(base, rows, {}), { rows: [rows[1]], titlePage: {} })
+  assert.deepEqual(setupPatch(base, rows, { authors: "Lane" }), {
+    rows: [rows[1]],
+    titlePage: { authors: "Lane" },
+  })
+  rows[1].number = "invalid / uncommitted"
+  assert.equal(setupPatch(base, rows).rows[0].number, "invalid / uncommitted")
 })

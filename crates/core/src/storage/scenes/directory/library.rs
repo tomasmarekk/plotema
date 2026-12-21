@@ -310,6 +310,7 @@ impl Store {
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
+            "saveScriptSetup" => self.save_script_setup(payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
             "applyScriptName" => self.edit_script_name(payload, caller, true),
             "applyScriptMerge" => self.merge_script_cast(payload, caller, true),
@@ -382,6 +383,7 @@ impl Store {
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
                     | "saveScriptCards"
+                    | "saveScriptSetup"
                     | "castCopyApply"
                     | "worldCopyApply"
                     | "saveScriptAsset"
@@ -430,6 +432,7 @@ impl Store {
                         | "applyScriptReview"
                         | "applyScriptWorkbook"
                         | "saveScriptCards"
+                        | "saveScriptSetup"
                 ) {
                     return Ok(
                         json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),

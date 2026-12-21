@@ -21,17 +21,17 @@ import { failure, useGridLabels, useT } from "./i18n"
 import { number, type Project, type Scene } from "./model"
 import { pageScenes, printRequest, selectProof, type Layout, type Paper } from "./pageProof"
 import { Icon, Picker, SelectionMark } from "./ui"
+import type { SetupBook, SetupScene } from "./screenplaySetup"
 import { Windowed } from "./Windowed"
 import "./pageProof.css"
 
 type Props = {
-  project: Project
-  order?: Scene[]
-  start?: number
-  visits?: boolean
   close: () => void
   jump: (id: string) => void
-}
+} & (
+  | { project: Project; paged?: false; order?: Scene[]; start?: number; visits?: boolean }
+  | { project: SetupBook; paged: true; start: number; end: number; controls: React.ReactNode; denied: () => void; stale: () => void }
+)
 
 // The outline follows the visit index because a route can revisit a scene.
 // Keep the number of mounted HeroUI controls independent of script length.
@@ -45,7 +45,7 @@ function ProofOutline({
   onCover,
   open,
 }: {
-  order: Scene[]
+  order: SetupScene[]
   start: number
   assigned: boolean
   sceneMap: Map<number, number>
@@ -156,14 +156,13 @@ function PageInput({ current, go }: { current: number; go: (page: number) => voi
   )
 }
 
-export function PagePreview({
-  project,
-  order = project.scenes,
-  start = 0,
-  visits = false,
-  close,
-  jump,
-}: Props) {
+export function PagePreview(props: Props) {
+  const { project, start = 0, close, jump } = props
+  const full = props.paged ? undefined : props.project
+  const route = props.paged ? undefined : props.order ?? full?.scenes
+  const visits = !props.paged && !!props.visits
+  const end = props.paged ? props.end : undefined
+  const order = useMemo(() => route ?? project.scenes.slice(start, end), [route, project, start, end])
   const t = useT()
   const grid = useGridLabels()
   const [sidebar, toggle] = useState(() => innerWidth > 740)
@@ -181,29 +180,41 @@ export function PagePreview({
     [error, fail] = useState<unknown>()
   const viewport = useRef<HTMLDivElement>(null)
   const [bounds, resize] = useState({ w: 0, h: 0 })
-  const request = useMemo(
-    () => printRequest(project, order, start, visits, { paper, includeTitle, contact, showNumbers }),
-    [project, order, start, visits, paper, includeTitle, contact, showNumbers],
-  )
+  const request = useMemo(() => {
+    const options = { paper, includeTitle, contact, showNumbers }
+    return full && route
+      ? printRequest(full, route, start, visits, options)
+      : { id: project.id, revision: project.revision, start, end, options }
+  }, [project, full, route, start, end, visits, paper, includeTitle, contact, showNumbers])
+  useEffect(() => {
+    if (end === undefined) return
+    setPage(0)
+    selectScene(undefined)
+    select("all")
+    enter("")
+  }, [start, end])
   const [result, set] = useState<{ request: typeof request; layout?: Layout; error?: unknown }>()
   useEffect(() => {
-    let current = true
+    const task = new AbortController()
     fail(undefined)
-    call<Layout>("paginate", request).then(
+    call<Layout>(full ? "paginate" : "scriptProof", request, task.signal).then(
       (layout) => {
-        if (current) set({ request, layout })
+        if (!task.signal.aborted) set({ request, layout })
       },
       (error) => {
-        if (current) set({ request, error })
+        if (!task.signal.aborted) set({ request, error })
       },
     )
-    return () => {
-      current = false
-    }
-  }, [request])
+    return () => task.abort()
+  }, [request, full])
   const ready = result?.request === request
   const layout = ready ? result.layout : undefined
   const problem = ready ? (result.error ?? error) : undefined
+  const code = (problem as { code?: string })?.code
+  useEffect(() => {
+    if (props.paged && code === "forbidden") props.denied()
+  }, [code])
+  const leave = props.paged && code === "conflict" ? props.stale : close
   const pages = useMemo(() => (layout ? selectProof(layout, mode, range) : []), [layout, mode, range])
   const sceneMap = useMemo(
     () => (layout ? pageScenes({ ...layout, pages }) : new Map<number, number>()),
@@ -247,7 +258,9 @@ export function PagePreview({
     saving(true)
     fail(undefined)
     try {
-      const data = await call<string>("screenplayPdf", { ...request, pages: pages.map((p) => p.number) })
+      const data = await call<string>(full ? "screenplayPdf" : "scriptProofPdf", {
+        ...request, pages: pages.map((p) => p.number),
+      })
       await download(project.title, "pdf", data)
     } catch (e) {
       fail(e)
@@ -268,13 +281,13 @@ export function PagePreview({
       className="proof-layer"
       isKeyboardDismissDisabled={busy}
       onOpenChange={(v) => {
-        if (!v && !busy) close()
+        if (!v && !busy) leave()
       }}
     >
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="proof" aria-label={t("spPages")}>
           <header className="proof-bar row">
-            <Icon label={t("back")} run={close} disabled={busy}>
+            <Icon label={t("back")} run={leave} disabled={busy}>
               <ArrowLeft />
             </Icon>
             <Icon label={t("settings")} run={() => toggle(!sidebar)} className={sidebar ? "chosen" : ""}>
@@ -352,10 +365,11 @@ export function PagePreview({
                       if (mode === "title") select("all")
                     }}
                   />
-                  {includeTitle && project.titlePage?.contact && (
+                  {includeTitle && (project.titlePage?.contact || (props.paged && props.project.hasContact)) && (
                     <SelectionMark caption label={t("spIncludeContact")} checked={contact} set={reveal} />
                   )}
                 </div>
+                {props.paged && props.controls}
                 <div className="proof-fields">
                   <Picker
                     label={t("spPageCount")}

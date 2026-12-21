@@ -451,7 +451,7 @@ pub(crate) fn edition(
     selected(layout, pages)
 }
 
-fn selected(mut layout: Layout, subset: Option<Vec<usize>>) -> Result<String> {
+pub(crate) fn selected(mut layout: Layout, subset: Option<Vec<usize>>) -> Result<String> {
     if let Some(pages) = subset {
         if pages.is_empty()
             || pages.windows(2).any(|w| w[0] >= w[1])

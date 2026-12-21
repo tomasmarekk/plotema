@@ -340,7 +340,7 @@ impl Store {
         })
     }
 
-    // Card and atlas edits share one authenticated revision. Only patch
+    // Cards, atlas and screenplay setup share one authenticated revision. Only patch
     // approved scene fields on original records, including translations.
     pub(super) fn revise_scene_headers(
         &self,
@@ -363,6 +363,7 @@ impl Store {
             .map(|(scene, key)| (scene.id.clone(), (*key, scene.section.clone())))
             .collect();
         let mut touched = HashSet::new();
+        let mut production_lines = Vec::new();
         let mut next = prepare(checked.project, &mut touched)?;
         next.validate_paged()?;
         self.require_media(&next, caller)?;
@@ -393,6 +394,16 @@ impl Store {
                 source = source
                     .checked_sub(paged::source_size(&scene)?)
                     .ok_or(Corrupt)?;
+                if scene.production_number != card.production_number
+                    || scene.omitted != card.omitted
+                    || scene.page_break_before != card.page_break_before
+                {
+                    production_lines.extend(scene.blocks.iter().map(|b| b.id.clone()));
+                    production_lines.extend(scene.choices.iter().map(|c| c.id.clone()));
+                }
+                scene.production_number = card.production_number;
+                scene.omitted = card.omitted;
+                scene.page_break_before = card.page_break_before;
                 scene.section = card.section;
                 scene.title = card.title;
                 scene.heading = card.heading;
@@ -427,8 +438,8 @@ impl Store {
                 changed = true;
             }
             keys.push(key);
-            // Existing lines cannot change through the card API. Only a
-            // newly inserted scene contributes a new line-history record.
+            // New scenes use the standard addition index. Existing lines
+            // only need their production changes recorded below.
             if original_scene.is_none() {
                 next.scenes.push(scene);
             }
@@ -453,6 +464,9 @@ impl Store {
             next.scenes = inserted;
             self.publish_head(&next, Commit::Save)?;
             self.record_revision(&next, Some(&previous), Commit::Save, caller, &blob)?;
+            if !production_lines.is_empty() {
+                crate::line_history::production(db, &next, &production_lines)?;
+            }
         }
         Ok(json!({"id":id,"revision":next.revision,"updatedAt":next.updated_at}))
     }

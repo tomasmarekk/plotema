@@ -1,6 +1,15 @@
 import type { Key } from "./i18n"
 import type { Project, Scene, TitlePage } from "./model"
 
+export type SetupScene = Pick<
+  Scene,
+  "id" | "title" | "heading" | "section" | "productionNumber" | "omitted" | "pageBreakBefore"
+>
+export type SetupBook = Pick<Project, "id" | "revision" | "title" | "titlePage"> & {
+  scenes: SetupScene[]
+  hasContact?: boolean
+}
+
 export const titleKeys: Record<keyof TitlePage, Key> = {
   credit: "spCredit",
   authors: "spAuthors",
@@ -11,7 +20,7 @@ export const titleKeys: Record<keyof TitlePage, Key> = {
 }
 export const titleFields = Object.keys(titleKeys) as (keyof TitlePage)[]
 export type ProductionRow = { id: string; number: string; omitted: boolean; pageBreak: boolean }
-export function setupRows(scenes: Scene[]): ProductionRow[] {
+export function setupRows(scenes: SetupScene[]): ProductionRow[] {
   return scenes.map((s) => ({
     id: s.id,
     number: s.productionNumber ?? "",
@@ -53,7 +62,7 @@ export function numberIssues(rows: ProductionRow[]) {
   return issues
 }
 
-export function matchingScenes(scenes: Scene[], rows: ProductionRow[], query: string) {
+export function matchingScenes(scenes: SetupScene[], rows: ProductionRow[], query: string) {
   const q = query.toLowerCase().trim()
   const indices: number[] = []
   scenes.forEach((s, i) => {
@@ -154,14 +163,14 @@ export function planNumbers(rows: ProductionRow[], action: NumberAction, start =
   return { rows: next }
 }
 
-export function numberChange(scene: Scene, row: ProductionRow) {
+export function numberChange(scene: SetupScene, row: ProductionRow) {
   return (
     row.number !== (scene.productionNumber ?? "") ||
     row.omitted !== !!scene.omitted ||
     row.pageBreak !== !!scene.pageBreakBefore
   )
 }
-export function setupStale(base: Project, current: Project) {
+export function setupStale(base: SetupBook, current: SetupBook) {
   return (
     base.id !== current.id ||
     base.title !== current.title ||
@@ -169,7 +178,7 @@ export function setupStale(base: Project, current: Project) {
     base.scenes !== current.scenes
   )
 }
-export function saveSetup(base: Project, current: Project, rows: ProductionRow[], page: TitlePage): Project {
+export function saveSetup<T extends SetupBook>(base: T, current: T, rows: ProductionRow[], page: TitlePage): T {
   if (
     setupStale(base, current) ||
     rows.length !== current.scenes.length ||

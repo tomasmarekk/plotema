@@ -13,7 +13,9 @@ import {
   Undo2,
   X,
 } from "lucide-react"
-import { useT, type Key } from "./i18n"
+import { failure as explain, useT, type Key } from "./i18n"
+import type { UnsentEdits } from "./sceneDraft"
+import { setupPatch, type SetupWrite } from "./scriptSetupModel"
 import { number, type Project, type TitlePage } from "./model"
 import { Icon, Popup } from "./ui"
 import {
@@ -29,6 +31,7 @@ import {
   validSceneNumber,
   validSequence,
   validTitleDetail,
+  type SetupBook,
   type NumberAction,
   type ProductionRow,
 } from "./screenplaySetup.ts"
@@ -129,7 +132,25 @@ function Mark({
   )
 }
 
-export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
+export function ScreenplaySetup({ change, close, ...props }: Props) {
+  return <SetupForm {...props} close={close} submit={(next) => {
+    change(next)
+    close()
+  }} />
+}
+
+export function SetupForm<T extends SetupBook>({
+  project, sceneId, submit, close, busy = false, error, conflict, unsentEdits,
+}: {
+  project: T
+  sceneId: string
+  submit: (next: T, patch: SetupWrite) => void
+  close: () => void
+  busy?: boolean
+  error?: unknown
+  conflict?: boolean
+  unsentEdits?: UnsentEdits
+}) {
   const t = useT()
   const [base] = useState(project)
   const [rows, setRows] = useState(() => setupRows(base.scenes))
@@ -146,7 +167,8 @@ export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
     page: Math.max(0, Math.floor(rows.findIndex((r) => r.id === sceneId) / pageSize)),
   }))
   const issues = useMemo(() => numberIssues(rows), [rows])
-  const stale = setupStale(base, project)
+  const stale = conflict || setupStale(base, project)
+  const [recovery, showRecovery] = useState(false)
   const badTitle = titleFields.some((k) => !validTitleDetail(title[k] ?? ""))
   const titleChanged = titleFields.some((k) => (title[k] ?? "") !== (base.titlePage?.[k] ?? ""))
   const changes = useMemo(
@@ -168,7 +190,29 @@ export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
     list.scrollTop = 0
     if (!view.query) list.querySelector('[data-current="true"]')?.scrollIntoView({ block: "nearest" })
   }, [tab, view])
-  const leave = () => (dirty ? cancel(true) : close())
+  const exportDraft = () =>
+    JSON.stringify({ id: base.id, revision: base.revision, ...setupPatch(base, rows, titleChanged ? title : undefined) }, null, 2)
+  useLayoutEffect(() => {
+    if (!dirty) return
+    const previous = unsentEdits?.current
+    if (unsentEdits) unsentEdits.current = exportDraft
+    function prevent(e: Event) {
+      e.preventDefault()
+      if (!busy && e.type === "plotema:before-close") cancel(true)
+    }
+    window.addEventListener("beforeunload", prevent)
+    window.addEventListener("plotema:before-close", prevent)
+    return () => {
+      if (unsentEdits) unsentEdits.current = previous
+      window.removeEventListener("beforeunload", prevent)
+      window.removeEventListener("plotema:before-close", prevent)
+    }
+  }, [base, rows, title, dirty, busy, unsentEdits])
+  const leave = () => {
+    if (busy) return
+    if (dirty) cancel(true)
+    else close()
+  }
   function update(i: number, patch: Partial<ProductionRow>) {
     const next = rows.slice()
     next[i] = { ...rows[i], ...patch }
@@ -202,25 +246,39 @@ export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
     )
   }
   function save() {
-    if (stale || issues.size || badTitle || !dirty) return
+    if (busy || stale || issues.size || badTitle || !dirty) return
     const next = saveSetup(base, project, rows, title)
     if (next === project) return
-    change(next)
-    close()
+    submit(next, setupPatch(base, rows, titleChanged ? next.titlePage ?? {} : undefined))
   }
+  const header = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = header.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!node) return
+    node.inert = busy
+    function shortcut(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault()
+        if (!pending && !discard && !recovery) save()
+      }
+    }
+    node.addEventListener("keydown", shortcut)
+    return () => node.removeEventListener("keydown", shortcut)
+  })
   const problem = stale ? "staleEdit" : badTitle ? "spLimit" : undefined
   const bulkError = failure ?? (!sequenceOk ? "spRange" : undefined)
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
+      isKeyboardDismissDisabled={busy || recovery || discard || !!pending}
       onOpenChange={(v) => {
         if (!v && !pending && !discard) leave()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside">
-        <Modal.Dialog className="ss-sheet" aria-label={t("spSetup")}>
-          <div className="ss-top">
+        <Modal.Dialog className="ss-sheet" aria-label={t("spSetup")} aria-busy={busy}>
+          <div ref={header} className="ss-top">
             <BookOpen size={17} />
             <Modal.Heading>{t("spSetup")}</Modal.Heading>
             <span className="ellipsis" dir="auto">
@@ -432,8 +490,8 @@ export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
             </>
           )}
           <div className="ss-bottom">
-            {problem ? (
-              <div role="alert">{t(problem)}</div>
+            {problem || !!error ? (
+              <div role="alert">{problem ? t(problem) : explain(t, error)}</div>
             ) : issues.size ? (
               <Button className="ss-warning" variant="ghost" size="sm" onPress={locateIssue}>
                 <AlertCircle />
@@ -447,14 +505,25 @@ export function ScreenplaySetup({ project, sceneId, change, close }: Props) {
               </small>
             )}
             <div>
-              <Button onPress={leave} variant="tertiary" size="sm">
+              {dirty && (!!error || stale) && (
+                <Button onPress={() => showRecovery(true)} variant="ghost" size="sm">
+                  {t("pgCopyChanges")}
+                </Button>
+              )}
+              <Button isDisabled={busy} onPress={leave} variant="tertiary" size="sm">
                 {t("cancel")}
               </Button>
-              <Button isDisabled={!!problem || !!issues.size || !dirty} onPress={save} size="sm">
+              <Button isPending={busy} isDisabled={busy || !!problem || !!issues.size || !dirty} onPress={save} size="sm">
                 {t("save")}
               </Button>
             </div>
           </div>
+          {recovery && (
+            <Popup title={t("pgCopyChanges")} close={() => showRecovery(false)} wide>
+              <TextArea rows={12} readOnly aria-label={t("changes")} value={exportDraft()}
+                onFocus={(e) => e.target.select()} />
+            </Popup>
+          )}
           {discard && (
             <Popup
               title={t("unsaved")}

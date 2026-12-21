@@ -295,6 +295,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "saveScriptCards"
+            | "saveScriptSetup"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -446,6 +447,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "saveScriptCards"
+            | "saveScriptSetup"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
@@ -494,6 +496,9 @@ impl Store {
             "castSheetExport" | "castSheetPreview" | "castSheetApply" => {
                 self.cast_sheet(action, payload, caller)
             }
+            "scriptSetup" => self.script_setup(payload),
+            "scriptProof" => self.script_proof(payload, false),
+            "scriptProofPdf" => self.script_proof(payload, true),
             "scriptCards" => self.script_cards(payload),
             "scriptCopyTarget" => self.script_copy_target(payload),
             "castCopyApply" | "worldCopyApply" if payload["paged"] == true => {

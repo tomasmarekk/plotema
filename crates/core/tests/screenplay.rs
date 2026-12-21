@@ -399,3 +399,366 @@ fn restoring_a_line_preserves_its_current_layout_and_history_tracks_production_o
     assert_eq!(restored["scenes"], p["scenes"]);
     assert_eq!(restored["titlePage"], p["titlePage"]);
 }
+
+fn setup_row(id: &str, number: &str, omitted: bool, page_break: bool) -> Value {
+    json!({"id":id,"number":number,"omitted":omitted,"pageBreak":page_break})
+}
+
+fn setup_read(revision: i64) -> Value {
+    json!({"id":"p","revision":revision,"offset":0})
+}
+
+fn paged_proof(revision: i64, paper: &str) -> Value {
+    json!({"id":"p","revision":revision,"start":0,"end":2,
+        "options":{"includeTitle":true,"showNumbers":true,"paper":paper}})
+}
+
+#[test]
+fn setup_changes_only_selected_headers_and_survives_retry_undo_and_compaction() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut input = project();
+    input["scenes"][0]["blocks"][2]["meta"] =
+        json!({"voice":"recorded","translations":{"fr":{"status":"final","text":"Arrivée"}}});
+    input["scenes"][0]["choices"][0]["translations"] =
+        json!({"fr":{"text":"Rester","status":"final"}});
+    input["scenes"][0]["productionNumber"] = json!("10");
+    input["scenes"][1]["productionNumber"] = json!("11A");
+    input["scenes"][0]["heading"] = json!("A".repeat(396));
+    let original = save(&mut db, &input);
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let before = db.call("scriptSetup", setup_read(2)).unwrap();
+    assert_eq!(before["rows"][0]["heading"], input["scenes"][0]["heading"]);
+    assert!(!before.to_string().contains("Rester"));
+    assert!(before["rows"][0].get("blocks").is_none());
+    let mut request = json!({"id":"p","revision":2,
+        "requestId":"b9d1c856-ab97-4def-b8f8-07a1e2d72213","titlePage":page(),
+        "rows":[setup_row("b","10",false,true),setup_row("a","11A",true,false)]});
+    let receipt = db.call("saveScriptSetup", request.clone()).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(
+        db.call("saveScriptSetup", request.clone()).unwrap(),
+        receipt
+    );
+    request["rows"][0]["omitted"] = json!(true);
+    assert_eq!(
+        db.call("saveScriptSetup", request.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let changed = db.call("scriptSetup", setup_read(3)).unwrap();
+    assert_eq!(changed["titlePage"], page());
+    assert_eq!(changed["rows"][1]["pageBreakBefore"], true);
+    assert_eq!(changed["rows"][0]["omitted"], true);
+    let list = db.call("scriptPage", json!({"id":"p"})).unwrap();
+    assert_eq!(list["rows"][0]["omitted"], true);
+    assert_eq!(list["rows"][1]["number"], "10");
+    let mut preview = setup_read(3);
+    preview["proof"] = json!(true);
+    let safe = db.call("scriptSetup", preview).unwrap();
+    assert_eq!(safe["hasContact"], true);
+    assert!(safe.get("titlePage").is_none());
+    assert_eq!(safe["rows"][0]["title"], "OMITTED");
+    assert_eq!(safe["rows"][0]["heading"], "");
+    for rev in [3, 4] {
+        db.call(
+            "restoreScriptRevision",
+            json!({"id":"p","revision":rev,"fromRevision":rev-1}),
+        )
+        .unwrap();
+        let data = db.call("scriptSetup", setup_read(rev + 1)).unwrap();
+        let expected = if rev == 3 { &before } else { &changed };
+        assert_eq!(data["rows"], expected["rows"]);
+        assert_eq!(data["titlePage"], expected["titlePage"]);
+    }
+    request["rows"][0]["omitted"] = json!(false);
+    assert_eq!(
+        db.call("saveScriptSetup", request).unwrap_err().code(),
+        "conflict"
+    );
+    let restored = db
+        .call("compactScript", json!({"id":"p","revision":5}))
+        .unwrap();
+    let mut expected = original["scenes"].clone();
+    expected[0]["productionNumber"] = json!("11A");
+    expected[0]["omitted"] = json!(true);
+    expected[1]["productionNumber"] = json!("10");
+    expected[1]["pageBreakBefore"] = json!(true);
+    assert_eq!(restored["scenes"], expected);
+    assert_eq!(restored["titlePage"], page());
+    for line in [
+        json!("one"),
+        original["scenes"][0]["choices"][0]["id"].clone(),
+    ] {
+        let history = db
+            .call("lineHistory", json!({"id":"p","revision":6,"lineId":line}))
+            .unwrap();
+        let entries = history["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 4);
+        for (entry, rev) in entries.iter().zip([5, 4, 3]) {
+            assert_eq!(entry["revision"], rev);
+            assert_eq!(entry["changes"], json!(["production"]));
+        }
+        assert_eq!(entries[3]["revision"], 1);
+    }
+}
+
+#[test]
+fn setup_checks_global_numbers_omissions_title_limits_and_stale_revisions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["productionNumber"] = json!("12A");
+    p["titlePage"] = page();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let a = setup_row("a", "13", false, false);
+    for rows in [
+        json!([]),
+        json!([a, a]),
+        json!([setup_row("missing", "14", false, false)]),
+        json!([setup_row("b", "12a", false, false)]),
+        json!([setup_row("b", "", true, false)]),
+        json!([setup_row("a", "#", false, false)]),
+        json!([setup_row("b", "0".repeat(17).as_str(), false, false)]),
+        json!([{"id":"b","number":"23","omitted":false,"pageBreak":false,"blocks":[]}]),
+    ] {
+        assert!(
+            db.call(
+                "saveScriptSetup",
+                json!({"id":"p","revision":1,"rows":rows})
+            )
+            .is_err()
+        );
+    }
+    for details in [
+        json!({"credit":"📝".repeat(513)}),
+        json!({"extra":"x"}),
+        json!({"notes":"\u{7f}"}),
+    ] {
+        assert!(
+            db.call(
+                "saveScriptSetup",
+                json!({"id":"p","revision":1,"rows":[a],"titlePage":details})
+            )
+            .is_err()
+        );
+    }
+    let unchanged = db.call("scriptSetup", setup_read(1)).unwrap();
+    assert_eq!(unchanged["titlePage"], page());
+    assert_eq!(unchanged["rows"][0]["productionNumber"], "12A");
+    let result = db
+        .call(
+            "saveScriptSetup",
+            json!({"id":"p","revision":1,"rows":[setup_row("a","12A",false,false)]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 1);
+    db.call(
+        "saveScriptSetup",
+        json!({"id":"p","revision":1,"rows":[],"titlePage":{}}),
+    )
+    .unwrap();
+    assert!(
+        db.call("scriptSetup", setup_read(2))
+            .unwrap()
+            .get("titlePage")
+            .is_none()
+    );
+    for (action, data) in [
+        ("scriptSetup", setup_read(1)),
+        ("scriptProof", paged_proof(1, "a4")),
+        ("scriptProofPdf", paged_proof(1, "letter")),
+        ("saveScriptSetup", json!({"id":"p","revision":1,"rows":[a]})),
+    ] {
+        assert_eq!(db.call(action, data).unwrap_err().code(), "conflict");
+    }
+}
+
+#[test]
+fn paged_proof_and_pdf_match_full_layout_and_withhold_contact_and_omissions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["productionNumber"] = json!("7");
+    p["scenes"][0]["omitted"] = json!(true);
+    p["scenes"][1]["pageBreakBefore"] = json!(true);
+    p["titlePage"] =
+        json!({"authors":"Jordan","contact":"Withheld address","notes":"Second draft"});
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for paper in ["a4", "letter"] {
+        let mut read = paged_proof(1, paper);
+        let layout = db.call("scriptProof", read.clone()).unwrap();
+        let mut clean = p.clone();
+        clean["titlePage"]
+            .as_object_mut()
+            .unwrap()
+            .remove("contact");
+        let mut full =
+            json!({"project":clean,"paper":paper,"includeTitle":true,"showNumbers":true});
+        assert_eq!(layout, db.call("paginate", full.clone()).unwrap());
+        assert_eq!(layout["pages"].as_array().unwrap().len(), 3);
+        assert!(layout.to_string().contains("OMITTED"));
+        for secret in ["Withheld address", "Wake.", "Dawn", "INT. BOAT"] {
+            assert!(!layout.to_string().contains(secret));
+        }
+        let mut contact = read.clone();
+        contact["options"]["contact"] = json!(true);
+        assert!(
+            db.call("scriptProof", contact)
+                .unwrap()
+                .to_string()
+                .contains("Withheld address")
+        );
+        for pages in [json!([0]), json!([1, 2]), json!([2])] {
+            read["pages"] = pages.clone();
+            full["pages"] = pages;
+            let file = db.call("scriptProofPdf", read.clone()).unwrap();
+            assert_eq!(file, db.call("screenplayPdf", full.clone()).unwrap());
+        }
+    }
+    let mut subset = paged_proof(1, "letter");
+    subset["start"] = json!(1);
+    subset["options"]["includeTitle"] = json!(false);
+    let part = db.call("scriptProof", subset.clone()).unwrap();
+    assert_eq!(part["pages"].as_array().unwrap().len(), 1);
+    assert!(!part.to_string().contains("\"kind\":\"number\""));
+    assert!(part.to_string().contains("EXT. BRIDGE"));
+    for pages in [json!([0]), json!([1, 1]), json!([2, 1]), json!([])] {
+        subset["pages"] = pages;
+        assert!(db.call("scriptProofPdf", subset.clone()).is_err());
+    }
+    assert!(db.call("scriptProof", subset).is_err());
+    for (a, b) in [(0, 0), (1, 3), (2, 1)] {
+        let mut query = paged_proof(1, "a4");
+        query["start"] = json!(a);
+        query["end"] = json!(b);
+        assert!(db.call("scriptProof", query).is_err());
+    }
+}
+
+#[test]
+fn screenplay_requests_observe_roles_reservations_and_user_bound_receipts() {
+    use plotema_core::{Account, Role};
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    db.enable_project_access().unwrap();
+    let people = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("other", Role::Editor),
+        ("review", Role::Reviewer),
+        ("outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, writer, other, review, outside] = &people;
+    db.managed_call(admin,&people,"updateProjectAccess",json!({"id":"p","version":0,"owner":"writer",
+        "members":[{"username":"other","access":"editor"},{"username":"review","access":"reviewer"}]})).unwrap();
+    db.managed_call(
+        writer,
+        &people,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"a","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let request = json!({"id":"p","revision":1,"requestId":"b9d1c856-ab97-4def-b8f8-07a1e2d72213",
+        "rows":[setup_row("b","14",false,true),setup_row("a","13",true,false)],"titlePage":page()});
+    for user in [review, outside] {
+        for (action, data) in [
+            ("scriptSetup", setup_read(1)),
+            ("scriptProof", paged_proof(1, "a4")),
+            ("scriptProofPdf", paged_proof(1, "letter")),
+            ("saveScriptSetup", request.clone()),
+        ] {
+            assert_eq!(
+                db.managed_call(user, &people, action, data)
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+    }
+    assert_eq!(
+        db.managed_call(other, &people, "saveScriptSetup", request.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let clean = db
+        .managed_call(other, &people, "scriptSetup", setup_read(1))
+        .unwrap();
+    assert!(clean["rows"][1].get("productionNumber").is_none());
+    assert!(clean.get("titlePage").is_none());
+    let saved = db
+        .managed_call(writer, &people, "saveScriptSetup", request.clone())
+        .unwrap();
+    assert_eq!(
+        db.managed_call(writer, &people, "saveScriptSetup", request.clone())
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        db.managed_call(other, &people, "saveScriptSetup", request)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}
+
+#[test]
+fn proof_can_print_a_scene_range_past_the_full_editor_limit() {
+    use std::fmt::Write;
+    let count = 10_037;
+    let mut p = project();
+    p["scenes"] = json!([]);
+    let mut input = json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string();
+    for i in 0..count {
+        let scene = json!({"id":format!("s{i}"),"title":format!("Stop {i}"),"heading":format!("INT. CAR {i}"),
+            "notes":format!("Log {:x} {}",i*7951,"岸辺, teatro, محطة. ".repeat(i%61)),
+            "synopsis":"","status":"draft","choices":[],"blocks":[{"kind":"dialogue","id":format!("line{i}"),
+                "speaker":"c","text":format!("The next stop is {}. {}",i,"Signal. ".repeat(i%8))}]});
+        write!(&mut input, "\n{scene}").unwrap();
+    }
+    assert!(input.len() > 8 * 1024 * 1024);
+
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(std::io::Cursor::new(input)).unwrap();
+    let mut setup = setup_read(1);
+    let first = db.call("scriptSetup", setup.clone()).unwrap();
+    assert_eq!(first["total"], count);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 256);
+    assert!(!first.to_string().contains("next stop"));
+    setup["offset"] = json!(9984);
+    let tail = db.call("scriptSetup", setup).unwrap();
+    assert_eq!(tail["rows"].as_array().unwrap().len(), 53);
+    let mut read = paged_proof(1, "a4");
+    read["start"] = json!(count - 2);
+    read["end"] = json!(count);
+    let proof = db.call("scriptProof", read.clone()).unwrap().to_string();
+    assert!(proof.contains("10036") && proof.contains("10037") && proof.contains("INT. CAR 10035"));
+    assert!(!proof.contains("INT. CAR 10034"));
+    let changes: Vec<_> = (0..count)
+        .map(|i| {
+            setup_row(
+                &format!("s{i}"),
+                &format!("S{i}"),
+                i + 2 == count,
+                i + 1 == count,
+            )
+        })
+        .collect();
+    db.call(
+        "saveScriptSetup",
+        json!({"id":"p","revision":1,"rows":changes}),
+    )
+    .unwrap();
+    read["revision"] = json!(2);
+    let updated = db.call("scriptProof", read).unwrap().to_string();
+    assert!(
+        updated.contains("S10035") && updated.contains("S10036") && updated.contains("OMITTED")
+    );
+    assert!(!updated.contains("INT. CAR 10035"));
+}

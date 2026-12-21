@@ -133,6 +133,46 @@ pub(super) fn paginate(request: Request) -> Result<Layout> {
     Ok(layout)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct ProofOptions {
+    paper: Paper,
+    include_title: bool,
+    show_numbers: bool,
+    #[serde(default)]
+    contact: bool,
+}
+
+// The paged reader has already authenticated the project and checked the
+// requested range. Never apply the full-document input limit to that range.
+pub(crate) fn saved_proof(
+    project: &Project,
+    options: ProofOptions,
+    first: usize,
+    numbered: bool,
+    scenes: impl Iterator<Item = Result<crate::model::Scene>>,
+) -> Result<Layout> {
+    let mut layout = Layout::empty(options.paper);
+    if options.include_title {
+        layout.pages.push(title(
+            project,
+            layout.width,
+            layout.capacity(),
+            options.contact,
+        )?);
+    }
+    body::compose_scenes(
+        &mut layout,
+        project,
+        options.show_numbers,
+        first,
+        &mut locks::Plan::default(),
+        numbered,
+        scenes,
+    )?;
+    Ok(layout)
+}
+
 impl Layout {
     fn empty(paper: Paper) -> Self {
         let (width, height) = match paper {

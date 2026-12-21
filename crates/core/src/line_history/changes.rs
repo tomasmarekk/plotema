@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(super) const REMOVED: i64 = 2;
 pub(super) const CONTEXT: i64 = 16;
+pub(super) const PRODUCTION: i64 = 32;
 const NAMES: [&str; 8] = [
     "added",
     "removed",
@@ -337,7 +338,7 @@ pub(super) fn delta<'a>(
         || a.block().is_some_and(|b| b.page_break_before)
             != b.block().is_some_and(|b| b.page_break_before)
     {
-        flags |= 32;
+        flags |= PRODUCTION;
     }
     if !a.same_rules(b)? {
         flags |= 128;

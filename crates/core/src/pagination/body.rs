@@ -27,19 +27,43 @@ pub(super) fn compose(
     first: usize,
     locks: &mut Plan,
 ) -> Result<()> {
+    let numbered = project.scenes.iter().any(|s| s.production_number.is_some());
+    compose_scenes(
+        layout,
+        project,
+        show_numbers,
+        first,
+        locks,
+        numbered,
+        project.scenes.iter().map(Ok),
+    )
+}
+
+// Keep only the current scene and the bounded print layout. Ordinary and
+// streamed scripts must use the same heading, cue and page-break rules.
+pub(super) fn compose_scenes<S: std::borrow::Borrow<Scene>>(
+    layout: &mut Layout,
+    project: &Project,
+    show_numbers: bool,
+    first: usize,
+    locks: &mut Plan,
+    numbered: bool,
+    scenes: impl Iterator<Item = Result<S>>,
+) -> Result<()> {
     let cast: HashMap<_, _> = project
         .characters
         .iter()
         .map(|c| (c.id.as_str(), c.name.as_str()))
         .collect();
-    let locked = project.scenes.iter().any(|s| s.production_number.is_some());
     let mut writer = Writer::new(layout, locks);
     writer.new_page()?;
-    for (index, scene) in project.scenes.iter().enumerate() {
+    for (index, source) in scenes.enumerate() {
+        let source = source?;
+        let scene = source.borrow();
         writer.scene = index;
         let number = if !show_numbers {
             None
-        } else if locked {
+        } else if numbered {
             scene.production_number.clone()
         } else if let Some(number) = writer.locks.numbers.get(index) {
             number.clone()

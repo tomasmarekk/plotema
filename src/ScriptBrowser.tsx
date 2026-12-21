@@ -25,6 +25,8 @@ import {
   Globe2,
   MapPin,
   FileCheck2,
+  FileCog,
+  Printer,
   Images,
   History as Clock,
   Download,
@@ -149,6 +151,7 @@ const ScriptRecording = lazy(() => import("./ScriptRecording"))
 const ScriptDialogue = lazy(() => import("./ScriptDialogue"))
 const ScriptTiming = lazy(() => import("./ScriptTiming"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
+const ScriptScreenplay = lazy(() => import("./ScriptScreenplay"))
 const ScriptCards = lazy(() => import("./ScriptCards"))
 const ScriptReviews = lazy(() => import("./ScriptReviews"))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
@@ -229,7 +232,7 @@ export default function ScriptBrowser({
   const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace"
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -280,6 +283,7 @@ export default function ScriptBrowser({
   const [dialogueOpen, showDialogue] = useState(false)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef<import("./ScriptDialogue").DialogueSession | undefined>(undefined)
+  const [screenplay, showScreenplay] = useState<"setup" | "proof">()
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
   const [worldOpen, showWorld] = useState<
@@ -669,6 +673,12 @@ export default function ScriptBrowser({
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof HTMLElement) ||
         !event.target.closest('[role="dialog"]')?.classList.contains("script-browser")) return
+      if (!event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p" &&
+        canBranch && page && row && !issue && !locked && !discussion) {
+        event.preventDefault()
+        showScreenplay("proof")
+        return
+      }
       const command = findShortcut(event)
       if (command && canBranch && page && !issue && !locked && !discussion) {
         event.preventDefault()
@@ -723,7 +733,7 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" = "altTitle",
+    label: "altTitle" | "replace" | "spSetup" = "altTitle",
     origin = sceneId,
   ) {
     if (!mounted.current) return
@@ -798,7 +808,7 @@ export default function ScriptBrowser({
 
   const locked = busy || filtering || taking || history || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
-    !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
+    !!screenplay || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -1009,6 +1019,20 @@ export default function ScriptBrowser({
             )}
             {!issue && hasUpdate && <SceneUpdates />}
             <div className="spacer" />
+            {!issue && canBranch && (
+              <Menu
+                label={t("file")}
+                style="pg-arrange"
+                items={[
+                  { id: "setup", label: t("spSetup"), icon: <FileCog />, disabled: busy || !page || !row },
+                  { id: "proof", label: t("spPages"), icon: <Printer />, disabled: busy || !page || !row },
+                ]}
+                select={(item) => showScreenplay(item === "setup" ? "setup" : "proof")}
+              >
+                <span>{t("file")}</span>
+                <ChevronDown size={14} />
+              </Menu>
+            )}
             {!issue && canBranch && (
               <Icon label={t("findHeading")} disabled={busy || !page} run={() => findText(true)}>
                 <Replace />
@@ -2066,6 +2090,38 @@ export default function ScriptBrowser({
                     focus: target?.anchor?.kind === "line" ? target.anchor.id : undefined,
                     choice: target?.anchor?.kind === "choice" ? target.anchor.id : undefined,
                   })
+                }}
+              />
+            </Suspense>
+          )}
+          {screenplay && canBranch && page && row && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptScreenplay
+                key={page.revision}
+                id={id}
+                mode={screenplay}
+                current={row.id}
+                revision={page.revision}
+                unsentEdits={unsentEdits}
+                denied={() => {
+                  showScreenplay(undefined)
+                  onAccess?.(null)
+                }}
+                close={(refresh) => {
+                  showScreenplay(undefined)
+                  if (refresh) refreshDialogueReader()
+                }}
+                saved={(receipt, count) => {
+                  showScreenplay(undefined)
+                  publishWording(page.revision, receipt.revision, count, false, "spSetup", row.id)
+                }}
+                jump={(scene) => {
+                  showScreenplay(undefined)
+                  list(false)
+                  setThreadMode(false)
+                  companion.current = { scene, revision: page.revision }
+                  revision.current = undefined
+                  follow(scene)
                 }}
               />
             </Suspense>

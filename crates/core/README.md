@@ -184,6 +184,10 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `cardStats` | Active project `id`, `revision` | Array of per-scene timing, word and dialogue counts |
 | `cardReport` | `id`, `revision`, report options and optional `order` and `sceneIds` | HTML treatment, printable cards or CSV as `{content,count}` |
 | `cardApply` | Full project `id`, `revision`, complete `order` | Saved project in the new editorial order |
+| `scriptSetup` | Paged project `id`, `revision`, zero-based `offset`, optional `proof` | [Screenplay headings](#paged-screenplay-setup-and-page-preview) and title information |
+| `saveScriptSetup` | Paged project `id`, `revision`, changed `rows`, optional `titlePage` and `requestId` | Saved revision as `{id,revision,updatedAt}` |
+| `scriptProof` | Paged project `id`, `revision`, `start`, `end` and `options` | Page layout for the selected scenes |
+| `scriptProofPdf` | Same as `scriptProof` plus optional `pages` | Base64 PDF of the selected pages |
 | `scriptCards` | Paged project `id`, `revision`, zero-based `offset` | Card fields and measures for up to 256 scenes, plus the catalog on the first page |
 | `saveScriptCards` | Paged project `id`, `revision`, either an `order` or card edits, optional `requestId` | Saved revision as `{id,revision,updatedAt}` |
 | `bookmarkList` | `id` | The current editor's `{revision,version,folders,items}` |
@@ -415,6 +419,25 @@ All card commands require an active project and editor access. Save pending scri
 Include each scene exactly once. Groups retain their IDs, parents, sibling order relative to other groups, titles, summaries and kinds. A scene can move between groups or to the root. For a legacy script without an explicit outline, each consecutive run of the same nonempty trimmed `section` is a chapter. Its ID is `section-` followed by the zero-based index of the first scene in the run.
 
 `cardApply` checks the expected head and writes the new outline and depth-first scene order in one transaction. An unchanged order reuses the saved revision. A move updates each scene's legacy section label to its nearest parent title and preserves the original playback entry, pinning it explicitly if the first scene changed. Choices, audio, production numbers, omitted scenes and linked records stay with their stable IDs. Existing editions and recording packets remain as issued. A changed scene ordinal can flag an issued recording for comparison.
+
+### Paged screenplay setup and page preview
+
+Request `scriptSetup` as an editor at offset zero. Advance by the returned row count until reaching `total`, keeping the same project ID, revision and proof mode. A batch contains at most 256 headings and normally stays within 1 MiB. A single longer heading can occupy its own batch. The first batch includes the title. In editing mode it also returns any saved title page. With `proof: true`, the first batch reports only whether contact details are available and all omitted scene headings are withheld.
+
+Send every changed row together to swap numbers or update omissions atomically. Use an empty number to remove a label from an active scene. Omit `titlePage` to preserve the credits or send `{}` to clear them. The service validates numbers across the resulting script and checks reservations for the scenes that change. To retry a lost response, repeat the same request and UUID under the same account.
+
+```json
+{
+  "id": "project-id",
+  "revision": 8,
+  "requestId": "417125ad-8157-4a05-ac77-8a772933723e",
+  "rows": [
+    { "id": "scene-id", "number": "10A", "omitted": false, "pageBreak": true }
+  ]
+}
+```
+
+For a fresh preview, use a zero-based inclusive `start` and exclusive `end` in manuscript order. Set `options` to an object such as `{"paper":"a4","includeTitle":true,"showNumbers":true}`. Paper can also be `letter`. Contact details require explicit `contact: true` and a title page. Use the same revision, scene range and options for PDF output. Use the page numbers returned by the preview for `pages`, including zero for the cover if selected. Reduce the scene range if pagination exceeds its output limits. Preview and PDF export leave issued editions unchanged.
 
 ### Paged scene cards
 

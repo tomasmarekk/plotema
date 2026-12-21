@@ -37,6 +37,7 @@ mod relationships;
 pub(in crate::storage) mod revisions;
 mod roster;
 mod screenplay_edit;
+mod screenplay_setup;
 mod speakers;
 mod storylines;
 mod structure;

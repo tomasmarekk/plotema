@@ -61,12 +61,32 @@ pub(super) fn renamed<'a>(
     project: &Project,
     lines: impl Iterator<Item = &'a str>,
 ) -> Result<()> {
+    record_category(tx, project, lines, changes::CONTEXT)
+}
+
+// The scene's issued number, omission and page break belong to every
+// paragraph and choice, even though no source text needs to be rewritten.
+pub(super) fn production(tx: &Connection, project: &Project, lines: &[String]) -> Result<()> {
+    record_category(
+        tx,
+        project,
+        lines.iter().map(String::as_str),
+        changes::PRODUCTION,
+    )
+}
+
+fn record_category<'a>(
+    tx: &Connection,
+    project: &Project,
+    lines: impl Iterator<Item = &'a str>,
+    category: i64,
+) -> Result<()> {
     let mut insert = tx.prepare_cached(
         "INSERT INTO line_history_events (id,line_id,revision,flags,locales)
          VALUES (?1,?2,?3,?4,NULL)",
     )?;
     for key in lines {
-        insert.execute(params![project.id, key, project.revision, changes::CONTEXT])?;
+        insert.execute(params![project.id, key, project.revision, category])?;
     }
     Ok(())
 }

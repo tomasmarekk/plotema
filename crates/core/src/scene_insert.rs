@@ -1,6 +1,7 @@
 //! Insert one scene on one or more existing paths. Placement in the screenplay
 //! and traversal in the story are independent. Never rebuild a writer's choice.
 mod fork;
+mod route;
 mod sequence;
 mod variant;
 use crate::{
@@ -112,8 +113,27 @@ fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
 
-fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
-    let id = new_id();
+fn create(p: &mut Project, target: String, draft: Draft, simulation: bool) -> Result<Scene> {
+    // Stateless step requests for the same draft must agree on the temporary
+    // scene and Continue IDs. A real save always generates new identities.
+    let identity = |kind: &str| -> Result<String> {
+        if !simulation {
+            return Ok(new_id());
+        }
+        let hash = Sha256::digest(format!("{}-{kind}", draft.stamp));
+        Ok(Uuid::from_slice(&hash[..16])
+            .map_err(|_| crate::Error::Corrupt)?
+            .to_string())
+    };
+    let id = identity("scene")?;
+    let link = identity("continue")?;
+    if simulation
+        && p.scenes
+            .iter()
+            .any(|s| s.id == id || s.choices.iter().any(|c| c.id == link))
+    {
+        return Err(Invalid("Ambiguous draft identity"));
+    }
     let mut synopsis = String::new();
     let mut storyline_ids = None;
     if let Some(beat) = draft.beat_id {
@@ -144,7 +164,7 @@ fn create(p: &mut Project, target: String, draft: Draft) -> Result<Scene> {
     scene.production_number = draft.production_number;
     scene.storyline_ids = storyline_ids;
     scene.synopsis = synopsis;
-    scene.choices.push(onward(target));
+    scene.choices.push(continuation(link, target));
     Ok(scene)
 }
 
@@ -221,6 +241,21 @@ pub(crate) fn continuation(id: String, target: String) -> Choice {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Full,
+    Simulation,
+    PagedWrite,
+}
+
+enum Insertion {
+    Preview(Value),
+    Change {
+        created: String,
+        route: Option<Vec<String>>,
+    },
+}
+
 impl Store {
     pub(super) fn scene_insert(
         &self,
@@ -228,6 +263,34 @@ impl Store {
         action: &str,
         caller: Caller<'_>,
     ) -> Result<Value> {
+        let id = request.id.clone();
+        let revision = request.revision;
+        if (action == "sceneInsertPreview") != request.insert.is_none() {
+            return Err(Invalid("Review the insertion before saving"));
+        }
+        let mut project = self.range_head(&id, revision)?;
+        let route = match self.prepare_insertion(request, &mut project, Scope::Full)? {
+            Insertion::Preview(plan) => return Ok(plan),
+            Insertion::Change { route, .. } => route,
+        };
+        if action == "sceneInsertImpact" {
+            let original = self.range_head(&id, revision)?;
+            let tests = story_tests::impact(&self.0, &original, &project)?;
+            if let Some(path) = route {
+                return Ok(json!({"tests":tests, "draft":project, "path":path}));
+            }
+            return Ok(json!({"tests":tests, "draft":project}));
+        }
+        self.write(project, Commit::Save, caller)
+    }
+
+    fn prepare_insertion(
+        &self,
+        request: Request,
+        project: &mut Project,
+        scope: Scope,
+    ) -> Result<Insertion> {
+        let paged = scope != Scope::Full;
         let Request {
             id,
             revision,
@@ -237,17 +300,18 @@ impl Store {
             fork,
             insert,
         } = request;
-        if (action == "sceneInsertPreview") != insert.is_none() {
-            return Err(Invalid("Review the insertion before saving"));
-        }
-        let mut project = self.range_head(&id, revision)?;
+        let (scene_limit, line_limit) = if paged {
+            (crate::model::PAGED_SCENES, crate::model::PAGED_LINES)
+        } else {
+            (MAX_SCENES, MAX_LINES)
+        };
         let target = project
             .scenes
             .iter()
             .position(|s| s.id == target_id)
             .ok_or(Invalid("Unknown destination"))?;
         let targets = match &fork {
-            Some(pair) if variant => pair.targets(&project, &choice_id, target)?,
+            Some(pair) if variant => pair.targets(project, &choice_id, target)?,
             Some(_) => return Err(Invalid("A path fork needs a reply variant")),
             None => vec![target],
         };
@@ -263,14 +327,14 @@ impl Store {
         } else {
             2
         };
-        if project.scenes.len() + targets.len() > MAX_SCENES
+        if project.scenes.len() + targets.len() > scene_limit
             || project
                 .scenes
                 .iter()
                 .map(|s| s.choices.len() + s.blocks.len())
                 .sum::<usize>()
                 + extra
-                > MAX_LINES
+                > line_limit
         {
             return Err(Invalid("Not enough room for a new scene"));
         }
@@ -291,7 +355,7 @@ impl Store {
         }
         let source = source.ok_or(Invalid("Unknown choice or destination"))?;
         let plan = variant
-            .then(|| variant::plan(&project, &targets))
+            .then(|| variant::plan(project, &targets))
             .transpose()?;
         let tests = story_tests::crossings(&self.0, &id, &incoming)?;
         // Tests can change without incrementing the script revision.
@@ -302,10 +366,11 @@ impl Store {
             .map_err(|_| Invalid("Cannot encode route changes"))?,
         ));
         let Some(mut draft) = insert else {
+            let mut view = json!({"stamp":stamp,"tests":tests});
             if let Some(plan) = plan {
-                return Ok(json!({"stamp":stamp,"tests":tests,"variant":plan}));
+                view["variant"] = json!(plan);
             }
-            return Ok(json!({"stamp":stamp,"tests":tests}));
+            return Ok(Insertion::Preview(view));
         };
         if draft.stamp != stamp {
             return Err(Conflict);
@@ -329,14 +394,19 @@ impl Store {
                 {
                     return Err(Invalid("Leave a path to the original reply"));
                 }
-                variant::create(&mut project, &targets, plan, draft, extras)?
+                variant::create(project, &targets, plan, draft, extras)?
             }
-            (None, None) => vec![create(&mut project, target_id.clone(), draft)?],
+            (None, None) => vec![create(
+                project,
+                target_id.clone(),
+                draft,
+                scope == Scope::Simulation,
+            )?],
             _ => return Err(Invalid("Unexpected reply copy options")),
         };
         let route = fork
             .as_ref()
-            .map(|pair| pair.connect(&project, &targets, &mut scenes))
+            .map(|pair| pair.connect(project, &targets, &mut scenes))
             .transpose()?;
         let created = scenes.last().ok_or(Invalid("Missing reply"))?.id.clone();
         for choice in project.scenes.iter_mut().flat_map(|s| &mut s.choices) {
@@ -345,19 +415,16 @@ impl Store {
             }
         }
         project.insert_scenes(anchor, before, scenes)?;
-        project.validate()?;
+        if paged {
+            // Menus alone are sufficient for impact. The paged writer validates
+            // the complete source again before publishing any scene changes.
+            project.validate_screenplay()?;
+        } else {
+            project.validate()?;
+        }
         if let (Some(pair), Some(path)) = (&fork, &route) {
-            pair.verify(&project, path, &created, &target_id)?;
+            pair.verify(project, path, &created, &target_id)?;
         }
-        if action == "sceneInsertImpact" {
-            let original = self.range_head(&id, revision)?;
-            let tests = story_tests::impact(&self.0, &original, &project)?;
-            if let Some(path) = route {
-                return Ok(json!({"tests":tests, "draft":project, "path":path}));
-            }
-            // Use the exact temporary IDs from this simulation for playback.
-            return Ok(json!({"tests":tests, "draft":project}));
-        }
-        self.write(project, Commit::Save, caller)
+        Ok(Insertion::Change { created, route })
     }
 }

@@ -241,7 +241,7 @@ export default function ScriptBrowser({
   const [recent, rememberSearch] = useState<Recent[]>([])
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
-    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript"
+    revision: number; count: number; redo: boolean; requestId: string; label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle"
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -749,7 +749,7 @@ export default function ScriptBrowser({
     saved: number,
     count: number,
     redo: boolean,
-    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" = "altTitle",
+    label: "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" = "altTitle",
     origin = sceneId,
     block?: string,
   ) {
@@ -767,6 +767,14 @@ export default function ScriptBrowser({
       } } : {}),
     })
     if (origin) placed.current = { sceneId: origin, previous: base, insert: !!block }
+  }
+
+  function routeInserted(base: number, revision: number, sceneId: string) {
+    showMap(undefined)
+    editBranch(undefined)
+    list(false)
+    setThreadMode(false)
+    publishWording(base, revision, 1, false, "ipTitle", sceneId)
   }
 
   const exchange: import("./Xliff").ScriptExchange = {
@@ -2457,6 +2465,7 @@ export default function ScriptBrowser({
               <ScriptMap
                 id={id}
                 revision={mapping.revision}
+                inserted={routeInserted}
                 start={mapping.start}
                 initialGroup={mapping.initialGroup}
                 unsentEdits={unsentEdits}
@@ -2527,6 +2536,7 @@ export default function ScriptBrowser({
                 position={row.position}
                 current={current}
                 choice={branch.choice}
+                inserted={routeInserted}
                 unsentEdits={unsentEdits}
                 close={(reload) => {
                   editBranch(undefined)

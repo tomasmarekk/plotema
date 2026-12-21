@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, Label, ListBox, Modal, Spinner, Tabs, TextArea, TextField } from "@heroui/react"
 import {
   ArrowDown,
   ArrowUp,
+  BetweenVerticalStart,
   ChevronRight,
   Download,
   GitBranch,
@@ -24,6 +25,8 @@ import { VariableDialog } from "./VariableDialog"
 import { Field, Icon, Popup, SelectionMark } from "./ui"
 import "./script-choice.css"
 
+const ScriptRouteInsert = lazy(() => import("./ScriptRouteInsert"))
+
 type Link = { id: string; label: string; scene: SceneRow }
 type Usage = { dependents: number; examples: Link[]; beat?: string; stage?: string }
 type Context = {
@@ -42,6 +45,7 @@ type Props = {
   destination?: SceneRow
   close: (reload: boolean) => void
   saved: (saved: Receipt) => void
+  inserted?: (base: number, revision: number, sceneId: string) => void
   unsentEdits?: UnsentEdits
 }
 type Picker = "target" | "previous"
@@ -164,7 +168,7 @@ function collisions(saved: Variable[], added: Variable[]) {
 }
 
 export default function ScriptChoice({
-  id, position, current, choice, destination, close, saved, unsentEdits,
+  id, position, current, choice, destination, close, saved, inserted, unsentEdits,
 }: Props) {
   const t = useT()
   const { scene, revision } = current
@@ -173,6 +177,7 @@ export default function ScriptChoice({
   const at = choice ? scene.choices.indexOf(choice) : scene.choices.length
   const count = scene.choices.length + Number(!choice)
   const [index, move] = useState(at)
+  const [inserting, insert] = useState(false)
   const [draft, set] = useState(() =>
     destination && !choice ? { ...fields(), target: destination.id } : fields(choice),
   )
@@ -306,7 +311,7 @@ export default function ScriptChoice({
   }, [dirty, busy, confirm, editor, unfinished])
 
   const dismiss = () => {
-    if (busy || picker || confirm || editor) return
+    if (busy || inserting || picker || confirm || editor) return
     if (dirty) ask("discard")
     else close(stale || !!context?.refreshed)
   }
@@ -364,7 +369,7 @@ export default function ScriptChoice({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!picker || !!confirm || !!editor}
+      isKeyboardDismissDisabled={busy || inserting || !!picker || !!confirm || !!editor}
       onOpenChange={(value) => {
         if (!value) dismiss()
       }}
@@ -662,6 +667,12 @@ export default function ScriptChoice({
                 <Trash2 size={16} />
               </Button>
             )}
+            {choice && inserted && (
+              <Button size="sm" variant="secondary" isDisabled={!context || dirty || busy || stale} onPress={() => insert(true)}>
+                <BetweenVerticalStart size={16} />
+                {t("ipTitle")}
+              </Button>
+            )}
             <span className="spacer" />
             <Button variant="tertiary" isDisabled={busy} onPress={dismiss}>
               {t(stale ? "latest" : "cancel")}
@@ -697,6 +708,12 @@ export default function ScriptChoice({
                 pick(undefined)
               }}
             />
+          )}
+          {choice && inserted && inserting && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptRouteInsert id={id} revision={revision} sceneId={sceneId} choice={choice}
+                close={() => insert(false)} inserted={inserted} />
+            </Suspense>
           )}
           {editor && (
             <VariableDialog

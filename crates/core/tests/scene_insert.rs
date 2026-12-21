@@ -778,3 +778,196 @@ fn refuse_a_false_or_changed_split_without_touching_the_original() {
     assert_eq!(db.call(APPLY, req).unwrap_err().code(), "conflict");
     assert_eq!(db.call("get", json!({"id":"p"})).unwrap(), before);
 }
+
+fn paged_route() -> Store {
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    store
+}
+
+fn proposed_route(db: &mut Store) -> Value {
+    let preview = db.call("scriptRoutePreview", request()).unwrap();
+    let mut proposal = request();
+    proposal["insert"] = json!({"stamp":preview["stamp"],"choices":["ferry"],"beforeTarget":false,"title":"Storm warning",
+        "heading":"EXT. RIVER - NIGHT","productionNumber":"1A","speaker":"anna","text":"We have an hour.","beatId":"storm"});
+    proposal
+}
+
+#[test]
+fn paged_route_previews_test_outcomes_and_preserves_choice_and_translation_identity() {
+    let mut db = paged_route();
+    let saved = case(&mut db, "Round trip", json!(["ferry", "back", "road"]));
+    case(&mut db, "Direct", json!(["road"]));
+    let preview = db.call("scriptRoutePreview", request()).unwrap();
+    assert_eq!(preview["locales"], json!({"ferry":["fr"],"road":["fr"]}));
+    assert_eq!(
+        preview["project"]["scenes"][0]["choices"][1]["menuPosition"],
+        2
+    );
+    assert!(!preview.to_string().contains("En ferry"));
+    assert!(!preview.to_string().contains("Hurry!"));
+    let mut proposal = proposed_route(&mut db);
+    let impact = db.call("scriptRouteImpact", proposal.clone()).unwrap();
+    let tests = impact["tests"].as_array().unwrap();
+    let original = tests
+        .iter()
+        .find(|t| t["testId"] == saved["testId"])
+        .unwrap();
+    assert_eq!(original["original"]["visits"], json!([0, 1, 0, 1]));
+    assert_eq!(original["draft"]["visits"], json!([0, 1]));
+    assert_eq!(
+        original["draft"]["first"]["actual"],
+        impact["draft"]["scenes"][1]["id"]
+    );
+    assert_eq!(
+        tests.iter().find(|t| t["name"] == "Direct").unwrap()["draft"]["passed"],
+        true
+    );
+    proposal["requestId"] = json!("780c17b2-82f7-41bb-ac3e-83d7870649fa");
+    let result = db.call("applyScriptRoute", proposal.clone()).unwrap();
+    assert_eq!(
+        db.call("applyScriptRoute", proposal.clone()).unwrap(),
+        result
+    );
+    proposal["insert"]["title"] = json!("Changed");
+    assert!(db.call("applyScriptRoute", proposal).is_err());
+    let saved_tests = db
+        .call("storyTestList", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert!(saved_tests.as_array().unwrap().contains(&saved));
+    let next = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert_eq!(next["scenes"][1]["id"], result["sceneId"]);
+    assert_eq!(next["scenes"][1]["section"], "Morning");
+    assert_eq!(next["scenes"][1]["blocks"][0]["speaker"], "anna");
+    assert_eq!(next["scenes"][1]["choices"][0]["target"], "bank");
+    assert_eq!(
+        next["storylines"][0]["beats"][0]["sceneId"],
+        result["sceneId"]
+    );
+    let mut port = project()["scenes"][0].clone();
+    port["choices"][0]["target"] = result["sceneId"].clone();
+    port["choices"][0]["translations"]["fr"]["status"] = json!("review");
+    assert_eq!(next["scenes"][0], port);
+    assert_eq!(next["scenes"][2], project()["scenes"][1]);
+}
+
+#[test]
+fn paged_route_rechecks_saved_tests_and_redirects_multiple_arrivals_together() {
+    let mut db = paged_route();
+    let old = proposed_route(&mut db);
+    case(&mut db, "New test", json!(["road"]));
+    for action in ["applyScriptRoute", "scriptRouteImpact"] {
+        assert_eq!(db.call(action, old.clone()).unwrap_err().code(), "conflict");
+    }
+    let mut draft = proposed_route(&mut db);
+    draft["insert"]["choices"] = json!(["ferry", "back"]);
+    assert!(db.call("applyScriptRoute", draft.clone()).is_err());
+    draft["insert"]["choices"] = json!(["road", "ferry"]);
+    draft["insert"]["beforeTarget"] = json!(true);
+    let result = db.call("applyScriptRoute", draft).unwrap();
+    let next = db
+        .call("compactScript", json!({"id":"p","revision":2}))
+        .unwrap();
+    assert_eq!(next["scenes"][1]["section"], "Night");
+    assert_eq!(next["outline"][1]["children"][0]["id"], result["sceneId"]);
+    for c in next["scenes"][0]["choices"].as_array().unwrap() {
+        assert_eq!(c["target"], result["sceneId"]);
+        assert_eq!(c["translations"]["fr"]["status"], "review");
+    }
+}
+
+#[test]
+fn draft_playback_replays_prior_choices_and_returns_to_real_scenes_without_writing() {
+    let mut db = paged_route();
+    let draft = proposed_route(&mut db);
+    let impact = db.call("scriptRouteImpact", draft.clone()).unwrap();
+    let mut play = json!({"id":"p","revision":1,"insertion":draft,"setup":true,"history":true,
+        "route":{"start":"","initial":[],"initialValues":{},"path":["ferry"]}});
+    let arrival = db.call("scriptRoutePlay", play.clone()).unwrap();
+    assert_eq!(arrival["scene"]["id"], impact["draft"]["scenes"][1]["id"]);
+    assert_eq!(arrival["scene"]["blocks"][0]["text"], "We have an hour.");
+    assert_eq!(arrival["speakers"]["anna"], "Anna");
+    let link = &arrival["scene"]["choices"][0]["id"];
+    play["route"]["path"] = json!(["ferry", link]);
+    let bank = db.call("scriptRoutePlay", play.clone()).unwrap();
+    assert_eq!(bank["scene"]["id"], "bank");
+    assert_eq!(bank["position"], 2);
+    assert_eq!(bank["history"]["prompts"]["ferry"], "By ferry");
+    play["route"]["path"] = json!(["ferry", link, "back"]);
+    let port = db.call("scriptRoutePlay", play.clone()).unwrap();
+    assert_eq!(port["scene"]["id"], "port");
+    assert_eq!(
+        port["scene"]["choices"][0]["target"],
+        arrival["scene"]["id"]
+    );
+    assert_eq!(port["scene"]["choices"][1]["target"], "bank");
+    assert!(port["scene"]["choices"][0].get("translations").is_none());
+    assert!(port["scene"]["blocks"][0].get("meta").is_none());
+    play["route"]["path"] = json!(["ferry", link, "back", "ferry"]);
+    assert!(db.call("scriptRoutePlay", play.clone()).is_err());
+    play["route"]["path"] = json!(["road", "back"]);
+    assert!(db.call("scriptRoutePlay", play.clone()).is_err());
+    play["route"]["path"] = json!([]);
+    play["insertion"]["id"] = json!("other");
+    assert!(db.call("scriptRoutePlay", play).is_err());
+    let saved = db
+        .call("compactScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(saved["scenes"], project()["scenes"]);
+}
+
+#[test]
+fn paged_route_checks_readers_and_source_reservations_before_rerouting() {
+    let mut db = paged_route();
+    let proposal = proposed_route(&mut db);
+    let people = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("reader", Role::Reviewer),
+        ("other", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    db.enable_project_access().unwrap();
+    db.managed_call(&people[0],&people,"updateProjectAccess",json!({"id":"p","owner":null,"version":0,
+        "members":[{"username":"writer","access":"editor"},{"username":"reader","access":"reviewer"}]})).unwrap();
+    for action in [
+        "scriptRoutePreview",
+        "scriptRouteImpact",
+        "scriptRoutePlay",
+        "applyScriptRoute",
+    ] {
+        for member in &people[2..] {
+            assert_eq!(
+                db.managed_call(member, &people, action, proposal.clone())
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+    }
+    db.managed_call(
+        &people[0],
+        &people,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"port","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.managed_call(&people[1], &people, "applyScriptRoute", proposal.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let saved = db
+        .managed_call(&people[0], &people, "applyScriptRoute", proposal)
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+}

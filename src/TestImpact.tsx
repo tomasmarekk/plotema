@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, Label, NumberField } from "@heroui/react"
 import { ArrowRight, Check, CircleCheck, CircleX, GitFork, ListChecks, Play, RefreshCw } from "lucide-react"
 import { call } from "./api"
@@ -34,6 +34,8 @@ import { WorldSearch } from "./WorldLinks"
 import "./choicePaths.css"
 import "./testImpact.css"
 
+const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
+
 export type CheckDraft = { original: Project; choiceId: string } & (
   | { draft: Project; remove?: boolean }
   | { comparison: Comparison }
@@ -43,10 +45,13 @@ type Side = "original" | "draft"
 type Preview = { project: Project; test: TestPlay; trigger: HTMLElement; side: Side }
 const sides = ["original", "draft"] as const
 
-async function compare(check: CheckDraft): Promise<Comparison> {
+type Report = Comparison & { original?: Project }
+
+async function compare(check: CheckDraft): Promise<Report> {
   if ("comparison" in check) return check.comparison
   const { id, revision } = check.original
-  if ("insertion" in check) return call<Comparison>("sceneInsertImpact", { id, revision, ...check.insertion })
+  if ("insertion" in check)
+    return call<Report>(check.original.paged ? "scriptRouteImpact" : "sceneInsertImpact", { id, revision, ...check.insertion })
   const tests = await call<Impact[]>("storyTestImpact", { id, revision, draft: check.draft })
   return { tests, draft: check.draft }
 }
@@ -395,7 +400,7 @@ function ForkReads({
 export default function TestImpact({ check, close }: { check: CheckDraft; close: () => void }) {
   const t = useT()
   const [version, reload] = useState(0)
-  const [report, setReport] = useState<Comparison>()
+  const [report, setReport] = useState<Report>()
   const [error, fail] = useState<unknown>()
   const [query, search] = useState("")
   const [group, filter] = useState<Group>("navAll")
@@ -546,7 +551,8 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
                     </Windowed>
                   </section>
                   {active ? (
-                    <Details item={active} check={check} draft={report.draft} play={play} />
+                    <Details item={active} check={report.original ? { ...check, original: report.original } : check}
+                      draft={report.draft} play={play} />
                   ) : (
                     <p className="ix-blank">{t("noResults")}</p>
                   )}
@@ -554,7 +560,15 @@ export default function TestImpact({ check, close }: { check: CheckDraft; close:
               </>
             )}
           </Modal.Body>
-          {preview ? (
+          {preview && check.original.paged && "insertion" in check ? (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptPlayback id={check.original.id} revision={check.original.revision}
+                projectTitle={check.original.title} start={preview.test.route.start}
+                initialRoute={preview.test.route}
+                comparison={{ side: preview.side, insertion: preview.side === "draft" ? check.insertion : undefined }}
+                close={back} denied={back} locate={back} />
+            </Suspense>
+          ) : preview ? (
             <div className="cx-player">
               <Playback
                 project={preview.project}

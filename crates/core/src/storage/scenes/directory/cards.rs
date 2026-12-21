@@ -452,7 +452,7 @@ impl Store {
 
     // Cards, atlas, presence and screenplay setup share one authenticated revision. Only patch
     // approved scene fields on original records, including translations.
-    pub(super) fn revise_scene_headers(
+    pub(crate) fn revise_scene_headers(
         &self,
         id: String,
         revision: i64,
@@ -519,7 +519,7 @@ impl Store {
                         .choices
                         .iter()
                         .zip(&card.choices)
-                        .any(|(a, b)| a.id != b.id || a.once != b.once)
+                        .any(|(a, b)| a.id != b.id || a.once != b.once || a.target != b.target)
                 {
                     record_menu = true;
                     // Keep the old header without decoding or copying the manuscript again.
@@ -531,6 +531,9 @@ impl Store {
                     for mut c in card.choices {
                         if let Some(original) = stored.remove(&c.id) {
                             c.translations = original.translations;
+                            if c.target != original.target {
+                                crate::line_history::review_choice_translations(&mut c);
+                            }
                         }
                         scene.choices.push(c);
                     }

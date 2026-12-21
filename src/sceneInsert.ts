@@ -9,6 +9,7 @@ type Crossing = { id: string; name: string; version: number; counts: Record<stri
 export type InsertPreview = {
   stamp: string
   tests: Crossing[]
+  locales?: Record<string, string[]>
   variant?: { retain: string[]; tags: number }
 }
 export type ApplyInsert = (
@@ -53,7 +54,9 @@ export function sharedReplies(project: Project) {
   return shared
 }
 
-export function insertionPaths(project: Project, choice: Choice, t: Translate, variant = false) {
+export function insertionPaths(
+  project: Project, choice: Choice, t: Translate, variant = false, approved?: Record<string, string[]>,
+) {
   const vars = variableIndex(project.variables)
   let names: ReturnType<typeof choiceNames> | undefined
   const rows = project.scenes.flatMap((scene, index) =>
@@ -62,7 +65,7 @@ export function insertionPaths(project: Project, choice: Choice, t: Translate, v
       if (c.prior && !names) names = choiceNames(project, t)
       const rules = choiceLabels(c, vars, t, names)
       const label = c.label || t("continue")
-      const locales = Object.entries(c.translations ?? {})
+      const locales = approved && Object.hasOwn(approved, c.id) ? approved[c.id] : Object.entries(c.translations ?? {})
         .filter(([, v]) => v.status === "final")
         .map(([key]) => key)
       const origin = sceneLabel(scene, index) + " · " + scene.title
@@ -70,7 +73,7 @@ export function insertionPaths(project: Project, choice: Choice, t: Translate, v
         {
           id: c.id,
           origin,
-          option: position + 1,
+          option: (c as Choice & { menuPosition?: number }).menuPosition ?? position + 1,
           label,
           locales,
           rules: [rules.condition, rules.effect].filter(Boolean).join(" → "),

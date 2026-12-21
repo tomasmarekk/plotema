@@ -310,6 +310,7 @@ impl Store {
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptInsert" => self.paste(action, payload, caller),
+            "applyScriptRoute" => self.insert_route(action, parse(payload)?, caller),
             "applyScriptXliff" => self.apply_script_xliff(payload, caller),
             "applyScriptTranslationCsv" => self.apply_script_translation_csv(payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
@@ -388,6 +389,7 @@ impl Store {
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
                     | "applyScriptInsert"
+                    | "applyScriptRoute"
                     | "applyScriptXliff"
                     | "applyScriptTranslationCsv"
                     | "saveScriptCards"
@@ -414,6 +416,9 @@ impl Store {
             }
             if paged_result {
                 let (directory, project, _) = metadata(&self.0, &id, revision, &head)?;
+                if action == "applyScriptRoute" {
+                    return self.route_receipt(&project, &payload);
+                }
                 if action == "applyScriptInsert" {
                     return self.replay_script_insert(&directory, &project, &payload);
                 }

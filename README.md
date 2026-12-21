@@ -1613,12 +1613,13 @@ The check runs against the current draft from the story opening with default val
 
 Suppose both **Take the ferry** and **Follow the lights** lead to North bank. You want only the ferry passengers to hear a new conversation in the wheelhouse.
 
-1. In **Script**, open **More actions** beside **Take the ferry** and choose **Insert scene on path**. In **Story map**, click the choice text and use the same command. Save any edits to the choice first.
+1. In **Script**, open **More actions** beside **Take the ferry** and choose **Insert scene on path**. In **Story map**, click the choice text and use the same command. In a paged script, choose **Edit choice** beside the prompt or select the choice in **Story map**, then **Insert scene on path**. Save any edits to the choice first.
 2. Enter a title or pick an unplaced **Story beat**. Plotema fills an empty title from the beat, links it to the new scene and copies its description into the synopsis when you save. You can add a heading and opening paragraph. Choose a speaker for dialogue or leave the speaker empty for action.
 3. **Script order** places the new scene after the departure or before North bank. Check the suggested scene number if you use production numbers. Moving the scene on the page leaves the starting scene and playback order intact.
 4. Leave **Follow the lights** unchecked to keep its direct route. To share the conversation, select additional choices that reach North bank. In a long list, search by scene, choice text or ID. **Select matches** covers all pages. Clear the search and use **Show selected** to check the extra paths.
 5. Check **After insertion** for final translations that will return to review and tests that cross the selected paths. **Visits** counts each crossing, including repeats within a single test. If someone changes the tests, **Recheck** refreshes this list and keeps your draft.
-6. Choose **Insert scene**. The original choice keeps its ID, conditions and effects. A new **Continue** takes the reader from the wheelhouse to North bank. **Undo** reverses the insertion, including the beat link and all rerouted choices, in one edit.
+6. Choose **Compare tests** to see how each recorded path changes. Select a step in the **Original** or **Draft** column to play from that visit. For example, try the ferry in the draft and follow **Continue** to North bank. Use **Back to comparison** to inspect another path, then return to your draft. These rehearsals leave the manuscript and recorded expectations unchanged.
+7. Choose **Insert scene**. The original choice keeps its ID, conditions and effects. A new **Continue** takes the reader from the wheelhouse to North bank. **Undo** reverses the insertion, including the beat link and all rerouted choices, in one edit.
 
 Saved recordings keep their original expectations. Run the affected tests and [review the proposed paths](#reconnecting-a-recorded-path-after-a-split) before changing any recordings.
 

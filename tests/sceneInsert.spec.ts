@@ -1,4 +1,5 @@
 import type { StoryTest } from "../src/storyTests"
+import { growCastProject } from "./castGrowth"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
@@ -961,4 +962,131 @@ test("build scenes reviews the affected suite again after a collaborator adds a 
   await button(dialog, "Create scenes · 1").click()
   await expect(dialog).toHaveCount(0)
   expect((await head()).scenes).toHaveLength(p.scenes.length + 1)
+})
+
+async function largeCrossing(page: Page) {
+  const film = sample()
+  film.outline = film.scenes.map(({ id }) => ({ type: "scene", id }))
+  const p = await invoke(page, "save", { project: film })
+  const test = await route(page, p, "Night ferry", "cross")
+  await route(page, p, "Harbour lights", "other0")
+  const notes = growCastProject(p)
+  const { id } = p
+  await invoke(page, "expandScript", { id, revision: 1, project: p })
+  await button(page, "Refresh projects").click()
+  await button(page, p.title).click()
+  return { p: { ...p, revision: 2 }, id, notes, test }
+}
+
+test("paged path insertion compares saved routes, retries once and preserves the original choice after growth", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const { p, id, notes, test: baseline } = await largeCrossing(page)
+  const requests: object[] = []
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "applyScriptRoute") {
+      requests.push(payload)
+      if (requests.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  const form = await start(page, true)
+  await expect(form.locator(".ip-impact")).toContainText("Final translations to review · 1")
+  await expect(form.locator(".ip-impact")).not.toContainText("Harbour lights")
+  await expect(form.getByLabel("Scene number")).toHaveValue("014A")
+  await form.getByRole("combobox", { name: "Story beat" }).fill("sealed")
+  await page.getByRole("option", { name: /The sealed letter/ }).click()
+  await form.getByRole("combobox", { name: "Speaker" }).fill("Nora")
+  await page.getByRole("option", { name: "Nora Dean" }).click()
+  await form.getByLabel("Opening paragraph").fill("He knew the river would rise.")
+  await button(form, "Compare tests").click()
+  const impact = comparison(page)
+  await expect(button(impact, "1 New failures")).toBeVisible()
+  await expect(impact.locator(".ix-diff").last()).toContainText("The sealed letter")
+  await expect(impact.locator(".ix-track")).toContainText("Take the ferry")
+  await expect(impact.locator(".ix-track")).toContainText("North bank")
+  const shots = process.env.PLOTEMA_PAGE_SHOTS
+  if (shots) await page.screenshot({ path: shots + "/" + browserName + "-impact.png", animations: "disabled" })
+  const player = page.locator(".script-playback")
+  await impact.getByRole("button", { name: /^Original · Step 1/ }).click()
+  await expect(player.locator("header strong")).toHaveText("North bank")
+  await button(player, "Back to comparison").click()
+  await impact.getByRole("button", { name: /^Draft · Step 1/ }).click()
+  await expect(player).toContainText("He knew the river would rise.")
+  await expect(button(player, "Story tests")).toHaveCount(0)
+  await button(player, "Continue").click()
+  await expect(player.locator("header strong")).toHaveText("North bank")
+  await button(player, "Undo").click()
+  await expect(player.locator("header strong")).toHaveText("The sealed letter")
+  await button(player, "Back to comparison").click()
+  await button(impact, "Back").click()
+  await expect(form.getByLabel("Opening paragraph")).toHaveValue("He knew the river would rise.")
+  await button(form, "Insert scene").click()
+  await expect(form).toHaveCount(0)
+  expect(requests).toHaveLength(2)
+  expect(requests[0]).toEqual(requests[1])
+  expect(requests[0]).toMatchObject({ choiceId: "cross", revision: 2, targetId: "bank" })
+  expect(requests[0]).not.toHaveProperty("project")
+  await expect(page.locator(".pg-scroll")).toContainText("He knew the river would rise.")
+  const saved = page.locator(".pg-wording")
+  await expect(saved).toContainText("Insert scene on path")
+  await button(saved, "Undo").click()
+  await button(saved, "Redo").click()
+  await expect(button(saved, "Undo")).toBeEnabled()
+  for (const action of ["get", "save", "compactScript", "copyScript", "sceneInsertApply"])
+    expect(actions).not.toContain(action)
+  const suite = await invoke<StoryTest[]>(page, "storyTestList", { id, revision: 5 })
+  expect(suite).toContainEqual(baseline)
+  await invoke(page, "saveScriptCards", { id, revision: 5, notes })
+  const restored = await invoke(page, "compactScript", { id, revision: 6 })
+  expect(restored.id).toBe(id)
+  const arrival = restored.scenes[1]
+  expect(restored.scenes[0].choices[0]).toEqual({ ...p.scenes[0].choices[0], target: arrival.id,
+    translations: { fr: { text: "Prendre le ferry", status: "review" } } })
+  expect(restored.scenes[0].choices.slice(1)).toEqual(p.scenes[0].choices.slice(1))
+  expect(arrival.choices[0].target).toBe("bank")
+  expect(arrival.blocks[0]).toMatchObject({speaker:"keeper",text:"He knew the river would rise."})
+  expect(restored.storylines![0].beats[0].sceneId).toBe(arrival.id)
+  expect(restored.scenes[519].blocks).toEqual(p.scenes[518].blocks)
+})
+
+test("paged path insertion from the story map protects a changed choice and refreshes the test list", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const { p, id } = await largeCrossing(page)
+  await button(page, "Story map").click()
+  const map = page.getByRole("dialog", { name: "Story map", exact: true })
+  await map.locator(".graph-choice").filter({hasText:"Take the ferry"}).first().click()
+  const editor = page.getByRole("dialog", { name: "Edit choice", exact: true })
+  const insert = button(editor, "Insert scene on path")
+  await editor.getByLabel("Choice text").fill("Board at dawn")
+  await expect(insert).toBeDisabled()
+  await editor.getByLabel("Choice text").fill("Take the ferry")
+  await insert.click()
+  const form = modal(page)
+  await expect(form.locator(".ip-impact")).toContainText("Night ferry")
+  await form.getByLabel("Title", {exact:true}).fill("West gate")
+  await route(page, p, "Passing the gate", "cross")
+  await button(form, "Insert scene").click()
+  await expect(form.getByRole("alert")).toContainText("Refresh the preview")
+  await button(form, "Recheck").click()
+  await expect(form).toContainText("Passing the gate")
+  await expect(form.getByLabel("Title", {exact:true})).toHaveValue("West gate")
+  await button(form, "Insert scene").click()
+  await expect(map).toHaveCount(0)
+  await expect(page.locator(".pg-wording")).toContainText("Insert scene on path")
+  const first = await invoke<{scene: Project["scenes"][number]}>(page,"scriptScene",
+    { id, revision:3, sceneId:p.scenes[0].id, position:0 })
+  expect(first.scene.choices[0].label).toBe("Take the ferry")
+  expect(first.scene.choices[0].target).not.toBe("bank")
 })

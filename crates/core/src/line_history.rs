@@ -492,6 +492,10 @@ pub(super) fn revise_block(scene: &mut Scene, index: usize, text: String, emphas
 
 pub(super) fn revise_choice(choice: &mut Choice, label: String) {
     choice.label = label;
+    review_choice_translations(choice);
+}
+
+pub(crate) fn review_choice_translations(choice: &mut Choice) {
     for target in choice.translations.iter_mut().flat_map(|t| t.values_mut()) {
         if matches!(target.status, Status::Final) {
             target.status = Status::Review;

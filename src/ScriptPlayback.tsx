@@ -60,6 +60,7 @@ type Props = {
   revision: number
   start: string
   initialRoute?: TestRoute
+  comparison?: { side: "original" | "draft"; insertion?: Parameters<import("./sceneInsert").ApplyInsert>[1] }
   reader?: React.ComponentProps<typeof ScriptReadthrough>
   objective?: { project: Project; path: string[]; stageId?: string }
   witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
@@ -110,7 +111,7 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, reader, witness, objective, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, comparison, reader, witness, objective, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
@@ -151,6 +152,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
   }, [tests, subtitles, ledger, reading])
+  const insertion = comparison?.insertion
   const setup = !view
   const ready = view?.source === next && !issue
   useEffect(() => {
@@ -161,7 +163,8 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
     const route = toRoute(next)
     async function load(attempt: number) {
       try {
-        const result = await call<Result | { pending: true }>("scriptPlay", {
+        const result = await call<Result | { pending: true }>(insertion ? "scriptRoutePlay" : "scriptPlay", {
+          ...(insertion && { insertion: { id, revision, ...insertion } }),
           id,
           revision,
           route,
@@ -186,7 +189,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
       active = false
       window.clearTimeout(timer)
     }
-  }, [id, revision, next, setup, ready])
+  }, [id, revision, next, setup, ready, insertion])
 
   useLayoutEffect(() => {
     if (!ready) return
@@ -236,9 +239,10 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-playback" aria-label={t("playback")}>
           <header className="row">
-            <Icon label={t(objective ? "objReturn" : witness ? witness.knowledge ? "knReturn" : "wctReturn" : "back")} run={close}>
+            <Icon label={t(comparison ? "cxReturn" : objective ? "objReturn" : witness ? witness.knowledge ? "knReturn" : "wctReturn" : "back")} run={close}>
               <ArrowLeft />
             </Icon>
+            {comparison && <small>{t(comparison.side === "draft" ? "draft" : "cxOriginal")}</small>}
             <strong className="ellipsis">{scene?.title ?? t("playback")}</strong>
             {run && (
               <small aria-live="polite">
@@ -259,40 +263,44 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
             >
               <Undo2 />
             </Icon>
-            <Icon label={t("knInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("knowledge")}>
-              <Brain />
-            </Icon>
-            <Icon label={t("wctInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("world")}>
-              <Waypoints />
-            </Icon>
-            {reader && (
-              <Icon label={t("read") + " · " + t("trace")} disabled={!ready} run={() => openReader(true)}>
-                <BookOpenText />
-              </Icon>
+            {!comparison && (
+              <>
+                <Icon label={t("knInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("knowledge")}>
+                  <Brain />
+                </Icon>
+                <Icon label={t("wctInspect")} disabled={!ready || !scene?.blocks.length} run={() => read("world")}>
+                  <Waypoints />
+                </Icon>
+                {reader && (
+                  <Icon label={t("read") + " · " + t("trace")} disabled={!ready} run={() => openReader(true)}>
+                    <BookOpenText />
+                  </Icon>
+                )}
+                <Icon label={t("tmSubtitles")} disabled={!ready} run={() => caption(true)}>
+                  <Captions />
+                </Icon>
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  aria-label={t("storyTests")}
+                  isDisabled={!ready}
+                  onPress={() => testing(true)}
+                >
+                  <FlaskConical size={15} />
+                  <span>{t("storyTests")}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t("spToScript")}
+                  isDisabled={!ready}
+                  onPress={() => scene && locate(scene.id)}
+                >
+                  <BookOpen size={15} />
+                  <span>{t("spToScript")}</span>
+                </Button>
+              </>
             )}
-            <Icon label={t("tmSubtitles")} disabled={!ready} run={() => caption(true)}>
-              <Captions />
-            </Icon>
-            <Button
-              size="sm"
-              variant="tertiary"
-              aria-label={t("storyTests")}
-              isDisabled={!ready}
-              onPress={() => testing(true)}
-            >
-              <FlaskConical size={15} />
-              <span>{t("storyTests")}</span>
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              aria-label={t("spToScript")}
-              isDisabled={!ready}
-              onPress={() => scene && locate(scene.id)}
-            >
-              <BookOpen size={15} />
-              <span>{t("spToScript")}</span>
-            </Button>
             <Button
               size="sm"
               isIconOnly
@@ -312,7 +320,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
                 variant="secondary"
                 onPress={() => (stale ? locate(scene?.id ?? start, true) : play({ ...next }))}
               >
-                {t(stale ? "latest" : "retry")}
+                {t(stale ? comparison ? "cxReturn" : "latest" : "retry")}
               </Button>
             </div>
           ) : !view ? (

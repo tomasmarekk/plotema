@@ -26,7 +26,8 @@ type Props = {
   variant?: boolean
   fork?: ReplyFork
   flush: () => Promise<Project>
-  apply: ApplyInsert
+  apply: ApplyInsert | ((...args: Parameters<ApplyInsert>) => Promise<void>)
+  initial?: InsertPreview
   close: () => void
   open: (s: Scene) => void
 }
@@ -167,6 +168,7 @@ export default function InsertScene({
   scene,
   choice,
   variant = false,
+  initial,
   fork,
   flush,
   apply,
@@ -204,14 +206,14 @@ export default function InsertScene({
   const [before, place] = useState(variant)
   const [number, assign] = useState<string>()
   const [selected, select] = useState(() => new Set([choice.id]))
-  const limit = project.scenes.length + transitions.length >= sceneLimit
+  const limit = project.scenes.length + transitions.length >= (project.paged ? 20000 : sceneLimit)
   useEffect(() => {
     if (limit) return
     let cancelled = false
     async function read() {
       const base = await flush()
       if (cancelled) return
-      const plan = await call<InsertPreview>("sceneInsertPreview", {
+      const plan = initial && attempt === 0 ? initial : await call<InsertPreview>(base.paged ? "scriptRoutePreview" : "sceneInsertPreview", {
         id: base.id,
         revision: base.revision,
         choiceId: choice.id,
@@ -228,11 +230,11 @@ export default function InsertScene({
     return () => {
       cancelled = true
     }
-  }, [choice.id, targetId, fork, flush, attempt, limit, variant])
+  }, [choice.id, targetId, fork, flush, attempt, limit, variant, initial])
   const { ui } = useContext(Messages)
   const paths = useMemo(
-    () => insertionPaths(project, choice, (key) => ui[key], variant),
-    [project, choice, ui, variant],
+    () => insertionPaths(project, choice, (key) => ui[key], variant, preview?.plan.locales),
+    [project, choice, ui, variant, preview?.plan.locales],
   )
   const { tests, translations } = useMemo(
     () => insertionImpact(paths, selected, preview?.plan),

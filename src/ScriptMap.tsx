@@ -38,7 +38,7 @@ function samePlace(a: Place, b: Place) {
   )
 }
 type Edit = { source: Row; choiceId?: string; destination?: Row; writing?: { blockId?: string; inline?: boolean } }
-type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits"> & {
+type Props = Pick<ComponentProps<typeof ScriptChoice>, "saved" | "unsentEdits" | "inserted"> & {
   id: string
   revision: number
   start: string
@@ -205,6 +205,7 @@ export default function ScriptMap({
   write,
   focus,
   denied,
+  inserted,
   saved,
   unsentEdits,
 }: Props) {
@@ -602,6 +603,7 @@ export default function ScriptMap({
               position={edit.source.position}
               choice={source.scene.choices.find((c) => c.id === edit.choiceId)}
               destination={edit.destination}
+              inserted={inserted}
               saved={(receipt) => {
                 // A removal or redirect can empty the last page. Stay with
                 // the same scene and move back just enough to see its routes.

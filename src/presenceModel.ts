@@ -63,11 +63,12 @@ export type Role = {
   first: number
   last: number
 }
+export type Exchanges = Map<string, [string, string, number][]>
 export type Scope = ReturnType<typeof presenceScope>
 
 // Filter after replay. The same scene can occur at many steps. Aggregate each
 // sparse set of credits once, without allocating people × playback steps.
-export function presenceScope(project: Project, report: Presence, range: Range, groups: GroupEntry[]) {
+export function presenceScope(project: Project, report: Presence, range: Range, groups: GroupEntry[], exchanges?: Exchanges) {
   const part = groups.find((g) => g.group.id === range.group)
   const story = project.storylines?.find((s) => s.id === range.story)
   const beats = new Set(story?.beats.map((b) => b.sceneId))
@@ -132,7 +133,7 @@ export function presenceScope(project: Project, report: Presence, range: Range, 
       lines += (c.lines ?? 0) * count
     }
   }
-  return { visits, distinct, roles, lines: lines + unassigned, unassigned, overlaps }
+  return { visits, distinct, roles, lines: lines + unassigned, unassigned, overlaps, exchanges }
 }
 
 export const roleFilters = [
@@ -247,6 +248,14 @@ export function compareRoles(scope: Scope, focus: Role, peer: Role) {
     shared += item.count
     if (a.lines && b.lines) both += item.count
     sceneIds.add(item.scene.id)
+    const pairs = scope.exchanges?.get(item.scene.id)
+    if (pairs) {
+      for (const [from, to, n] of pairs) {
+        if (from === focus.character.id && to === peer.character.id) outgoing += n * item.count
+        if (from === peer.character.id && to === focus.character.id) incoming += n * item.count
+      }
+      continue
+    }
     for (const line of item.scene.blocks) {
       if (line.kind !== "dialogue" || !hasText(line.text)) continue
       if (line.speaker === focus.character.id && line.meta?.listener === peer.character.id)

@@ -21,6 +21,7 @@ import {
   Download,
   Images,
   Link2,
+  Grid3X3,
   ListTree,
   Mic,
   PanelLeft,
@@ -184,11 +185,13 @@ function AppearancesList({
 
 const ScriptCastAction = lazy(() => import("./ScriptCastAction"))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
+const ScriptPresence = lazy(() => import("./ScriptPresence"))
 const ScriptCastTable = lazy(() => import("./ScriptCastTable"))
 
 type Intent =
   | { kind: "table" }
   | { kind: "breakdown" }
+  | { kind: "presence" }
   | { kind: "copy" }
   | { kind: "merge" }
   | { kind: "rename" }
@@ -213,6 +216,7 @@ export default function ScriptCast({
   const assigning = create !== undefined
   const [book, receive] = useState<Roster>()
   const [brief, preview] = useState(false)
+  const [presence, matrix] = useState(false)
   const [breakdown, compare] = useState(false)
   const [table, showTable] = useState(false)
   const [copying, copy] = useState(false)
@@ -289,6 +293,7 @@ export default function ScriptCast({
     if (!book || stale) return
     if (
       next.kind === "breakdown" ||
+      next.kind === "presence" ||
       next.kind === "table" ||
       next.kind === "copy" ||
       next.kind === "merge" ||
@@ -300,6 +305,7 @@ export default function ScriptCast({
       if (next.kind === "merge" || next.kind === "rename") openAction(next.kind)
       else if (next.kind === "copy") copy(true)
       else if (next.kind === "breakdown") compare(true)
+      else if (next.kind === "presence") matrix(true)
       else showTable(true)
       return
     }
@@ -493,7 +499,7 @@ export default function ScriptCast({
       saved({ id, revision, updatedAt, character: base })
     },
   }
-  function action(kind: "breakdown" | "copy" | "rename" | "merge" | "table", key: Key, Glyph: typeof Sheet) {
+  function action(kind: "presence" | "breakdown" | "copy" | "rename" | "merge" | "table", key: Key, Glyph: typeof Sheet) {
     const label = t(key)
     return (
       <Tooltip delay={500}>
@@ -518,7 +524,7 @@ export default function ScriptCast({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown}
+      isKeyboardDismissDisabled={busy || !!intent || copying || !!operation || brief || breakdown || presence}
       onOpenChange={(value) => {
         if (!value) request({ kind: "close" })
       }}
@@ -538,6 +544,7 @@ export default function ScriptCast({
             {!assigning && book && action("copy", "ccOpen", CopyPlus)}
             {current && book?.character && action("rename", "cnTitle", UserRoundPen)}
             {current && book?.character && book.total > 1 && action("merge", "cmMerge", Combine)}
+            {!assigning && current && draft?.id && action("presence", "cpTitle", Grid3X3)}
             {!assigning && !!book?.total && action("breakdown", "castBreakdown", Table2)}
             {!assigning && draft?.id && action("table", "cwTable", Sheet)}
             <Icon label={t("close")} disabled={busy} run={() => request({ kind: "close" })}>
@@ -953,6 +960,29 @@ export default function ScriptCast({
                 </Modal.Dialog>
               </Modal.Container>
             </Modal.Backdrop>
+          )}
+          {presence && book && base && current && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptPresence
+                book={book}
+                selected={base.id}
+                current={current}
+                saved={(receipt, character) => {
+                  remember(undefined)
+                  receive({ ...book, ...receipt, character })
+                  set(character)
+                  origin(character)
+                  mark(true)
+                  saved({ ...receipt, character })
+                }}
+                visit={(target) => close(true, target)}
+                close={(reload, personId) => {
+                  matrix(false)
+                  if (reload) close(true)
+                  else if (personId) request({ kind: "choose", personId })
+                }}
+              />
+            </Suspense>
           )}
           {table && book && base && (
             <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>

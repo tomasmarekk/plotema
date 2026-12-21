@@ -57,6 +57,7 @@ type Props = {
   projectTitle: string
   revision: number
   start: string
+  initialRoute?: TestRoute
   objective?: { project: Project; path: string[]; stageId?: string }
   witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
   close: () => void
@@ -106,21 +107,21 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, witness, objective, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, witness, objective, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
   const [subtitles, caption] = useState(false)
   const [ledger, read] = useState<"knowledge" | "world">()
   const rehearsal = objective ?? witness
-  const [next, send] = useState<Source>(rehearsal ? {
+  const [next, send] = useState<Source>(initialRoute ?? (rehearsal ? {
     start, path: rehearsal.path, initial: [], initialValues: {},
   } : {
     start,
     initial: [],
     initialValues: {},
     steps: [],
-  })
+  }))
   const [issue, fail] = useState<unknown>()
   const [inspect, toggle] = useState(() => !!objective || window.matchMedia("(min-width: 821px)").matches)
   const paper = useRef<HTMLDivElement>(null)

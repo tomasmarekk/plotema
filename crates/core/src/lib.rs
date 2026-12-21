@@ -296,6 +296,7 @@ impl Store {
             | "applyScriptWorkbook"
             | "saveScriptCards"
             | "saveScriptSetup"
+            | "saveScriptPresence"
             | "saveScriptLinks"
             | "saveScriptArc"
             | "saveScriptRelationship"
@@ -448,6 +449,7 @@ impl Store {
             | "applyScriptWorkbook"
             | "saveScriptCards"
             | "saveScriptSetup"
+            | "saveScriptPresence"
             | "saveScriptLinks" => self.commit_script_revision(action, payload, caller),
             "copyScript" => self.copy_script(payload, caller),
             "saveScriptCharacter" => self.save_script_character(payload, caller),
@@ -497,6 +499,7 @@ impl Store {
                 self.cast_sheet(action, payload, caller)
             }
             "scriptSetup" => self.script_setup(payload),
+            "scriptPresenceCatalog" => self.script_presence_catalog(payload),
             "scriptProof" => self.script_proof(payload, false),
             "scriptProofPdf" => self.script_proof(payload, true),
             "scriptCards" => self.script_cards(payload),

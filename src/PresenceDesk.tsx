@@ -30,6 +30,7 @@ import {
   presenceRows,
   roleFilters,
   sorts,
+  type Exchanges,
   type Metric,
   type Presence,
   type Range,
@@ -53,11 +54,13 @@ type Props = {
   project: Project
   assets: Map<string, Asset>
   flush: () => Promise<Project>
-  change: (p: Project) => void
+  change: (p: Project) => void | Promise<void>
+  exchanges?: Exchanges
+  actions?: React.ReactNode
   close: () => void
   open: (id: string) => void
   go: (id: string, block?: string) => void
-  sides: (character: string) => void
+  sides?: (character: string) => void
   selected: string
   sceneId: string
   launch: (test: TestPlay) => void
@@ -120,6 +123,8 @@ export function usePresence(project: Project, flush: Props["flush"], testsOnly =
 
 export function PresenceDesk({
   sides,
+  actions,
+  exchanges,
   project,
   assets,
   flush,
@@ -143,8 +148,8 @@ export function PresenceDesk({
   const [dialog, edit] = useState<Dialog>()
   const groups = useMemo(() => groupIndex(outlineTree(project)), [project])
   const scope = useMemo(
-    () => (data ? presenceScope(project, data, range, groups) : undefined),
-    [project, data, range, groups],
+    () => (data ? presenceScope(project, data, range, groups, exchanges) : undefined),
+    [project, data, range, groups, exchanges],
   )
   const rows = useMemo(
     () => (scope ? presenceRows(scope, query, filter, order) : []),
@@ -158,9 +163,9 @@ export function PresenceDesk({
   const column = Math.max(0, scope?.visits.findIndex((v) => v.step === step) ?? 0)
   const current = scope?.visits[column]
   const hide = () => edit(undefined)
-  const apply = (value: Project) => {
+  const apply = async (value: Project) => {
+    await change(value)
     hide()
-    change(value)
   }
   const activeFilters = !!(range.group || range.story || range.together || range.omitted !== !!test)
   const visit = (index: number) => {
@@ -200,16 +205,19 @@ export function PresenceDesk({
           <Tooltip.Content>{t("cpHint")}</Tooltip.Content>
         </Tooltip>
         <span className="spacer" />
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-label={t("sdTitle")}
-          isDisabled={!role}
-          onPress={() => role && sides(role.character.id)}
-        >
-          <Files />
-          <span>{t("sdTitle")}</span>
-        </Button>
+        {actions}
+        {sides && (
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-label={t("sdTitle")}
+            isDisabled={!role}
+            onPress={() => role && sides(role.character.id)}
+          >
+            <Files />
+            <span>{t("sdTitle")}</span>
+          </Button>
+        )}
         <Icon label={t("cpRecheck")} run={refresh}>
           <RefreshCw />
         </Icon>
@@ -363,7 +371,7 @@ export function PresenceDesk({
               {t("revision")} {data.revision}
             </span>
           </div>
-          {dialog === "missing" && <MissingSpeakers scope={scope} close={hide} go={go} />}
+          {dialog === "missing" && <MissingSpeakers project={project} scope={scope} close={hide} go={go} />}
           {!current || !role ? (
             <p className="cp-wait">{t(!current ? "cpNoVisits" : "noResults")}</p>
           ) : (

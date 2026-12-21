@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { Button } from "@heroui/react"
+import { Button, Spinner } from "@heroui/react"
 import {
   ArrowUpRight,
   ArrowLeftRight,
@@ -12,7 +12,8 @@ import {
   TriangleAlert,
   Users,
 } from "lucide-react"
-import { useT } from "./i18n"
+import { failure, useT } from "./i18n"
+import { usePresenceScene } from "./usePresenceScene"
 import { sceneLabel, type Project } from "./model"
 import { appearances, roleLines, type Scope, type Role } from "./presenceModel"
 import { evidence } from "./PresenceGrid"
@@ -61,7 +62,8 @@ export function PresenceDetail({
     c = visit.cast.get(role.person)
   const { before, after, gap, from, to } = appearances(visits, role.person, column)
   const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project.characters])
-  const lines = useMemo(() => roleLines(scene, person.id), [scene, person.id])
+  const source = usePresenceScene(project, index)
+  const lines = useMemo(() => source.scene ? roleLines(source.scene, person.id) : [], [source.scene, person.id])
   const others = useMemo(() => {
     if (!c?.paired) return []
     const key = actorKey(person.profile?.actor)
@@ -217,9 +219,16 @@ export function PresenceDetail({
             </span>
           </p>
         )}
-        {!lines.length && (
+        {!!source.error ? (
+          <div role="alert">
+            {failure(t, source.error)}
+            <Button size="sm" onPress={source.reload}>{t("retry")}</Button>
+          </div>
+        ) : !source.scene ? (
+          <Spinner size="sm" aria-label={t("loading")} />
+        ) : !lines.length && (
           <p className="cp-synopsis" dir="auto">
-            {scene.synopsis || scene.heading}
+            {source.scene.synopsis || scene.heading}
           </p>
         )}
         <div key={JSON.stringify([scene.id, person.id])} className="cp-lines">

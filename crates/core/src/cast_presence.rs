@@ -2,7 +2,7 @@
 //! without multiplying the cost of scanning dialogue, timing and shot casts.
 use crate::{
     Error::Invalid,
-    Result,
+    Result, Store,
     bible::cast_key,
     graph::regression::{self, Baseline},
     model::{Kind, Project, Scene},
@@ -10,7 +10,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_CREDITS: usize = 200_000;
@@ -46,8 +46,8 @@ struct Credit {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SceneRow<'a> {
-    scene_id: &'a str,
+struct SceneRow {
+    scene_id: String,
     omitted: bool,
     duration_ms: i64,
     estimated: bool,
@@ -56,10 +56,10 @@ struct SceneRow<'a> {
 }
 
 #[derive(Serialize)]
-struct Report<'a> {
+struct Report {
     revision: i64,
-    visits: Vec<&'a str>,
-    scenes: Vec<SceneRow<'a>>,
+    visits: Vec<String>,
+    scenes: Vec<SceneRow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     result: Option<Value>,
 }
@@ -89,7 +89,7 @@ impl<'a> Cast<'a> {
         Self { people, actors }
     }
 
-    fn scene(&self, scene: &'a Scene) -> SceneRow<'a> {
+    fn scene(&self, scene: &Scene) -> SceneRow {
         let mut credits = BTreeMap::<usize, Credit>::new();
         for id in scene.cast_ids.iter().flatten() {
             credits.entry(self.people[id.as_str()]).or_default().listed = true;
@@ -137,7 +137,7 @@ impl<'a> Cast<'a> {
                 && self.actors[credit.person].is_some_and(|actor| speakers[&actor] > 1);
         }
         SceneRow {
-            scene_id: &scene.id,
+            scene_id: scene.id.clone(),
             omitted: scene.omitted,
             duration_ms: timeline.duration_ms,
             estimated: timeline.cues.iter().any(|cue| cue.estimated),
@@ -159,33 +159,91 @@ pub(super) fn report(project: &Project, baseline: Option<&Baseline>) -> Result<V
     for i in indices {
         // Omission changes screenplay presentation, not playability.
         visited[i] = true;
-        visits.push(project.scenes[i].id.as_str());
+        visits.push(project.scenes[i].id.clone());
     }
-    let cast = Cast::new(project);
-    let mut scenes = Vec::new();
-    let mut count = 0;
+    let mut report = Credits::new(project, visits, result);
     for (scene, seen) in project.scenes.iter().zip(visited) {
         if seen {
-            let row = cast.scene(scene);
-            count += row.cast.len();
-            if count > MAX_CREDITS {
-                return Err(Invalid(LIMIT));
-            }
-            scenes.push(row);
+            report.add(scene)?;
         }
     }
-    let report = Report {
-        revision: project.revision,
-        visits,
-        scenes,
-        result,
-    };
-    if serde_json::to_vec(&report)
-        .map_err(|_| Invalid(LIMIT))?
-        .len()
-        > MAX_BYTES
-    {
-        return Err(Invalid(LIMIT));
+    report.finish()
+}
+
+// Route positions refer to the compact rule graph, not the manuscript.
+// Preserve visit order and multiplicity by ID, but scan each scene just once.
+pub(super) fn paged(
+    store: &Store,
+    id: &str,
+    revision: i64,
+    baseline: Option<&Baseline>,
+) -> Result<Value> {
+    let source = store.script_wording_source(id, revision)?;
+    let mut selected = HashSet::new();
+    let mut visits = Vec::new();
+    let mut result = None;
+    if let Some(case) = baseline {
+        let (rules, _, _) = store.test_rules(id, revision, [case.route()], case.scene_ids())?;
+        let (indices, outcome) = regression::trace(&rules, case)?;
+        result = Some(outcome);
+        for i in indices {
+            let key = &rules.scenes[i].id;
+            selected.insert(key.clone());
+            visits.push(key.clone());
+        }
     }
-    serde_json::to_value(report).map_err(|_| Invalid(LIMIT))
+    let mut report = Credits::new(&source.header, visits, result);
+    source.visit(|scene, _| {
+        if baseline.is_none() {
+            report.data.visits.push(scene.id.clone());
+        } else if !selected.remove(&scene.id) {
+            return Ok(());
+        }
+        report.add(&scene)
+    })?;
+    if !selected.is_empty() {
+        return Err(crate::Error::Corrupt);
+    }
+    report.finish()
+}
+
+struct Credits<'a> {
+    cast: Cast<'a>,
+    count: usize,
+    data: Report,
+}
+
+impl<'a> Credits<'a> {
+    fn new(project: &'a Project, visits: Vec<String>, result: Option<Value>) -> Self {
+        Self {
+            cast: Cast::new(project),
+            count: 0,
+            data: Report {
+                revision: project.revision,
+                visits,
+                scenes: Vec::new(),
+                result,
+            },
+        }
+    }
+    fn add(&mut self, scene: &Scene) -> Result<()> {
+        let row = self.cast.scene(scene);
+        self.count += row.cast.len();
+        if self.count > MAX_CREDITS {
+            return Err(Invalid(LIMIT));
+        }
+        self.data.scenes.push(row);
+        Ok(())
+    }
+    fn finish(self) -> Result<Value> {
+        let report = self.data;
+        if serde_json::to_vec(&report)
+            .map_err(|_| Invalid(LIMIT))?
+            .len()
+            > MAX_BYTES
+        {
+            return Err(Invalid(LIMIT));
+        }
+        serde_json::to_value(report).map_err(|_| Invalid(LIMIT))
+    }
 }

@@ -995,7 +995,7 @@ A workbook can contain up to 23 editable fields, 20,000 characters and 100,000 e
 
 ## Tracking a cast across scenes
 
-Open **Characters → Character presence**. Each row follows one character. Each column represents one scene in script order or one visit on a playable path.
+Open **Characters → Character presence** in the Full editor or the paged reader. Each row follows one character. Each column represents one scene in script order or one visit on a playable path.
 
 1. In **The Last Signal**, select Mara in **The Night Watch**. The inspector lists lines she speaks and lines addressed to her. Open one to put the cursor on that paragraph. **Unassigned lines** opens dialogue that still needs a speaker.
 2. Select **Compare characters** and choose Eli. Compare their shared scenes with the number in which both speak. The two directions count only dialogue with the other character specified as listener. **Only scenes together** keeps those shared columns. Use **Clear filters** to return to the whole script.
@@ -1010,6 +1010,8 @@ Script order hides omitted scenes by default. A test includes every visit reache
 - **All dialogue** shows each scene's total, including unassigned lines. The colored part of the bar belongs to the selected character. Searching for a character keeps the full dialogue count as the denominator for **Share of lines**.
 - The grid counts nonempty dialogue. Speaking time adds source cue durations. An approximation sign marks totals that contain estimates. Two simultaneous speakers can contribute more speaking time than the scene's running time.
 - Click a cell and use the arrow keys to move. **Home** and **End** jump to the first and last column. **Page Up** and **Page Down** move by a page of roles. **Jump to scene** searches the current columns.
+
+In the paged reader, the grid loads scene headings and credits first. Select a cell to load that scene’s lines. If several scenes have unassigned dialogue, select a scene in **Unassigned lines** to inspect its cues. Opening a line returns to the highlighted paragraph in the reader.
 
 ### Checking casting decisions
 
@@ -2121,7 +2123,7 @@ When a script line disappears or moves to another scene, the panel remains in th
 
 ## Preparing actor sides
 
-Open **Characters**, select a role and choose **Actor sides**. You can also start from the selected row in **Character presence**. Sides give an actor the dialogue, action and other voices needed for a reading. The workspace saves any pending script edits first. You can arrange and save sides without changing the script or its approvals.
+Open **Characters**, select a role and choose **Actor sides**. In the Full editor you can also start from the selected row in **Character presence**. Sides give an actor the dialogue, action and other voices needed for a reading. The workspace saves any pending script edits first. You can arrange and save sides without changing the script or its approvals.
 
 1. Find a scene by number, title, heading or words from the script. Start with appearances, narrow to speaking scenes or search all scenes for context. Omitted scenes and scenes with no text stay out of the list.
 2. Select a scene title to read it. Use **Start here** and **End here** to include both boundary paragraphs, or select a paragraph number to isolate one line. Choose **Add excerpt**. To add entire scenes in script order, check the scene boxes and choose **Add whole scenes**. Trimming a pending scene removes it from this bulk selection.

@@ -28,6 +28,7 @@ mod objectives;
 mod paragraph;
 pub(in crate::storage) mod paragraph_links;
 mod playback;
+mod presence;
 mod production_view;
 pub(in crate::storage) use production_view::checkpoint::Cache as DialogueCheckpoint;
 mod reading;

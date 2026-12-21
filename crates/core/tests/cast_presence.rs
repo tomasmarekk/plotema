@@ -259,3 +259,212 @@ fn credits_over_budget_fail_without_publishing_a_partial_summary() {
         .unwrap_err();
     assert_eq!(error.code(), "invalid");
 }
+
+#[test]
+fn same_project_presence_matches_after_growth_with_sparse_routes_and_real_credits() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = route_project();
+    p["scenes"][1]["blocks"] = json!([
+        {"id":"a1","kind":"dialogue","speaker":"a","text":"First reply.","meta":{"listener":"c","translations":{"fr":{"status":"final","text":"Private translation"}}}},
+        {"id":"a2","kind":"dialogue","speaker":"b","text":"Other reply.","meta":{"listener":"c"}},
+        {"id":"a3","kind":"dialogue","speaker":"a","text":"Third reply.","meta":{"listener":"c"}},
+        {"id":"a4","kind":"dialogue","speaker":"","text":"Who said that?"},
+        {"id":"a5","kind":"dialogue","speaker":"b","text":" ","meta":{"listener":"a"}}
+    ]);
+    p["scenes"][2]["shots"] = json!([{"id":"s","title":"","framing":"","movement":"","lens":"",
+        "setup":"","minutes":1,"notes":"","castIds":["missing","f","a"],
+        "panels":[{"id":"pan","durationMs":500,"action":""}]}]);
+    let saved = save(&mut db, &p);
+    let case = capture(&mut db, route());
+    let mut expected = overview(&mut db);
+    let mut replay = visit(&mut db, 1, &case);
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    expected["revision"] = json!(2);
+    replay["revision"] = json!(2);
+    assert_eq!(
+        db.call("castPresence", json!({"id":"p","revision":2}))
+            .unwrap(),
+        expected
+    );
+    assert_eq!(visit(&mut db, 2, &case), replay);
+    let page = db
+        .call(
+            "scriptPresenceCatalog",
+            json!({"id":"p","revision":2,"offset":0}),
+        )
+        .unwrap();
+    assert_eq!(page["rows"][1]["castIds"], json!(["a"]));
+    assert_eq!(
+        page["rows"][1]["exchanges"],
+        json!([["a", "c", 2], ["b", "c", 1]])
+    );
+    for part in ["Private", "reply.", "Who said", "blocks", "choices"] {
+        assert!(!page.to_string().contains(part));
+    }
+    let request = json!({"id":"p","revision":2,"requestId":"b9d1c856-ab97-4def-b8f8-07a1e2d72213",
+        "characterId":"b","sceneIds":["hub","path"],"listed":true});
+    for ids in [json!([]), json!(["hub", "hub"]), json!(["hub", "lost"])] {
+        let mut bad = request.clone();
+        bad["sceneIds"] = ids;
+        assert!(db.call("saveScriptPresence", bad).is_err());
+    }
+    let receipt = db.call("saveScriptPresence", request.clone()).unwrap();
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(
+        db.call("saveScriptPresence", request.clone()).unwrap(),
+        receipt
+    );
+    assert!(
+        db.call(
+            "scriptPresenceCatalog",
+            json!({"id":"p","revision":2,"offset":0})
+        )
+        .is_err()
+    );
+    let report = visit(&mut db, 3, &case);
+    assert_eq!(report["scenes"][1]["cast"][1]["listed"], true);
+    assert_eq!(report["scenes"][1]["cast"][1]["lines"], 1);
+    assert_eq!(
+        report["scenes"][2]["cast"][1],
+        json!({"person":1,"listed":true})
+    );
+    db.call(
+        "restoreScriptRevision",
+        json!({"id":"p","revision":3,"fromRevision":2}),
+    )
+    .unwrap();
+    assert!(db.call("saveScriptPresence", request).is_err());
+    expected["revision"] = json!(4);
+    assert_eq!(
+        db.call("castPresence", json!({"id":"p","revision":4}))
+            .unwrap(),
+        expected
+    );
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":4}))
+        .unwrap();
+    assert_eq!(full["scenes"], saved["scenes"]);
+}
+
+#[test]
+fn presence_beyond_full_limit_counts_late_cast_and_updates_only_listed_members() {
+    use std::fmt::Write;
+    let count = 10037;
+    let mut p = project();
+    p["scenes"] = json!([]);
+    let mut input = json!({"format":"plotema-script/1","sceneCount":count,"project":p}).to_string();
+    for i in 0..count {
+        let mut s = scene(&format!("scene-{i}"));
+        s["blocks"] = json!([{"id":format!("line-{i}"),"kind":"dialogue","speaker":"a",
+            "text":format!("Wait at stop {i}. {}","港の灯り, encore. ".repeat(i%12))}]);
+        s["castIds"] = json!(["g"]);
+        write!(&mut input, "\n{s}").unwrap();
+    }
+    let mut db = Store::open(":memory:").unwrap();
+    db.import_paged(std::io::Cursor::new(input)).unwrap();
+    let first = overview(&mut db);
+    assert_eq!(first["scenes"].as_array().unwrap().len(), count);
+    assert_eq!(first["scenes"][count - 1]["cast"][1]["listed"], true);
+    let page = db
+        .call(
+            "scriptPresenceCatalog",
+            json!({"id":"p","revision":1,"offset":9984}),
+        )
+        .unwrap();
+    assert_eq!(page["rows"].as_array().unwrap().len(), 53);
+    db.call(
+        "saveScriptPresence",
+        json!({"id":"p","revision":1,"characterId":"g",
+        "sceneIds":["scene-0","scene-10036"],"listed":false}),
+    )
+    .unwrap();
+    let report = db
+        .call("castPresence", json!({"id":"p","revision":2}))
+        .unwrap();
+    for pos in [0, count - 1] {
+        assert_eq!(report["scenes"][pos]["cast"].as_array().unwrap().len(), 1);
+        assert_eq!(report["scenes"][pos]["cast"][0]["lines"], 1);
+    }
+    assert_eq!(report["scenes"][count - 2], first["scenes"][count - 2]);
+}
+
+#[test]
+fn presence_requests_observe_roles_reservations_and_user_bound_receipts() {
+    use plotema_core::{Account, Role};
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":project()}))
+        .unwrap();
+    db.enable_project_access().unwrap();
+    let people = [
+        ("admin", Role::Admin),
+        ("writer", Role::Editor),
+        ("other", Role::Editor),
+        ("review", Role::Reviewer),
+        ("outside", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, writer, other, review, outside] = &people;
+    db.managed_call(admin,&people,"updateProjectAccess",json!({"id":"p","version":0,"owner":"writer",
+        "members":[{"username":"other","access":"editor"},{"username":"review","access":"reviewer"}]})).unwrap();
+    db.managed_call(
+        writer,
+        &people,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"next","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let request = json!({"id":"p","revision":1,"requestId":"b9d1c856-ab97-4def-b8f8-07a1e2d72213",
+        "characterId":"a","sceneIds":["first","next"],"listed":true});
+    for user in [review, outside] {
+        for (action, data) in [
+            (
+                "scriptPresenceCatalog",
+                json!({"id":"p","revision":1,"offset":0}),
+            ),
+            ("castPresence", json!({"id":"p","revision":1})),
+            ("saveScriptPresence", request.clone()),
+        ] {
+            assert_eq!(
+                db.managed_call(user, &people, action, data)
+                    .unwrap_err()
+                    .code(),
+                "forbidden"
+            );
+        }
+    }
+    assert_eq!(
+        db.managed_call(other, &people, "saveScriptPresence", request.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    let clean = db
+        .managed_call(
+            other,
+            &people,
+            "scriptPresenceCatalog",
+            json!({"id":"p","revision":1,"offset":0}),
+        )
+        .unwrap();
+    assert!(clean["rows"][0]["castIds"].is_null());
+    assert!(clean["rows"][1]["castIds"].is_null());
+    let saved = db
+        .managed_call(writer, &people, "saveScriptPresence", request.clone())
+        .unwrap();
+    assert_eq!(
+        db.managed_call(writer, &people, "saveScriptPresence", request.clone())
+            .unwrap(),
+        saved
+    );
+    assert_eq!(
+        db.managed_call(other, &people, "saveScriptPresence", request)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+}

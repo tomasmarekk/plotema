@@ -1,11 +1,12 @@
 import { useState } from "react"
-import { Button } from "@heroui/react"
+import { Button, Spinner } from "@heroui/react"
 import { Users, X } from "lucide-react"
 import { CardSelect } from "./CardForms"
 import { Windowed } from "./Windowed"
 import { patchProfile } from "./castModel"
 import { download } from "./api"
-import { useT } from "./i18n"
+import { failure, useT } from "./i18n"
+import { usePresenceScene } from "./usePresenceScene"
 import { sceneLabel, type Project } from "./model"
 import type { GroupEntry } from "./outline"
 import type { StoryTest } from "./storyTests"
@@ -24,12 +25,18 @@ import { Field, Picker, Popup, SelectionMark } from "./ui"
 
 type Close = { close: () => void }
 export function MissingSpeakers({
+  project,
   scope,
   go,
   close,
-}: Close & { scope: Scope; go: (scene: string, block: string) => void }) {
+}: Close & { project: Project; scope: Scope; go: (scene: string, block: string) => void }) {
   const t = useT()
-  const missing = scope.distinct.flatMap(({ scene, index, count, data }) =>
+  const affected = scope.distinct.filter((item) => item.data.unassigned)
+  const [selected, choose] = useState("")
+  const item = affected.find((row) => row.scene.id === selected) ?? affected[0]
+  const source = usePresenceScene(project, item?.index ?? -1)
+  const available = !project.paged ? affected : item && source.scene ? [{ ...item, scene: source.scene }] : []
+  const missing = available.flatMap(({ scene, index, count, data }) =>
     data.unassigned
       ? scene.blocks
           .filter((b) => b.kind === "dialogue" && !b.speaker && hasText(b.text))
@@ -38,7 +45,19 @@ export function MissingSpeakers({
   )
   return (
     <Popup title={t("cpUnknown")} close={close}>
-      <div className="cp-lines">
+      {project.paged && item && (
+        <CardSelect label={t("scene")} value={item.scene.id} choose={choose}
+          rows={affected.map(({ scene, index, data }) => ({
+            id: scene.id, name: sceneLabel(scene, index) + " · " + scene.title + " · " + data.unassigned,
+          }))} />
+      )}
+      {!!source.error ? (
+        <div role="alert">
+          {failure(t, source.error)}
+          <Button size="sm" onPress={source.reload}>{t("retry")}</Button>
+        </div>
+      ) : project.paged && item && !source.scene && <Spinner size="sm" aria-label={t("loading")} />}
+      <div key={item?.scene.id} className="cp-lines">
         <Windowed label={t("cpUnknown")} items={missing} size={15}>
           {({ scene, index, count, line }) => (
             <Button key={line.id} size="sm" variant="ghost" onPress={() => go(scene.id, line.id)}>
@@ -57,7 +76,7 @@ export function MissingSpeakers({
     </Popup>
   )
 }
-type Edit = Close & { project: Project; role: Role; change: (p: Project) => void }
+type Edit = Close & { project: Project; role: Role; change: (p: Project) => void | Promise<void> }
 
 export function ScopeDialog({
   project,

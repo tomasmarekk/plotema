@@ -452,10 +452,12 @@ impl Store {
                 // transaction. Never accept caller-supplied visits or routes.
                 let Presence { test } = named(payload)?;
                 let case = test.map(|key| lookup(db, &id, &key)).transpose()?;
-                crate::cast_presence::report(
-                    &snapshot()?,
-                    case.as_ref().map(|case| &case.entry.baseline),
-                )
+                let baseline = case.as_ref().map(|case| &case.entry.baseline);
+                if paged {
+                    crate::cast_presence::paged(self, &id, revision, baseline)
+                } else {
+                    crate::cast_presence::report(&snapshot()?, baseline)
+                }
             }
             "storyTestList" if fields.is_empty() => list(db, &id),
             "storyTestArcVisits" => arc_visits::load(self, &id, revision, paged, payload),

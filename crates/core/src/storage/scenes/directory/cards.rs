@@ -340,7 +340,7 @@ impl Store {
         })
     }
 
-    // Cards, atlas and screenplay setup share one authenticated revision. Only patch
+    // Cards, atlas, presence and screenplay setup share one authenticated revision. Only patch
     // approved scene fields on original records, including translations.
     pub(super) fn revise_scene_headers(
         &self,
@@ -401,6 +401,7 @@ impl Store {
                     production_lines.extend(scene.blocks.iter().map(|b| b.id.clone()));
                     production_lines.extend(scene.choices.iter().map(|c| c.id.clone()));
                 }
+                scene.cast_ids = card.cast_ids;
                 scene.production_number = card.production_number;
                 scene.omitted = card.omitted;
                 scene.page_break_before = card.page_break_before;

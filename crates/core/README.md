@@ -265,6 +265,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestList` | `id`, `revision` | Shared story tests |
 | `storyTestArcVisits` | `id`, `revision`, `arcId` | Replay saved tests checking this arc. Each test has zero-based visits into `scenes` up to its last relevant checkpoint. Each check refers to a recorded `site`, even if that visit is now unreachable. |
 | `storyTestCapturePreview` | `id`, `revision`, `route` | Validate a playable path and list its visits, captions and character turning points without saving a test |
+| `scriptPresenceCatalog` | Paged project `id`, `revision`, zero-based `offset` | [Presence](#cast-presence) scene headings, explicit cast IDs and directed dialogue counts |
+| `saveScriptPresence` | Paged project `id`, `revision`, `characterId`, distinct `sceneIds`, `listed` and optional `requestId` | Saved revision as `{id,revision,updatedAt}` |
 | `castPresence` | `id`, `revision`, optional `test` containing `testId` and `version` | Ordered scene visits, per-scene credits and optional test outcome |
 | `storyTestSave` | `id`, `revision`, `name`, `notes`, `route`, optional `turn` or `turns` | New test captured from the saved script |
 | `storyTestUpdate` | `id`, `revision`, `testId`, `version`, `name`, `notes`, boolean `recapture` | Updated test, optionally with a new expectation for the same route |
@@ -849,7 +851,11 @@ Apply rechecks the entire batch and saves all edits together. One invalid edit p
 
 ## Cast presence
 
-`castPresence` reads the active project head in an editor session. The project revision and optional test version must match. Omit `test` for script order. For playback, send the key of a saved test. The regression engine uses its starting conditions and follows choices against the current revision. A divergence can still leave later choices playable. Invalid starting conditions produce an empty trace. The command never changes the test or project.
+`castPresence` reads the active project head in an editor session for either storage mode. The project revision and optional test version must match. Omit `test` for script order. For playback, send the key of a saved test. The regression engine uses its starting conditions and follows choices against the current revision. A divergence can still leave later choices playable. Invalid starting conditions produce an empty trace. The command never changes the test or project.
+
+For a paged matrix, fetch the characters in stored order with `scriptCastTable` and the scene headers with `scriptPresenceCatalog`. Begin at offset zero and advance each offset by its actual row count. The first header page includes the outline and storyline beat references. Each batch contains up to 256 scenes. A scene’s `exchanges` lists triples of speaker ID, listener ID and nonblank addressed lines. Multiply by the visit count for a repeated scene. Fetch the selected scene with `scriptScene` to see its text.
+
+To add or remove a listed role, send `saveScriptPresence` with a single character, the distinct scene IDs to change and `listed` set to the desired state. Exclude rows already in that state. The operation rejects duplicates, stale selections, missing roles and reservations held by another writer before publishing a revision. Supply the same UUID and payload to recover a lost response. Use an `actor` cell in `applyScriptCast` to change the performer separately.
 
 - `visits` contains ordered scene IDs, including repetitions. `scenes` holds each visited scene once in script order. Join by `sceneId`. Presentation filters such as `omitted` apply after tracing.
 - Scene rows contain `omitted`, `durationMs`, `estimated`, `unassigned` and sparse `cast` entries. The required `person` field indexes the saved revision's character array from zero. Resolve it to the character's stable ID before storing or exporting anything.

@@ -311,6 +311,7 @@ impl Store {
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptReview" => self.scene_review_apply(payload, caller, true),
             "saveScriptSetup" => self.save_script_setup(payload, caller),
+            "saveScriptPresence" => self.save_script_presence(payload, caller),
             "saveScriptCards" => self.save_script_cards(payload, caller),
             "applyScriptName" => self.edit_script_name(payload, caller, true),
             "applyScriptMerge" => self.merge_script_cast(payload, caller, true),
@@ -384,6 +385,7 @@ impl Store {
                     | "applyScriptWorkbook"
                     | "saveScriptCards"
                     | "saveScriptSetup"
+                    | "saveScriptPresence"
                     | "castCopyApply"
                     | "worldCopyApply"
                     | "saveScriptAsset"
@@ -433,6 +435,7 @@ impl Store {
                         | "applyScriptWorkbook"
                         | "saveScriptCards"
                         | "saveScriptSetup"
+                        | "saveScriptPresence"
                 ) {
                     return Ok(
                         json!({"id":id, "revision":revision, "updatedAt":project.updated_at}),

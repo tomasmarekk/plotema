@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { collectPresence, presenceEdit } from "../src/scriptPresenceModel.ts"
 import { presenceCsv } from "../src/presenceCsv.ts"
 import {
   appearances,
@@ -215,4 +216,37 @@ test("long loops keep one credit map and one scene row regardless of cast size",
   assert.equal(v.distinct.length, 1)
   assert.equal(v.visits.at(-1).cast, v.visits[0].cast)
   assert.equal(v.roles[1999].silent, 10001)
+})
+
+test("paged exchanges match speaker and listener evidence through every repeated visit", async () => {
+  const page = { id: "p", revision: 5, total: 4, offset: 0 }
+  const rows = project.scenes.map(({ id, title, castIds }) => ({
+    id, title, castIds, exchanges: id === "s" ? [["a", "b", 1], ["b", "a", 1]] : id === "u" ? [["b", "c", 1]] : [],
+  }))
+  const read = (patch = {}) => collectPresence("p", 5,
+    async (offset) => ({ ...page, offset, rows: rows.slice(offset, offset + 2), ...(offset && patch) }),
+    () => {})
+  const { scenes, exchanges } = await read()
+  const paged = presenceScope({ ...project, scenes }, report, initialRange, [], exchanges)
+  const full = scope()
+  for (const [i, role] of paged.roles.entries()) {
+    for (const [j, peer] of paged.roles.entries())
+      assert.deepEqual(compareRoles(paged, role, peer), compareRoles(full, full.roles[i], full.roles[j]))
+  }
+  assert.equal(presenceCsv(paged, paged.roles, report, true), presenceCsv(full, full.roles, report, true))
+  assert.ok(scenes.every((s) => !s.blocks.length && !s.notes))
+  for (const patch of [{ offset: 0 }, { revision: 6 }, { id: "elsewhere" }, { total: 3 }, { rows: [] }, { rows: rows.slice(0, 2) }])
+    await assert.rejects(read(patch), (e) => ["invalid", "conflict"].includes(e.code))
+})
+
+test("presence patches only select explicit credits or a single actor cell", () => {
+  const p = { ...project, id: "p", revision: 5 }
+  const add = listCharacter(p, "c", new Set(["s", "u"]), true)
+  assert.deepEqual(presenceEdit(p, add), { characterId: "c", listed: true, sceneIds: ["s", "u"] })
+  assert.deepEqual(presenceEdit(add, p), { characterId: "c", listed: false, sceneIds: ["s", "u"] })
+  const actor = { ...p, characters: p.characters.map((c, i) => i ? c : { ...c, profile: { ...c.profile, actor: "Park" } }) }
+  assert.deepEqual(presenceEdit(p, actor), { cells: [{ id: "a", column: "actor", value: "Park" }] })
+  assert.throws(() => presenceEdit(p, { ...actor, scenes: add.scenes }), { code: "invalid" })
+  assert.throws(() => presenceEdit(p, { ...add, revision: 6 }), { code: "conflict" })
+  assert.throws(() => presenceEdit(p, listCharacter(add, "a", new Set(["t"]), true)), { code: "invalid" })
 })

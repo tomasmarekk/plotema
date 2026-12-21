@@ -1,7 +1,9 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { removeVariable, storeVariable, usageIndex } from "../src/stateModel.ts"
-import { readWorld, variablePatch, worldPatch } from "../src/scriptAtlasModel.ts"
+import { runtimeLocales } from "../src/runtimeText.ts"
+import { objectiveIndex, triggerInfo } from "../src/objectiveModel.ts"
+import { delta, readWorld, savedObjectives, variablePatch, worldPatch } from "../src/scriptAtlasModel.ts"
 import { connections, movePin, withoutFloor } from "../src/atlasModel.ts"
 import { removeLocation } from "../src/floorModel.ts"
 import { worldTargets } from "../src/worldModel.ts"
@@ -140,4 +142,61 @@ test("variable patches can detach a backlink without replacing its source or ano
       world: { entries: [{ ...entry, links: [{ kind: "scene", target: "lamp", label: "Wrong" }] }] },
     }),
   )
+})
+
+test("objective pages preserve the entry, distant decisions and language spelling without dialogue", async () => {
+  function journal(offset) {
+    const part = page(offset)
+    const scene = part.rows[0]
+    scene.blocks = []
+    scene.choices = offset ? [{ id: "sail", label: "Leave", target: "a" }] : []
+    part.locales = offset ? ["fr-CA", "ja"] : ["FR-ca"]
+    if (!offset) {
+      delete part.catalog.atlas
+      part.catalog.objectivePlan = {
+        characters: [],
+        startSceneId: "b",
+        objectives: [{ id: "journey", translations: { de: {} }, stages: [] }],
+      }
+    }
+    return part
+  }
+  const load = (fetch) => readWorld(id, "Story", 2, "objectives", fetch, () => {})
+  const { project, dependencies } = await load(journal)
+  const index = objectiveIndex(project)
+  const { node, destination } = triggerInfo(index, { kind: "choice", target: "sail" })
+  assert.equal(node.scene.id, "b")
+  assert.equal(destination.scene.id, "a")
+  assert.equal(destination.reachable, true)
+  assert.deepEqual(runtimeLocales(project, dependencies.locales), ["de", "FR-ca", "ja"])
+  await assert.rejects(load(page))
+  await assert.rejects(read(journal))
+  await assert.rejects(load((offset) => (offset ? { ...journal(offset), revision: 3 } : journal(offset))))
+  await assert.rejects(load((offset) => ({ ...journal(offset), locales: undefined })))
+})
+
+test("journal receipts reflect stale approvals without changing other objectives or undo snapshots", () => {
+  const approved = { text: "Ferry", status: "final" }
+  const stage = { id: "st", title: "Internal", text: "Dock", translations: { FR: approved } }
+  const first = { id: "o", title: "Sail", translations: { FR: approved }, stages: [stage] }
+  const other = { id: "z", title: "Land", stages: [] }
+  const base = { objectives: [first, other] }
+  const change = {
+    ...first,
+    title: "Sail again",
+    translations: { fr: approved },
+    stages: [{ ...stage, title: "Private" }],
+  }
+  const next = { objectives: [change, other] }
+  const saved = savedObjectives(base, next)
+  assert.deepEqual(delta(base.objectives, next.objectives), { changed: [change], removed: [] })
+  assert.equal(saved.objectives[0].translations.fr.status, "review")
+  assert.equal(saved.objectives[0].stages[0].translations.FR.status, "final")
+  assert.equal(saved.objectives[1], other)
+  assert.equal(next.objectives[0].translations.fr.status, "final")
+  change.stages[0].text = "Depart"
+  change.translations.fr = { ...approved, text: "New ferry" }
+  const updated = savedObjectives(base, next)
+  assert.equal(updated.objectives[0].stages[0].translations.FR.status, "review")
+  assert.equal(updated.objectives[0].translations.fr.status, "final")
 })

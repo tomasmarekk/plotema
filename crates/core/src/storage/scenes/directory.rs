@@ -23,6 +23,7 @@ mod media;
 mod mentions;
 mod merge_cast;
 mod metadata;
+mod objectives;
 mod paragraph;
 pub(in crate::storage) mod paragraph_links;
 mod playback;

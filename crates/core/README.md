@@ -267,7 +267,7 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `storyTestImport` | `id`, `revision`, `text`, `stamp`, `picks`, `allowCopy` | Add selected expectations together and replay the imported tests |
 | `storyTestPlan` | `id`, `revision`, `focus` | Remaining capacity, coverage targets, proposed paths and a plan stamp |
 | `storyTestPlanSave` | Same inputs plus `stamp` and `picks` | Refreshed `tests` and a `run` for the new cases |
-| `storyTestSuggest` | `id`, `revision`, `sceneId`, optional `choiceId` | Shortest path from project start, including the requested choice, or null with a `complete` search flag |
+| `storyTestSuggest` | `id`, `revision`, either `stageId` alone or `sceneId` with optional `choiceId` | Shortest path from project start for either storage format, or null with a `complete` search flag |
 | `analyze` | `project` | `issues`, `words`, `reachable`, `endings`, `complete` and optional shared `routes` for issue playback |
 | `import` | `format`, `text`, optional fallback `title` | Unsaved project with a fresh ID and revision zero |
 | `inspectFdx` | `format: "fdx"`, `text`, optional fallback `title` | Unsaved `project` and grouped `issues` from the same parse |
@@ -1148,6 +1148,14 @@ Each stage has a working `title`, journal `text` of up to 65,536 UTF-8 bytes, `n
 Only the objective title and stage text provide journal wording. Each accepts the same optional `translations` map as choice labels. Saving changed source wording sends inherited final translations back to review. A historical restore preserves that revision's approvals. JSON project exchange and snapshots retain all authoring fields, including private objectives. Screenplay exports exclude objectives.
 
 Three-way merges match stages by ID even across objectives. Trigger kind and target move together. Incompatible changes to prerequisite mode and membership use a single `$requires` decision. When a deletion conflicts with a reference, choosing deletion can leave the edited stage as a draft. Publishing concurrently edited private wording needs an explicit `$published` or `$objective` decision. The merged order must still satisfy every prerequisite. Translation review notices carry `objectiveId` and the objective or stage ID in `lineId`. See the [objective tests](tests/objectives.rs).
+
+### Paged objective editing
+
+Request `scriptWorld` with `objectives: true`, `id`, `revision` and an initial `offset` of zero. The first page carries `catalog.objectivePlan` with the objectives, optional start scene and names of linked records. Each page supplies up to 512 scene summaries, decision captions, destinations and the language tags used on that page in `locales`. Advance the offset by the received row count until `total`. Keep the same revision for every page. The summaries omit dialogue and rules and cannot replace a scene.
+
+Use `saveScriptWorld` with empty `entries`, `templates`, `removeEntries`, `removeTemplates` and `assets` arrays. Include `objectives` with `changed` (complete changed objectives in insertion order, each with its ordered stages) and `removed` (objective IDs). Retain IDs on edits. A save validates links, triggers and prerequisites against that revision. Reuse the same `requestId` and body to recover a missing acknowledgement.
+
+For a rehearsal, send the saved revision and `stageId` to `storyTestSuggest`. An empty path means the opening scene triggers the stage. A null path with `complete: false` means the search reached a limit. Pass a returned path to `scriptPlay` with the same revision, an empty start, default values and `history: true` to retrieve captions and journal progress.
 
 ## Story logic
 

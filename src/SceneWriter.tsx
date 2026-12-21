@@ -1003,6 +1003,15 @@ function SceneEditor({
       create({ initial: tab.targetId, line: active })
       return
     }
+    if (tab.kind === "objective" || tab.kind === "stage") {
+      if (dirty || swap || notice?.held) return
+      return void exit(false, {
+        reference: {
+          initial: "objectives",
+          objective: tab.kind === "stage" ? { stageId: tab.targetId } : { id: tab.targetId },
+        },
+      })
+    }
     if (tab.kind === "entry" || tab.kind === "location" || tab.kind === "fact" || tab.kind === "event" || tab.kind === "variable") {
       if (dirty || swap || notice?.held) return
       return void exit(false, {

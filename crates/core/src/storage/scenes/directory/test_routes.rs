@@ -74,6 +74,27 @@ impl Entry {
 }
 
 impl Store {
+    // A suggested path can visit any scene. Resolve every menu in manuscript
+    // order, without loading the script bodies into the search graph.
+    pub(crate) fn suggestion_rules(&self, id: &str, revision: i64) -> Result<Project> {
+        let (head, directory, mut project, _) = self.script_metadata(id, revision)?;
+        let verified = self.verified_paged(id, revision, &head)?;
+        let owners = verified.positions.keys().map(String::as_str).collect();
+        let mut menus = verified.branches.menus(&owners);
+        let rows = directory.selected(&self.0, id, &verified.positions, owners)?;
+        for row in rows {
+            let choices = menus.remove(row.id.as_str()).unwrap_or_default();
+            project.scenes.push(row.menu(choices));
+        }
+        if project.scenes.is_empty()
+            || project.scenes.len() != directory.count()
+            || !menus.is_empty()
+        {
+            return Err(Corrupt);
+        }
+        Ok(project)
+    }
+
     // For rule evaluation only. Never persist this projection or use it
     // for continuity checks that need the text or cast of every scene.
     pub(crate) fn test_rules<'a>(

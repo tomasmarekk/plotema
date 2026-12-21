@@ -33,7 +33,7 @@ import type { Project, Choice, Objective, ObjectiveStage } from "./model"
 import type { TestPlay } from "./storyTests"
 import { Icon, Menu } from "./ui"
 import { Windowed } from "./Windowed"
-import { WorldSearch, useWorld } from "./WorldLinks"
+import { WorldSearch, useWorldRecords } from "./WorldLinks"
 import { ObjectiveEditor, type ObjectiveEdit } from "./ObjectiveEditor"
 import { ObjectiveTranslations } from "./ObjectiveTranslations"
 import {
@@ -92,7 +92,7 @@ function planIssues(index: ObjectiveIndex, o: Objective) {
 }
 export function ObjectiveDesk({ focus, select, editChoice, launch, flush, run }: Props) {
   const t = useT(),
-    { project, change, open } = useWorld()
+    { project, change, open } = useWorldRecords()
   const [query, search] = useState(""),
     [filter, filterBy] = useState<Key>("all"),
     [subset, limit] = useState<Key>("objAllStages")

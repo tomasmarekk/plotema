@@ -534,3 +534,237 @@ fn independently_valid_edits_cannot_commit_forward_requirements() {
     assert!(db.call("mergeApply", request).is_err());
     assert_eq!(call(&mut db, "get", json!({"id":"p"}))["revision"], 2);
 }
+
+fn journal_edit() -> Value {
+    json!({"id":"p","revision":1,"entries":[],"removeEntries":[],"templates":[],"removeTemplates":[],"assets":[],
+        "objectives":{"changed":[],"removed":[]}})
+}
+
+#[test]
+fn paged_journals_keep_source_approvals_in_sync_without_replacing_scene_data() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["characters"][0]["description"] = json!("Private biography");
+    p["scenes"][0]["notes"] = json!("Private production notes");
+    p["scenes"][0]["blocks"] = json!([{"id":"note","kind":"action","speaker":"","text":"Private line",
+        "meta":{"translations":{"fr-CA":{"text":"Private translation","status":"final"}}}}]);
+    p["scenes"][0]["choices"][0]["translations"] = json!({
+        "FR-ca":{"text":"Private caption","status":"review"},
+        "ja":{"text":"Private label","status":"final"}
+    });
+    let other = json!({"id":"other","title":"Stay","notes":"","published":false,"stages":[]});
+    p["objectives"].as_array_mut().unwrap().push(other.clone());
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let read = json!({"id":"p","revision":1,"objectives":true});
+    let view = call(&mut db, "scriptWorld", read.clone());
+    assert_eq!(
+        view["catalog"]["objectivePlan"]["objectives"],
+        p["objectives"]
+    );
+    assert_eq!(view["locales"], json!(["fr-CA", "ja"]));
+    assert_eq!(view["rows"][0]["choices"][0]["label"], "Forward");
+    for word in [
+        "biography",
+        "production notes",
+        "Private line",
+        "Private translation",
+        "Private caption",
+        "Private label",
+    ] {
+        assert!(!view.to_string().contains(word));
+    }
+    let mut edit = journal_edit();
+    edit["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    let o = &mut p["objectives"][0];
+    o["title"] = json!("Follow the signal");
+    o["stages"][0]["notes"] = json!("Director only");
+    o["stages"][0]["title"] = json!("Listen");
+    edit["objectives"]["changed"] = json!([o]);
+    let saved = call(&mut db, "saveScriptWorld", edit.clone());
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(call(&mut db, "saveScriptWorld", edit), saved);
+    assert_eq!(db.call("scriptWorld", read).unwrap_err().code(), "conflict");
+    assert_eq!(
+        db.call("saveScriptWorld", journal_edit())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    let view = call(
+        &mut db,
+        "scriptWorld",
+        json!({"id":"p","revision":2,"objectives":true}),
+    );
+    let actual = &view["catalog"]["objectivePlan"]["objectives"];
+    assert_eq!(actual[0]["translations"]["pt-BR"]["status"], "review");
+    assert_eq!(
+        actual[0]["stages"][0]["translations"]["de"]["status"],
+        "final"
+    );
+    assert_eq!(actual[1], other);
+    let mut edit = journal_edit();
+    edit["revision"] = json!(2);
+    let mut goal = actual[0].clone();
+    goal["stages"][0]["text"] = json!("New journal entry");
+    edit["objectives"]["changed"] = json!([goal]);
+    edit["objectives"]["removed"] = json!(["other"]);
+    call(&mut db, "saveScriptWorld", edit);
+    goal["stages"][0]["translations"]["de"]["status"] = json!("review");
+    let full = call(&mut db, "compactScript", json!({"id":"p","revision":3}));
+    assert_eq!(full["objectives"], json!([goal]));
+    for key in ["characters", "locations", "scenes", "storylines"] {
+        assert_eq!(full[key], p[key], "{key}");
+    }
+}
+
+#[test]
+fn paged_objective_edits_validate_every_reference_before_publishing() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project();
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    for (path, value) in [
+        ("/characterId", json!("unknown")),
+        ("/locationId", json!("unknown")),
+        ("/storylineId", json!("unknown")),
+        ("/stages/0/trigger/target", json!("go")),
+        ("/stages/1/trigger/target", json!("first")),
+        ("/stages/0/requires", json!(["two"])),
+        ("/stages/1/requires", json!(["one", "one"])),
+        ("/stages/2/id", json!("one")),
+        (
+            "/translations",
+            json!({"es":{"text":"Go","status":"draft"},"ES":{"text":"Stop","status":"final"}}),
+        ),
+    ] {
+        let mut o = p["objectives"][0].clone();
+        *o.pointer_mut(path).unwrap() = value;
+        let mut edit = journal_edit();
+        edit["objectives"]["changed"] = json!([o]);
+        assert_eq!(
+            db.call("saveScriptWorld", edit).unwrap_err().code(),
+            "invalid",
+            "{path}"
+        );
+    }
+    let mut mixed = journal_edit();
+    mixed["variables"] = json!({"changed":[],"removed":[],"entries":[]});
+    assert_eq!(
+        db.call("saveScriptWorld", mixed).unwrap_err().code(),
+        "invalid"
+    );
+    let mut ambiguous = journal_edit();
+    ambiguous["objectives"]["removed"] = json!(["goal"]);
+    ambiguous["objectives"]["changed"] = p["objectives"].clone();
+    assert_eq!(
+        db.call("saveScriptWorld", ambiguous).unwrap_err().code(),
+        "invalid"
+    );
+    let view = call(
+        &mut db,
+        "scriptWorld",
+        json!({"id":"p","revision":1,"objectives":true}),
+    );
+    assert_eq!(
+        view["catalog"]["objectivePlan"]["objectives"],
+        p["objectives"]
+    );
+}
+
+#[test]
+fn paged_suggestions_replay_the_same_guarded_route_as_the_full_graph() {
+    let mut p = project();
+    p["startSceneId"] = json!("outside");
+    p["scenes"][2]["choices"] = json!([
+        {"id":"blocked","label":"Shortcut","target":"last","condition":"no_pass","effect":""},
+        {"id":"return","label":"Circle back","target":"first","condition":"","effect":"key","once":true}
+    ]);
+    p["scenes"][0]["choices"][0]["condition"] = json!("key");
+    let expected = [
+        (json!({"stageId":"one"}), json!(["return"])),
+        (json!({"stageId":"two"}), json!(["return", "go"])),
+        (json!({"stageId":"three"}), Value::Null),
+        (json!({"sceneId":"last"}), json!(["return", "go"])),
+        (
+            json!({"sceneId":"outside","choiceId":"blocked"}),
+            Value::Null,
+        ),
+        (json!({"sceneId":"outside"}), json!([])),
+    ];
+    let mut db = Store::open(":memory:").unwrap();
+    let mut full = Store::open(":memory:").unwrap();
+    for (action, local) in [("save", &mut full), ("createPagedScript", &mut db)] {
+        call(local, action, json!({"project":p}));
+        for (request, path) in &expected {
+            let mut query = request.clone();
+            query["id"] = json!("p");
+            query["revision"] = json!(1);
+            let result = call(local, "storyTestSuggest", query);
+            assert_eq!(
+                result,
+                json!({"path":path,"complete":true}),
+                "{action} {request}"
+            );
+        }
+    }
+    let view = call(
+        &mut db,
+        "scriptPlay",
+        json!({"id":"p","revision":1,"history":true,
+        "route":{"start":"","initial":[],"initialValues":{},"path":["return","go"]}}),
+    );
+    assert_eq!(view["frame"]["journal"][1]["stageId"], "two");
+    assert_eq!(view["frame"]["journal"][1]["outcome"], "completed");
+    assert_eq!(view["history"]["prompts"]["return"], "Circle back");
+}
+
+#[test]
+fn objective_rehearsals_read_the_saved_revision_and_recheck_membership() {
+    use plotema_core::{Account, Role};
+    let users = [("owner", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut run =
+        |who: usize, action: &str, body: Value| db.managed_call(&users[who], &users, action, body);
+    run(0, "createPagedScript", json!({"project":project()})).unwrap();
+    let grant = |version, access: &str| json!({"id":"p","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
+    run(0, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let mut query = json!({"id":"p","revision":1,"stageId":"two"});
+    assert_eq!(
+        run(1, "storyTestSuggest", query.clone()).unwrap()["path"],
+        json!(["go"])
+    );
+    let mut edit = journal_edit();
+    let mut goal = project()["objectives"][0].clone();
+    goal["stages"][1]["trigger"] = json!({"kind":"scene","target":"outside"});
+    edit["objectives"]["changed"] = json!([goal]);
+    run(1, "saveScriptWorld", edit).unwrap();
+    assert_eq!(
+        run(1, "storyTestSuggest", query.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    query["revision"] = json!(2);
+    assert_eq!(
+        run(1, "storyTestSuggest", query.clone()).unwrap()["path"],
+        Value::Null
+    );
+    run(0, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    let mut edit = journal_edit();
+    edit["revision"] = json!(2);
+    edit["objectives"]["removed"] = json!(["goal"]);
+    for (action, body) in [
+        (
+            "scriptWorld",
+            json!({"id":"p","revision":2,"objectives":true}),
+        ),
+        ("saveScriptWorld", edit),
+        ("storyTestSuggest", query),
+    ] {
+        assert_eq!(run(1, action, body).unwrap_err().code(), "forbidden");
+    }
+}

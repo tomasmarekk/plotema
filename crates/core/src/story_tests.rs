@@ -589,10 +589,17 @@ impl Store {
                     choice_id,
                     stage_id,
                 } = parse(payload)?;
+                let graph = || {
+                    if paged {
+                        self.suggestion_rules(&id, revision)
+                    } else {
+                        snapshot()
+                    }
+                };
                 match (stage_id, scene_id, choice_id) {
-                    (Some(id), None, None) => regression::suggest_stage(&snapshot()?, &id),
+                    (Some(id), None, None) => regression::suggest_stage(&graph()?, &id),
                     (None, Some(scene), choice) => {
-                        regression::suggest(&snapshot()?, &scene, choice.as_deref())
+                        regression::suggest(&graph()?, &scene, choice.as_deref())
                     }
                     _ => Err(Invalid("Specify a story test scene or an objective stage")),
                 }

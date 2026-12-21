@@ -1,4 +1,4 @@
-import type { Asset, Project, Scene, World } from "./model"
+import type { Asset, Objective, ObjectiveStage, Project, Scene, World } from "./model"
 import type { Target } from "./worldModel"
 import type { EventLink, WorldReferences } from "./WorldLinks"
 
@@ -9,6 +9,7 @@ export type WorldPage = {
   total: number
   offset: number
   rows: (Target | Scene)[]
+  locales?: string[]
   catalog?: {
     world: World
     targets: Target[]
@@ -19,6 +20,7 @@ export type WorldPage = {
     atlas?: Atlas
     locationEvents?: Record<string, EventLink>
     state?: Pick<Project, "variables" | "responses">
+    objectivePlan?: Pick<Project, "objectives" | "characters" | "locations" | "storylines" | "startSceneId">
     chronology?: Pick<Project, "characters" | "storylines" | "locations" | "events" | "calendarOrigin">
     continuity?: Pick<Project, "facts" | "worldTracks" | "characters" | "locations" | "startSceneId">
   }
@@ -30,12 +32,13 @@ export async function readWorld(
   id: string,
   title: string,
   revision: number,
-  view: "world" | "locations" | "continuity" | "chronology" | "variables",
+  view: "world" | "locations" | "continuity" | "chronology" | "variables" | "objectives",
   read: (offset: number) => Promise<WorldPage>,
   progress: (text: string) => void,
 ) {
   const scenes: Scene[] = []
   const names: Target[] = []
+  const locales = new Map<string, string>()
   const seen = new Set<string>()
   let first: WorldPage["catalog"]
   let total: number | undefined
@@ -49,6 +52,8 @@ export async function readWorld(
       Boolean(first.continuity) !== (view === "continuity") ||
       Boolean(first.chronology) !== (view === "chronology") ||
       Boolean(first.state) !== (view === "variables") ||
+      Boolean(first.objectivePlan) !== (view === "objectives") ||
+      Array.isArray(part.locales) !== (view === "objectives") ||
       (part.offset > 0 && !!part.catalog) ||
       part.id !== id ||
       part.revision !== revision ||
@@ -60,6 +65,10 @@ export async function readWorld(
       !part.rows.length
     )
       throw { code: "conflict" }
+    for (const tag of part.locales ?? []) {
+      const key = tag.toLowerCase()
+      if (!locales.has(key)) locales.set(key, tag)
+    }
     for (const row of part.rows) {
       const key = "id" in row ? row.id : row.target
       if (!key || seen.has(key)) throw { code: "invalid" }
@@ -84,11 +93,13 @@ export async function readWorld(
     ...first.continuity,
     ...first.chronology,
     ...first.state,
+    ...first.objectivePlan,
     worldCatalog: [...first.targets, ...names],
   }
   return {
     project,
     dependencies: {
+      locales: [...locales.values()],
       protected: new Set(first.protected),
       references: new Map(Object.entries(first.references)),
       locationEvents: new Map(Object.entries(first.locationEvents ?? {})),
@@ -104,6 +115,36 @@ export function delta<T extends { id: string }>(original: T[] = [], next: T[] = 
     return before !== item
   })
   return { changed, removed: [...prior.keys()] }
+}
+
+// The save receipt contains a revision, not the normalized header. Reflect
+// inherited approvals that Rust returned to review, including when a writer
+// approves the old translation again before saving a source rewrite.
+export function savedObjectives(base: Project, next: Project): Project {
+  const prior = new Map((base.objectives ?? []).map((o) => [o.id, o]))
+  function reconcile<T extends Objective | ObjectiveStage>(item: T, before?: T) {
+    if (!before?.translations || !item.translations) return item
+    const source = (v: T) => ("text" in v ? v.text : v.title)
+    if (source(before) === source(item)) return item
+    const approved = new Map(
+      Object.entries(before.translations)
+        .filter(([, copy]) => copy.status === "final")
+        .map(([tag, copy]) => [tag.toLowerCase(), copy.text]),
+    )
+    const translations = { ...item.translations }
+    for (const [tag, copy] of Object.entries(translations)) {
+      if (copy.status === "final" && approved.get(tag.toLowerCase()) === copy.text)
+        translations[tag] = { ...copy, status: "review" }
+    }
+    return { ...item, translations }
+  }
+  const objectives = next.objectives?.map((o) => {
+    const original = prior.get(o.id)
+    if (!original || original === o) return o
+    const stages = new Map(original.stages.map((s) => [s.id, s]))
+    return { ...reconcile(o, original), stages: o.stages.map((s) => reconcile(s, stages.get(s.id))) }
+  })
+  return { ...next, objectives }
 }
 
 // The variable inspector sees only world names and variable links. Never

@@ -2052,3 +2052,33 @@ test("paged event references open the selected timeline record and restore the w
   await expect(first).toBeFocused()
   await expect.poll(selection).toEqual(before)
 })
+
+for (const [name, selector] of [
+  ["Read the last name", ".obj-sheet > header > h2"],
+  ["Compare the names", ".obj-details h2"],
+  ["Lamp lit", ".variable-inspector h2"],
+]) {
+  test("paged writing opens the linked record and restores the selection · " + name, async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = await enter(page, example())
+    await writeInPages(page)
+    const first = pagedWriter(page).locator("#scene-write-" + project.scenes[0].blocks[0].id)
+    await first.press("Control+Backslash")
+    await pickReference(page, "World", name, name)
+    await first.focus()
+    await first.press("Home")
+    await first.press("Shift+ArrowRight")
+    const selection = () => first.evaluate((node: HTMLTextAreaElement) => [node.selectionStart, node.selectionEnd])
+    const before = await selection()
+    expect(before[1] - before[0]).toBe(1)
+    await button(side(page), "Open in main view").click()
+    const modal = page.locator(".script-world")
+    await expect(modal.locator(selector).filter({ hasText: name })).toHaveText(name)
+    await button(modal, "Back · References").click()
+    await expect(heading(page)).toHaveText(name)
+    await expect(first).toBeFocused()
+    await expect.poll(selection).toEqual(before)
+  })
+}

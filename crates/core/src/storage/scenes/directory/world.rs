@@ -1,9 +1,9 @@
 //! The world editor works on header records. Keep script bodies, character
 //! biographies and recording logs out of the link picker and write request.
-use super::{PAGE, metadata::MetadataChange};
+use super::{Directory, PAGE, PAGE_BYTES, metadata::MetadataChange, objectives, variables};
 use crate::{
     Caller,
-    Error::{Invalid, NotFound},
+    Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     assets::Asset,
     model::{Project, check_id},
@@ -30,6 +30,8 @@ struct Read {
     chronology: bool,
     #[serde(default)]
     variables: bool,
+    #[serde(default)]
+    objectives: bool,
     anchor: Option<String>,
 }
 
@@ -54,7 +56,8 @@ struct Edit {
     atlas: Option<super::atlas::Changes>,
     continuity: Option<super::continuity::Changes>,
     chronology: Option<super::events::Changes>,
-    variables: Option<super::variables::Changes>,
+    variables: Option<variables::Changes>,
+    objectives: Option<objectives::Changes>,
 }
 
 // A missing item in a sparse request is never an implicit removal.
@@ -161,6 +164,57 @@ fn references(project: &Project) -> HashMap<&str, References> {
 }
 
 impl Store {
+    fn rule_page(
+        &self,
+        p: &Project,
+        directory: &Directory,
+        offset: usize,
+        objectives: bool,
+    ) -> Result<Value> {
+        let Directory::Shared { manifest, .. } = directory else {
+            return Err(Corrupt);
+        };
+        let total = directory.count();
+        let mut bytes = 0;
+        let mut rows = Vec::new();
+        let mut locales = std::collections::BTreeMap::new();
+        let mut tags = std::collections::BTreeMap::new();
+        for position in offset..total.min(offset + 512) {
+            let scene = self.read_member_at(&p.id, manifest, position, 0)?;
+            let item = if objectives {
+                objectives::row(scene, &mut tags)
+            } else {
+                variables::row(scene)
+            };
+            bytes += tags
+                .iter()
+                .filter(|(key, _)| !locales.contains_key(*key))
+                .map(|(_, tag)| tag.len() + 3)
+                .sum::<usize>();
+            bytes += serde_json::to_vec(&item).map_err(|_| Corrupt)?.len();
+            if !rows.is_empty() && bytes > PAGE_BYTES {
+                break;
+            }
+            for (key, tag) in std::mem::take(&mut tags) {
+                locales.entry(key).or_insert(tag);
+            }
+            rows.push(item);
+        }
+        let mut response =
+            json!({"id":p.id,"revision":p.revision,"offset":offset,"total":total,"rows":rows});
+        if offset == 0 {
+            response["catalog"] = if objectives {
+                objectives::catalog(p)
+            } else {
+                variables::catalog(p)
+            };
+        }
+        if objectives {
+            response["locales"] = json!(locales.into_values().collect::<Vec<_>>());
+        }
+        Ok(response)
+    }
+
     pub(crate) fn script_world(&self, payload: Value) -> Result<Value> {
         let Read {
             id,
@@ -170,10 +224,14 @@ impl Store {
             continuity,
             chronology,
             variables,
+            objectives,
             anchor,
         } = parse(payload)?;
-        let projections =
-            u8::from(atlas) + u8::from(continuity) + u8::from(chronology) + u8::from(variables);
+        let projections = u8::from(atlas)
+            + u8::from(continuity)
+            + u8::from(chronology)
+            + u8::from(variables)
+            + u8::from(objectives);
         if projections > 1 || (anchor.is_some() && !continuity) {
             return Err(Invalid("Invalid world view"));
         }
@@ -183,8 +241,8 @@ impl Store {
         if (projections == 0 && !offset.is_multiple_of(BATCH)) || (offset != 0 && offset >= total) {
             return Err(Invalid("Invalid world catalog offset"));
         }
-        if variables {
-            return self.variable_page(&project, &directory, offset);
+        if variables || objectives {
+            return self.rule_page(&project, &directory, offset, objectives);
         }
         if chronology {
             return self.event_page(&project, &directory, offset);
@@ -282,7 +340,8 @@ impl Store {
         let revision = edit.revision;
         let projections = u8::from(edit.chronology.is_some())
             + u8::from(edit.continuity.is_some())
-            + u8::from(edit.variables.is_some());
+            + u8::from(edit.variables.is_some())
+            + u8::from(edit.objectives.is_some());
         if projections > 0
             && (projections > 1
                 || edit.atlas.is_some()
@@ -293,7 +352,7 @@ impl Store {
                 || !edit.assets.is_empty())
         {
             return Err(Invalid(
-                "Save chronology, continuity, variables and world records separately",
+                "Save chronology, continuity, variables, objectives and world records separately",
             ));
         }
         if let Some(changes) = edit.continuity.take() {
@@ -311,7 +370,11 @@ impl Store {
         }
         let (head, directory, previous, data) = self.script_metadata(&id, revision)?;
         let mut next = decode(&id, revision, &data)?;
-        if let Some(variables) = edit.variables.take() {
+        if let Some(objectives) = edit.objectives.take() {
+            let verified = self.verified_paged(&id, revision, &head)?;
+            objectives.apply(&mut next, &verified)?;
+            crate::merge::approvals::on_save(&previous, &mut next);
+        } else if let Some(variables) = edit.variables.take() {
             let verified = self.verified_paged(&id, revision, &head)?;
             variables.apply(&mut next, &verified)?;
         } else if let Some(events) = edit.chronology.take() {

@@ -3,7 +3,7 @@ import { Button, Label, TextArea, TextField } from "@heroui/react"
 import { Check, ChevronDown, Languages } from "lucide-react"
 import { useT } from "./i18n"
 import { Field, Picker, Menu, Popup } from "./ui"
-import { useWorld } from "./WorldLinks"
+import { useWorldRecords } from "./WorldLinks"
 import { Windowed } from "./Windowed"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import { objectiveText, translateObjective } from "./objectiveModel"
@@ -13,8 +13,8 @@ type Props = { objective: Objective; stageId?: string; locale: string; close: ()
 const encoder = new TextEncoder()
 export function ObjectiveTranslations({ objective: o, stageId, locale, close }: Props) {
   const t = useT(),
-    { project, change } = useWorld()
-  const tags = useMemo(() => runtimeLocales(project), [project])
+    { project, change, paged } = useWorldRecords()
+  const tags = useMemo(() => runtimeLocales(project, paged?.locales), [project, paged?.locales])
   const [language, set] = useState(locale || tags[0] || "")
   const [selected, pick] = useState(stageId)
   const [alert, warn] = useState(false)

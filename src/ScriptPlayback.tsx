@@ -57,6 +57,7 @@ type Props = {
   projectTitle: string
   revision: number
   start: string
+  objective?: { project: Project; path: string[]; stageId?: string }
   witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
   close: () => void
   denied: () => void
@@ -105,14 +106,15 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, witness, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, witness, objective, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
   const [tests, testing] = useState(false)
   const [subtitles, caption] = useState(false)
   const [ledger, read] = useState<"knowledge" | "world">()
-  const [next, send] = useState<Source>(witness ? {
-    start, path: witness.path, initial: [], initialValues: {},
+  const rehearsal = objective ?? witness
+  const [next, send] = useState<Source>(rehearsal ? {
+    start, path: rehearsal.path, initial: [], initialValues: {},
   } : {
     start,
     initial: [],
@@ -120,7 +122,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, witn
     steps: [],
   })
   const [issue, fail] = useState<unknown>()
-  const [inspect, toggle] = useState(() => window.matchMedia("(min-width: 821px)").matches)
+  const [inspect, toggle] = useState(() => !!objective || window.matchMedia("(min-width: 821px)").matches)
   const paper = useRef<HTMLDivElement>(null)
   const controls = useRef<HTMLElement>(null)
   const reject = useEffectEvent(denied)
@@ -229,7 +231,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, witn
       <Modal.Container size="full" placement="center">
         <Modal.Dialog className="script-playback" aria-label={t("playback")}>
           <header className="row">
-            <Icon label={t(witness ? witness.knowledge ? "knReturn" : "wctReturn" : "back")} run={close}>
+            <Icon label={t(objective ? "objReturn" : witness ? witness.knowledge ? "knReturn" : "wctReturn" : "back")} run={close}>
               <ArrowLeft />
             </Icon>
             <strong className="ellipsis">{scene?.title ?? t("playback")}</strong>
@@ -318,6 +320,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, witn
               <div className="pp-layout" data-inspect={inspect} aria-busy={!ready} inert={!ready}>
                 <Page
                   view={view}
+                  objective={objective}
                   inspect={inspect}
                   paper={paper}
                   controls={controls}
@@ -376,6 +379,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, witn
 
 function Page({
   view,
+  objective,
   inspect,
   paper,
   controls,
@@ -384,6 +388,7 @@ function Page({
   reset,
 }: {
   view: View
+  objective?: Props["objective"]
   inspect: boolean
   paper: React.RefObject<HTMLDivElement | null>
   controls: React.RefObject<HTMLElement | null>
@@ -514,6 +519,8 @@ function Page({
       </div>
       {inspect && (
         <PlayInspector
+          project={objective?.project}
+          stageId={objective?.stageId}
           inlineLocks
           scene={scene}
           frame={frame}

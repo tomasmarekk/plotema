@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
-import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Undo2, Variable, Waypoints, X } from "lucide-react"
+import { ArrowLeft, Brain, CalendarRange, Globe2, MapPin, Redo2, Save, Target as ObjectiveIcon, Undo2, Variable, Waypoints, X } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
-import { uid, type Project, type Scene } from "./model"
+import { uid, type Objective, type Project, type Scene } from "./model"
 import type { Target } from "./navigation"
 import { recordTitle, referenceNames, type Details, type SavedReference } from "./referenceModel"
 import { ReferenceDetails } from "./ReferenceDetails"
@@ -14,10 +14,12 @@ import { World } from "./World"
 import { ScriptCopyNotice, restoreCopy, type CopyUndo } from "./ScriptCopyNotice"
 import type { Receipt } from "./worldCopyModel"
 import { WorldContext, eventLink, type EventLink, type WorldReferences } from "./WorldLinks"
-import { readWorld, variablePatch, worldPatch, type WorldPage } from "./scriptAtlasModel"
+import type { ObjectiveFocus } from "./objectiveModel"
+import { delta, readWorld, savedObjectives, variablePatch, worldPatch, type WorldPage } from "./scriptAtlasModel"
 import { savedContinuity, continuityPatch } from "./scriptContinuityModel"
 import { chronologyPatch, savedChronology } from "./scriptChronologyModel"
 
+const Objectives = lazy(() => import("./ObjectiveDesk").then((m) => ({ default: m.ObjectiveDesk })))
 const Variables = lazy(() => import("./Variables").then((m) => ({ default: m.Variables })))
 const Chronology = lazy(() => import("./Chronology").then((m) => ({ default: m.Chronology })))
 const ScriptLibrary = lazy(() => import("./ScriptLibrary"))
@@ -31,7 +33,8 @@ const WorldAtLine = lazy(() => import("./WorldAtLine"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 
 export type WorldView = {
-  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables"
+  initial: "world" | "locations" | "knowledge" | "wctTitle" | "chronology" | "variables" | "objectives"
+  objective?: ObjectiveFocus
   link?: EventLink
   targetId?: string
   floorId?: string
@@ -57,12 +60,17 @@ export type WorldEdit = ReturnType<typeof worldPatch> & {
   continuity?: ReturnType<typeof continuityPatch>
   chronology?: ReturnType<typeof chronologyPatch>
   variables?: ReturnType<typeof variablePatch>
+  objectives?: ReturnType<typeof delta<Objective>>
 }
 
 function changes(base: Project, next: Project, view: WorldView["initial"]): WorldEdit {
-  if (view === "variables") return {
-    entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [], atlas: undefined,
-    variables: variablePatch(base, next),
+  if (view === "variables" || view === "objectives") {
+    const edit: WorldEdit = {
+      entries: [], templates: [], removeEntries: [], removeTemplates: [], assets: [], atlas: undefined,
+    }
+    if (view === "objectives") edit.objectives = delta(base.objectives, next.objectives)
+    else edit.variables = variablePatch(base, next)
+    return edit
   }
   const edit: WorldEdit = worldPatch(base, next, view === "locations")
   if (view === "chronology") edit.chronology = chronologyPatch(base, next)
@@ -137,6 +145,7 @@ function Related({
 export default function ScriptWorld(props: Props) {
   const [view, switchTo] = useState<View & { revision: number }>({
     initial: props.initial,
+    objective: props.objective,
     link: props.link,
     targetId: props.targetId,
     floorId: props.floorId,
@@ -150,6 +159,7 @@ export default function ScriptWorld(props: Props) {
       key={view.initial}
       {...props}
       {...view}
+      objective={view.objective}
       targetId={view.targetId}
       floorId={view.floorId}
       blockId={view.blockId}
@@ -162,16 +172,20 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, link, targetId, floorId, fromAssets, fromReference, sceneId, switchTo, blockId, inspectLine, source,
+  initial, objective, link, targetId, floorId, fromAssets, fromReference, sceneId, switchTo, blockId, inspectLine, source,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
   const atlas = initial === "locations"
   const knowledge = initial === "knowledge"
   const continuity = knowledge || initial === "wctTitle"
   const timeline = initial === "chronology"
   const variables = initial === "variables"
-  const Glyph = variables ? Variable : timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
+  const objectives = initial === "objectives"
+  const toWorld = atlas || variables || objectives
+  const [goal, selectGoal] = useState<ObjectiveFocus>(objective ?? {})
+  const [running, setRunning] = useState(false)
+  const Glyph = objectives ? ObjectiveIcon : variables ? Variable : timeline ? CalendarRange : atlas ? MapPin : knowledge ? Brain : continuity ? Waypoints : Globe2
   const [ledger, showLedger] = useState(!!inspectLine)
-  const [route, replay] = useState<{ path: string[]; blockId?: string }>()
+  const [route, replay] = useState<{ path: string[]; blockId?: string; stageId?: string }>()
   function witness(path: string[], _name: string, blockId?: string) {
     replay({ path, blockId })
   }
@@ -184,13 +198,15 @@ function Editor({
   const [base, setBase] = useState<Project>()
   const [draft, setDraft] = useState<Project>()
   const [dependencies, index] = useState({
+    locales: [] as string[],
     protected: new Set<string>(),
     references: new Map<string, WorldReferences>(),
     locationEvents: new Map<string, EventLink>(),
   })
   const [before, undoStack] = useState<Project[]>([])
   const [after, redoStack] = useState<Project[]>([])
-  const [busy, wait] = useState(false)
+  const [working, wait] = useState(false)
+  const busy = working || running
   const [error, fail] = useState<unknown>()
   const [leaving, confirm] = useState<Departure>()
   const [related, inspect] = useState<Target>()
@@ -224,7 +240,7 @@ function Editor({
         signal?.throwIfAborted()
         return call<WorldPage>("scriptWorld", {
           id, revision: version, offset, ...(atlas && { atlas }), ...(continuity && { continuity, anchor: blockId }),
-          ...(timeline && { chronology: true }), ...(variables && { variables: true }),
+          ...(timeline && { chronology: true }), ...(variables && { variables: true }), ...(objectives && { objectives: true }),
         }, signal)
       },
       (text) => { if (!signal?.aborted) update(text) },
@@ -236,6 +252,10 @@ function Editor({
       ...snapshot,
       scenes: source ? snapshot.scenes.map((s) => s.id === source.id ? source : s) : snapshot.scenes,
     }) : snapshot
+    if (objective?.stageId && !objective.id) {
+      const parent = project.objectives?.find((o) => o.stages.some((s) => s.id === objective.stageId))
+      selectGoal({ ...objective, id: parent?.id })
+    }
     index(dependencies)
     setBase(project)
     setDraft(project)
@@ -313,7 +333,8 @@ function Editor({
         updatedAt: receipt.updatedAt,
         assets: [...(base.assets ?? []), ...edit.assets],
       }
-      const persisted = timeline ? savedChronology(next) : continuity ? savedContinuity(next) : next
+      const persisted = objectives ? savedObjectives(base, next)
+        : timeline ? savedChronology(next) : continuity ? savedContinuity(next) : next
       setDraft(persisted)
       setBase(persisted)
       last.current = undefined
@@ -324,7 +345,7 @@ function Editor({
         remember(undefined)
         saved(receipt)
       }
-      return next
+      return persisted
     } catch (e) {
       if ((e as Failure)?.code === "forbidden") return denied()
       fail(e)
@@ -358,6 +379,20 @@ function Editor({
     } finally {
       saving.current = false
       wait(false)
+    }
+  }
+  async function runObjective(task: () => Promise<void>) {
+    if (busy) return
+    setRunning(true)
+    if (!stale) fail(undefined)
+    try {
+      await task()
+    } catch (error) {
+      if ((error as Failure)?.code === "forbidden") return denied()
+      // Keep the original save error if the requested rehearsal could not start.
+      fail((prior: unknown) => prior ?? error)
+    } finally {
+      setRunning(false)
     }
   }
   async function importLibrary() {
@@ -417,7 +452,13 @@ function Editor({
     inspect(undefined)
     const { kind, targetId } = target
     if (kind === "entry" && initial === "world") select({ id: targetId, key: jump.key + 1 })
-    else if (kind === "variable") leave({ view: { initial: "variables", targetId, sceneId: selected } })
+    else if (kind === "objective" || kind === "stage") {
+      const next = kind === "stage" ? { stageId: targetId } : { id: targetId }
+      if (objectives) {
+        const owner = draft?.objectives?.find((o) => o.stages.some((s) => s.id === next.stageId))
+        selectGoal({ ...next, id: next.id ?? owner?.id })
+      } else leave({ view: { initial: "objectives", objective: next, sceneId: selected } })
+    } else if (kind === "variable") leave({ view: { initial: "variables", targetId, sceneId: selected } })
     else if (kind === "event" && timeline) select({ id: targetId, key: jump.key + 1 })
     else if (kind === "event") leave({ view: { initial: "chronology", targetId, sceneId: selected } })
     else if (kind === "location" && atlas) showPlace(targetId)
@@ -492,10 +533,10 @@ function Editor({
                   variant="ghost"
                   size="sm"
                   isDisabled={busy || !draft || stale}
-                  onPress={() => leave({ view: { initial: atlas || variables ? "world" : "locations", sceneId: selected } })}
+                  onPress={() => leave({ view: { initial: toWorld ? "world" : "locations", sceneId: selected } })}
                 >
-                  {atlas || variables ? <Globe2 size={15} /> : <MapPin size={15} />}
-                  {t(atlas || variables ? "world" : "locations")}
+                  {toWorld ? <Globe2 size={15} /> : <MapPin size={15} />}
+                  {t(toWorld ? "world" : "locations")}
                 </Button>
               )}
               <span className="ellipsis">{title}</span>
@@ -565,7 +606,29 @@ function Editor({
                     paged,
                   }}
                 >
-                  {variables ? (
+                  {objectives ? (
+                    <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                      <Objectives
+                        focus={goal}
+                        select={selectGoal}
+                        editChoice={(scene, choice) => leave({ scene, choice: choice.id, editChoice: true })}
+                        launch={({ stageId, route }) => replay({ path: route.path, stageId })}
+                        run={runObjective}
+                        flush={flush}
+                      />
+                      {route && (
+                        <ScriptPlayback id={id} projectTitle={title} revision={draft.revision} start=""
+                          objective={{ project: draft, stageId: route.stageId, path: route.path }}
+                          close={() => replay(undefined)}
+                          locate={(scene, latest) => {
+                            if (latest) fail({ code: "conflict" })
+                            go(scene)
+                          }}
+                          denied={denied}
+                        />
+                      )}
+                    </Suspense>
+                  ) : variables ? (
                     <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
                       <Variables
                         project={draft}

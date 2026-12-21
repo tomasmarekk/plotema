@@ -76,6 +76,24 @@ impl Project {
         cast: &HashSet<&str>,
         scenes: &HashSet<&str>,
     ) -> Result<()> {
+        if self.objectives.as_ref().is_none_or(Vec::is_empty) {
+            return Ok(());
+        }
+        let choices: HashSet<_> = self
+            .scenes
+            .iter()
+            .flat_map(|s| &s.choices)
+            .map(|c| c.id.as_str())
+            .collect();
+        self.validate_objective_targets(cast, scenes, |id| choices.contains(id))
+    }
+
+    pub(super) fn validate_objective_targets(
+        &self,
+        cast: &HashSet<&str>,
+        scenes: &HashSet<&str>,
+        has_choice: impl Fn(&str) -> bool,
+    ) -> Result<()> {
         let Some(objectives) = self.objectives.as_ref().filter(|v| !v.is_empty()) else {
             return Ok(());
         };
@@ -97,12 +115,6 @@ impl Project {
             .iter()
             .flatten()
             .map(|l| l.id.as_str())
-            .collect();
-        let choices = self
-            .scenes
-            .iter()
-            .flat_map(|s| &s.choices)
-            .map(|c| c.id.as_str())
             .collect();
         let mut ids = HashSet::new();
         for objective in objectives {
@@ -134,10 +146,10 @@ impl Project {
                 validate_translations(stage.translations.as_ref())?;
                 if let Some(trigger) = &stage.trigger {
                     let known = match trigger.kind {
-                        TriggerKind::Scene => scenes,
-                        TriggerKind::Choice => &choices,
+                        TriggerKind::Scene => scenes.contains(trigger.target.as_str()),
+                        TriggerKind::Choice => has_choice(&trigger.target),
                     };
-                    if !known.contains(trigger.target.as_str()) {
+                    if !known {
                         return Err(Invalid("Unknown objective trigger target"));
                     }
                 }

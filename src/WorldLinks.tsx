@@ -71,6 +71,7 @@ type PagedConnections = Pick<Connections, "project" | "change" | "open" | "libra
     protected: ReadonlySet<string>
     references: ReadonlyMap<string, WorldReferences>
     locationEvents: ReadonlyMap<string, EventLink>
+    locales: string[]
     dirty: boolean
     scanFailed: (error: unknown) => void
   }

@@ -1,9 +1,9 @@
 //! The variable desk edits definitions and their incoming world links. Scene
 //! rows carry only the conditions and effects needed by the usage inspector.
-use super::{Directory, PAGE_BYTES, world::patch};
+use super::world::patch;
 use crate::{
-    Error::{Corrupt, Invalid, NotFound},
-    Result, Store,
+    Error::{Invalid, NotFound},
+    Result,
     logic::Variable,
     model::{Project, Scene},
     storage::incremental::Verified,
@@ -118,7 +118,7 @@ impl Changes {
     }
 }
 
-fn catalog(p: &Project) -> Value {
+pub(super) fn catalog(p: &Project) -> Value {
     let templates = p
         .world
         .iter()
@@ -154,40 +154,10 @@ fn catalog(p: &Project) -> Value {
         "state":{"variables":p.variables.as_deref().unwrap_or_default(),"responses":events}})
 }
 
-fn row(scene: Scene) -> Value {
+pub(super) fn row(scene: Scene) -> Value {
     let choices = scene.choices.into_iter().filter(|c| c.logic.is_some()).map(|c|
         json!({"id":c.id,"target":c.target,"label":c.label,"condition":"","effect":"","logic":c.logic})
     ).collect::<Vec<_>>();
     json!({"id":scene.id,"title":scene.title,"status":scene.status,"productionNumber":scene.production_number,
         "omitted":scene.omitted,"heading":"","synopsis":"","notes":"","choices":choices,"blocks":[]})
-}
-
-impl Store {
-    pub(super) fn variable_page(
-        &self,
-        p: &Project,
-        directory: &Directory,
-        offset: usize,
-    ) -> Result<Value> {
-        let Directory::Shared { manifest, .. } = directory else {
-            return Err(Corrupt);
-        };
-        let total = directory.count();
-        let mut bytes = 0;
-        let mut rows = Vec::new();
-        for position in offset..total.min(offset + 512) {
-            let item = row(self.read_member_at(&p.id, manifest, position, 0)?);
-            bytes += serde_json::to_vec(&item).map_err(|_| Corrupt)?.len();
-            if !rows.is_empty() && bytes > PAGE_BYTES {
-                break;
-            }
-            rows.push(item);
-        }
-        let mut response =
-            json!({"id":p.id,"revision":p.revision,"offset":offset,"total":total,"rows":rows});
-        if offset == 0 {
-            response["catalog"] = catalog(p);
-        }
-        Ok(response)
-    }
 }

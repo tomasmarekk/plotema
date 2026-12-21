@@ -33,8 +33,8 @@ function translations(entry: Entry) {
   return "label" in entry ? entry.translations : entry.meta?.translations
 }
 
-export function runtimeLocales(project: Pick<Project, "scenes" | "objectives">) {
-  const tags = new Map<string, string>()
+export function runtimeLocales(project: Pick<Project, "scenes" | "objectives">, sceneLocales: string[] = []) {
+  const tags = new Map(sceneLocales.map((tag) => [tag.toLowerCase(), tag]))
   function collect(entry: Entry) {
     add(translations(entry))
   }

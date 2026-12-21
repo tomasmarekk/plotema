@@ -299,8 +299,17 @@ At the end of a scene, choose **Add choice** or use the pencil beside an existin
 - Use the pencil beside a draft variable to revise its definition. **Save** on the choice commits its rules and any new variables still used by those rules in a single revision. Cancelling the choice discards the draft definitions. A variable that has already been saved remains in the project when you delete its last rule.
 - If another author used the same variable name in a different scene, rename your draft variable or select the saved one in the rule. Check its type and value before saving again. If the scene itself changed, export your draft before opening the latest revision.
 - **Previous choices** lets you require that another choice was taken or skipped. Pick the scene first and then the choice. You can combine up to 32 checks. Use **Use once per playthrough** on the first tab to prevent a second use.
-- Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. A reference from a beat or objective stage requires editing the original project.
+- Changing the text or destination sends approved translations back for review. Deleting a choice removes its translations and leaves the destination scene intact. **Used by** identifies dependencies that must be removed first. For a stage trigger, open **Objectives** and change the trigger before removing the choice. Check linked beats in **Storylines**.
 - If someone else edits the same scene, use **Export** to keep a text file of your changes before loading the new version. Reapply them manually. The choice dialog warns before closing an unsaved edit. Desktop draft recovery covers the scene writer only in this format.
+
+Open **Variables** in the reader toolbar to change a saved definition or inspect where a rule uses it. Follow the choice label to its scene. A rule that depends on a variable can prevent deletion, a change of type or a narrower range.
+
+Use **Objectives** in the toolbar for the whole project. The target icon beside **Add choice** narrows the list to the current scene and preselects it when you add a stage.
+
+1. Choose **New objective**. Link a character, location or storyline and choose whether the journal is private or visible to players.
+2. Choose **Add stage**. Write a working title and the journal entry separately. Select a scene or choice as the trigger, set the outcome and choose any prerequisites from earlier stages.
+3. Select **Test this stage**. Plotema saves pending edits and looks for a route from the project start with default values. The journal highlights the selected stage, even when the same step also triggers a later entry. Rewind to an earlier update to try another route. **Back to objectives** returns to the selected stage.
+4. Use **Translate journal** to work on a language, then **Save**. **Export all objectives (CSV)** includes private authoring details. Check the file before sharing it.
 
 To test the saved rules as an editor, select **Play** in the reader toolbar. Playback starts at the selected scene. Choose **Play from start** to use the project's entry scene. On a long page, **Choices** jumps to the decisions below the text.
 
@@ -320,7 +329,7 @@ To check a path after future edits, choose **Story tests → Save as test** duri
 - Use **Import test suite** to compare a teammate's saved expectations with your script. When a test includes a character turning point, its row shows the arrival and exit levels for that visit. The play icon returns to that occurrence, even on a loop.
 - Coverage counts distinct scenes visited and choices taken. A route that starts halfway through the story can visit scenes that are unreachable from the opening. Include tests from **Play from start** to check the opening as well.
 
-A new scene starts without choices. The full screenplay editor and changes to previously saved variable definitions are unavailable in this format. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Each scene can use up to 4 MiB. The project header can use up to 32 MiB for the cast, storylines, asset references and other metadata. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
+A new scene starts without choices. Use the scene writer for screenplay edits in this format. The limit is 1 GiB of compact JSON with up to 20,000 scenes and 400,000 paragraphs and choices combined. Each scene can use up to 4 MiB. The project header can use up to 32 MiB for the cast, storylines, asset references and other metadata. All scenes together, excluding paragraph and choice translations, must fit in 128 MiB.
 
 ## Writing across scenes
 

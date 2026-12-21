@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Brain,
   CalendarRange,
+  Target,
   Variable,
   AudioLines,
   Captions,
@@ -1127,6 +1128,11 @@ export default function ScriptBrowser({
               </Icon>
             )}
             {!issue && canBranch && (
+              <Icon label={t("objectives")} disabled={busy || !page} run={() => showWorld({ initial: "objectives" })}>
+                <Target />
+              </Icon>
+            )}
+            {!issue && canBranch && (
               <Icon label={t("chronology")} disabled={busy || !row || !page} run={() => showWorld({ initial: "chronology" })}>
                 <CalendarRange />
               </Icon>
@@ -1576,6 +1582,12 @@ export default function ScriptBrowser({
                             {canBranch && (
                               <>
                                 <span className="spacer" />
+                                <Icon label={t("objectives") + " · " + row.title} disabled={busy}
+                                  run={() => showWorld({
+                                    initial: "objectives", objective: { link: { kind: "scene", id: row.id } },
+                                  })}>
+                                  <Target />
+                                </Icon>
                                 <Button
                                   size="sm"
                                   variant="ghost"

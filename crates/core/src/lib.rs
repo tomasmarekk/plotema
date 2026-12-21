@@ -622,6 +622,8 @@ impl Store {
             "scriptWorld" => self.script_world(payload),
             "scriptXliffScope" => self.script_xliff_scope(payload),
             "scriptXliffExport" => self.script_xliff_export(payload),
+            "scriptLeadIns" => self.script_lead_ins(parse(payload)?),
+            "scriptLeadCues" => self.script_lead_cues(parse(payload)?),
             "scriptRoutePlay" => self.script_route_play(payload),
             "scriptRoutePreview" | "scriptRouteImpact" => {
                 self.insert_route(action, parse(payload)?, caller)

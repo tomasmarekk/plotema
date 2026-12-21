@@ -3,7 +3,7 @@ import type { SceneContent } from "./draftJournal"
 import type { ScriptPlace } from "./scriptPlace"
 
 export type WritingRow = Pick<Task, "id" | "index" | "title" | "version">
-export type WritingSet = { label: string; rows: WritingRow[] }
+export type WritingSet = { label: string; rows: WritingRow[]; path?: boolean }
 export type WritingStep = WritingSet & { index: number }
 export type WritingVisit = {
   step: WritingStep

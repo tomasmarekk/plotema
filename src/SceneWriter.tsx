@@ -1332,7 +1332,7 @@ function SceneEditor({
               focusOther(!!target.closest(".reference-pane[data-companion]"))
           }} onKeyDownCapture={hotkey} inert={locked}>
             <header className="row sw-head">
-              <Icon label={schedule ? t("back") + " · " + t("axTitle") : fromMap ? t("back") + " · " + t("map") : t("pgBrowse")} disabled={saving} run={dismiss}>
+              <Icon label={schedule?.path ? t("pgBrowse") : schedule ? t("back") + " · " + t("axTitle") : fromMap ? t("back") + " · " + t("map") : t("pgBrowse")} disabled={saving} run={dismiss}>
                 <ArrowLeft />
               </Icon>
               <span className="sw-number">{scene.productionNumber || position + 1}</span>

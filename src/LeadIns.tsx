@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react"
 import { call } from "./api"
+import { scriptLeadIns, type LeadSource } from "./scriptLeadIns"
 import { failure, useT } from "./i18n"
 import {
   sceneLabel,
@@ -60,7 +61,7 @@ type Props = {
   close: () => void
   go: (scene: string, block?: string) => void
   edit: (scene: string, choice: Choice, variant: boolean, fork?: ReplyFork) => void
-  write: (path: ScriptPath) => void
+  write: (path: ScriptPath, project: Project) => void
   play: (path: ScriptPath) => void
 }
 type Book = {
@@ -72,27 +73,31 @@ type Book = {
   go: Props["go"]
 }
 
-function useLeads(project: Project, sceneId: string) {
+function useLeads(project: Project | LeadSource, sceneId: string) {
   const [round, retry] = useState(0)
   const request = useMemo(() => ({ project, sceneId }), [project, sceneId])
-  const [response, set] = useState<{ request: typeof request; report?: LeadReport; error?: unknown }>()
+  const [response, set] = useState<{ request: typeof request; report?: LeadReport; project?: Project; error?: unknown }>()
   useEffect(() => {
-    let active = true
-    void call<LeadReport>("sceneLeadIns", request).then(
-      (report) => {
-        if (active) set({ request, report })
+    const task = new AbortController()
+    async function read() {
+      const { project, sceneId } = request
+      if (!("scenes" in project)) return scriptLeadIns(project, sceneId, task.signal)
+      return { project, report: await call<LeadReport>("sceneLeadIns", request, task.signal) }
+    }
+    void read().then(
+      (data) => {
+        if (!task.signal.aborted) set({ request, ...data })
       },
       (error) => {
-        if (active) set({ request, error })
+        if (!task.signal.aborted) set({ request, error })
       },
     )
-    return () => {
-      active = false
-    }
+    return () => task.abort()
   }, [request, round])
   const result = response?.request === request ? response : undefined
   return {
     report: result?.report,
+    project: result?.project ?? ("scenes" in project ? project : undefined),
     error: result?.error,
     retry: () => {
       set(undefined)
@@ -606,7 +611,7 @@ function Results({
               <Play />
               {t("rpPlay")}
             </Button>
-            <Button size="sm" onPress={() => write(current)}>
+            <Button size="sm" onPress={() => write(current, project)}>
               <Pencil />
               {t("rpEdit")}
             </Button>
@@ -625,24 +630,24 @@ function Results({
   )
 }
 
-export default function LeadIns(props: Props) {
-  const { project, go, close } = props
+export default function LeadIns(props: Omit<Props, "project"> & { project: Project | LeadSource }) {
+  const { go, close } = props
   const t = useT()
   const [target, select] = useState(props.target)
-  const { report, error, retry } = useLeads(project, target)
-  const index = useMemo(() => testIndex(project, t("continue")), [project, t])
+  const { report, error, retry, project } = useLeads(props.project, target)
+  const index = useMemo(() => project && testIndex(project, t("continue")), [project, t])
   const entries = useMemo(
     () =>
-      project.scenes.map((s, i) => ({
+      project?.scenes.map((s, i) => ({
         id: s.id,
         label: sceneLabel(s, i) + " · " + s.title,
         detail: s.heading,
-      })),
+      })) ?? [],
     [project],
   )
-  const cast = useMemo(() => new Map(project.characters.map((c) => [c.id, c])), [project])
-  const assets = useMemo(() => new Map((project.assets ?? []).map((a) => [a.id, a])), [project])
-  const names = useMemo(() => new Map(project.characters.map((c) => [c.id, c.name])), [project])
+  const cast = useMemo(() => new Map(project?.characters.map((c) => [c.id, c])), [project])
+  const assets = useMemo(() => new Map((project?.assets ?? []).map((a) => [a.id, a])), [project])
+  const names = useMemo(() => new Map(project?.characters.map((c) => [c.id, c.name])), [project])
   const titles = useMemo(() => new Map(entries.map((e) => [e.id, e.label])), [entries])
   return (
     <Modal.Backdrop
@@ -660,12 +665,13 @@ export default function LeadIns(props: Props) {
               {t("liTitle")}
             </Modal.Heading>
             <div className="li-target">
-              <Lookup rows={entries} label={t("target")} selected={target} choose={select} />
+              {project && <Lookup rows={entries} label={t("target")} selected={target} choose={select} />}
             </div>
           </Modal.Header>
-          {report ? (
+          {report && project && index ? (
             <Results
               {...props}
+              project={project}
               key={target}
               book={{ index, cast, assets, names, titles, go }}
               target={target}

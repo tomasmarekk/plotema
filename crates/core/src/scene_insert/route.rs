@@ -19,7 +19,7 @@ impl Store {
         request: Request,
         caller: Caller<'_>,
     ) -> Result<Value> {
-        if request.fork.is_some() || (action == "scriptRoutePreview") != request.insert.is_none() {
+        if (action == "scriptRoutePreview") != request.insert.is_none() {
             return Err(Invalid("Expected a reviewed path insertion"));
         }
         let id = request.id.clone();
@@ -50,7 +50,41 @@ impl Store {
 
         let mut project = self.suggestion_rules(&id, revision)?;
         let reply = self.load_reply(&request, &mut project)?;
-        let target = request.target_id.clone();
+        let target = reply.first().map_or_else(
+            || request.target_id.clone(),
+            |&i| project.scenes[i].id.clone(),
+        );
+        let answer = request.target_id.clone();
+        let keep = request.fork.as_ref().map(|pair| pair.keep.clone());
+        if request.insert.is_some()
+            && let Some(pair) = &request.fork
+        {
+            // The comparison needs the last cue and full choice labels on both
+            // paths, including when neither path has a saved story test.
+            self.visit_line_scenes(
+                &id,
+                revision,
+                pair.keep.iter().chain(&pair.path),
+                |position, mut scene, _| {
+                    let row = project
+                        .scenes
+                        .get_mut(position)
+                        .filter(|r| r.id == scene.id)
+                        .ok_or(Corrupt)?;
+                    if !reply.contains(&position) {
+                        for choice in &mut scene.choices {
+                            choice.translations = None;
+                        }
+                        row.choices = scene.choices;
+                        for meta in scene.blocks.iter_mut().filter_map(|b| b.meta.as_mut()) {
+                            meta.translations = None;
+                        }
+                        row.blocks = scene.blocks;
+                    }
+                    Ok(())
+                },
+            )?;
+        }
         match self.prepare_insertion(request, &mut project, Scope::Simulation)? {
             Insertion::Preview(mut plan) => {
                 // Fetch full wording and approved language codes just for
@@ -99,17 +133,22 @@ impl Store {
                     .flat_map(|p| p.tests.iter().map(|test| test.choice.as_str()))
                     .collect();
                 plan["project"] = labels(&project, Some(&target), &prior);
-                if let Some(position) = reply {
-                    plan["variant"]["shots"] = json!(project.scenes[position].shots.len());
-                    reply_view(&project, position, &mut plan["project"])?;
+                if !reply.is_empty() {
+                    plan["variant"]["shots"] = json!(
+                        reply
+                            .iter()
+                            .map(|&i| project.scenes[i].shots.len())
+                            .sum::<usize>()
+                    );
+                    reply_view(&project, &reply, &mut plan["project"])?;
                 }
                 plan["locales"] = Value::Object(locales);
                 Ok(plan)
             }
-            Insertion::Change { .. } => {
+            Insertion::Change { route, created } => {
                 let original = self.suggestion_rules(&id, revision)?;
                 let tests = story_tests::impact(&self.0, &original, &project)?;
-                let path = tests
+                let mut path: HashSet<_> = tests
                     .as_array()
                     .ok_or(Corrupt)?
                     .iter()
@@ -117,30 +156,58 @@ impl Store {
                     .flatten()
                     .filter_map(Value::as_str)
                     .collect();
-                Ok(
-                    json!({"original":labels(&original,None,&path),"draft":labels(&project,None,&path),"tests":tests}),
-                )
+                let original = labels(&original, None, &path);
+                let draft = if let (Some(steps), Some(kept)) = (&route, &keep) {
+                    path.extend(steps.iter().chain(kept).map(String::as_str));
+                    let mut view = labels(&project, None, &path);
+                    for (i, s) in project.scenes.iter().enumerate() {
+                        if s.id == created
+                            || s.id == answer
+                            || s.choices.iter().any(|c| path.contains(c.id.as_str()))
+                        {
+                            view["scenes"][i]["blocks"] = crate::graph::lead_ins::cues(s);
+                        }
+                    }
+                    view
+                } else {
+                    labels(&project, None, &path)
+                };
+                let mut result = json!({"tests":tests});
+                result["original"] = original;
+                result["draft"] = draft;
+                if let Some(steps) = route {
+                    result["path"] = json!(steps);
+                }
+                Ok(result)
             }
         }
     }
 
     // The verified writer omits translations and the simulation graph omits
-    // paragraphs. A variant needs one complete, authenticated original in both.
-    fn load_reply(&self, request: &Request, project: &mut Project) -> Result<Option<usize>> {
+    // paragraphs. Every copied scene needs its authenticated original in both.
+    fn load_reply(&self, request: &Request, project: &mut Project) -> Result<Vec<usize>> {
         if !request.variant {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         let at = project
             .scenes
             .iter()
             .position(|s| s.id == request.target_id)
             .ok_or(Invalid("Unknown reply"))?;
-        let scene = self.visit_name_page(&request.id, request.revision, |_, _, read| read(at))?;
-        if scene.id != request.target_id {
-            return Err(Corrupt);
-        }
-        project.scenes[at] = scene;
-        Ok(Some(at))
+        let positions = match &request.fork {
+            Some(pair) => pair.targets(project, &request.choice_id, at)?,
+            None => vec![at],
+        };
+        self.visit_name_page(&request.id, request.revision, |_, _, read| {
+            for &position in &positions {
+                let scene = read(position)?;
+                if scene.id != project.scenes[position].id {
+                    return Err(Corrupt);
+                }
+                project.scenes[position] = scene;
+            }
+            Ok(positions)
+        })
     }
 
     pub(crate) fn route_simulation(
@@ -148,17 +215,13 @@ impl Store {
         id: &str,
         revision: i64,
         data: Value,
-    ) -> Result<(Project, usize)> {
+    ) -> Result<(Project, std::ops::Range<usize>)> {
         let request: Request = crate::parse(data)?;
-        if request.id != id
-            || request.revision != revision
-            || request.fork.is_some()
-            || request.insert.is_none()
-        {
+        if request.id != id || request.revision != revision || request.insert.is_none() {
             return Err(Invalid("Expected a route draft for this revision"));
         }
         let mut project = self.suggestion_rules(id, revision)?;
-        self.load_reply(&request, &mut project)?;
+        let count = self.load_reply(&request, &mut project)?.len().max(1);
         let Insertion::Change { created, .. } =
             self.prepare_insertion(request, &mut project, Scope::Simulation)?
         else {
@@ -169,25 +232,8 @@ impl Store {
             .iter()
             .position(|s| s.id == created)
             .ok_or(Corrupt)?;
-        Ok((project, at))
-    }
-
-    pub(crate) fn route_receipt(&self, project: &Project, payload: &Value) -> Result<Value> {
-        let id = &project.id;
-        let revision = project.revision;
-        let choice = payload["choiceId"].as_str().ok_or(Corrupt)?.to_owned();
-        let mut target = None;
-        self.visit_line_scenes(id, revision, std::iter::once(&choice), |_, s, _| {
-            target = s
-                .choices
-                .into_iter()
-                .find(|c| c.id == choice)
-                .map(|c| c.target);
-            Ok(())
-        })?;
-        Ok(
-            json!({"id":id,"revision":revision,"updatedAt":project.updated_at,"sceneId":target.ok_or(Corrupt)?}),
-        )
+        let end = at + 1;
+        Ok((project, end.checked_sub(count).ok_or(Corrupt)?..end))
     }
 }
 
@@ -223,7 +269,7 @@ fn labels(p: &Project, incoming: Option<&str>, names: &HashSet<&str>) -> Value {
         .iter()
         .map(|c| json!({"id":c.id,"name":c.name}))
         .collect::<Vec<_>>();
-    let mut data = json!({"id":p.id,"revision":p.revision,"title":p.title,"paged":true,
+    let mut data = json!({"id":p.id,"revision":p.revision,"title":p.title,"paged":true,"startSceneId":p.start_scene_id,
         "scenes":scenes,"characters":cast,"variables":p.variables.as_deref().unwrap_or_default()});
     if incoming.is_some() {
         data["storylines"]=p.storylines.iter().flatten().map(|s|json!({"id":s.id,"title":s.title,
@@ -240,35 +286,46 @@ fn labels(p: &Project, incoming: Option<&str>, names: &HashSet<&str>) -> Value {
 // The shared editor uses these anchors to name the references that stay on
 // the original reply. Keep the text of every other scene and private notes
 // out of the preview, including production metadata on the copied paragraphs.
-fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
+fn reply_view(p: &Project, positions: &[usize], data: &mut Value) -> Result<()> {
     use crate::{bible::AnchorKind, objectives::TriggerKind, world::Target};
-    let reply = &p.scenes[position];
-    let lines: HashSet<_> = reply.blocks.iter().map(|b| &b.id).collect();
-    let exits: HashSet<_> = reply.choices.iter().map(|c| &c.id).collect();
-    let points_here = |id: &Option<String>| id.as_ref() == Some(&reply.id);
+    let replies: Vec<_> = positions.iter().map(|&i| &p.scenes[i]).collect();
+    let ids: HashSet<_> = replies.iter().map(|r| &r.id).collect();
+    let lines: HashSet<_> = replies
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .map(|b| &b.id)
+        .collect();
+    let exits: HashSet<_> = replies
+        .iter()
+        .flat_map(|r| &r.choices)
+        .map(|c| &c.id)
+        .collect();
+    let points_here = |id: &Option<String>| id.as_ref().is_some_and(|s| ids.contains(s));
     let mentions_line = |id: &Option<String>| id.as_ref().is_some_and(|s| lines.contains(s));
-    let target = &mut data["scenes"][position];
-    target["heading"] = json!(reply.heading);
-    target["blocks"] = reply
-        .blocks
-        .iter()
-        .map(|b| {
-            json!({
-                "id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text
+    for (&position, reply) in positions.iter().zip(replies) {
+        let target = &mut data["scenes"][position];
+        target["heading"] = json!(reply.heading);
+        target["blocks"] = reply
+            .blocks
+            .iter()
+            .map(|b| {
+                json!({
+                    "id":b.id,"kind":b.kind,"speaker":b.speaker,"text":b.text
+                })
             })
-        })
-        .collect();
-    target["choices"] = reply
-        .choices
-        .iter()
-        .map(|c| {
-            json!({
-                "id":c.id,"target":c.target,"label":c.label,"once":c.once
+            .collect();
+        target["choices"] = reply
+            .choices
+            .iter()
+            .map(|c| {
+                json!({
+                    "id":c.id,"target":c.target,"label":c.label,"once":c.once
+                })
             })
-        })
-        .collect();
+            .collect();
+    }
     for (index, scene) in p.scenes.iter().enumerate() {
-        if index == position {
+        if ids.contains(&scene.id) {
             continue;
         }
         let menu = data["scenes"][index]["choices"]
@@ -278,11 +335,10 @@ fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
             .choices
             .iter()
             .filter(|c| {
-                c.target != reply.id
-                    && c.prior
-                        .iter()
-                        .flat_map(|rule| &rule.tests)
-                        .any(|test| exits.contains(&test.choice))
+                c.prior
+                    .iter()
+                    .flat_map(|rule| &rule.tests)
+                    .any(|test| exits.contains(&test.choice))
             })
             .map(|c| (c.id.as_str(), c))
             .collect();
@@ -310,7 +366,7 @@ fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
                 .iter()
                 .filter(|s| {
                     s.trigger.as_ref().is_some_and(|t| match t.kind {
-                        TriggerKind::Scene => t.target == reply.id,
+                        TriggerKind::Scene => ids.contains(&t.target),
                         TriggerKind::Choice => exits.contains(&t.target),
                     })
                 })
@@ -414,7 +470,7 @@ fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
                 let link = e
                     .links
                     .iter()
-                    .find(|l| l.kind == Target::Scene && l.target == reply.id)?;
+                    .find(|l| l.kind == Target::Scene && ids.contains(&l.target))?;
                 Some(json!({"name":e.name,"links":[{"kind":link.kind,"target":link.target}]}))
             })
             .collect();
@@ -427,7 +483,7 @@ fn reply_view(p: &Project, position: usize, data: &mut Value) -> Result<()> {
         .filter(|mark| {
             mark.link
                 .as_ref()
-                .is_some_and(|l| l.kind == Target::Scene && l.target == reply.id)
+                .is_some_and(|l| l.kind == Target::Scene && ids.contains(&l.target))
         })
         .map(|mark| json!({"label":mark.label,"link":mark.link}))
         .collect();

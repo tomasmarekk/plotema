@@ -26,6 +26,7 @@ import {
   FolderOpen,
   FolderTree,
   Globe2,
+  GitMerge,
   MapPin,
   FileDiff,
   FileCheck2,
@@ -68,6 +69,10 @@ import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
+import { ScheduleWriting } from "./ScheduleWriting"
+import type { WritingSet } from "./scheduleWritingModel"
+import type { ReplyFork } from "./leadInModel"
+import type { TestRoute } from "./storyTests"
 import type { RouteFocus } from "./mapPage"
 import { closeReference, emptyReferences, openReference, tabKey } from "./referenceModel"
 import { ScriptPlacement, type Placement } from "./ScriptPlacement"
@@ -90,7 +95,7 @@ import {
 import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
 import "./script-browser.css"
 
-type WordingLabel = "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+type WordingLabel = "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
 
@@ -175,6 +180,8 @@ const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptMap = lazy(() => import("./ScriptMap"))
+const LeadIns = lazy(() => import("./LeadIns"))
+const ScriptRouteInsert = lazy(() => import("./ScriptRouteInsert"))
 const ScriptChoice = lazy(() => import("./ScriptChoice"))
 const ProjectSuggestions = lazy(() => import("./SuggestionBatch").then((m) => ({ default: m.ProjectSuggestions })))
 const PagedReview = lazy(() => import("./Reviewer").then(({ PagedReview }) => ({ default: PagedReview })))
@@ -293,7 +300,10 @@ export default function ScriptBrowser({
     draft?: { content: Content; position: number; route: RouteFocus; blockId?: string; inline?: boolean }
     focus?: { sceneId: string; blockId: string }
   }>()
-  const [playing, play] = useState(false)
+  const [playing, play] = useState<boolean | TestRoute>(false)
+  const [leads, compareLeads] = useState<{ id: string; revision: number; target: string }>()
+  const [separation, separate] = useState<{ revision: number; sceneId: string; choice: Choice; fork?: ReplyFork }>()
+  const [writingPath, writePath] = useState<{ revision: number; set: WritingSet }>()
   const [planning, plan] = useState(false)
   const [dialogueOpen, showDialogue] = useState(!!initialVisit?.openDialogue && !!entry.paged && !readOnly)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
@@ -863,7 +873,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
-    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || playing || !!characters ||
+    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || !!leads || !!separation || !!writingPath || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -978,6 +988,7 @@ export default function ScriptBrowser({
             return
           }
           assign(false)
+          writePath(undefined)
           revision.current = undefined
           committed.current = undefined
         }
@@ -1183,6 +1194,12 @@ export default function ScriptBrowser({
             {!issue && !readOnly && (!desktop || !managed) && (
               <Icon label={t("export") + " · .jsonl"} disabled={locked || !page} run={() => transfer(true)}>
                 <Download />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("liTitle")} disabled={locked || !current || !!row?.omitted}
+                run={() => current && compareLeads({ id, revision: current.revision, target: current.scene.id })}>
+                <GitMerge />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -2544,13 +2561,88 @@ export default function ScriptBrowser({
               />
             </Suspense>
           )}
+          {leads && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <LeadIns
+                project={leads}
+                target={leads.target}
+                close={() => compareLeads(undefined)}
+                go={(locate, focus) => {
+                  compareLeads(undefined)
+                  list(false)
+                  depart()
+                  visit({
+                    ...start, locate, focus,
+                    writingPlace: focus
+                      ? { sceneId: locate, blockId: focus, start: 0, end: 0, direction: "none" }
+                      : undefined,
+                  })
+                  autoWrite.current = !!focus
+                }}
+                edit={(sceneId, choice, variant, fork) => {
+                  compareLeads(undefined)
+                  if (variant) {
+                    separate({ revision: leads.revision, sceneId, choice, fork })
+                    return
+                  }
+                  list(false)
+                  depart()
+                  visit({ ...start, locate: sceneId, choice: choice.id })
+                  requestedChoice.current = choice.id
+                }}
+                play={({ route }) => {
+                  compareLeads(undefined)
+                  play(route)
+                }}
+                write={(path, source) => {
+                  const index = new Map(source.scenes.map((scene, i) => [scene.id, i]))
+                  const rows = path.scenes.map((id) => {
+                    const position = index.get(id)!
+                    return { id, index: position, title: source.scenes[position].title, version: 0 }
+                  })
+                  compareLeads(undefined)
+                  writePath({ revision: leads.revision, set: { label: path.name, rows, path: true } })
+                }}
+              />
+            </Suspense>
+          )}
+          {separation && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptRouteInsert
+                {...separation}
+                id={id}
+                variant
+                close={() => separate(undefined)}
+                inserted={(base, revision, scene) => {
+                  separate(undefined)
+                  list(false)
+                  setThreadMode(false)
+                  publishWording(base, revision, 1, false, separation.fork ? "bfTitle" : "rvTitle", scene)
+                }}
+              />
+            </Suspense>
+          )}
+          {writingPath && canBranch && (
+            <ScheduleWriting
+              id={id}
+              revision={writingPath.revision}
+              set={writingPath.set}
+              render={(task) => renderWriter(task.content, task.step.rows[task.step.index].index, task)}
+              denied={() => onAccess?.(null)}
+              finish={(version, stale) => {
+                writePath(undefined)
+                if (stale || version !== page?.revision) refreshDialogueReader()
+              }}
+            />
+          )}
           {playing && current && canBranch && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <ScriptPlayback
                 id={id}
                 projectTitle={page?.title ?? entry.title}
                 revision={current.revision}
-                start={current.scene.id}
+                start={playing === true ? current.scene.id : playing.start}
+                initialRoute={playing === true ? undefined : playing}
                 reader={reader && reader.revision === current.revision ? reader : undefined}
                 close={() => play(false)}
                 locate={(target, latest) => {

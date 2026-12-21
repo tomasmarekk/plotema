@@ -202,14 +202,18 @@ impl Store {
             None => &route.start,
         };
         let position = *positions.get(target).ok_or(Invalid("Unknown start"))?;
-        let mut scene = if position == added {
+        let mut scene = if added.contains(&position) {
             project.scenes[position].clone()
         } else {
             let req = SceneRequest {
                 id,
                 revision,
                 scene_id: target.clone(),
-                position: position - usize::from(position > added),
+                position: if position >= added.end {
+                    position - added.len()
+                } else {
+                    position
+                },
             };
             self.at_scene(req, |s, _| s.clone())?
         };

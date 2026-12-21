@@ -23,7 +23,7 @@ type Session = {
 // The full scene writer owns the active draft, receipt recovery and undo.
 export function ScheduleWriting({ id, revision, set, render, finish, denied }: Session) {
   const t = useT()
-  const [cursor, open] = useState({ index: 0, version: revision })
+  const [cursor, open] = useState({ index: set.path ? set.rows.length - 1 : 0, version: revision })
   const { index, version } = cursor
   const [rows, update] = useState(set.rows)
   const row = rows[index]
@@ -38,7 +38,7 @@ export function ScheduleWriting({ id, revision, set, render, finish, denied }: S
     async function read() {
       const [content, brief] = await Promise.all([
         call<SceneContent>("scriptScene", { ...target, position: row.index }, signal),
-        call<{ unchanged?: boolean }>("sceneBrief", { ...target, knownVersion: row.version }, signal),
+        set.path ? { unchanged: true } : call<{ unchanged?: boolean }>("sceneBrief", { ...target, knownVersion: row.version }, signal),
       ])
       if (!brief.unchanged) throw { code: "saChanged" }
       const place = writingScene(row, version, content, positions.current.get(row.id))
@@ -50,7 +50,7 @@ export function ScheduleWriting({ id, revision, set, render, finish, denied }: S
       fail(e)
     })
     return () => task.abort()
-  }, [id, row, version, attempt])
+  }, [id, row, version, attempt, set.path])
 
   function leave(
     nextRevision: number,
@@ -60,16 +60,16 @@ export function ScheduleWriting({ id, revision, set, render, finish, denied }: S
   ) {
     if (next === undefined) return finish(nextRevision, false)
     if (visible && visible.title !== row.title && visible.id === row.id)
-      update(rows.map((item) => (item === row ? { ...item, title: visible.title } : item)))
+      update(rows.map((item) => (item.id === row.id ? { ...item, title: visible.title } : item)))
     if (position?.sceneId === row.id) positions.current.set(row.id, position)
     receive(undefined)
     open({ version: nextRevision, index: next })
   }
-  if (loaded) return render({ ...loaded, step: { label: set.label, rows, index }, leave })
+  if (loaded) return render({ ...loaded, step: { label: set.label, rows, index, path: set.path }, leave })
   const changed = (error as { code?: string })?.code === "saChanged"
   const stale = changed || (error as Failure)?.code === "conflict"
   return (
-    <Popup title={t("axWork")} close={() => finish(version, stale)}>
+    <Popup title={t(set.path ? "rpEdit" : "axWork")} close={() => finish(version, stale)}>
       <strong dir="auto">{row.title}</strong>
       {!error ? (
         <Spinner aria-label={t("loading")} />
@@ -111,7 +111,7 @@ export function ScheduleBar({
   const term = query?.trim().toLowerCase()
   const matches = term ? rows.filter((s) => (s.index + 1 + " " + s.title).toLowerCase().includes(term)) : rows
   return (
-    <div className="row sw-schedule" role="group" aria-label={t("axWork")}>
+    <div className="row sw-schedule" role="group" aria-label={t(step.path ? "rpEdit" : "axWork")}>
       <Button
         variant="ghost"
         size="sm"
@@ -147,9 +147,9 @@ export function ScheduleBar({
               label={t("scenes")}
               initialIndex={term ? 0 : index}
             >
-              {(row) => (
+              {(row, visit) => (
                 <Button
-                  key={row.id}
+                  key={visit + "/" + row.id}
                   size="sm"
                   variant={row === rows[index] ? "secondary" : "ghost"}
                   aria-current={row === rows[index] ? "step" : undefined}

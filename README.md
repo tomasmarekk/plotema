@@ -1600,7 +1600,7 @@ An addition stops at the variable's minimum or maximum. Each choice can change a
 
 ## Comparing the lead-ins to a scene
 
-Use **Tools → Scene lead-ins**, the playback menu or the icon beside **Incoming** in the scene inspector. Use **Destination** to switch scenes without moving the script cursor.
+Use **Tools → Scene lead-ins**, the playback menu or the icon beside **Incoming** in the scene inspector. In a paged script, choose **Scene lead-ins** beside the **Story map**. Use **Destination** to switch scenes without moving the script cursor.
 
 In *The Last Signal*, select **04 · Footsteps Below**. After **Answer the call**, Eli has just mentioned the bus fare. After **Check the logbook**, his last words were a request to turn off the light. The second path passes through a scene with action and no dialogue. Both paths lead to the same warning from Ida.
 
@@ -1643,12 +1643,14 @@ The selected arrivals keep their IDs, conditions and effects. Plotema copies one
 
 A passenger asks about a key. A dispatcher asks how many people are on the train. Both paths pass through the same empty tunnel and end with **Knock twice**. A single answer at the door no longer works.
 
-1. Open **Tools → Scene lead-ins** and select the scene at the door. Pin the passenger's path, then select the dispatcher's path.
+1. Open [Scene lead-ins](#comparing-the-lead-ins-to-a-scene) and select the scene at the door. Pin the passenger's path, then select the dispatcher's path.
 2. Choose **Separate replies**. Look at the two entrances at the top. The passenger keeps the original answer. Name the new scene, rewrite its reply and check the suggested names for the copied scenes.
 3. Choose **Preview both paths** to read the questions, choices and answers together. Use **Play pinned path** and **Play new path** to continue either version without saving. Check the results of any saved story tests.
 4. Choose **Back** and **Create variant**. Plotema opens the new reply in the script. A single **Undo** restores the original routes.
 
 Plotema works back from the final choice to the last point where the two routes entered the same scene by different choices. Everyone who takes the selected entrance now visits the copied tunnel. **Knock twice** there opens the new reply. Side exits still lead to their existing destinations and a self-loop stays in its copy. If other routes use the selected entrance, review them too.
+
+In a paged script, **Edit path in script** starts at the selected destination. Use **Alt+Page Up** and **Alt+Page Down** to move along that route. You can save the current scene before moving to another visit. **Separate replies** saves the whole new branch in one revision of the same project.
 
 The shared stretch can include up to 64 scenes without spoken lines. The selected path cannot revisit any scene in the copied stretch or the reply. The selected entrance must also be absent from the pinned path. If a separate entrance exists directly at the reply, use [Create reply variant](#giving-one-path-a-different-reply). **Vary shared reply**, when available, changes the destination of the shared final choice for both examples.
 

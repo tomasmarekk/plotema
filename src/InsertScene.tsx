@@ -197,7 +197,8 @@ export default function InsertScene({
       }) ?? [],
   )
   const shotCount =
-    (initial?.variant?.shots ?? target?.shots?.length ?? 0) + (fork?.stages.reduce((n, r) => n + (r.scene.shots?.length ?? 0), 0) ?? 0)
+    initial?.variant?.shots ?? ((target?.shots?.length ?? 0) +
+      (fork?.stages.reduce((n, r) => n + (r.scene.shots?.length ?? 0), 0) ?? 0))
   const [shots, copyShots] = useState(false)
   const [breakdown, copyTags] = useState(false)
   const [speaker, cast] = useState("")

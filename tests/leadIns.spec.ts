@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { makeProject, makeScene, makeBlock, makeChoice, type Project } from "../src/model"
 import { test, users, button } from "./accountServer"
+import { growCastProject } from "./castGrowth"
 
 test.use({
   managed: true,
@@ -40,7 +41,7 @@ function story() {
   return p
 }
 const desk = (page: Page) => page.getByRole("dialog", { name: "Scene lead-ins", exact: true })
-async function setup(page: Page, p = story()) {
+async function setup(page: Page, p = story(), paged = false) {
   page.on("pageerror", (e) => {
     throw e
   })
@@ -53,20 +54,26 @@ async function setup(page: Page, p = story()) {
     expect(response.status(), action).toBe(200)
     return response.json()
   }
+  if (paged) p.outline = p.scenes.map(({ id }) => ({ type: "scene", id }))
   const before = await call("save", { project: p })
+  const notes = paged ? growCastProject(before) : []
+  if (paged) await call("expandScript", { id: p.id, revision: 1, project: before })
   await button(page, "Refresh projects").click()
   await button(page, p.title).click()
-  await expect(page.locator(".scene-title")).toHaveText(p.scenes[0].title)
-  await button(page, "Tools").click()
-  await page.getByRole("menuitem", { name: "Scene lead-ins", exact: true }).click()
+  if (paged) await button(page, "Scene lead-ins").click()
+  else {
+    await expect(page.locator(".scene-title")).toHaveText(p.scenes[0].title)
+    await button(page, "Tools").click()
+    await page.getByRole("menuitem", { name: "Scene lead-ins", exact: true }).click()
+  }
   const root = desk(page)
   await expect(root.locator(".li-start")).toContainText("Story opening")
-  return { root, before, read: () => call("get", { id: p.id }) }
+  return { root, before, call, notes, read: () => call("get", { id: p.id }) }
 }
 async function choose(page: Page, name = "Signal house") {
   const picker = desk(page).getByRole("combobox", { name: "Destination", exact: true })
   await picker.fill(name)
-  await page.getByRole("option", { name: new RegExp(name) }).click()
+  await page.locator(".ke-popup").getByRole("option", { name: new RegExp(name) }).click()
   await expect(desk(page).locator(".li-opening")).toContainText(name)
 }
 
@@ -296,4 +303,143 @@ test("the only final choice can be split at an earlier entrance and cancelled", 
   await button(form, "Cancel").click()
   await expect(form).toBeHidden()
   expect(await read()).toEqual(before)
+})
+
+test("paged lead-ins load only the arrival cues and separate shared replies after growth", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(100000)
+  await signIn(page, "editor")
+  const draft = story()
+  draft.scenes[3].choices.push(makeChoice(draft.scenes[0].id, "Run back to the station"))
+  draft.scenes[3].notes = "Private tunnel location"
+  draft.scenes[1].choices[1].prior = {
+    mode: "all", tests: [{ choice: draft.scenes[3].choices[1].id, taken: false }],
+  }
+  const { root, before, call, notes } = await setup(page, draft, true)
+  const { id } = before
+  const actions: string[] = []
+  const attempts: object[] = []
+  const cues: number[][] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "scriptLeadCues") cues.push(payload.positions)
+    if (action === "applyScriptRoute") {
+      attempts.push(payload)
+      if (attempts.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  const result = page.waitForResponse((response) =>
+    response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptLeadIns")
+  await choose(page)
+  const labels = await (await result).text()
+  expect(labels).not.toContain("Private tunnel location")
+  expect(labels).not.toContain("Passing place 500")
+  expect(labels).not.toContain("Is he travelling alone?")
+  expect(cues).toEqual([[1, 2, 3, 4]])
+  await root.locator(".li-option").nth(1).click()
+  await button(root, "Pin for comparison").click()
+  await expect(root.locator(".li-approach").first()).toContainText("Do you still have the key?")
+  await expect(root.locator(".li-approach").last()).toContainText("Is he travelling alone?")
+  await expect(root.locator(".li-opening")).toContainText("Under his breath")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-lead.png", animations:"disabled"})
+  await button(root, "Separate replies").click()
+  const form = page.getByRole("dialog", { name: "Separate replies", exact: true })
+  await expect(form.locator(".rv-links")).toContainText("Call the signal house")
+  await form.getByLabel("Title", { exact: true }).fill("A passenger alone")
+  await form.getByLabel("02 · Kit Hale", { exact: true }).fill("No. There are two of them.")
+  await form.locator(".bf-via input").fill("Tunnel from the tracks")
+  await button(form, "Preview both paths").click()
+  const review = page.getByRole("dialog", { name: "Preview both paths", exact: true })
+  await expect(review.locator(".bf-cue").first()).toContainText("Do you still have the key?")
+  await expect(review.locator(".bf-cue").last()).toContainText("Is he travelling alone?")
+  await expect(review.locator(".bf-reads section").last()).toContainText("No. There are two of them.")
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-fork.png", animations:"disabled"})
+  const player = page.locator(".script-playback")
+  for (const [name, scene, reply] of [
+    ["Play pinned path", "Signal house", "I thought you knew."],
+    ["Play new path", "A passenger alone", "No. There are two of them."],
+  ]) {
+    await button(review, name).click()
+    await expect(player.locator("header strong")).toHaveText(scene)
+    await expect(player).toContainText(reply)
+    await button(player, "Back to comparison").click()
+  }
+  await button(review, "Back").click()
+  expect(attempts).toEqual([])
+  await button(form, "Create variant").click()
+  await expect(form).toHaveCount(0)
+  await expect(page.locator(".pg-scroll")).toContainText("No. There are two of them.")
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0]).toEqual(attempts[1])
+  const bar = page.locator(".pg-wording")
+  await expect(bar).toContainText("Separate replies")
+  await button(bar, "Undo").click()
+  await button(bar, "Redo").click()
+  await expect(button(bar, "Undo")).toBeEnabled()
+  for (const action of ["get", "save", "compactScript", "copyScript", "sceneInsertApply", "sceneLeadIns"])
+    expect(actions).not.toContain(action)
+  await call("saveScriptCards", { id, revision: 5, notes })
+  const restored = await call("compactScript", { id, revision: 6 })
+  expect(restored.id).toBe(id)
+  const [, cabin, bridge, tunnel, copy, reply, original] = restored.scenes
+  expect(cabin).toEqual(before.scenes[1])
+  expect(tunnel).toEqual(before.scenes[3])
+  expect(original).toEqual(before.scenes[4])
+  expect(bridge.choices[0].target).toEqual(copy.id)
+  expect(copy.title).toEqual("Tunnel from the tracks")
+  expect(copy.choices[0].target).toEqual(reply.id)
+  expect(copy.choices[1].target).toEqual(before.scenes[0].id)
+  expect(reply.blocks[1].text).toBe("No. There are two of them.")
+})
+
+test("paged lead-ins play and write the chosen visits in story order", async ({ page, signIn }) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const { root } = await setup(page, story(), true)
+  await choose(page)
+  await root.locator(".li-option").nth(2).click()
+  await button(root, "Play to here").click()
+  const player = page.locator(".script-playback")
+  await expect(player.locator("header strong")).toHaveText("Signal house")
+  await button(player, "Undo").click()
+  await expect(player.locator("header strong")).toHaveText("Service tunnel")
+  await button(player, "Undo").click()
+  await expect(player.locator("header strong")).toHaveText("Footbridge")
+  await button(player, "Back").click()
+  await button(page, "Scene lead-ins").click()
+  await choose(page)
+  await root.locator(".li-option").nth(1).click()
+  await button(root, "Edit path in script").click()
+  const writer = page.getByRole("dialog", { name: "Edit scene", exact: true })
+  const bar = writer.locator(".sw-schedule")
+  await expect(bar).toContainText("4 / 4")
+  await expect(writer.locator(".sw-head")).toContainText("Signal house")
+  await button(bar, "Previous scene").click()
+  await expect(writer.locator(".sw-head")).toContainText("Service tunnel")
+  await button(bar, "Previous scene").click()
+  await expect(writer.locator(".sw-head")).toContainText("Ticket office")
+  const line = writer.getByLabel("Dialogue 1", { exact: true })
+  await line.fill("Did you bring the key?")
+  await line.press("Alt+PageDown")
+  await button(page.getByRole("dialog", { name: "Unsaved changes" }), "Save changes").click()
+  await expect(bar).toContainText("3 / 4")
+  await button(bar, "Previous scene").click()
+  await expect(line).toHaveValue("Did you bring the key?")
+  await button(writer, "Read script").click()
+  await expect(writer).toHaveCount(0)
+  await button(page, "Scene lead-ins").click()
+  await choose(page)
+  await expect(root.locator(".li-option").nth(1)).toContainText("Did you bring the key?")
+  await root.locator(".li-option").nth(1).click()
+  await root.locator(".li-approach .li-block").filter({ hasText: "Did you bring the key?" }).click()
+  await expect(line).toHaveValue("Did you bring the key?")
+  await expect(bar).toHaveCount(0)
 })

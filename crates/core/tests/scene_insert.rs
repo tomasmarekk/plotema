@@ -939,6 +939,8 @@ fn paged_route_checks_readers_and_source_reservations_before_rerouting() {
     db.managed_call(&people[0],&people,"updateProjectAccess",json!({"id":"p","owner":null,"version":0,
         "members":[{"username":"writer","access":"editor"},{"username":"reader","access":"reviewer"}]})).unwrap();
     for action in [
+        "scriptLeadIns",
+        "scriptLeadCues",
         "scriptRoutePreview",
         "scriptRouteImpact",
         "scriptRoutePlay",
@@ -1070,4 +1072,134 @@ fn paged_reply_preview_replays_a_local_loop_and_saves_independent_production_dat
     );
     assert_eq!(copy["shots"][0]["panels"][0]["lineId"], line["id"]);
     assert_eq!(book["breakdown"][3]["anchor"]["blockId"], line["id"]);
+}
+
+#[test]
+fn paged_fork_compares_and_rehearses_both_paths_without_saved_tests() {
+    for before in [true, false] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut source = joined();
+        source["scenes"][1]["notes"] = json!("Private steps");
+        source["scenes"][1]["choices"][0]["translations"] =
+            json!({"fr":{"text":"Monter","status":"final"}});
+        let full = db
+            .call("sceneLeadIns", json!({"project":source,"sceneId":"bank"}))
+            .unwrap();
+        db.call("createPagedScript", json!({"project":source}))
+            .unwrap();
+        let lookup = json!({"id":"p","revision":1,"sceneId":"bank"});
+        let leads = db.call("scriptLeadIns", lookup.clone()).unwrap();
+        assert_eq!(leads["report"], full);
+        assert_eq!(leads["project"]["scenes"][1]["blocks"], json!([]));
+        let readings = json!({"id":"p","revision":1,"positions":[1,3]});
+        let cues = db.call("scriptLeadCues", readings.clone()).unwrap();
+        assert_eq!(cues[0]["blocks"][0]["text"], "Water falls from the roof.");
+        assert_eq!(cues[1]["blocks"][1]["dualWith"], "call");
+        for bad in [json!([]), json!([3, 1]), json!([1, 1]), json!([4])] {
+            assert!(
+                db.call(
+                    "scriptLeadCues",
+                    json!({"id":"p","revision":1,"positions":bad})
+                )
+                .is_err()
+            );
+        }
+        let mut request = paired();
+        let plan = db.call("scriptRoutePreview", request.clone()).unwrap();
+        assert_eq!(plan["variant"]["tags"], 3);
+        assert_eq!(plan["variant"]["shots"], 1);
+        assert_eq!(plan["project"]["scenes"][1]["blocks"][0]["id"], "drops");
+        assert_eq!(plan["project"]["scenes"][0]["choices"][0]["id"], "ferry");
+        request["insert"] = json!({"stamp":plan["stamp"],"choices":["ferry"],"beforeTarget":before,"title":"Other shore",
+            "heading":"EXT. SHORE","text":"","copy":{"shots":true,"breakdown":true,
+            "transitions":["Other steps","Other pier"],"edits":[{"id":"call","text":"Hold on!"}]}});
+        let impact = db.call("scriptRouteImpact", request.clone()).unwrap();
+        assert_eq!(impact["tests"], json!([]));
+        for data in [&leads, &cues, &plan, &impact] {
+            for secret in ["Private steps", "Monter", "Corde !", "Redemander"] {
+                assert!(!data.to_string().contains(secret));
+            }
+        }
+        let mut play = json!({"id":"p","revision":1,"insertion":request,"history":true,
+            "route":{"start":"","initial":[],"initialValues":{},"path":["ferry"]}});
+        let steps = db.call("scriptRoutePlay", play.clone()).unwrap();
+        assert_eq!(steps["scene"]["title"], "Other steps");
+        let choices = &steps["scene"]["choices"];
+        assert_eq!(choices[0]["id"], impact["path"][1]);
+        play["route"]["path"] = json!(["ferry", choices[1]["id"]]);
+        assert_eq!(
+            db.call("scriptRoutePlay", play.clone()).unwrap()["scene"]["id"],
+            "pier"
+        );
+        play["route"]["path"] = json!(["ferry", choices[0]["id"]]);
+        assert_eq!(
+            db.call("scriptRoutePlay", play.clone()).unwrap()["scene"]["title"],
+            "Other pier"
+        );
+        play["route"]["path"] = impact["path"].clone();
+        let answer = db.call("scriptRoutePlay", play.clone()).unwrap();
+        assert_eq!(answer["scene"]["blocks"][0]["text"], "Hold on!");
+        play["route"]["path"] = paired()["fork"]["keep"].clone();
+        assert_eq!(
+            db.call("scriptRoutePlay", play).unwrap()["scene"]["id"],
+            "bank"
+        );
+        request["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+        let saved = db.call("applyScriptRoute", request.clone()).unwrap();
+        assert_eq!(db.call("applyScriptRoute", request).unwrap(), saved);
+        for (action, payload) in [("scriptLeadIns", lookup), ("scriptLeadCues", readings)] {
+            assert_eq!(db.call(action, payload).unwrap_err().code(), "conflict");
+        }
+        let book = db
+            .call("compactScript", json!({"id":"p","revision":2}))
+            .unwrap();
+        let s = &book["scenes"];
+        let at = if before { 3 } else { 1 };
+        assert_eq!(s[at + 2]["id"], saved["sceneId"]);
+        assert_ne!(saved["sceneId"], answer["scene"]["id"]);
+        assert_eq!(s[0]["choices"][0]["target"], s[at]["id"]);
+        assert_eq!(s[0]["choices"][1]["target"], "stairs");
+        assert_eq!(s[at]["choices"][0]["translations"]["fr"]["status"], "draft");
+        assert_eq!(s[at]["choices"][1]["target"], "pier");
+        assert_eq!(
+            s[at + 1]["choices"][0]["prior"]["tests"][0]["choice"],
+            s[at]["choices"][0]["id"]
+        );
+        assert_eq!(
+            s[at + 2]["shots"][0]["panels"][0]["lineId"],
+            s[at + 2]["blocks"][0]["id"]
+        );
+        assert_eq!(book["breakdown"].as_array().unwrap().len(), 7);
+        assert_eq!(s[if before { 1 } else { 4 }], source["scenes"][1]);
+        assert_eq!(s[6], source["scenes"][3]);
+    }
+}
+
+#[test]
+fn paged_fork_rechecks_spoken_transitions_and_changed_tests() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut source = joined();
+    source["scenes"][1]["blocks"][0]["kind"] = json!("dialogue");
+    db.call("createPagedScript", json!({"project":source}))
+        .unwrap();
+    assert!(db.call("scriptRoutePreview", paired()).is_err());
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":joined()}))
+        .unwrap();
+    let mut req = paired();
+    let stamp = db.call("scriptRoutePreview", paired()).unwrap();
+    req["insert"] = json!({"stamp":stamp["stamp"],"choices":["ferry"],"beforeTarget":true,
+        "title":"Other shore","heading":"","text":"","copy":{"shots":false,"breakdown":false,
+        "transitions":["Other steps","Other pier"]}});
+    case(&mut db, "New crossing", paired()["fork"]["path"].clone());
+    assert_eq!(
+        db.call("scriptRouteImpact", req.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call("applyScriptRoute", req).unwrap_err().code(),
+        "conflict"
+    );
 }

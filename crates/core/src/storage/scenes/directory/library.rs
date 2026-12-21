@@ -466,7 +466,30 @@ impl Store {
             if paged_result {
                 let (directory, project, _) = metadata(&self.0, &id, revision, &head)?;
                 if action == "applyScriptRoute" {
-                    return self.route_receipt(&project, &payload);
+                    let choice = payload["choiceId"].as_str().ok_or(Corrupt)?;
+                    let source = self.alternate_source_scene(&id, revision, choice)?;
+                    let mut target = source
+                        .choices
+                        .into_iter()
+                        .find(|c| c.id == choice)
+                        .ok_or(Corrupt)?
+                        .target;
+                    if !payload["fork"].is_null() {
+                        // A fork always writes the verified transitions followed
+                        // by the new answer as one contiguous range.
+                        let Directory::Shared { manifest, .. } = &directory else {
+                            return Err(Corrupt);
+                        };
+                        let first = directory.locate(&self.0, &id, &target)?;
+                        let count = payload["insert"]["copy"]["transitions"]
+                            .as_array()
+                            .ok_or(Corrupt)?
+                            .len();
+                        target = self.read_member_at(&id, manifest, first + count, 0)?.id;
+                    }
+                    return Ok(
+                        json!({"id":id,"revision":revision,"updatedAt":project.updated_at,"sceneId":target}),
+                    );
                 }
                 if action == "applyScriptInsert" {
                     return self.replay_script_insert(&directory, &project, &payload);

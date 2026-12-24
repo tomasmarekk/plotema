@@ -1016,6 +1016,8 @@ function SceneEditor({
   function mainView(tab: ReferenceTab, swap: boolean, target?: Scene, origin?: PositionedScene) {
     if (tab.revision || locked || saving || uncertain || reserving) return
     if (tab.kind === "character") {
+      // Returning from the profile must not collapse a selected search hit.
+      if (place.current?.blockId === active) cueSelection.current = { ...place.current, id: active }
       create({ initial: tab.targetId, line: active })
       return
     }

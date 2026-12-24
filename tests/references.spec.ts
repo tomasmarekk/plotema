@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { example } from "../src/example"
 import messages from "../src/messages.json" with { type: "json" }
 import { wave } from "./wave"
-import type { Project } from "../src/model"
+import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -317,6 +317,135 @@ async function pickReference(page: Page, mode: string, query: string, title: str
   await chooser.locator(".sw-ref-results button").filter({ hasText: title }).first().click()
   await expect(chooser).toHaveCount(0)
   await expect(heading(page)).toHaveText(title)
+}
+
+function longWatch() {
+  const project = makeProject("A watch in two acts", "The Night Watch")
+  const mara = example().characters[0]
+  project.characters = [mara]
+  const acts = ["Before the storm", "After the storm"]
+  project.scenes = Array.from({ length: 42 }, (_, i) => ({
+    ...makeScene(i ? "Watch " + (i + 1) : "The Night Watch"),
+    heading: "EXT. PIER " + (i + 1) + " - NIGHT",
+    section: acts[i < 40 ? 0 : 1],
+    blocks: [makeBlock("action", "The bell sounds at post " + (i + 1) + ".")],
+  }))
+  project.outline = acts.map((title, i) => ({
+    type: "group",
+    kind: "act",
+    title,
+    id: "watch-" + i,
+    summary: "",
+    children: project.scenes.filter((s) => s.section === title).map(({ id }) => ({ type: "scene", id })),
+  }))
+  project.scenes[41].blocks.push({
+    ...makeBlock("dialogue", "We left at moonrise. Meet us at moonrise by the pier."),
+    speaker: mara.id,
+  })
+  return project
+}
+
+for (const mode of ["Full", "Paged"]) {
+  test("cross an act boundary, consult the speaker and export a selected edit · " + mode, async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const paged = mode === "Paged"
+    const project = longWatch()
+    const target = project.scenes[41].blocks[1]
+    const script = page.locator(paged ? ".script-browser" : ".script-pane")
+    if (paged) {
+      await invoke(page, "createPagedScript", { project })
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      await script.locator(".pg-list").getByRole("option").filter({ hasText: "Watch 40" }).click()
+      await expect(script.locator(".pg-scroll")).toHaveAccessibleName("Watch 40")
+    } else {
+      await enter(page, project)
+      await button(script, "Script view").click()
+      await page.getByRole("menuitem", { name: "Continuous script" }).click()
+      await page.keyboard.press("Control+g")
+      await field(page).fill("#40")
+      await field(page).press("Enter")
+      await expect(script.locator(".manuscript .scene-title")).toHaveText("Watch 40")
+    }
+    const next = button(script, "Next scene")
+    await expect(next).toBeEnabled()
+    await next.press("Enter")
+    if (paged) await expect(script.locator(".pg-scroll")).toHaveAccessibleName("Watch 41")
+    else await expect(script.locator(".manuscript .scene-title")).toHaveText("Watch 41")
+    const input = page.locator((paged ? "#scene-write-" : "#b-") + target.id)
+    const find = async (term: string, count: number) => {
+      const search = page.locator(".fs-dialog")
+      await expect(search).toBeVisible()
+      await search.getByLabel("Search script").fill(term)
+      await expect(search.locator(".fs-hit")).toHaveCount(count)
+      if (count === 2) await page.keyboard.press("ArrowDown")
+      await page.keyboard.press("Enter")
+      await expect(input).toBeFocused()
+    }
+    if (paged) await expect(button(script, "Search project")).toBeEnabled()
+    await page.keyboard.press("Control+k")
+    await find("moonrise", 2)
+    const start = target.text.lastIndexOf("moonrise")
+    const range = [start, start + "moonrise".length]
+    const selection = () =>
+      input.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])
+    await expect.poll(selection).toEqual(range)
+    if (paged) {
+      await page.keyboard.press("Control+Backslash")
+      await pickReference(page, "Characters", "Mara", "Mara Vale")
+    } else await alongside(page, "Mara Vale")
+    await expect(heading(page)).toHaveText("Mara Vale")
+    await expect(side(page)).toContainText("Lighthouse keeper")
+    await button(side(page), "Open in main view").click()
+    if (paged) {
+      const cast = page.locator(".sk-catalog")
+      await expect(cast.getByLabel("Name", { exact: true })).toHaveValue("Mara Vale")
+      await button(cast.locator(".sk-top"), "Close").click()
+      await expect(cast).toHaveCount(0)
+    } else {
+      await expect(page.locator(".cast-roster")).toContainText("Mara Vale")
+      await button(page, "Go back").click()
+    }
+    await expect(input).toBeFocused()
+    await expect.poll(selection).toEqual(range)
+    await page.keyboard.press("Control+Backslash")
+    await expect(side(page)).toHaveCount(0)
+    await expect(input).toBeFocused()
+    await expect.poll(selection).toEqual(range)
+    const edited = "We left at moonrise. Meet us at sunrise by the pier."
+    await page.keyboard.insertText("sunrise")
+    await expect(input).toHaveValue(edited)
+    await page.keyboard.press("Control+s")
+    if (paged) await expect(pagedWriter(page).locator(".sw-state")).toHaveText("Saved")
+    else {
+      const saved = () => invoke(page, "get", { id: project.id })
+      await expect.poll(async () => (await saved()).scenes[41].blocks[1].text).toBe(edited)
+    }
+
+    await page.reload()
+    await button(page, project.title).click()
+    await expect(script).toBeVisible()
+    if (paged) await button(script, "Search project").click()
+    else await page.keyboard.press("Control+k")
+    await find("sunrise", 1)
+    await expect(input).toHaveValue(edited)
+    if (paged) {
+      await button(pagedWriter(page), "Read script").click()
+      await button(script.locator(".pg-head"), "File").click()
+      await page.getByRole("menuitem", { name: "Read", exact: true }).click()
+    } else await button(page, "Read").click()
+    const reader = page.locator(".readthrough")
+    await button(reader, "Export").click()
+    const download = page.waitForEvent("download")
+    await page.getByRole("menuitem", { name: "Fountain (.fountain)", exact: true }).click()
+    const text = await readFile(await (await download).path(), "utf8")
+    expect(text).toContain(edited)
+    expect(text).not.toContain(target.text)
+    for (const scene of project.scenes) expect(text).toContain(scene.blocks[0].text)
+  })
 }
 
 test("paged references follow drafts, preserve old wording and swap without losing the saved scene", async ({

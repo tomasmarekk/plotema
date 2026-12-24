@@ -361,7 +361,7 @@ export default function ScriptBrowser({
   const sidebar = useRef<HTMLElement>(null)
   const header = useRef<HTMLElement>(null)
   const editScene = useRef<HTMLButtonElement>(null)
-  const restoreCommand = useRef(false)
+  const restoreCommand = useRef<"writer" | HTMLButtonElement | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -434,6 +434,8 @@ export default function ScriptBrowser({
   }
   function turn(direction: number, index = 0) {
     if (!page) return
+    const trigger = document.activeElement
+    restoreCommand.current = trigger instanceof HTMLButtonElement ? trigger : null
     depart()
     visit({
       query: place.query,
@@ -471,7 +473,7 @@ export default function ScriptBrowser({
   function move(forward: boolean) {
     const next = forward ? ahead : back
     if (!next || busy || !page) return
-    restoreCommand.current = document.activeElement === editScene.current
+    restoreCommand.current = document.activeElement === editScene.current ? "writer" : null
     remember(next.steps)
     list(false)
     setThreadMode(false)
@@ -602,17 +604,18 @@ export default function ScriptBrowser({
       if (current.scene.id === target.scene && !current.scene.omitted && canBranch) write(true)
     }
   }, [current, issue, canBranch])
-  // Reloading the saved page temporarily disables the command that opened
-  // the writer. Restore its focus once the reader is ready, unless the
+  // Loading a page temporarily disables its navigation and writing commands.
+  // Restore focus once the reader is ready, unless the
   // author has already moved to a different control during the request.
   useLayoutEffect(() => {
     if (!restoreCommand.current || writing || !page) return
     if (row && !current && !issue) return
-    restoreCommand.current = false
-    const command = editScene.current
+    const command = restoreCommand.current === "writer" ? editScene.current : restoreCommand.current
+    restoreCommand.current = null
     const active = document.activeElement
     if (command && (active === document.body || active === command.closest('[role="dialog"]'))) {
-      command.focus({ preventScroll: true })
+      const target = command.isConnected && !command.disabled ? command : sheet.current
+      target?.focus({ preventScroll: true })
     }
   }, [writing, page, row, current, issue])
   useEffect(() => {
@@ -992,7 +995,7 @@ export default function ScriptBrowser({
           revision.current = undefined
           committed.current = undefined
         }
-        restoreCommand.current = !destination && !mapping?.draft
+        restoreCommand.current = !destination && !mapping?.draft ? "writer" : null
         write(false)
         if (mapping?.draft) {
           // Only resume the old route on the same scene lineage. A refresh

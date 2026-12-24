@@ -450,6 +450,44 @@ test("reach line actions with arrows and keep Tab editing in the next row", asyn
   await expect(query).toBeFocused()
 })
 
+test("keep both edges of the focused dialogue cell visible on a narrow screen", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await call(page, "save", { project: example() })
+  const grid = await enter(page)
+  await page.setViewportSize({ width: 390, height: 810 })
+  const rows = grid.locator("[data-line-id]")
+  const first = rows.first()
+  const second = rows.nth(1)
+  async function visible(cell: Locator) {
+    await expect(cell).toBeFocused()
+    await expect(cell).toBeInViewport({ ratio: 0.99 })
+    await expect
+      .poll(() =>
+        cell.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return [r.left + 4, r.right - 4].every((x) =>
+            el.contains(document.elementFromPoint(x, r.top + r.height / 2)),
+          )
+        }),
+      )
+      .toBe(true)
+  }
+  await first.focus()
+  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight")
+  const voice = first.locator(".pg-col-voice button")
+  await visible(voice)
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("menu")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await visible(voice)
+  await page.keyboard.press("F2")
+  await visible(first.locator("textarea"))
+  await page.keyboard.press("Tab")
+  await visible(second.locator("textarea"))
+  await page.keyboard.press("Escape")
+  await visible(second.locator(".pg-text"))
+})
+
 test("reveal dialogue commands with a mouse or keyboard when the sidebar narrows the grid", async ({
   page,
   signIn,

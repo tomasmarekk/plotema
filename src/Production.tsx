@@ -93,6 +93,13 @@ function keepCellFocus(event: FocusEvent) {
   event.stopPropagation()
 }
 
+function focusTextCell(event: FocusEvent) {
+  keepCellFocus(event)
+  // F2 can start from another column. Native focus can leave part of the
+  // editor clipped, including the caret or the focus ring on return.
+  event.currentTarget.closest("td")?.scrollIntoView({ block: "nearest", inline: "nearest" })
+}
+
 function DialogueTools({ children, className = "" }: { children: ReactNode; className?: string }) {
   const t = useT()
   const bar = useRef<HTMLDivElement>(null)
@@ -231,7 +238,7 @@ function CellEditor({
       aria-label={label}
       rows={2}
       defaultValue={text}
-      onFocus={keepCellFocus}
+      onFocus={focusTextCell}
       onBlur={(e) => commit(e.currentTarget.value)}
       onKeyDown={key}
     />
@@ -589,7 +596,7 @@ function DialogueTable({
             className="pg-text"
             onPress={() => begin(row)}
             aria-label={cellName(text, l("editHint"))}
-            onFocus={keepCellFocus}
+            onFocus={focusTextCell}
           >
             <span dir="auto" className="pg-clip" title={text || l("editHint")}>
               {text || "—"}

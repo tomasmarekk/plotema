@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test"
 import { wave } from "./wave"
 import { asRead, blankDraft, type Draft, type DraftSummary, type Session } from "../src/recordingModel"
 import { readFile } from "node:fs/promises"
-import { makeBlock, makeProject, makeScene, uid, type Project } from "../src/model"
+import { makeBlock, makeProject, makeScene, uid, type Project, type Scene, type Shot } from "../src/model"
 import { growCastProject } from "./castGrowth"
 import { button, test, users } from "./accountServer"
 
@@ -191,7 +191,24 @@ test("export privately, then link audio and apply a voice decision to the same s
   browserName,
   signIn,
 }) => {
+  test.setTimeout(60000)
   await signIn(page, "editor")
+  const place = { sceneId: "scene83", position: 83 }
+  const sceneAt = async (revision: number) =>
+    (await studioCall<{ scene: Scene }>(page, "scriptScene", { ...place, revision })).scene
+  const source = async (revision: number) => (await sceneAt(revision)).blocks[1]
+  const before = await source(1)
+  expect(before.timing).toBeUndefined()
+  const sides = await studioCall<string>(page, "sidesText", {
+    revision: 1,
+    plan: {
+      characterId: "lia", title: "Beacon", role: "Operator", recipient: "Room B",
+      paper: "a4", includeHeadings: false, revealCast: false, highlight: true,
+      excerpts: [{ sceneId: place.sceneId, firstId: before.id, lastId: before.id, direction: "" }],
+    },
+  })
+  expect(sides).toContain(before.text)
+  expect(sides).not.toMatch(/Stay on the line|The tide|Lia|Rientriamo/i)
   await open(page)
   const desk = studio(page)
   const btn = (name: string) => button(desk, name)
@@ -206,8 +223,8 @@ test("export privately, then link audio and apply a voice decision to the same s
     (r) => r.url().endsWith("/api/call") && r.request().postDataJSON()?.action === "recordingIssue",
   )
   await btn("Issue session").click()
-  const { packet } = await (await issued).json()
-  expect(packet.reads[0].scene).toBe(84)
+  const { packet, summary: { sessionId } }: Session = await (await issued).json()
+  expect(packet.reads[0]).toMatchObject({ scene: 84, text: before.text })
   const filename = packet.reads[0].filename
   await btn("Import WAVs").click()
   const dialog = page.getByRole("dialog").filter({ has: page.locator(".wa-assign") })
@@ -226,25 +243,16 @@ test("export privately, then link audio and apply a voice decision to the same s
   expect(zip.subarray(0, 2).toString()).toBe("PK")
   expect(zip.includes(filename)).toBe(true)
   expect(zip.includes("Still waiting 83")).toBe(false)
-  async function source(revision: number) {
-    const { origin } = new URL(page.url())
-    const response = await page.request.post(origin + "/api/call", {
-      headers: { Origin: origin },
-      data: {
-        username: users.editor.username,
-        action: "scriptScene",
-        payload: { id: "watch", revision, sceneId: "scene83", position: 83 },
-      },
-    })
-    expect(response.status()).toBe(200)
-    return (await response.json()).scene.blocks[1]
-  }
-  const before = await source(1)
-  expect(before.timing).toBeUndefined()
   // Lose each first reply after the server has committed the edit.
   const requests = new Map<string, string[]>()
+  let lostCut = false
   await page.route("**/api/call", async (route) => {
     const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptTiming" && payload.attempt && !lostCut) {
+      expect((await route.fetch()).ok()).toBe(true)
+      lostCut = true
+      return route.abort("failed")
+    }
     if (!["recordingAudioLink", "recordingApply", "restoreScriptRevision"].includes(action)) return route.continue()
     expect(payload.requestId).toBeTruthy()
     const attempts = requests.get(payload.requestId) ?? []
@@ -259,7 +267,8 @@ test("export privately, then link audio and apply a voice decision to the same s
   await button(page, "Link to script · 1").click()
   await expect(desk.locator(".wa-notice")).toContainText("Revision 2")
   const linked = await source(2)
-  expect(linked.timing.audioId).toBeTruthy()
+  const audioId = linked.timing?.audioId
+  expect(audioId).toBeTruthy()
   expect(linked.meta).toEqual(before.meta)
   await btn("More actions").click()
   await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
@@ -289,10 +298,107 @@ test("export privately, then link audio and apply a voice decision to the same s
   await expect(bar).toContainText("Revision 6")
   await button(bar, "Redo").click()
   await expect(reader(page).locator("header").first()).toContainText("Revision 7")
-  expect(await source(7)).toEqual(recorded)
+  const expected = await sceneAt(7)
+  expect(expected.blocks[1]).toEqual(recorded)
   await expect(reader(page).locator(".read-chapter")).toContainText("Is anyone there?")
   expect(requests.size).toBe(6)
   for (const attempts of requests.values()) expect(attempts).toEqual([attempts[0], attempts[0]])
+
+  // The second cue deliberately uses a different region of the very same WAV.
+  const shot = (id: string, lineId: string, durationMs: number): Shot => ({
+    id, title: id, framing: "", movement: "", lens: "", setup: "", minutes: 0, castIds: [],
+    notes: "Private camera notes", panels: [{ id: id + "-panel", lineId, action: "", durationMs }],
+  })
+  expected.blocks[0].timing = { durationMs: 1000 }
+  expected.blocks[2].timing = { audioId, offsetMs: 250, durationMs: 1500 }
+  expected.shots = [shot("Beacon", before.id, 3000), shot("Receiver", "answer83", 1500)]
+  await studioCall(page, "saveScriptTiming", {
+    ...place, revision: 7,
+    changes: [expected.blocks[0], expected.blocks[2]].map(({ id, timing }) => ({ lineId: id, timing })),
+    storyboard: { shots: expected.shots, order: expected.shots.map((s) => s.id) },
+  })
+  await page.reload()
+  await page.getByRole("button", { name: /^Night Watch Paged script/ }).click()
+  await reader(page).getByLabel("Find a scene, heading or number").fill("Watch 84")
+  await reader(page).getByRole("option", { name: /Watch 84/ }).click()
+  const chapter = reader(page).locator(".read-chapter")
+  await expect(chapter).toContainText(before.text)
+  const timing = page.getByRole("dialog", { name: "Scene timing", exact: true })
+  await button(reader(page), "Scene timing").click()
+  await button(timing, "Cue 2 · Lia").click()
+  const offset = timing.getByRole("textbox", { name: "Start offset (ms)", exact: true })
+  await offset.fill("1000")
+  await offset.press("Tab")
+  await button(timing, "Fit to audio 00:02.000").click()
+  await button(timing, "Storyboard").click()
+  await button(timing, "Edit shot and panel").click()
+  const edit = page.locator(".se-editor")
+  await edit.getByLabel("Panel action").fill("The beacon lights up.")
+  await button(edit, "Match cue duration").click()
+  await button(edit, "Save").click()
+  await button(timing, "Save").click()
+  await expect(timing).toHaveCount(0)
+  expect(lostCut).toBe(true)
+  expected.blocks[1].timing = { audioId, offsetMs: 1000, durationMs: 2000 }
+  const panel = expected.shots[0].panels[0]
+  panel.durationMs = 2000
+  panel.action = "The beacon lights up."
+  expect(await sceneAt(9)).toEqual(expected)
+
+  const session = () => studioCall<Session>(page, "recordingGet", { sessionId })
+  const cut = await session()
+  const { readId } = packet.reads[0]
+  expect(cut.changes[readId]).toEqual([])
+  const subtitles = await studioCall<{ text: string }>(page, "scriptSubtitles", {
+    revision: 9, scope: { kind: "path", sceneIds: [place.sceneId] }, output: { format: "srt", speakers: false },
+  })
+  expect(subtitles.text).toBe(
+    "1\r\n00:00:01,000 --> 00:00:03,000\r\nStill waiting 83\r\n\r\n" +
+    "2\r\n00:00:03,000 --> 00:00:04,500\r\nStay on the line.\r\n\r\n",
+  )
+  const board = await studioCall<{ content: string }>(page, "scriptStoryboard", {
+    revision: 9, output: { format: "csv", bySetup: false, images: false, notes: false, omitted: false },
+  })
+  expect(board.content).toContain('"scene83","84"')
+  expect(board.content).toContain('"Beacon-panel","1","1","0","2000","2000"')
+  expect(board.content).toContain('"Receiver-panel","1","2","2000","3500","1500"')
+  expect(board.content).toContain('"line83","2"')
+  expect(board.content).toContain('"answer83","3"')
+  expect(board.content).not.toMatch(/Private|Still waiting|Stay on the line/)
+
+  await button(chapter, "Edit paragraph · 2").click()
+  const paragraph = page.getByRole("dialog", { name: "Edit paragraph", exact: true })
+  const rewrite = "The light is back."
+  await paragraph.getByRole("textbox").fill(rewrite)
+  await button(paragraph, "Save changes").click()
+  await expect(chapter).toContainText(rewrite)
+  expected.blocks[1].text = rewrite
+  expected.blocks[1].meta!.voice = "pickup"
+  expected.blocks[1].meta!.translations!.it.status = "review"
+  expect(await sceneAt(10)).toEqual(expected)
+  await button(reader(page), "Scene timing").click()
+  async function downloadReport(title: string, format: string) {
+    await button(timing, title).click()
+    const form = page.getByRole("dialog", { name: title, exact: true })
+    await form.getByRole("button", { name: /File format/ }).click()
+    await page.getByRole("option", { name: format, exact: true }).click()
+    const waiting = page.waitForEvent("download")
+    await button(form, "Export").click()
+    await expect(form).toHaveCount(0)
+    return readFile(await (await waiting).path(), "utf8")
+  }
+  expect(await downloadReport("Export subtitles", "SubRip (.srt)")).toBe(subtitles.text.replace(before.text, rewrite))
+  await button(timing, "Storyboard").click()
+  expect(await downloadReport("Export storyboard", "Shot list (CSV)")).toBe(board.content)
+  await button(timing, "Close").click()
+  expect(await session()).toEqual({ ...cut, packet, currentRevision: 10, changes: { [readId]: ["text"] } })
+  await button(reader(page), "Recording").click()
+  await btn("Beacon · Operator").click()
+  await expect(desk.locator(".rec-header")).toContainText("Issued · Revision 1")
+  await expect(btn("Unselect take 1")).toBeVisible()
+  await btn("Prepare pickups").click()
+  await expect(desk.locator(".rec-read")).toHaveCount(1)
+  await expect(desk.locator(".rec-read")).toContainText(rewrite)
 })
 
 test("return an applied recording to the checked dialogue row and undo it from the table", async ({

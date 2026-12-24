@@ -1,25 +1,48 @@
 import { Button } from "@heroui/react"
-import { ArrowDown, ArrowRight, Clock3, Film, GitFork, ListChecks, Waypoints } from "lucide-react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { call } from "./api"
+import { ArrowDown, ArrowRight, Clock3, Download, Film, GitFork, ListChecks, Waypoints } from "lucide-react"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { call, commitScriptRevision, download, type Failure } from "./api"
 import { failure, useT, type Key } from "./i18n"
-import { number, sceneLabel, splitScene, type Project, type Scene } from "./model"
+import { number, sceneLabel, splitScene, uid, type Project, type Scene } from "./model"
 import { validTitle } from "./outline"
 import { numberIssue, reservedNumbers, suggestNumber, type SplitPreview } from "./sceneSplit"
+import type { UnsentEdits } from "./sceneDraft"
 import { formatClock } from "./timing"
 import { Field, Popup } from "./ui"
 import { Toggle } from "./CutFields"
 import { Windowed } from "./Windowed"
 import "./scene-split.css"
 
+type ScriptPreview = SplitPreview & {
+  position: number
+  numbers: (string | null)[]
+  targets: Record<string, string>
+  speakers: Record<string, string>
+  beats: { id: string; title: string; story: string }[]
+}
+
 type Props = {
-  project: Project
   scene: Scene
   after: string
   close: () => void
+} & ({
+  project: Project
   flush: () => Promise<Project>
   applySplit: (base: Project, draft: Project) => Promise<Project>
-}
+  script?: never
+} | {
+  project?: never
+  flush?: never
+  script: {
+    id: string
+    revision: number
+    position: number
+    unsentEdits?: UnsentEdits
+    denied?: () => void
+    changed: () => void
+    done: (sceneId: string, blockId: string) => Promise<void>
+  }
+})
 
 function toggle(ids: Set<string>, id: string) {
   const next = new Set(ids)
@@ -28,52 +51,96 @@ function toggle(ids: Set<string>, id: string) {
   return next
 }
 
-export function SceneSplit({ project, scene, after, close, flush, applySplit }: Props) {
+export function SceneSplit(props: Props) {
+  const { project, scene, after, close, flush, script } = props
+  const { id, revision, unsentEdits } = script ?? {}
   const t = useT()
   const [title, name] = useState("")
-  const [production, assign] = useState(() => suggestNumber(project, scene))
+  const [assigned, assign] = useState<string>()
   const [copyCast, cast] = useState(true)
   const [copyAssets, assets] = useState(true)
   const [beats, moveBeats] = useState(new Set<string>())
   const [freeShots, moveShots] = useState(new Set<string>())
-  const [preview, show] = useState<{ base: Project; plan: SplitPreview }>()
+  const [preview, show] = useState<{ base: Project; plan: SplitPreview } | { base?: never; plan: ScriptPreview }>()
   const [error, fail] = useState<unknown>()
+  const [exportError, report] = useState<unknown>()
+  const [saving, wait] = useState(false)
   const [attempt, retry] = useState(0)
+  const pending = useRef<{ key: string; requestId: string }>(null)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    let cancelled = false
+    const task = new AbortController()
     async function read() {
+      if (!flush) {
+        const plan = await call<ScriptPreview>("scriptSplitPreview", {
+          id, revision, sceneId: scene.id, after,
+        }, task.signal)
+        if (!task.signal.aborted) show({ plan })
+        return
+      }
       const base = await flush()
-      if (cancelled) return
+      if (task.signal.aborted) return
       const plan = await call<SplitPreview>("sceneSplitPreview", {
         id: base.id,
         revision: base.revision,
         sceneId: scene.id,
         after,
-      })
-      if (!cancelled) show({ base, plan })
+      }, task.signal)
+      if (!task.signal.aborted) show({ base, plan })
     }
     read().catch((e) => {
-      if (!cancelled) fail(e)
+      if (!task.signal.aborted) fail(e)
     })
-    return () => {
-      cancelled = true
-    }
-  }, [after, scene.id, flush, attempt])
-  const index = project.scenes.indexOf(scene)
+    return () => task.abort()
+  }, [id, revision, after, scene.id, flush, attempt])
+  const context = preview && !preview.base ? preview.plan : undefined
+  const index = script ? context?.position ?? script.position : project.scenes.indexOf(scene)
   const cut = useMemo(() => scene.blocks.findIndex((b) => b.id === after) + 1, [scene, after])
-  const reserved = useMemo(() => reservedNumbers(project), [project])
+  const numbering = project ?? context
+  const suggestion = useMemo(() => numbering ? suggestNumber(numbering, scene) : "", [numbering, scene])
+  const production = assigned ?? suggestion
+  const reserved = useMemo(() => project ? reservedNumbers(project) :
+    new Set(context?.numbers.flatMap((n) => n ? [n.toLowerCase()] : [])), [project, context])
   const issue = numberIssue(scene, production, reserved)
   const plan = preview?.plan
   const stale = preview && preview.base !== project
+  const conflict = script && (error as Failure | undefined)?.code === "conflict"
+  const denied = script && (error as Failure | undefined)?.code === "forbidden"
+  const write = useMemo(() => ({
+    sceneId: scene.id, after, title: title.trim(), number: production,
+    freeShots: [...freeShots], beats: [...beats], copyCast, copyAssets,
+  }), [scene.id, after, title, production, freeShots, beats, copyCast, copyAssets])
+  const dirty = !!script && (!!title || assigned !== undefined || !!beats.size || !!freeShots.size || !copyCast || !copyAssets)
+  // Keep only the local split choices, never the source paragraphs or the preview.
+  const backup = () => JSON.stringify({ id, revision, ...write, title }, null, 2)
+  useLayoutEffect(() => {
+    if (!dirty) return
+    const previous = unsentEdits?.current
+    if (unsentEdits) unsentEdits.current = backup
+    const guard = (e: Event) => e.preventDefault()
+    window.addEventListener("beforeunload", guard)
+    window.addEventListener("plotema:before-close", guard)
+    return () => {
+      if (unsentEdits?.current === backup) unsentEdits.current = previous
+      window.removeEventListener("beforeunload", guard)
+      window.removeEventListener("plotema:before-close", guard)
+    }
+  }, [id, revision, unsentEdits, dirty, write, title])
+  const rejected = useEffectEvent(() => {
+    if (conflict) script?.changed()
+    if (denied) script?.denied?.()
+  })
+  useEffect(() => {
+    if (conflict || denied) rejected()
+  }, [conflict, denied])
   const parts = useMemo(() => {
-    const byId = new Map(project.scenes.map((s) => [s.id, s.title]))
+    const byId = new Map(project ? project.scenes.map((s) => [s.id, s.title] as const) : Object.entries(context?.targets ?? {}))
     const outgoing = scene.choices.map((c) => ({
       id: c.id,
       label: c.label || t("continue"),
       target: byId.get(c.target),
     }))
-    const marks = (project.storylines ?? []).flatMap((story) =>
+    const marks = context?.beats ?? (project?.storylines ?? []).flatMap((story) =>
       story.beats
         .filter((b) => b.sceneId === scene.id && !b.anchor)
         .map((b) => ({ id: b.id, title: b.title, story: story.title })),
@@ -89,7 +156,7 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
     const mixed = shots.filter((s) => !s.free && s.panels.length < s.total)
     const count = shots.reduce((n, s) => n + s.panels.length, 0)
     return { outgoing, marks, free, mixed, count }
-  }, [scene, project, plan, t])
+  }, [scene, project, plan, context, t])
   const { outgoing, marks, free, mixed, count } = parts
   const impact = plan?.impact
   const stats: [Key, number][] = impact
@@ -123,7 +190,7 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
     const line = scene.blocks[second ? cut : cut - 1]
     if (!line) return null
     const clock = second ? plan?.second : plan?.first
-    const speaker = project.characters.find((c) => c.id === line.speaker)?.name
+    const speaker = project ? project.characters.find((c) => c.id === line.speaker)?.name : context?.speakers[line.speaker]
     const label = second ? (production ? "#" + production : number(index + 1)) : sceneLabel(scene, index)
     return (
       <article className={second ? "split-second" : ""}>
@@ -155,9 +222,39 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
       title={t("splitScene")}
       button={t("create")}
       close={close}
-      disabled={!validTitle(title) || !!issue || !plan || !!stale}
+      disabled={!validTitle(title) || !!issue || !plan || !!stale || conflict || denied}
+      leading={!!error && dirty && (
+        <Button type="button" variant="secondary" onPress={() => {
+          report(undefined)
+          void download(t("splitScene"), "json", backup()).catch(report)
+        }}>
+          <Download size={14} />{t("export")}
+        </Button>
+      )}
       submit={async () => {
         if (!plan || stale) return
+        if (script) {
+          wait(true)
+          fail(undefined)
+          report(undefined)
+          const data = { id: script.id, revision: script.revision, ...write }
+          const key = JSON.stringify(data)
+          if (pending.current?.key !== key) pending.current = { key, requestId: uid() }
+          try {
+            const result = await commitScriptRevision<import("./ScriptInsert").Inserted>("applyScriptSplit", {
+              ...data, requestId: pending.current.requestId,
+            })
+            if (result.id !== script.id || result.revision !== script.revision + 1 ||
+                !result.sceneId || !result.blockId || result.blockId !== scene.blocks[cut]?.id)
+              throw { code: "conflict" }
+            await script.done(result.sceneId, result.blockId)
+          } catch (e) {
+            fail(e)
+          } finally {
+            wait(false)
+          }
+          return
+        }
         const next = splitScene(project, scene.id, after, title, {
           number: production,
           shots: plan.shots,
@@ -166,11 +263,11 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
           copyCast,
           copyAssets,
         })
-        await applySplit(project, next)
+        await props.applySplit(project, next)
         close()
       }}
     >
-      <div className={"split-review" + (extras ? " split-extended" : "")}>
+      <div className={"split-review" + (extras ? " split-extended" : "")} inert={saving}>
         <div className="split-inputs">
           <Field required focus label={t("title")} value={title} change={name} />
           <Field
@@ -182,11 +279,12 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
           />
         </div>
         {issue && <p role="alert">{t(issue)}</p>}
+        {!!exportError && <p role="alert">{failure(t, exportError)}</p>}
         {scene.omitted && <p className="split-notice">{t("splitOmitted")}</p>}
         {!!error && (
           <div>
-            <p role="alert">{failure(t, error)}</p>
-            <Button
+            <p role="alert">{conflict ? t("pgChanged") : failure(t, error)}</p>
+            {!plan && !conflict && !denied && <Button
               size="sm"
               variant="tertiary"
               onPress={() => {
@@ -195,7 +293,7 @@ export function SceneSplit({ project, scene, after, close, flush, applySplit }: 
               }}
             >
               {t("retry")}
-            </Button>
+            </Button>}
           </div>
         )}
         {stale && <p role="alert">{t("staleEdit")}</p>}

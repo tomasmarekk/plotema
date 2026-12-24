@@ -507,14 +507,14 @@ fn concurrent_changes_and_archival_reject_stale_operations_without_an_extra_revi
 }
 
 const SPLIT: &str = "sceneSplitPreview";
+const PAGED_SPLIT: &str = "scriptSplitPreview";
+const APPLY_SPLIT: &str = "applyScriptSplit";
 
 fn boundary(after: &str) -> Value {
     json!({"id":"p","revision":1,"sceneId":"s","after":after})
 }
 
-#[test]
-fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
-    let mut db = Store::open(":memory:").unwrap();
+fn split_script() -> Value {
     let mut p = script();
     let s = &mut p["scenes"][0];
     s["blocks"].as_array_mut().unwrap().insert(0, json!({"id":"open","kind":"action","speaker":"","text":"Dawn.","timing":{"durationMs":1000}}));
@@ -537,15 +537,25 @@ fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
          {"id":"arrival","title":"Line","description":"","status":"draft","sceneId":"s","anchor":{"kind":"line","id":"line"}},
          {"id":"leave","title":"Leave","description":"","status":"draft","sceneId":"s","anchor":{"kind":"choice","id":"go"}}
     ]}]);
-    let saved = call(&mut db, "save", json!({"project":p}));
+    p
+}
+
+fn split_routes(db: &mut Store) {
     for (name, start, path) in [("Departure", "", vec!["go"]), ("Other", "t", vec![])] {
         call(
-            &mut db,
+            db,
             "storyTestSave",
             json!({"id":"p","revision":1,"name":name,"notes":"Staff",
             "route":{"start":start,"initial":[],"initialValues":{},"path":path}}),
         );
     }
+}
+
+#[test]
+fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
+    let mut db = Store::open(":memory:").unwrap();
+    let saved = call(&mut db, "save", json!({"project":split_script()}));
+    split_routes(&mut db);
     let report = call(&mut db, SPLIT, boundary("open"));
     assert_eq!(report["tests"], json!(["Departure"]));
     assert_eq!(report["impact"]["beats"], 2);
@@ -577,6 +587,301 @@ fn split_previews_production_links_and_saved_routes_without_rewriting_them() {
     }
     assert_eq!(head(&mut db), saved);
     assert!(!report.to_string().contains("Staff"));
+}
+
+fn split_request() -> Value {
+    json!({"id":"p","revision":1,"sceneId":"s","after":"open","title":"The signal",
+        "number":"01A","copyCast":true,"copyAssets":true,"beats":[],"freeShots":[],
+        "requestId":Uuid::new_v4().to_string()})
+}
+
+fn exported(db: &Store, revision: i64) -> Vec<Value> {
+    let mut bytes = Vec::new();
+    db.export_paged("p", Some(revision), &mut bytes).unwrap();
+    String::from_utf8(bytes)
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect()
+}
+
+#[test]
+fn paged_split_matches_full_and_restores_both_sides_with_anchors_and_production_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("split.db");
+    let mut db = Store::open(&path).unwrap();
+    let mut full = Store::open(":memory:").unwrap();
+    let mut p = split_script();
+    p["scenes"][0]["castIds"] = json!(["a", "b"]);
+    p["scenes"][0]["notes"] = json!("Private directions");
+    p["scenes"][0]["choices"][0]["translations"] =
+        json!({"de":{"text":"Aufbrechen","status":"final"}});
+    p["storylines"][0]["beats"].as_array_mut().unwrap().push(
+        json!({"id":"manual","title":"The call","sceneId":"s","status":"draft","description":""}),
+    );
+    p["outline"] = json!([{"type":"group","id":"act","kind":"act","title":"Act 1","summary":"","children":p["outline"]}]);
+    call(&mut full, "save", json!({"project":p}));
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    split_routes(&mut full);
+    split_routes(&mut db);
+    let before = exported(&db, 1);
+    let tests = call(&mut db, "storyTestList", json!({"id":"p","revision":1}));
+    let expected = call(&mut full, SPLIT, boundary("open"));
+    let view = call(&mut db, PAGED_SPLIT, boundary("open"));
+    for (field, value) in expected.as_object().unwrap() {
+        assert_eq!(&view[field], value, "{field}");
+    }
+    assert_eq!(view["position"], 0);
+    assert_eq!(view["numbers"], json!(["01", null, null]));
+    assert_eq!(view["speakers"], json!({"a":"Ari","b":"Bo"}));
+    assert_eq!(view["targets"], json!({"t":"Arrival"}));
+    assert_eq!(
+        view["beats"],
+        json!([{"id":"manual","title":"The call","story":"Departure"}])
+    );
+    for private in ["Private directions", "Staff", "Aufbrechen", "Bereit?"] {
+        assert!(!view.to_string().contains(private));
+    }
+    assert_eq!(exported(&db, 1), before);
+
+    let mut request = split_request();
+    request["beats"] = json!(["manual"]);
+    request["freeShots"] = json!(["free"]);
+    let receipt = call(&mut db, APPLY_SPLIT, request.clone());
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(receipt["blockId"], "first");
+    let tail = &receipt["sceneId"];
+    drop(db);
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(call(&mut db, APPLY_SPLIT, request.clone()), receipt);
+    let mut other = request.clone();
+    other["title"] = json!("Changed");
+    assert_eq!(db.call(APPLY_SPLIT, other).unwrap_err().code(), "conflict");
+    let after = exported(&db, 2);
+    let old = &before[1];
+    let (a, b) = (&after[1], &after[2]);
+    assert_eq!(a["blocks"], json!([old["blocks"][0]]));
+    assert_eq!(a["notes"], old["notes"]);
+    assert_eq!(a["choices"][0]["target"], *tail);
+    assert_eq!(b["id"], *tail);
+    assert_eq!(b["productionNumber"], "01A");
+    assert_eq!(b["notes"], "");
+    assert_eq!(b["castIds"], old["castIds"]);
+    assert_eq!(b["status"], old["status"]);
+    assert_eq!(b["blocks"], json!(&old["blocks"].as_array().unwrap()[1..]));
+    assert_eq!(b["choices"], old["choices"]);
+    assert_eq!(&after[3..], &before[2..]);
+    let mixed = old["shots"][1]["panels"].as_array().unwrap();
+    assert_eq!(a["shots"][0]["id"], "mixed");
+    assert_eq!(a["shots"][0]["panels"], json!(&mixed[..3]));
+    assert_eq!(a["shots"][0]["minutes"], 1);
+    assert_eq!(b["shots"][0], old["shots"][0]);
+    assert_ne!(b["shots"][1]["id"], "mixed");
+    assert_eq!(b["shots"][1]["panels"], json!(&mixed[3..]));
+    assert_eq!(b["shots"][1]["minutes"], 0);
+    assert_eq!(b["shots"][2], old["shots"][2]);
+    let header = &after[0]["project"];
+    assert_eq!(header["outline"][0]["children"][1]["id"], *tail);
+    assert_eq!(header["facts"], before[0]["project"]["facts"]);
+    assert_eq!(header["breakdown"][0]["anchor"]["sceneId"], *tail);
+    assert_eq!(header["breakdown"][1]["anchor"]["sceneId"], "s");
+    let beats = &header["storylines"][0]["beats"];
+    assert_eq!(beats[0]["sceneId"], "s");
+    for i in [1, 2, 3] {
+        assert_eq!(beats[i]["sceneId"], *tail);
+    }
+    for line in ["line", "go"] {
+        let history = call(
+            &mut db,
+            "lineHistory",
+            json!({"id":"p","revision":2,"lineId":line}),
+        );
+        let event = &history["entries"][0];
+        assert_eq!(event["line"]["sceneId"], *tail);
+        assert!(
+            event["changes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("moved"))
+        );
+    }
+    assert_eq!(
+        call(&mut db, "storyTestList", json!({"id":"p","revision":2})),
+        tests
+    );
+    for (revision, expected) in [(2, &before), (3, &after)] {
+        call(
+            &mut db,
+            "restoreScriptRevision",
+            json!({"id":"p","revision":revision,"fromRevision":revision-1}),
+        );
+        assert_eq!(&exported(&db, revision + 1), expected);
+    }
+    assert_eq!(
+        db.call(APPLY_SPLIT, request).unwrap_err().code(),
+        "conflict"
+    );
+    let compact = call(&mut db, "compactScript", json!({"id":"p","revision":4}));
+    assert_eq!(compact["scenes"], json!(&after[1..]));
+    assert_eq!(compact["storylines"], header["storylines"]);
+}
+
+#[test]
+fn paged_split_refuses_invalid_or_stale_plans_without_touching_the_script() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = split_script();
+    let blocks = &mut p["scenes"][0]["blocks"];
+    blocks[2].as_object_mut().unwrap().remove("pageBreakBefore");
+    blocks[4]["dualWith"] = json!("line");
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let original = exported(&db, 1);
+    for after in ["line", "first", "second", "cut", "missing"] {
+        assert!(db.call(PAGED_SPLIT, boundary(after)).is_err());
+        let mut req = split_request();
+        req["after"] = json!(after);
+        assert_eq!(db.call(APPLY_SPLIT, req).unwrap_err().code(), "invalid");
+    }
+    call(&mut db, PAGED_SPLIT, boundary("open"));
+    for (key, value) in [
+        ("beats", json!(["arrival"])),
+        ("freeShots", json!(["mixed"])),
+        ("freeShots", json!(["free", "free"])),
+        ("shots", json!([])),
+        ("number", json!("01")),
+        ("title", json!("  ")),
+    ] {
+        let mut req = split_request();
+        req[key] = value;
+        assert_eq!(
+            db.call(APPLY_SPLIT, req).unwrap_err().code(),
+            "invalid",
+            "{key}"
+        );
+    }
+    assert_eq!(exported(&db, 1), original);
+    call(
+        &mut db,
+        "saveParagraph",
+        json!({"id":"p","revision":1,"position":1,
+        "sceneId":"t","lineId":"end","text":"Still here."}),
+    );
+    let changed = exported(&db, 2);
+    for (action, data) in [
+        (PAGED_SPLIT, boundary("open")),
+        (APPLY_SPLIT, split_request()),
+    ] {
+        assert_eq!(db.call(action, data).unwrap_err().code(), "conflict");
+    }
+    assert_eq!(exported(&db, 2), changed);
+}
+
+#[test]
+fn paged_split_rechecks_reservations_and_access_after_preview() {
+    let mut db = Store::open(":memory:").unwrap();
+    call(
+        &mut db,
+        "createPagedScript",
+        json!({"project":split_script()}),
+    );
+    db.enable_project_access().unwrap();
+    let accounts = [("Admin", Role::Admin), ("Writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, writer] = &accounts;
+    let grant = |version: i64, access: &str| {
+        json!({"id":"p","owner":null,"version":version,
+        "members":[{"username":"Writer","access":access}]})
+    };
+    db.managed_call(admin, &accounts, "updateProjectAccess", grant(0, "editor"))
+        .unwrap();
+    db.managed_call(writer, &accounts, PAGED_SPLIT, boundary("open"))
+        .unwrap();
+    db.managed_call(
+        admin,
+        &accounts,
+        "updateSceneReservation",
+        json!({"id":"p","sceneId":"s","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    let request = split_request();
+    assert_eq!(
+        db.managed_call(writer, &accounts, APPLY_SPLIT, request.clone())
+            .unwrap_err()
+            .code(),
+        "sceneReserved"
+    );
+    db.managed_call(
+        admin,
+        &accounts,
+        "updateProjectAccess",
+        grant(1, "reviewer"),
+    )
+    .unwrap();
+    for (action, data) in [
+        (PAGED_SPLIT, boundary("open")),
+        (APPLY_SPLIT, request.clone()),
+    ] {
+        assert_eq!(
+            db.managed_call(writer, &accounts, action, data)
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+    let saved = db
+        .managed_call(admin, &accounts, APPLY_SPLIT, request.clone())
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(
+        db.managed_call(writer, &accounts, APPLY_SPLIT, request)
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+}
+
+#[test]
+fn paged_split_crosses_a_directory_page_above_the_full_scene_limit() {
+    use std::fmt::Write;
+    let mut db = Store::open(":memory:").unwrap();
+    let mut stream = json!({"format":"plotema-script/1","sceneCount":10_001,
+        "project":{"id":"p","revision":0,"updatedAt":0,"title":"Signals","characters":[],"scenes":[]}}).to_string();
+    let mut empty = script()["scenes"][2].take();
+    for i in 0..10_001 {
+        if i == 39 {
+            let cut = json!({"id":"s","title":"Departure","heading":"","synopsis":"","notes":"",
+            "status":"draft","productionNumber":"01","choices":[],"blocks":[
+                {"id":"open","kind":"action","speaker":"","text":"Dawn."},
+                {"id":"move","kind":"action","speaker":"","text":"A bell rings."}
+            ]});
+            write!(&mut stream, "\n{cut}").unwrap();
+        } else {
+            empty["id"] = json!(format!("e{i}"));
+            write!(&mut stream, "\n{empty}").unwrap();
+        }
+    }
+    db.import_paged(stream.as_bytes()).unwrap();
+    let view = call(&mut db, PAGED_SPLIT, boundary("open"));
+    assert_eq!(view["position"], 39);
+    assert_eq!(view["numbers"].as_array().unwrap().len(), 10_001);
+    assert_eq!(view["targets"], json!({}));
+    assert_eq!(view["speakers"], json!({}));
+    assert!(!view.to_string().contains("Epilogue"));
+    let saved = call(&mut db, APPLY_SPLIT, split_request());
+    assert_eq!(saved["blockId"], "move");
+    let page = call(&mut db, "scriptPage", json!({"id":"p","offset":40}));
+    assert_eq!(page["total"], 10_002);
+    assert_eq!(page["rows"][0]["id"], saved["sceneId"]);
+    assert_eq!(page["rows"][1]["id"], "e40");
+    let added = call(
+        &mut db,
+        "scriptScene",
+        json!({"id":"p","revision":2,
+        "sceneId":saved["sceneId"],"position":40}),
+    );
+    assert_eq!(added["scene"]["blocks"][0]["text"], "A bell rings.");
 }
 
 #[test]

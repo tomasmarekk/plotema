@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import type { StoryTest } from "../src/storyTests"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
-import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, type Beat, type Project, type Scene } from "../src/model"
 
 test.use({
   managed: true,
@@ -259,6 +259,218 @@ test("a second writer saving during preview cannot be overwritten by the split",
     expect(await head()).toEqual(saved)
     await button(modal, "Cancel").click()
     await expect(page.locator(".manuscript .paragraph")).toHaveCount(4)
+  } finally {
+    await peer.close()
+  }
+})
+
+const pagedWriter = (page: Page) => page.getByRole("dialog", { name: "Edit scene", exact: true })
+
+async function enterPaged(page: Page, position = 0) {
+  const project = story(false)
+  const source = project.scenes[0]
+  const beats = project.storylines![0].beats
+  beats.push(
+    { ...beats[1], id: "warning", title: "Keep it dark", anchor: { kind: "line", id: "light" },
+      payoff: { mode: "all", setups: ["beat0"], required: true } },
+    { ...beats[1], id: "departure", title: "Departure", anchor: { kind: "choice", id: "follow" } },
+  )
+  project.scenes[1].notes = "Private crossing notes"
+  project.startSceneId = source.id
+  project.scenes.unshift(...Array.from({ length: position }, (_, i) => makeScene("Platform " + (i + 1))))
+  const { id } = await invoke(page, "createPagedScript", { project })
+  const baseline = await invoke<StoryTest>(page, "storyTestSave", {
+    id, revision: 1, name: "Last train to the coast", notes: "",
+    route: { start: "", initial: [], initialValues: {}, path: ["follow"] },
+  })
+  const read = async (revision: number, sceneId = source.id, at = position) =>
+    (await invoke<{ scene: Scene }>(page, "scriptScene", { id, revision, sceneId, position: at })).scene
+  const readBeats = async (revision: number) => {
+    const sheet = await invoke<{ beats: { beat: Beat }[] }>(page, "scriptStorylines", {
+      id, revision, sceneId: source.id, storylineId: "track",
+    })
+    return sheet.beats.map((row) => row.beat)
+  }
+  const open = async () => {
+    await button(page, project.title).click()
+    if (position) await page.getByRole("option").filter({ hasText: source.title }).click()
+    await expect(page.locator(".read-chapter")).toContainText(source.blocks[0].text)
+  }
+  await button(page, "Refresh projects").click()
+  await open()
+  await button(page, "Edit scene").click()
+  return { id, source, beats, baseline, read, readBeats, open }
+}
+
+async function pagedSplit(page: Page, dirty = false) {
+  const writer = pagedWriter(page)
+  await writer.getByLabel("Dialogue 2", { exact: true }).focus()
+  await writer.locator(".paragraph[data-selected=true] .sw-line-actions").click()
+  const name = "Split scene after this line"
+  await page.getByRole("menuitem", { name, exact: true }).click()
+  if (dirty) await button(page.getByRole("dialog", { name: "Unsaved changes" }), "Save changes").click()
+  const modal = page.getByRole("dialog", { name, exact: true })
+  await modal.getByLabel("Title").fill("The envelope")
+  await expect(modal.locator(".split-tests")).toContainText("Last train to the coast")
+  return modal
+}
+
+test("paged split crosses a page, recovers a lost reply and restores anchored beats, shots and paths", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { id, source, beats, baseline, read, readBeats, open } = await enterPaged(page, 39)
+  const attempts: object[] = []
+  const actions: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "applyScriptSplit") {
+      attempts.push(payload)
+      if (attempts.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort("failed")
+      }
+    }
+    await route.continue()
+  })
+  const preview = page.waitForResponse((response) =>
+    response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptSplitPreview")
+  const modal = await pagedSplit(page)
+  const projection = await (await preview).text()
+  for (const text of ["Private crossing notes", source.blocks[3].text, "À l’abri de la lumière."])
+    expect(projection).not.toContain(text)
+  await expect(modal.locator(".split-text")).toHaveText(["Lucy · " + source.blocks[1].text, source.blocks[2].text])
+  await expect(modal.locator(".split-route strong")).toHaveText(["The crossing", "Platform six"])
+  await expect(modal.locator(".split-shot")).toContainText("2/3")
+  await expect(modal).toContainText("00:07.600")
+  await expect(modal).toContainText("00:05.950")
+  for (const [label, count] of [["Translations", "1"], ["Recorded", "1"], ["Anchored beats", "2"]])
+    await expect(modal.locator("dl > div").filter({ hasText: label }).locator("dd")).toHaveText(count)
+  const number = modal.getByLabel("Scene number")
+  await expect(number).toHaveValue("018A")
+  await number.fill("019")
+  await expect(button(modal, "Create")).toBeDisabled()
+  await number.fill("018A")
+  for (const name of [/The handoff/, /brass key/]) await modal.getByRole("checkbox", { name }).press("Space")
+  await shot(page, "-paged")
+  await button(modal, "Create").click()
+  await expect(modal).toHaveCount(0)
+  await expect(pagedWriter(page).locator("#scene-write-door")).toBeFocused()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0]).toEqual(attempts[1])
+  expect(attempts[0]).toMatchObject({
+    id, revision: 1, sceneId: source.id, after: "time", requestId: expect.any(String),
+    beats: ["beat1"], freeShots: ["detail"], number: "018A",
+  })
+  expect(attempts[0]).not.toHaveProperty("project")
+  const first = await read(2)
+  expect(first.choices).toHaveLength(1)
+  const second = await read(2, first.choices[0].target, 40)
+  expect(first.blocks).toEqual(source.blocks.slice(0, 2))
+  expect(second).toMatchObject({ title: "The envelope", productionNumber: "018A", castIds: ["lucy"] })
+  expect(second.blocks).toEqual(source.blocks.slice(2))
+  expect(second.choices).toEqual(source.choices)
+  expect(first.shots![0].panels).toEqual(source.shots![0].panels.slice(0, 1))
+  expect(second.shots![0].panels).toEqual(source.shots![0].panels.slice(1))
+  expect(second.shots![0].minutes).toBe(0)
+  expect(second.shots![1]).toEqual(source.shots![1])
+  const moved = beats.map((beat, i) => i ? { ...beat, sceneId: second.id } : beat)
+  expect(await readBeats(2)).toEqual(moved)
+  const run = async (revision: number) => {
+    const { testId, version } = baseline
+    const report = await invoke<{ results: { passed: boolean }[] }>(page, "storyTestRun", {
+      id, revision, tests: [{ testId, version }],
+    })
+    return report.results[0].passed
+  }
+  expect(await run(2)).toBe(false)
+  await button(pagedWriter(page), "Read script").click()
+  const bar = page.locator(".pg-wording")
+  await expect(bar).toContainText("Split scene after this line")
+  await button(bar, "Undo").click()
+  await expect(button(bar, "Redo")).toBeEnabled()
+  await expect(page.locator(".read-chapter")).toContainText(source.blocks[0].text)
+  expect(await read(3)).toEqual(source)
+  expect(await readBeats(3)).toEqual(beats)
+  expect(await run(3)).toBe(true)
+  await button(bar, "Redo").click()
+  await expect(button(bar, "Undo")).toBeEnabled()
+  await expect(page.locator(".read-chapter")).toContainText(source.blocks[3].text)
+  expect(await read(4)).toEqual(first)
+  expect(await read(4, second.id, 40)).toEqual(second)
+  expect(await readBeats(4)).toEqual(moved)
+  expect(await invoke<StoryTest[]>(page, "storyTestList", { id, revision: 4 })).toEqual([baseline])
+  await page.reload()
+  await open()
+  await page.locator(".pg-follow").click()
+  await expect(page.locator(".read-chapter")).toContainText(source.blocks[2].text)
+  await button(page, "Follow Lucy").click()
+  await expect(page.locator(".pg-tools")).toContainText("The crossing")
+  for (const action of ["get", "openProject", "save", "compactScript", "copyScript", "sceneSplitPreview"])
+    expect(actions).not.toContain(action)
+})
+
+test("paged split saves the current wording before preview and leaves the scene intact on cancel", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { source, read } = await enterPaged(page)
+  const text = "The engine slows. ".repeat(120) + "One last whistle."
+  await pagedWriter(page).getByLabel("Dialogue 2", { exact: true }).fill(text)
+  const modal = await pagedSplit(page, true)
+  await expect(modal.locator(".split-text").first()).toHaveText("Lucy · " + text)
+  await page.setViewportSize({ width: 390, height: 655 })
+  await expect(button(modal, "Create")).toBeInViewport()
+  await expect.poll(() => modal.evaluate((el) =>
+    [...el.querySelectorAll(".modal__body,.split-review,.split-columns")].every(
+      (row) => row.scrollWidth <= row.clientWidth + 1,
+    ),
+  )).toBe(true)
+  await shot(page, "-paged-narrow")
+  await button(modal, "Cancel").click()
+  await expect(modal).toHaveCount(0)
+  await expect(pagedWriter(page).getByLabel("Dialogue 2", { exact: true })).toHaveValue(text)
+  source.blocks[1].text = text
+  expect(await read(2)).toEqual(source)
+})
+
+test("paged split rejects a stale preview and keeps the other writer's saved line", async ({
+  page, signIn, browser,
+}) => {
+  await signIn(page, "editor")
+  const { id, source, beats, read, readBeats } = await enterPaged(page)
+  const { owner, version } = await invoke<{ owner: string; version: number }>(page, "projectAccess", { id })
+  await invoke(page, "updateProjectAccess", {
+    id, owner, version, members: [{ username: users.successor.username, access: "editor" }],
+  })
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "successor")
+    const modal = await pagedSplit(page)
+    await modal.getByRole("checkbox", { name: /The handoff/ }).press("Space")
+    const text = "Lucy keeps the envelope in her coat."
+    await invoke(peer, "saveParagraph", {
+      id, revision: 1, sceneId: source.id, position: 0, lineId: "door", text,
+    }, "successor")
+    await button(modal, "Create").click()
+    await expect(modal.getByRole("alert")).toContainText("The script changed")
+    await expect(button(modal, "Create")).toBeDisabled()
+    await expect(modal.getByLabel("Title")).toHaveValue("The envelope")
+    const download = page.waitForEvent("download")
+    await button(modal, "Export").click()
+    const draft = JSON.parse(await readFile(await (await download).path(), "utf-8"))
+    expect(draft).toEqual({
+      id, revision: 1, sceneId: source.id, after: "time", title: "The envelope", number: "018A",
+      beats: ["beat1"], freeShots: [], copyCast: true, copyAssets: true,
+    })
+    await button(modal, "Cancel").click()
+    await button(pagedWriter(page), "Read script").click()
+    await expect(page.locator(".read-chapter")).toContainText(text)
+    await expect(page.locator(".pg-wording")).toHaveCount(0)
+    source.blocks[2].text = text
+    expect(await read(2)).toEqual(source)
+    expect(await readBeats(2)).toEqual(beats)
   } finally {
     await peer.close()
   }

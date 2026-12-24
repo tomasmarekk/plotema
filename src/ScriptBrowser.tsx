@@ -95,7 +95,8 @@ import {
 import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
 import "./script-browser.css"
 
-type WordingLabel = "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+type WordingLabel = "splitScene" | "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+type SplitScenes = { head: string; tail: string }
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
 
@@ -255,6 +256,7 @@ export default function ScriptBrowser({
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
     revision: number; count: number; redo: boolean; requestId: string; label: WordingLabel
+    split?: SplitScenes
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -771,12 +773,13 @@ export default function ScriptBrowser({
     label: WordingLabel = "altTitle",
     origin = sceneId,
     block?: string,
+    split?: SplitScenes,
   ) {
     if (!mounted.current) return
     if (saved !== base + 1) throw { code: "conflict" }
     revision.current = saved
     committed.current = undefined
-    markWording({ revision: saved, count, redo, requestId: uid(), label })
+    markWording({ revision: saved, count, redo, requestId: uid(), label, split })
     rememberUndo(undefined)
     remember(emptySteps)
     visit({
@@ -825,7 +828,11 @@ export default function ScriptBrowser({
       const saved = await commitScriptRevision<{ revision: number }>("restoreScriptRevision", {
         id, revision: wording.revision, fromRevision: wording.revision - 1, requestId: wording.requestId,
       })
-      publishWording(wording.revision, saved.revision, wording.count, !wording.redo, wording.label)
+      // Undoing a split removes the new scene, even when it was on the next page.
+      const { split } = wording
+      const target = split && (wording.redo ? split.tail : split.head)
+      publishWording(wording.revision, saved.revision, wording.count, !wording.redo, wording.label,
+        target, undefined, split)
     } catch (error) {
       if (mounted.current) fail(error)
     } finally {
@@ -1038,8 +1045,9 @@ export default function ScriptBrowser({
               list(false)
               setThreadMode(false)
             }
-            publishWording(base, revision, changed, false, inserted ? "pasteScript" : "replace",
-              inserted?.sceneId ?? visible.id, inserted?.blockId)
+            const split = inserted?.splitFrom ? { head: inserted.splitFrom, tail: inserted.sceneId } : undefined
+            publishWording(base, revision, changed, false, split ? "splitScene" : inserted ? "pasteScript" : "replace",
+              inserted?.sceneId ?? visible.id, inserted?.blockId, split)
             return
           }
           if (destination.swap) {

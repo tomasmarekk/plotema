@@ -316,6 +316,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "applyScriptInsert"
+            | "applyScriptSplit"
             | "applyScriptRoute"
             | "applyScriptXliff"
             | "applyScriptTranslationCsv"
@@ -476,6 +477,7 @@ impl Store {
             | "applyScriptReview"
             | "applyScriptWorkbook"
             | "applyScriptInsert"
+            | "applyScriptSplit"
             | "applyScriptRoute"
             | "applyScriptXliff"
             | "applyScriptTranslationCsv"
@@ -629,6 +631,7 @@ impl Store {
                 self.insert_route(action, parse(payload)?, caller)
             }
             "scriptInsertPreview" => self.paste(action, payload, caller),
+            "scriptSplitPreview" => self.script_split_preview(parse(payload)?),
             "scriptXliffPreview" => self.script_xliff_preview(payload),
             "scriptTranslationCsvPreview" => self.script_translation_csv_preview(payload),
             "scriptRuntimeBuild" => self.script_runtime_build(payload),

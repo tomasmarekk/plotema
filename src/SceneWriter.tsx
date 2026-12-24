@@ -44,7 +44,7 @@ import { draftJournal, resumeScene, type ResumedScene, type SceneContent as Cont
 import { dualLayout } from "./dualDialogue"
 import { reword } from "./emphasis"
 import { failure, useT } from "./i18n"
-import { makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
+import { canSplitAfter, makeBlock, uid, type Block, type Character, type Kind, type Scene } from "./model"
 import { validTagAnchor } from "./breakdownModel"
 import type { WorldView } from "./ScriptWorld"
 import { ScriptRows } from "./ScriptRows"
@@ -116,6 +116,7 @@ const ScriptReferencePane = lazy(() => import("./ScriptReferences").then((m) => 
 const Find = lazy(() => import("./Find").then((m) => ({ default: m.Find })))
 const ScriptAssignments = lazy(() => import("./ScriptAssignments"))
 const ScriptInsert = lazy(() => import("./ScriptInsert"))
+const SceneSplit = lazy(() => import("./SplitDialog").then((m) => ({ default: m.SceneSplit })))
 const SceneLineTools = lazy(() => import("./SceneLineTools"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 
@@ -127,7 +128,7 @@ type Destination =
   | { reference: WorldView }
   | { sceneId: string; blockId: string; swap?: ReferenceTab }
   | { match: Hit; revision: number }
-  | { base: number; revision: number; changed: number; inserted?: { sceneId: string; blockId: string } }
+  | { base: number; revision: number; changed: number; inserted?: { sceneId: string; blockId: string; splitFrom?: string } }
 type Props = {
   schedule?: import("./scheduleWritingModel").WritingStep
   inline?: boolean
@@ -291,7 +292,7 @@ function SceneEditor({
   const [notSaved, missed] = useState(false)
   const [confirm, ask] = useState<"cut" | "exit" | "line" | "step" | "tag">()
   const [pendingVisit, advance] = useState<number | WorldView>()
-  const [lineTool, inspectLine] = useState<LineRequest | { kind: "paste"; sceneId: string; blockId: string } | {
+  const [lineTool, inspectLine] = useState<LineRequest | { kind: "split"; blockId: string } | { kind: "paste"; sceneId: string; blockId: string } | {
     kind: "find"
     replace: boolean
     sceneId: string
@@ -665,6 +666,15 @@ function SceneEditor({
   // that changed, even when the scene contains hundreds of other textareas.
   const handlers = {
     tools: openLine,
+    split(blockId: string) {
+      if (!search || stepLocked || active !== blockId || !canSplitAfter(blocks, index, layout)) return
+      // The menu item unmounts when the preview opens. On cancel, restore
+      // the original selection once both the prompt and the preview close.
+      caret.current = { id: blockId }
+      if (place.current?.blockId === blockId) cueSelection.current = { ...place.current, id: blockId }
+      inspectLine({ kind: "split", blockId })
+      if (dirty) ask("line")
+    },
     field(k: "title" | "synopsis" | "notes", value: string) {
       edit({ ...scene, [k]: value }, active, k)
     },
@@ -1606,6 +1616,7 @@ function SceneEditor({
                             block={b}
                             index={i}
                             selected={active === b.id}
+                            canSplit={search && active === b.id ? !stepLocked && canSplitAfter(blocks, i, layout) : undefined}
                             count={alternates.counts.get(b.id)}
                             actions={actions}
                             ready={!!cast}
@@ -1940,6 +1951,7 @@ function SceneEditor({
                             <strong>
                               {lineTool?.kind === "find"
                                 ? t(lineTool.replace ? "findHeading" : "projectSearch")
+                                : lineTool?.kind === "split" ? t("splitScene")
                                 : t(lineTool?.kind === "paste" ? "pasteScript" : lineTool?.kind === "history" ? "revLine" : "altTitle")}
                             </strong>
                           )}
@@ -1974,7 +1986,22 @@ function SceneEditor({
           )}
           {lineTool && !dirty && !saving && !confirm && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-              {lineTool.kind === "paste" ? insertionTarget ? (
+              {lineTool.kind === "split" ? (
+                <SceneSplit
+                  key={revision}
+                  scene={base.scene}
+                  after={lineTool.blockId}
+                  close={() => inspectLine(undefined)}
+                  script={{
+                    id, revision, position, unsentEdits, denied,
+                    changed: () => reload(true),
+                    done: (sceneId, blockId) => exit(false, {
+                      base: revision, revision: revision + 1, changed: 1,
+                      inserted: { sceneId, blockId, splitFrom: base.scene.id },
+                    }),
+                  }}
+                />
+              ) : lineTool.kind === "paste" ? insertionTarget ? (
                 <ScriptInsert
                   id={id} title={projectTitle} revision={revision}
                   scene={insertionTarget}
@@ -2127,6 +2154,7 @@ const Details = memo(function Details({
 
 type Actions = {
   tools: (kind: LineTool, lineId: string) => void
+  split: (blockId: string) => void
   field: (k: "title" | "synopsis" | "notes", value: string) => void
   key: (e: KeyboardEvent<HTMLTextAreaElement>, index: number) => void
   select: (index: number) => void
@@ -2137,6 +2165,7 @@ const Paragraph = memo(function Paragraph({
   block: b,
   index,
   selected,
+  canSplit,
   count,
   actions,
   person,
@@ -2147,6 +2176,7 @@ const Paragraph = memo(function Paragraph({
   block: Block
   index: number
   selected: boolean
+  canSplit?: boolean
   count?: number
   actions: { current: Actions }
   person?: Character
@@ -2213,6 +2243,7 @@ const Paragraph = memo(function Paragraph({
         <SceneLineMenu
           label={t(b.kind) + " " + (index + 1)}
           open={(kind) => actions.current.tools(kind, b.id)}
+          split={canSplit === undefined ? undefined : { allowed: canSplit, run: () => actions.current.split(b.id) }}
         />
       )}
     </div>

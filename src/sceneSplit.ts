@@ -21,6 +21,16 @@ export type SplitOptions = {
   copyCast: boolean
   copyAssets: boolean
 }
+export type ScriptSplitWrite = {
+  sceneId: string
+  after: string
+  title: string
+  number: string
+  freeShots: string[]
+  beats: string[]
+  copyCast: boolean
+  copyAssets: boolean
+}
 
 // Called for every visible paragraph. Reuse the script's layout during render.
 export function legalBoundary(blocks: Block[], index: number, layout?: DualLayout) {
@@ -32,10 +42,13 @@ export function legalBoundary(blocks: Block[], index: number, layout?: DualLayou
   return !pair || pair.end === index + 1
 }
 
-export function suggestNumber(project: Project, scene: Scene, before = false) {
+export function suggestNumber(project: Project | { position: number; numbers: (string | null)[] }, scene: Scene, before = false) {
   if (!scene.productionNumber) return ""
-  const rows = setupRows(project.scenes)
-  const index = rows.findIndex((r) => r.id === scene.id) + (before ? 0 : 1)
+  const rows = "numbers" in project
+    ? project.numbers.map((n, i) => ({ id: String(i), number: n ?? "", omitted: false, pageBreak: false }))
+    : setupRows(project.scenes)
+  const position = "numbers" in project ? project.position : rows.findIndex((r) => r.id === scene.id)
+  const index = position + (before ? 0 : 1)
   rows.splice(index, 0, { id: "", number: "", omitted: !!scene.omitted, pageBreak: false })
   return planNumbers(rows, "fill").rows[index].number
 }

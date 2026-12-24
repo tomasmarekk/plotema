@@ -88,7 +88,7 @@ export function call<T>(action: string, payload: unknown = {}, signal?: AbortSig
 // Each supported revision action has a durable receipt. Only repeat this request when its
 // response was lost. Permission, validation and conflict errors are final.
 export async function commitScriptRevision<T>(
-  action: "draftApply" | "recordingApply" | "recordingAudioLink" | "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "applyScriptInsert" | "applyScriptRoute" | "applyScriptXliff" | "applyScriptTranslationCsv" | "reviewUpdate",
+  action: "draftApply" | "recordingApply" | "recordingAudioLink" | "expandScript" | "compactScript" | "restoreScriptRevision" | "saveScriptAsset" | "saveScriptLinks" | "addScriptAssets" | "removeScriptAsset" | "alternateApply" | "applyScriptReplace" | "applyScriptDialogue" | "saveScriptLineFields" | "applyScriptPaste" | "saveScriptWorld" | "applyScriptCast" | "applyScriptMerge" | "applyScriptName" | "castCopyApply" | "worldCopyApply" | "saveScriptCards" | "saveScriptStoryline" | "saveScriptSetup" | "saveScriptPresence" | "applyScriptReview" | "applyScriptWorkbook" | "applyScriptInsert" | "applyScriptSplit" | "applyScriptRoute" | "applyScriptXliff" | "applyScriptTranslationCsv" | "reviewUpdate",
   payload: { id: string; revision: number; requestId: string } & (
     { fromRevision?: number; recordingSessionId?: string; project?: import("./model").Project } |
     { sessionId: string; version: number; lineIds: string[] } |
@@ -102,6 +102,7 @@ export async function commitScriptRevision<T>(
     import("./GridPaste").ScriptPaste |
     import("./pasteModel").PasteInsert |
     Parameters<import("./sceneInsert").ApplyInsert>[1] |
+    import("./sceneSplit").ScriptSplitWrite |
     import("./ScriptWorld").WorldEdit |
     import("./castSheetModel").CastWrite |
     import("./castMergeModel").CastPlan |

@@ -475,7 +475,7 @@ The two speeches share a row. A character's cue appears above any opening parent
 
 ## Splitting a scene
 
-Open the paragraph menu on the last line to keep in the current scene and choose **Split scene after this line**. The preview shows the end of one scene and the beginning of the next. A direction stays with its dialogue and both columns of a dual dialogue stay together.
+Open the paragraph menu on the last line to keep in the current scene and choose **Split scene after this line**. In a paged script, choose **Edit scene** first, focus that paragraph and open its three-dot menu. Save any pending text when prompted. The preview shows the end of one scene and the beginning of the next. A direction stays with its dialogue and both columns of a dual dialogue stay together.
 
 1. Name the new scene. For a numbered scene, check the suggested number. Existing numbers stay in place. If the original is omitted, the second scene also needs a number and stays omitted.
 2. Compare the two durations. An approximation sign means at least one paragraph uses an estimate. A cue that overlapped the preceding line can start no earlier than the beginning of the new scene.
@@ -484,7 +484,9 @@ Open the paragraph menu on the last line to keep in the current scene and choose
 
 Breakdown tags on text travel with the text. Scene tags stay with the original scene. Storyboard panels follow their linked lines. Within a shot, unlinked frames follow the preceding linked panel, or the first linked panel if they come before it. If a shot spans the cut, the new part keeps the camera settings and the original keeps the setup minutes.
 
-The preview lists saved story tests whose expected routes visit the original scene. The split leaves saved expectations untouched. Run those tests again and [review the new links](#reconnecting-a-recorded-path-after-a-split) before updating any paths. Opening the preview saves pending typing. Canceling keeps that typing and leaves the scene intact.
+The preview lists saved story tests whose expected routes visit the original scene. The split leaves saved expectations untouched. Run those tests again and [review the new links](#reconnecting-a-recorded-path-after-a-split) before updating any paths. Canceling the preview keeps saved typing and leaves the scene intact.
+
+In a paged script the split saves both parts in one revision and opens the first paragraph of the new scene. Choose **Read script** to use **Undo** and **Redo** while that change is current. If a teammate saves during the preview, reopen the latest script and check the cut again.
 
 ## Editing a passage
 

@@ -341,6 +341,7 @@ impl Store {
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptInsert" => self.paste(action, payload, caller),
+            "applyScriptSplit" => self.apply_script_split(parse(payload)?, caller),
             "applyScriptRoute" => self.insert_route(action, parse(payload)?, caller),
             "applyScriptXliff" => self.apply_script_xliff(payload, caller),
             "applyScriptTranslationCsv" => self.apply_script_translation_csv(payload, caller),
@@ -425,6 +426,7 @@ impl Store {
                     | "applyScriptReview"
                     | "applyScriptWorkbook"
                     | "applyScriptInsert"
+                    | "applyScriptSplit"
                     | "applyScriptRoute"
                     | "applyScriptXliff"
                     | "applyScriptTranslationCsv"
@@ -491,7 +493,7 @@ impl Store {
                         json!({"id":id,"revision":revision,"updatedAt":project.updated_at,"sceneId":target}),
                     );
                 }
-                if action == "applyScriptInsert" {
+                if matches!(action, "applyScriptInsert" | "applyScriptSplit") {
                     return self.replay_script_insert(&directory, &project, &payload);
                 }
                 if action == "saveScriptStoryline" {

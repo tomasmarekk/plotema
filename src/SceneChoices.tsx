@@ -24,7 +24,11 @@ type Props = {
   open?: (target: Destination) => void
 }
 
-export function SceneLineMenu({ label, open }: { label: string; open: (kind: LineTool) => void }) {
+export function SceneLineMenu({ label, open, split }: {
+  label: string
+  open: (kind: LineTool) => void
+  split?: { allowed: boolean; run: () => void }
+}) {
   const t = useT()
   return (
     <Menu
@@ -33,8 +37,9 @@ export function SceneLineMenu({ label, open }: { label: string; open: (kind: Lin
       items={[
         { id: "alternates", label: t("altTitle"), icon: <Layers2 /> },
         { id: "history", label: t("revLine"), icon: <History /> },
+        ...(split ? [{ id: "split", label: t("splitScene"), icon: <GitFork />, disabled: !split.allowed }] : []),
       ]}
-      select={(action) => open(action === "history" ? "history" : "alternates")}
+      select={(action) => action === "split" ? split?.run() : open(action === "history" ? "history" : "alternates")}
     >
       <Ellipsis />
     </Menu>

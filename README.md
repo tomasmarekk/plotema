@@ -87,8 +87,8 @@ Profiles stay with the draft when you switch templates. Each starting point has 
 
 ### Reusing a structure
 
-1. Choose **File → Save as project template** in a project you can edit. Alternatively choose **Use a project** in **New project** to start another script directly.
-2. The default keeps the outline and playback start, with numbered group and scene names. Select the titles, connections, choice text, storylines or field definitions you want to carry over. Clear **Scene and group structure** to reuse schemas with one blank scene.
+1. In **New project**, choose **Use a project** and select a full or paged script you can edit. The preview uses its saved revision. If another writer updates the script, refresh the source list and review the preview again. In the full editor, you can also choose **File → Save as project template**.
+2. The default keeps the outline and playback start, with numbered group and scene names. Select the titles, connections, choice text, storylines or field definitions you want to carry over. Clear **Scene and group structure** to reuse schemas with one blank scene. This also works when a paged script exceeds the template limit of 10,000 scenes.
 3. Review the preview before saving or exporting. **Copied connections are unconditional.** Rebuild any rules that should hide an option or change a value. Script paragraphs, characters, notes, media, field values, project history and access grants stay in the original project.
 4. Choose **Save template** and give it a name. To replace a saved structure, select it in the save dialog and confirm the update. If someone has changed it, reload the library and review the target again. Each project you create is independent. Editing or deleting a template leaves those projects intact.
 

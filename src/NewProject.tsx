@@ -109,7 +109,7 @@ export default function NewProject({ save, openPaged, close, active, shared = fa
   const loaded = useResult<Stored>("templateGet", request)
   const projectRequest = useMemo(() => (from ? {} : undefined), [from, cycle])
   const projects = useResult<(Summary & Partial<Pick<Entry, "access">>)[]>("list", projectRequest)
-  const sources = useMemo(() => projects.data?.filter((p) => !p.paged && p.access !== "reviewer"), [projects.data])
+  const sources = useMemo(() => projects.data?.filter((p) => p.access !== "reviewer"), [projects.data])
   const source = sources?.find((p) => p.id === sourceId) ?? (sourceId ? undefined : sources?.[0])
   const defaultName = t("wtNew"),
     sceneLabel = t("scene"),
@@ -278,7 +278,9 @@ export default function NewProject({ save, openPaged, close, active, shared = fa
                   reload={() => {
                     reload((n) => n + 1)
                     recheck((n) => n + 1)
-                    choose(sourceId)
+                    // A different project can move to the top while the preview is open.
+                    target(source?.id ?? sourceId)
+                    warn("")
                   }}
                   back={
                     save

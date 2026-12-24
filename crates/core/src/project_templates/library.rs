@@ -1,18 +1,58 @@
 //! Personal templates belong to an authenticated workspace principal. Extracting
 //! a project is a separate, project-authorized read of its current saved head.
-use super::{build, decode, extract, import, validate};
+use super::{Options, build, decode, extract, import, validate};
 use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
-    Result, Store, parse,
+    Result, Store,
+    model::Scene,
+    parse, scene_insert,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Value, json, value::RawValue};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 const LIMIT: i64 = 64;
+
+// Keep only the selected source fields while visiting immutable scene records.
+// A label in the playback index is only a preview, limited to 120 characters.
+pub(crate) struct Projection {
+    pub storylines: bool,
+    pub links: bool,
+    labels: bool,
+    remaining: usize,
+    bytes: usize,
+}
+
+impl Projection {
+    pub(crate) fn choices(&mut self, scene: &mut Scene, raw: &RawValue) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Link<'a> {
+            target: String,
+            #[serde(borrow)]
+            label: &'a RawValue,
+        }
+        let links: Vec<Link> = serde_json::from_str(raw.get()).map_err(|_| Corrupt)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(links.len())
+            .ok_or(Invalid("Too many template choices"))?;
+        for link in links {
+            let mut choice = scene_insert::continuation(String::new(), link.target);
+            if self.labels {
+                choice.label = serde_json::from_str(link.label.get()).map_err(|_| Corrupt)?;
+                self.bytes = self
+                    .bytes
+                    .checked_sub(choice.label.len())
+                    .ok_or(Invalid(super::TOO_LARGE))?;
+            }
+            scene.choices.push(choice);
+        }
+        Ok(())
+    }
+}
 
 pub(crate) fn init(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -234,11 +274,15 @@ impl Store {
                     .and_then(|v| v.as_i64())
                     .filter(|&n| n > 0)
                     .ok_or(Invalid("Expected a saved revision"))?;
-                let options = parse(payload)?;
-                let project = self.active_snapshot(&id, false)?;
-                if project.revision != revision {
-                    return Err(Conflict);
-                }
+                let options: Options = parse(payload)?;
+                let outline = options.outline.then_some(Projection {
+                    storylines: options.storylines,
+                    links: options.links,
+                    labels: options.labels,
+                    remaining: super::MAX_LINKS,
+                    bytes: super::LIMIT,
+                });
+                let project = self.template_source(&id, revision, outline)?;
                 Ok(json!(extract(&project, options)?))
             }
             _ => Err(Invalid("Invalid template request")),

@@ -969,18 +969,59 @@ impl Store {
         Ok((saved.ok_or(NotFound)?, scene_id.into()))
     }
 
-    // Only the scope picker needs section labels and direct story links. Read
-    // these fields once per revision without decoding dialogue or recordings.
     pub(crate) fn schedule_structure(&self, id: &str, revision: i64) -> Result<Project> {
+        let (_, directory, mut project, _) = self.script_metadata(id, revision)?;
+        self.read_structure(&directory, &mut project, None)?;
+        Ok(project)
+    }
+
+    pub(crate) fn template_source(
+        &self,
+        id: &str,
+        revision: i64,
+        outline: Option<crate::project_templates::library::Projection>,
+    ) -> Result<Project> {
+        let (current, blob) = self.revision_bytes(id, None, true)?;
+        if current != revision {
+            return Err(Conflict);
+        }
+        if !paged::is_paged(&blob) {
+            return self.active_snapshot(id, false);
+        }
+        let directory = self.read_directory(id, revision, &blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let mut project = reading::decode_header(id, revision, manifest)?;
+        if outline.is_some() {
+            if directory.count() > MAX_SCENES {
+                return Err(Invalid("Too many template scenes"));
+            }
+            self.read_structure(&directory, &mut project, outline)?;
+        }
+        Ok(project)
+    }
+
+    // The schedule picker and outline templates share the scene directory.
+    // Only legacy sections, selected story assignments and choice links need
+    // the underlying records. Do not retain dialogue, translations or notes.
+    fn read_structure(
+        &self,
+        directory: &Directory,
+        project: &mut Project,
+        mut template: Option<crate::project_templates::library::Projection>,
+    ) -> Result<()> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
-        struct Links {
+        struct Links<'a> {
             id: String,
             section: Option<String>,
             storyline_ids: Option<Vec<String>>,
+            #[serde(borrow)]
+            choices: &'a serde_json::value::RawValue,
         }
-        let (_, directory, mut project, _) = self.script_metadata(id, revision)?;
-        let Directory::Shared { manifest, .. } = &directory else {
+        let id = &project.id;
+        let Directory::Shared { manifest, .. } = directory else {
             return Err(Corrupt);
         };
         for page in 0..directory.count().div_ceil(PAGE) {
@@ -988,7 +1029,10 @@ impl Store {
                 project.scenes.push(entry.menu(Vec::new()));
             }
         }
-        if project.outline.is_none() || project.storylines.as_ref().is_some_and(|s| !s.is_empty()) {
+        let stories = template.as_ref().is_none_or(|t| t.storylines)
+            && project.storylines.as_ref().is_some_and(|s| !s.is_empty());
+        let mut choices = template.as_mut().filter(|t| t.links);
+        if project.outline.is_none() || stories || choices.is_some() {
             let mut rows = project.scenes.iter_mut();
             manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
                 let links: Links = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
@@ -997,14 +1041,19 @@ impl Store {
                     return Err(Corrupt);
                 }
                 row.section = links.section;
-                row.storyline_ids = links.storyline_ids;
+                if stories {
+                    row.storyline_ids = links.storyline_ids;
+                }
+                if let Some(template) = choices.as_mut() {
+                    template.choices(row, links.choices)?;
+                }
                 Ok(false)
             })?;
             if rows.next().is_some() {
                 return Err(Corrupt);
             }
         }
-        Ok(project)
+        Ok(())
     }
 
     // Build the writing queue from the immutable scene index. A scene's

@@ -1,6 +1,6 @@
 import { expect, type Page, type Locator } from "@playwright/test"
 import { readFile } from "node:fs/promises"
-import type { Project, Summary, Analysis } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, type Project, type Summary, type Analysis } from "../src/model"
 import type { Listing, Stored, Template } from "../src/projectTemplates"
 import { button, test, users } from "./accountServer"
 
@@ -176,6 +176,98 @@ test("build a reusable outline from a saved project without importing conditions
       expect(choice.logic).toBeUndefined()
       expect(choice.prior).toBeUndefined()
     }
+})
+
+test("a paged template keeps its source through a refresh and starts an independent project", async ({
+  page,
+  browser,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Private ferry draft", "Pier")
+  const [pier] = project.scenes
+  const deck = makeScene("On deck")
+  project.scenes.push(deck)
+  project.characters = [{ id: "pilot", name: "Private captain", description: "", color: "#238899" }]
+  pier.blocks = [makeBlock("dialogue", "Private departure time", "pilot")]
+  pier.notes = "Private direction"
+  pier.choices = [makeChoice(deck.id, "Private crossing", "paid")]
+  project.storylines = [
+    { id: "crossing", title: "Voyage", color: "#238899", summary: "Private outline", status: "draft", beats: [] },
+  ]
+  deck.storylineIds = ["crossing"]
+  const { id, revision } = await request<Summary>(page, "createPagedScript", { project })
+  await request(page, "updateProjectAccess", {
+    id,
+    version: 1,
+    owner: users.editor.username,
+    members: [{ username: users.successor.username, access: "reviewer" }],
+  })
+  await button(page, "New project").click()
+  const desk = modal(page, "New project")
+  await button(desk, "Use a project").click()
+  const source = desk.getByRole("combobox", { name: "Source project" })
+  await expect(source).toHaveValue(project.title)
+  const titles = desk.getByRole("checkbox", { name: "Group and scene titles" })
+  await titles.press("Space")
+  await expect(desk.locator(".pt-paper")).toContainText(pier.title)
+  const name = "Another crossing"
+  await desk.getByRole("textbox", { name: "Title" }).fill(name)
+
+  // The head changes while the preview is open. A more recent project
+  // then displaces the initially selected source at the top of the list.
+  const location = { id, position: 0, sceneId: pier.id }
+  await request(page, "saveParagraph", {
+    ...location, revision, lineId: pier.blocks[0].id, text: "Private revised dialogue",
+  })
+  await request(page, "save", { project: makeProject("Morning shift", "Office") })
+  const links = desk.getByRole("checkbox", { name: "Scene connections" })
+  await links.press("Space")
+  await expect(desk.getByRole("alert")).toContainText("A newer revision exists")
+  for (const action of ["Create", "Save template"]) await expect(button(desk, action)).toBeDisabled()
+  expect(await request(page, "templateList")).toEqual([])
+  await button(desk, "Refresh projects").click()
+  await expect(desk.locator(".pt-paper")).toContainText(deck.title)
+  await expect(source).toHaveValue(project.title)
+  await expect(titles).toBeChecked()
+  await expect(links).toBeChecked()
+  await expect(desk.getByRole("textbox", { name: "Title" })).toHaveValue(name)
+  await source.press("ArrowDown")
+  const row = page.getByRole("option").filter({ hasText: project.title })
+  await expect(row).toContainText("Paged script")
+  await expect(row).toContainText("Revision 2")
+  await source.press("Escape")
+  await desk.getByRole("checkbox", { name: "Storyline names and assignments" }).press("Space")
+  const { template } = await saveTemplate(page, desk, "Ferry outline")
+  expect(template.links).toEqual([{ from: 0, to: 1, label: "Choice 1" }])
+  expect(template.storylines).toEqual([{ title: "Voyage", color: "#238899", scenes: [1] }])
+  const copy = await created(page, name)
+  expect(copy.scenes.map((scene) => scene.title)).toEqual(["Pier", "On deck"])
+  expect(copy.scenes[0].choices).toMatchObject([{ target: copy.scenes[1].id, condition: "", effect: "" }])
+  expect(copy.scenes[1].storylineIds).toEqual([copy.storylines![0].id])
+  expect(copy.characters).toEqual([])
+  for (const scene of copy.scenes) expect(scene.blocks).toMatchObject([{ kind: "action", text: "" }])
+  const shared = JSON.stringify([template, copy])
+  for (const excluded of ["Private", id, pier.id, deck.id, pier.blocks[0].id, pier.choices[0].id])
+    expect(shared).not.toContain(excluded)
+  expect(await request(page, "history", { id: copy.id })).toHaveLength(1)
+  expect(await request(page, "projectAccess", { id: copy.id })).toMatchObject({ members: [] })
+  expect(await request(page, "scriptScene", { ...location, revision: 2 })).toMatchObject({
+    scene: { notes: pier.notes, blocks: [{ text: "Private revised dialogue" }] },
+  })
+
+  const peer = await browser.newPage()
+  try {
+    await signIn(peer, "successor")
+    await expect(button(peer, project.title)).toBeVisible()
+    await button(peer, "New project").click()
+    const theirs = modal(peer, "New project")
+    await button(theirs, "Use a project").click()
+    await expect(theirs).toContainText("No editable projects are available.")
+    await expect(button(theirs, "Save template")).toBeDisabled()
+  } finally {
+    await peer.close()
+  }
 })
 
 test("an unlinked outline identifies a later playback start separately from the opening draft", async ({

@@ -236,7 +236,7 @@ export function SourceControls({
           rows={projects.map((p) => ({
             id: p.id,
             label: p.title,
-            detail: t("revision") + " " + p.revision + " · " + p.id,
+            detail: (p.paged ? t("pgPaged") + " · " : "") + t("revision") + " " + p.revision + " · " + p.id,
           }))}
           choose={choose}
         />

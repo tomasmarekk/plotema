@@ -209,6 +209,15 @@ fn multiline_choice_alternates_round_trip_at_the_utf8_limit() {
     );
     let template = call(&mut store, "templateExtract", options(&edited));
     assert_eq!(template["links"][0]["label"], label);
+    let paged = call(
+        &mut store,
+        "expandScript",
+        json!({"id":edited["id"],"revision":edited["revision"]}),
+    );
+    assert_eq!(
+        call(&mut store, "templateExtract", options(&paged)),
+        template
+    );
     let imported = call(
         &mut store,
         "templateImport",
@@ -307,6 +316,160 @@ fn extraction_is_an_allow_list_even_when_every_option_is_selected() {
     let fresh = build(&mut store, single);
     assert!(fresh["scenes"][0].get("storylineIds").is_none());
     assert_eq!(call(&mut store, "get", json!({"id":saved["id"]})), saved);
+    let paged = call(
+        &mut store,
+        "expandScript",
+        json!({"id":saved["id"],"revision":1}),
+    );
+    assert_eq!(
+        call(&mut store, "templateExtract", options(&paged)),
+        sample()
+    );
+}
+
+#[test]
+fn paged_templates_match_full_across_pages_and_after_reopening_a_large_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("workspace.db");
+    let mut store = Store::open(&file).unwrap();
+    let mut plan = sample();
+    for i in 4..=40 {
+        plan["outline"].as_array_mut().unwrap().push(json!({
+            "type":"scene","title":format!("Scene {i}")
+        }));
+    }
+    plan["start"] = json!(40);
+    plan["storylines"][1]["scenes"] = json!([1, 3, 40]);
+    plan["links"].as_array_mut().unwrap().push(json!({
+        "from":40,"to":0,"label":"Back to the beginning. ".repeat(20)
+    }));
+    let draft = build(&mut store, plan.clone());
+    let mut saved = call(&mut store, "save", json!({"project":draft}));
+    let original = options(&saved);
+    assert_eq!(call(&mut store, "templateExtract", original.clone()), plan);
+    for scene in &mut saved["scenes"].as_array_mut().unwrap()[..3] {
+        scene["notes"] = json!("Private".repeat(420_000));
+    }
+    assert!(saved.to_string().len() > 8 * 1024 * 1024);
+    let head = call(
+        &mut store,
+        "expandScript",
+        json!({"id":saved["id"],"revision":1,"project":saved}),
+    );
+    drop(store);
+    let mut store = Store::open(&file).unwrap();
+    assert_eq!(
+        store.call("templateExtract", original).unwrap_err().code(),
+        "conflict"
+    );
+    let mut query = options(&head);
+    assert_eq!(call(&mut store, "templateExtract", query.clone()), plan);
+    query["labels"] = json!(false);
+    let hidden = call(&mut store, "templateExtract", query.clone());
+    assert_eq!(
+        hidden["links"][6],
+        json!({"from":40,"to":0,"label":"Option 1"})
+    );
+    query["links"] = json!(false);
+    plan["links"] = json!([]);
+    assert_eq!(call(&mut store, "templateExtract", query), plan);
+    assert_eq!(call(&mut store, "list", json!({})), json!([head]));
+    assert_eq!(call(&mut store, "templateList", json!({})), json!([]));
+}
+
+#[test]
+fn paged_templates_recheck_access_and_do_not_inherit_the_source_members_or_history() {
+    use plotema_core::{Account, Role};
+    let users = [
+        ("admin", Role::Admin),
+        ("owner", Role::Editor),
+        ("writer", Role::Editor),
+    ]
+    .map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [_, owner, writer] = &users;
+    let mut store = Store::open(":memory:").unwrap();
+    let project = build(&mut store, sample());
+    store.enable_project_access().unwrap();
+    let mut call =
+        |actor: &Account, action, payload| store.managed_call(actor, &users, action, payload);
+    let saved = call(owner, "createPagedScript", json!({"project":project})).unwrap();
+    let source = &saved["id"];
+    let grant = |version, access| {
+        json!({"id":source,"owner":"owner","version":version,
+        "members":[{"username":"writer","access":access}]})
+    };
+    call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let template = call(writer, "templateExtract", options(&saved)).unwrap();
+    call(owner, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert_eq!(
+        call(writer, "templateExtract", options(&saved))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    let archived = call(owner, "archive", json!({"id":source,"revision":1})).unwrap();
+    assert_eq!(
+        call(owner, "templateExtract", options(&archived))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    let draft = call(
+        writer,
+        "templateBuild",
+        json!({"title":"Pilot","template":template}),
+    )
+    .unwrap();
+    assert_ne!(draft["id"], *source);
+    assert_ne!(draft["scenes"][0]["id"], project["scenes"][0]["id"]);
+    let copy = call(writer, "createPagedScript", json!({"project":draft})).unwrap();
+    assert_eq!(copy["revision"], 1);
+    let acl = call(writer, "projectAccess", json!({"id":copy["id"]})).unwrap();
+    assert_eq!(acl["owner"], "writer");
+    assert_eq!(acl["members"], json!([]));
+    assert_eq!(
+        call(writer, "templateExtract", options(&copy)).unwrap(),
+        sample()
+    );
+}
+
+#[test]
+fn paged_templates_reject_oversized_outlines_but_can_still_take_definitions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut p = build(&mut store, sample());
+    p.as_object_mut().unwrap().remove("outline");
+    let mut scene = p["scenes"][3].clone();
+    p["scenes"] = json!([]);
+    p.as_object_mut().unwrap().remove("startSceneId");
+    let mut data = json!({"format":"plotema-script/1","sceneCount":10_001,"project":p}).to_string();
+    for i in 0..10_001 {
+        scene["id"] = json!(format!("s{i}"));
+        scene["blocks"][0]["id"] = json!(format!("b{i}"));
+        data.push('\n');
+        data.push_str(&scene.to_string());
+    }
+    let id = store.import_paged(data.as_bytes()).unwrap();
+    let mut query = options(&json!({"id":id,"revision":1}));
+    let error = store.call("templateExtract", query.clone()).unwrap_err();
+    assert!(
+        error.to_string().contains("Too many template scenes"),
+        "{error}"
+    );
+    query["outline"] = json!(false);
+    let template = call(&mut store, "templateExtract", query);
+    assert_eq!(template["start"], 0);
+    assert_eq!(
+        template["outline"],
+        json!([{"type":"scene","title":"Chapter scene 1"}])
+    );
+    assert_eq!(template["links"], json!([]));
+    assert_eq!(template["storylines"][1]["scenes"], json!([]));
+    assert_eq!(template["lineFields"], sample()["lineFields"]);
+    assert_eq!(template["worldTemplates"], sample()["worldTemplates"]);
 }
 
 #[test]

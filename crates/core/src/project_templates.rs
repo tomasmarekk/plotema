@@ -4,13 +4,13 @@ pub(super) mod library;
 
 use crate::{
     Budget,
-    Error::Invalid,
+    Error::{Corrupt, Invalid},
     Result,
     bible::Storyline,
     card_order::legacy_outline,
     model::{
         Block, Choice, GroupKind, Kind, MAX_BYTES, MAX_GROUP_DEPTH, MAX_GROUPS, MAX_SCENES,
-        OutlineItem, Project, Scene, Status, check_name,
+        OutlineItem, Project, Scene, Status, check_name, check_outline,
     },
     production,
     world::{self, World},
@@ -495,7 +495,7 @@ fn stories(project: &Project, outline: bool) -> Result<Vec<Story>> {
                 remaining = remaining
                     .checked_sub(1)
                     .ok_or(Invalid("Too many template memberships"))?;
-                result[index[id]].scenes.push(i);
+                result[*index.get(id).ok_or(Corrupt)?].scenes.push(i);
             }
         }
     }
@@ -515,6 +515,9 @@ pub(crate) fn extract(project: &Project, opts: Options) -> Result<Template> {
             .enumerate()
             .map(|(i, s)| (&s.id, i))
             .collect();
+        if index.is_empty() || index.len() != project.scenes.len() {
+            return Err(Corrupt);
+        }
         if opts.links {
             for (from, scene) in project.scenes.iter().enumerate() {
                 for (i, choice) in scene.choices.iter().enumerate() {
@@ -523,7 +526,7 @@ pub(crate) fn extract(project: &Project, opts: Options) -> Result<Template> {
                     }
                     links.push(Link {
                         from,
-                        to: index[&choice.target],
+                        to: *index.get(&choice.target).ok_or(Corrupt)?,
                         label: if opts.labels {
                             choice.label.clone()
                         } else {
@@ -535,13 +538,23 @@ pub(crate) fn extract(project: &Project, opts: Options) -> Result<Template> {
         }
         let legacy;
         let items = match &project.outline {
-            Some(items) => items,
+            Some(items) => {
+                let mut scenes = project.scenes.iter().map(|s| s.id.as_str());
+                check_outline(items, 0, &mut HashSet::new(), &mut scenes).map_err(|_| Corrupt)?;
+                if scenes.next().is_some() {
+                    return Err(Corrupt);
+                }
+                items
+            }
             None => {
                 legacy = legacy_outline(&project.scenes);
                 &legacy
             }
         };
-        let start = project.start_scene_id.as_ref().map_or(0, |id| index[id]);
+        let start = match &project.start_scene_id {
+            Some(id) => *index.get(id).ok_or(Corrupt)?,
+            None => 0,
+        };
         (nodes(items, project, &opts, &mut 0, &mut 0), start)
     } else {
         (

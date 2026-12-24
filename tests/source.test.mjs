@@ -30,7 +30,7 @@ test("distribution includes build inputs and excludes workspace data", () => {
   )
   assert.ok(
     files.every(
-      (f) => !/^(.git\/|data\/|dist\/|target\/|node_modules\/)|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
+      (f) => !/^(\.git|data|dist|internal-docs|target|node_modules)\/|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
     ),
   )
 })

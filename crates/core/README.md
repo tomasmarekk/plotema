@@ -1025,6 +1025,8 @@ For managed uploads, the core records who supplied the actual file bytes, includ
 
 Back up the entire workspace database to preserve membership, upload records, media, review history, recording drafts and issued sessions. Restrict direct file access to trusted operators. Project permissions are enforced by the application and do not encrypt SQLite files. See the [access tests](tests/access.rs) and [media tests](tests/project_media.rs).
 
+Workspace backup verification recognizes the earlier schema without the two scene discussion indexes and, for older workspaces, without the source revisions of imported story tests. Both indexes must be present in workspaces with scene reservations. A partial pair or a changed definition fails verification. Verification leaves the archive intact. Opening a restored workspace adds the missing objects. See the [backup tests](tests/workspace_backup.rs) and [recovery procedure](../../docs/hosting.md#backup-and-recovery).
+
 ## Comparing a returned manuscript
 
 Editors can request `draftSource` with `{"id":"quay","sourceRevision":12}`. Omit `sourceRevision` to read the current revision. The first page carries the title, cast names and aliases. Each page supplies the active `revision`, requested `sourceRevision`, zero-based scene `offset`, total scene `count` and up to 128 consecutive scenes. Send the same revisions and increase `offset` by the returned scene count until complete. Restart on a revision conflict. The projection omits production detail and translated text. Compare the opaque `reviewKey` on a scene, paragraph or choice to detect changes outside the displayed wording. Never save a projection as a project.

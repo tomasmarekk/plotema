@@ -419,10 +419,73 @@ fn wrap(db: &Path, file: &Path) {
 }
 
 #[test]
+fn backups_before_scene_discussions_restore_and_rebuild_both_review_indexes() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("source");
+    let archive = dir.path().join("artifact");
+    let target = dir.path().join("target");
+    let saved = save(&mut Store::open(&source).unwrap(), &project("p"));
+    // Review indexes were added together, before scene reservations.
+    let db = Connection::open(&source).unwrap();
+    db.execute_batch(
+        "DROP TABLE script_format_receipts; DROP TABLE scene_save_receipts;
+         DROP TABLE scene_reservations;",
+    )
+    .unwrap();
+    drop(db);
+    for index in ["review_by_scene", "review_by_thread"] {
+        let partial = dir.path().join(index);
+        fs::copy(&source, &partial).unwrap();
+        Connection::open(&partial)
+            .unwrap()
+            .execute_batch(&format!("DROP INDEX {index}"))
+            .unwrap();
+        wrap(&partial, &archive);
+        assert_eq!(verify(&archive).unwrap_err().code(), "backupInvalid");
+    }
+    Connection::open(&source)
+        .unwrap()
+        .execute_batch("DROP INDEX review_by_scene; DROP INDEX review_by_thread;")
+        .unwrap();
+    wrap(&source, &archive);
+    verify(&archive).unwrap();
+    // Reproduce the earlier workspace from 2d95a0c, before imported tests.
+    Connection::open(&source)
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE scene_reviews; DROP TABLE assignment_history; DROP TABLE scene_assignments;
+             DROP TABLE draft_reviews; DROP TABLE response_tests; DROP TABLE writing_targets;
+             DROP TABLE cast_views; DROP TABLE story_test_sources;
+             DROP TABLE script_collections; DROP TABLE project_templates;",
+        )
+        .unwrap();
+    wrap(&source, &archive);
+    let info = verify(&archive).unwrap();
+    assert_eq!(restore(&archive, &target, None, false).unwrap(), info);
+    let mut store = Store::open(&target).unwrap();
+    assert_eq!(store.call("get", json!({"id":"p"})).unwrap(), saved);
+    drop(store);
+    let count: i64 = Connection::open(&target)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type='index'
+             AND name IN ('review_by_scene','review_by_thread')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+    create(&target, &dir.path().join("upgraded")).unwrap();
+}
+
+#[test]
 fn fresh_digest_does_not_hide_wrong_schema_foreign_keys_or_unusable_heads() {
     for change in [
         "ALTER TABLE projects ADD COLUMN newer TEXT",
         "DROP TABLE review_threads",
+        "DROP TABLE story_test_sources",
+        "DROP INDEX review_by_scene; DROP INDEX review_by_thread",
+        "DROP INDEX review_by_thread; CREATE INDEX review_by_thread ON review_events(project_id)",
         "CREATE TRIGGER foreign_changes AFTER INSERT ON projects BEGIN DELETE FROM revisions; END",
         "CREATE VIEW extra AS SELECT * FROM revisions",
         "PRAGMA user_version=9",

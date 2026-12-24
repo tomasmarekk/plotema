@@ -191,6 +191,18 @@ fn schema(db: &Connection) -> Result<()> {
     let has_reservations = present.exists(["scene_reservations"])?;
     let has_receipts = present.exists(["scene_save_receipts"])?;
     let has_format_receipts = present.exists(["script_format_receipts"])?;
+    // Both review indexes arrived together, before scene reservations. Match
+    // the earlier schema on the reference copy only. A lone index fails the
+    // full comparison below, as does any change to an index definition.
+    if !has_reservations && !present.exists(["review_by_scene"])? {
+        known
+            .0
+            .execute_batch("DROP INDEX review_by_scene; DROP INDEX review_by_thread;")?;
+        // Source revisions for imported story tests predate cast views.
+        if !has_cast_views && !present.exists(["story_test_sources"])? {
+            known.0.execute_batch("DROP TABLE story_test_sources")?;
+        }
+    }
     // Large snapshots add the whole scene table on first use. A workspace
     // containing only inline revisions retains its original schema.
     if present.exists(["scene_versions"])? {

@@ -329,6 +329,8 @@ The archive is unencrypted. Keep it on protected encrypted storage outside the w
 
 **Before upgrading**, create and verify a backup with your installed release. Keep that release with the backup. Large projects can start sharing scene data across revisions on their next save. Existing revisions stay in place, and no manual conversion is required. Older releases cannot read these new revisions. Upgrade the application and backup utility together. To roll back, restore the pre-upgrade backup into a new directory. Changes made after that backup will be absent from the restored copy.
 
+For a trial upgrade, verify the original backup with the new tool and restore it to a new database path. The current tool recognizes older layouts from before imported story tests and scene discussions. Opening the restored database in Plotema creates the missing tables and indexes. If verification fails, keep the original file and check it with its matching release before proceeding.
+
 ### Create and verify a snapshot
 
 The tool uses the [SQLite online backup API](https://sqlite.org/backup.html) to read a consistent snapshot while the server is running. It includes committed changes in the [write-ahead log](https://sqlite.org/wal.html). Keep the original database and its sidecars together. Copying just the live SQLite file can lose saved changes. The service account may need to write SQLite sidecars in the database directory.

@@ -195,26 +195,22 @@ fn index_lines(lines: &mut HashMap<String, Arc<str>>, project: &Project) {
 pub(super) fn local_change(old: &Scene, new: &Scene) -> bool {
     // Changes to the global numbering, maps, story bible, picture track
     // or choice identities and dependencies require whole-project validation.
-    if old.id != new.id
-        || old.production_number != new.production_number
-        || old.omitted != new.omitted
-        || old.shots != new.shots
-        || old.storyline_ids != new.storyline_ids
-        || old.cast_ids != new.cast_ids
-        || old.location_id != new.location_id
-        || old.floor_id != new.floor_id
-        || old.asset_ids != new.asset_ids
-        || old.pin != new.pin
-        || old.choices.len() != new.choices.len()
-        || old
+    old.id == new.id
+        && old.production_number == new.production_number
+        && old.omitted == new.omitted
+        && old.shots == new.shots
+        && old.storyline_ids == new.storyline_ids
+        && old.cast_ids == new.cast_ids
+        && old.location_id == new.location_id
+        && old.floor_id == new.floor_id
+        && old.asset_ids == new.asset_ids
+        && old.pin == new.pin
+        && old.choices.len() == new.choices.len()
+        && old
             .choices
             .iter()
             .zip(&new.choices)
-            .any(|(a, b)| a.id != b.id || a.prior != b.prior)
-    {
-        return false;
-    }
-    true
+            .all(|(a, b)| a.id == b.id && a.prior == b.prior)
 }
 
 // A line may not leave its original scene while an editorial record

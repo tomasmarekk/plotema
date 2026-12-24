@@ -116,7 +116,7 @@ pub(super) fn open(db: &Connection, id: &str, blob: &[u8]) -> Result<Manifest> {
         };
     let mut bytes = Vec::with_capacity(8 + count * WIDTH);
     bytes.extend_from_slice(&root[..8]);
-    for (i, key) in digests.chunks_exact(WIDTH).enumerate() {
+    for (i, key) in digests.as_chunks::<WIDTH>().0.iter().enumerate() {
         let len = (count - i * PAGE).min(PAGE) * WIDTH;
         append(&mut bytes, key, len..=len)?;
     }
@@ -132,14 +132,15 @@ pub(super) fn open(db: &Connection, id: &str, blob: &[u8]) -> Result<Manifest> {
         if size > paged::METADATA || prefix == 0 || prefix >= size {
             return Err(Corrupt);
         }
-        let mut pages = metadata[4..].chunks_exact(WIDTH);
+        let (pages, remainder) = metadata[4..].as_chunks::<WIDTH>();
         let sections = [prefix, size - prefix];
         let page_count = |chunk| sections.iter().map(|n| n.div_ceil(chunk)).sum::<usize>();
-        if !pages.remainder().is_empty()
+        if !remainder.is_empty()
             || !(page_count(chunks::MAX)..=page_count(chunks::MIN)).contains(&pages.len())
         {
             return Err(Corrupt);
         }
+        let mut pages = pages.iter();
         bytes.reserve_exact(size);
         for len in sections {
             let end = bytes.len() + len;

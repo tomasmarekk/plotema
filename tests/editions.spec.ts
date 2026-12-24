@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { example } from "../src/example"
-import { makeBlock, makeProject, makeScene, type Project } from "../src/model"
+import { makeBlock, makeProject, makeScene, type Project, type Summary } from "../src/model"
 import { growCastProject } from "./castGrowth"
 import type { Edition, EditionSummary } from "../src/editions"
 import { test, button, users } from "./accountServer"
@@ -49,6 +49,161 @@ async function save(page: Page) {
   await button(modal(page), "Save selected PDF").click()
   return readFile(await (await pending).path())
 }
+
+test("take a blank Czech episode through scene order, locked dual dialogue, revised PDF and actor sides", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(80000)
+  page.setDefaultTimeout(7500)
+  await signIn(page, "editor")
+  const form = modal(page)
+  const title = "Příští zastávka · Epizoda 1"
+  const opening = "Příjezd"
+  const omitted = "Čekárna"
+  const ending = "Odjezd"
+  await button(page, "New project").click()
+  await button(form, "Blank project").click()
+  await form.getByLabel("Title", { exact: true }).fill(title)
+  await form.getByLabel("Scene name").fill(omitted)
+  await form.getByLabel("Scene heading").fill("INT. ČEKÁRNA - NOC")
+  await form.getByLabel("Opening action").fill("U kamen dřímá průvodčí.")
+  await button(form, "Create").click()
+  await expect(page.locator(".scene-title")).toHaveText(omitted)
+  const [{ id }] = await call<Summary[]>(page, "list", {})
+  const current = () => call(page, "get", { id })
+  const cards = page.locator(".cb-desk")
+  const board = page.getByRole("tab", { name: "Scene cards", exact: true })
+  await board.click()
+  for (const [name, heading] of [[ending, "EXT. MOST - SVÍTÁNÍ"], [opening, "EXT. NÁDRAŽÍ - NOC"]]) {
+    await button(cards, "Add a scene").click()
+    await form.getByLabel("Title", { exact: true }).fill(name)
+    await form.getByLabel("Heading").fill(heading)
+    await button(form, "Create scene").click()
+    await expect(cards.locator("h2")).toHaveText(name)
+  }
+  await expect(cards.locator(".cb-title")).toHaveText([omitted, ending, opening])
+  await button(cards, "Try another order").click()
+  const trial = page.locator(".cb-trial")
+  await trial.getByRole("checkbox", { name: /Select scene .*Příjezd/ }).check({ force: true })
+  await trial.getByRole("button", { name: /Move selection/ }).click()
+  await button(page, "Move here").click()
+  await trial.getByRole("button", { name: /Review order/ }).click()
+  await button(page, "Apply to script").click()
+  await expect(cards.locator(".cb-title")).toHaveText([opening, omitted, ending])
+  const lines = page.locator(".manuscript .paragraph textarea")
+  const lastAction = "Vlak mizí v ranní mlze."
+  await button(cards, "03 · " + ending).click()
+  await button(cards, "Open in script").click()
+  await expect(page.locator(".scene-title")).toHaveText(ending)
+  await lines.first().fill(lastAction)
+  await board.click()
+  await button(cards, "01 · " + opening).click()
+  await button(cards, "Open in script").click()
+  await expect(page.locator(".scene-title")).toHaveText(opening)
+
+  const left = lines.first()
+  const right = lines.nth(1)
+  const original = "Už přijíždí!"
+  const revised = "Už je tady!"
+  const reply = "Počkej přece!"
+  async function addSpeaker(index: number, name: string) {
+    await lines.nth(index).press("F2")
+    await page.getByRole("menuitem", { name: "New character", exact: true }).click()
+    await form.getByLabel("Name", { exact: true }).fill(name)
+    await button(form, "Save").click()
+  }
+  await left.fill(original)
+  await left.press("Tab")
+  await addSpeaker(0, "Jiří")
+  await left.press("End")
+  await left.press("Enter")
+  await right.fill(reply)
+  await addSpeaker(1, "Žofie")
+  await left.press("Control+Alt+d")
+  await expect(page.locator(".dual-row button.speaker")).toHaveText(["Jiří", "Žofie"])
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: "Screenplay setup", exact: true }).click()
+  await form.getByLabel("Start at", { exact: true }).fill("21")
+  await button(form, "Fill gaps").click()
+  await form.locator(".ss-scene").nth(1).getByText("Omitted", { exact: true }).click()
+  await form.locator(".ss-scene").nth(2).getByText("Start on new page", { exact: true }).click()
+  await button(form, "Save").click()
+  await expect(form).toHaveCount(0)
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const first = await current()
+  expect(first.scenes.map((s) => [s.title, s.productionNumber, s.choices])).toEqual([
+    [opening, "21", []], [omitted, "22", []], [ending, "23", []],
+  ])
+  expect(first.scenes[0].blocks[1].dualWith).toBe(first.scenes[0].blocks[0].id)
+  await archive(page)
+  await prepare(page, "Čtená zkouška")
+  await button(form, "Edition preview").click()
+  await release(page)
+  const white = await save(page)
+  await button(form, "Back").click()
+  await left.fill(revised)
+  await left.press("Control+z")
+  await expect(left).toHaveValue(original)
+  await left.press("Control+Shift+z")
+  await expect(left).toHaveValue(revised)
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  await archive(page)
+  await prepare(page, "Úprava dialogu")
+  await button(form, "Edition preview").click()
+  await button(form, "Compare pages").click()
+  await expect(form.locator(".ed-old svg")).toContainText(original)
+  await expect(form.locator(".ed-new svg")).toContainText(revised)
+  await release(page)
+  const edition = await call<Edition>(page, "editionRead", { id, seq: 2 })
+  expect(edition.summary).toMatchObject({ base: 1, color: "blue", changed: 1 })
+  expect(edition.layout.pages.map((p) => p.label)).toEqual(["Title", "1", "2"])
+  expect(edition.changes.map((c) => [c.kind, c.issued])).toEqual([
+    ["unchanged", 1], ["revised", 2], ["unchanged", 1],
+  ])
+  const [, one, two] = edition.layout.pages
+  const texts = one.lines.map((l) => l.text)
+  expect(texts).toEqual(expect.arrayContaining(["21", "EXT. NÁDRAŽÍ - NOC", "JIŘÍ", "ŽOFIE", "22", "OMITTED"]))
+  expect(two.lines.map((l) => l.text)).toEqual(expect.arrayContaining(["23", "EXT. MOST - SVÍTÁNÍ", lastAction]))
+  expect(JSON.stringify(edition.layout)).not.toMatch(/ČEKÁRNA|dřímá|přijíždí/)
+  const a = one.lines.find((l) => l.text === revised)!
+  const b = one.lines.find((l) => l.text === reply)!
+  expect(a.y).toBe(b.y)
+  expect(a.x).toBeLessThan(b.x)
+  const blue = await save(page)
+  expect(blue.toString("latin1")).toContain("/Count 3 /Kids")
+  expect(blue.toString("base64")).toBe(await call<string>(page, "editionPdf", { id, seq: 2, pages: [0, 1, 2] }))
+  await button(form, "#1 · Čtená zkouška").click()
+  expect(await save(page)).toEqual(white)
+
+  await page.reload()
+  await button(page, title).click()
+  await expect(left).toHaveValue(revised)
+  await expect(right).toHaveValue(reply)
+  await page.getByRole("tab", { name: "Characters", exact: true }).click()
+  await button(page.locator(".cast-roster"), "Jiří").click()
+  await button(page, "Actor sides").click()
+  const sides = page.locator(".sd-desk")
+  await sides.getByRole("checkbox", { name: /Whole scene .*Příjezd/ }).press("Space")
+  await button(sides, "Add whole scenes").click()
+  await button(sides, "Preview sides").click()
+  await sides.getByRole("textbox", { name: "Public title" }).fill(title)
+  await sides.getByRole("textbox", { name: "Public role" }).fill("Výpravčí")
+  const paper = sides.locator(".proof-paper")
+  await expect(paper).toContainText("SCENE 21")
+  await expect(paper.locator('[data-kind="character"]')).toHaveText(["VÝPRAVČÍ", "READER 1"])
+  await expect(paper).toContainText(revised)
+  await expect(paper).toContainText(reply)
+  await expect(paper).not.toContainText(/JIŘÍ|ŽOFIE|ČEKÁRNA|dřímá|přijíždí/)
+  const download = page.waitForEvent("download")
+  await button(sides, "Save PDF").click()
+  const pdf = await readFile(await (await download).path())
+  expect(pdf.toString("latin1")).toContain("/Count 1 /Kids")
+  const final = await current()
+  first.scenes[0].blocks[0].text = revised
+  expect(final.scenes).toEqual(first.scenes)
+  expect(final.revision).toBe(edition.summary.revision)
+})
+
 test("issue a white script, compare a blue revision, print one insert and reprint the unchanged original", async ({
   page,
   signIn,

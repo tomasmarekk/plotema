@@ -1267,4 +1267,54 @@ fn paged_delivery_above_full_limits_uses_the_selected_branch_and_its_original_tr
         .unwrap_err();
     assert_eq!(error.code(), "invalid");
     assert!(error.to_string().contains("10,000 scenes"), "{error}");
+
+    // Ship only the reachable branch, then play without access to the store.
+    let opts = options();
+    let base = first["content"].as_str().unwrap().as_bytes();
+    let original = plotema_runtime::Story::from_json(base).unwrap();
+    let mut player = original.start();
+    player.set_locale("pt-br").unwrap();
+    player.choose("stay").unwrap();
+    let save = player.save().unwrap();
+    call(
+        &mut db,
+        "saveScriptCards",
+        json!({"id":"p","revision":2,"edits":[{"id":"dock","title":"Morning ferry"}]}),
+    );
+    let next = script_export(&mut db, 3, &opts);
+    let update = call(
+        &mut db,
+        "runtimeUpdate",
+        json!({"id":"p","fromRevision":2,"revision":3,"options":opts,
+            "sha256":next["report"]["sha256"],"emit":true}),
+    );
+    assert_eq!(update["status"], "ready");
+    call(
+        &mut db,
+        "saveScriptChoice",
+        json!({"id":"p","revision":3,"position":1,"sceneId":"dock",
+            "change":{"kind":"remove","id":"stay"}}),
+    );
+    let changed = script_export(&mut db, 4, &opts);
+    drop(db);
+
+    let (bytes, patched) =
+        plotema_runtime::update::apply(base, update["content"].as_str().unwrap().as_bytes())
+            .unwrap();
+    assert_eq!(bytes, next["content"].as_str().unwrap().as_bytes());
+    let restored = original.resume(&save).unwrap();
+    let mut migrated = restored.migrate(&patched).unwrap();
+    assert_eq!(migrated.values(), player.values());
+    assert_eq!(migrated.locale(), player.locale());
+    assert_eq!(json!(migrated.journal()), json!(player.journal()));
+    migrated.choose("leave").unwrap();
+    assert_eq!(migrated.scene().id, "end");
+
+    let incompatible =
+        plotema_runtime::Story::from_json(changed["content"].as_str().unwrap().as_bytes()).unwrap();
+    assert!(restored.migrate(&incompatible).is_err());
+    assert_eq!(restored.save().unwrap(), save);
+    let mut fallback = original.resume(&save).unwrap();
+    fallback.choose("leave").unwrap();
+    assert_eq!(fallback.scene().id, "end");
 }

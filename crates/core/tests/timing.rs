@@ -1206,3 +1206,91 @@ fn paged_rehearsal_checks_editor_access_on_index_and_every_scene() {
         }
     }
 }
+
+#[test]
+fn timing_attempt_recovers_only_its_own_revision_and_closes_a_delayed_save() {
+    for create in ["save", "createPagedScript"] {
+        let mut db = Store::open(":memory:").unwrap();
+        call(&mut db, create, json!({"project":project()}));
+        let editor = uuid::Uuid::new_v4().to_string();
+        let mut check = json!({"id":"p","sceneId":"s","position":0,"revision":1,"attempt":{"editor":editor,"number":1}});
+        let mut edit = check.clone();
+        edit["changes"] = json!([{"lineId":"a1","timing":{"durationMs":2134}}]);
+        edit["receiptOnly"] = json!(true);
+        assert_eq!(
+            call(&mut db, "checkScriptSceneSave", check.clone()),
+            json!({"saved":false})
+        );
+        assert_eq!(
+            db.call("saveScriptTiming", edit.clone())
+                .unwrap_err()
+                .code(),
+            "conflict"
+        );
+        check["attempt"]["number"] = json!(2);
+        edit["attempt"] = check["attempt"].clone();
+        let saved = call(&mut db, "saveScriptTiming", edit.clone());
+        assert_eq!(saved["revision"], 2);
+        assert!(saved.get("scene").is_none());
+        assert_eq!(
+            db.call("saveScriptTiming", edit).unwrap_err().code(),
+            "conflict"
+        );
+        let mut other = check.clone();
+        other["attempt"]["editor"] = json!(uuid::Uuid::new_v4().to_string());
+        assert_eq!(
+            call(&mut db, "checkScriptSceneSave", other),
+            json!({"saved":false})
+        );
+        call(
+            &mut db,
+            "saveScriptTiming",
+            json!({"id":"p","sceneId":"s","position":0,"revision":2,
+            "changes":[{"lineId":"a1","timing":{"durationMs":3000}}]}),
+        );
+        let confirmed = call(&mut db, "checkScriptSceneSave", check.clone());
+        assert_eq!(confirmed["saved"], true);
+        let receipt = &confirmed["receipt"];
+        assert_eq!(receipt["revision"], 2);
+        assert_eq!(receipt["scene"]["blocks"][1]["timing"]["durationMs"], 2134);
+        check["sceneId"] = json!("t");
+        assert_eq!(
+            db.call("checkScriptSceneSave", check).unwrap_err().code(),
+            "conflict"
+        );
+    }
+}
+
+#[test]
+fn timing_attempt_preserves_the_reconciled_base_for_undo() {
+    let mut db = Store::open(":memory:").unwrap();
+    call(&mut db, "createPagedScript", json!({"project":project()}));
+    let check = json!({"id":"p","sceneId":"s","position":0,"revision":1,
+        "attempt":{"editor":uuid::Uuid::new_v4().to_string(),"number":1}});
+    call(
+        &mut db,
+        "saveScriptTiming",
+        json!({"id":"p","sceneId":"t","position":1,"revision":1,
+        "changes":[{"lineId":"c1","timing":{"durationMs":2050}}]}),
+    );
+    let mut edit = check.clone();
+    edit["reconcile"] = json!(true);
+    edit["changes"] = json!([{"lineId":"a1","timing":{"durationMs":2200}}]);
+    let result = call(&mut db, "saveScriptTiming", edit);
+    let receipt = &call(&mut db, "checkScriptSceneSave", check)["receipt"];
+    assert_eq!(receipt["revision"], 3);
+    assert_eq!(receipt["reconciledFrom"], 1);
+    assert_eq!(receipt["position"], 0);
+    assert_eq!(receipt["scene"], result["scene"]);
+    call(
+        &mut db,
+        "restoreScriptRevision",
+        json!({"id":"p","revision":3,"fromRevision":2}),
+    );
+    let restored = call(&mut db, "compactScript", json!({"id":"p","revision":4}));
+    assert_eq!(restored["scenes"][0], project()["scenes"][0]);
+    assert_eq!(
+        restored["scenes"][1]["blocks"][2]["timing"]["durationMs"],
+        2050
+    );
+}

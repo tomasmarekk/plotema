@@ -20,7 +20,7 @@ Submit `saveScriptTranslations` with `id`, `revision`, `position`, `sceneId`, `l
 
 ### Confirming a scene save after a connection failure
 
-The browser can attach `"attempt":{"editor":"c6d545ed-03be-489e-9c96-a9c318ada0bf","number":1}` to `saveScriptScene`. Generate a fresh UUID per editor instance. Use one outstanding save at a time and increase the positive number for each new save. The optional field leaves existing clients compatible. A successful write records its outcome in the same transaction. Only the latest attempt for each project, authenticated principal and editor UUID is retained, without duplicating scene text.
+The browser can attach `"attempt":{"editor":"c6d545ed-03be-489e-9c96-a9c318ada0bf","number":1}` to `saveScriptScene` or `saveScriptTiming`. A timing attempt covers cue changes, storyboard edits and any accompanying image registrations in one transaction. The attempt works with `receiptOnly: true` as well. Generate a fresh UUID per editor instance. Use one outstanding save at a time and increase the positive number for each new save. The optional field leaves existing clients compatible. A successful write records its outcome in the same transaction. Only the latest attempt for each project, authenticated principal and editor UUID is retained, without duplicating scene text.
 
 When the outcome is unknown, call `checkScriptSceneSave` with the original `id`, `sceneId`, `revision`, zero-based `position` and `attempt`. This command requires current editing access. **The check can cancel a pending write.** Run it only after losing the reply.
 

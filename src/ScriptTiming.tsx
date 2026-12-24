@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner, TextArea } from "@heroui/react"
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, Redo2, Save, Undo2, X } from "lucide-react"
-import { call, latestScene, type Failure } from "./api"
+import { call, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { SceneContent } from "./draftJournal"
-import type { Asset, Block, Project, Timing } from "./model"
-import { sameDraft, type UnsentEdits } from "./sceneDraft"
+import { uid, type Asset, type Block, type Project, type Timing } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import type { SavedParagraph } from "./ScriptRewrite"
 import { SceneTiming } from "./SceneTiming"
 import { SceneLookup, type ScenePage, type SceneRow } from "./SceneLookup"
 import { TimingClipPicker } from "./TimingClipPicker"
 import { patchTiming, sameTiming } from "./timing"
-import { sameShots, storyboardEdit } from "./shotModel"
+import { storyboardEdit } from "./shotModel"
 import { saveShortcut } from "./shortcuts"
 import { Icon, Popup } from "./ui"
 import "./script-timing.css"
@@ -25,8 +25,8 @@ type Props = {
   focus?: string
   panel?: string
   unsentEdits?: UnsentEdits
-  close: (sceneId: string, revision: number, target?: string) => void
-  saved: (previous: number, receipt: SavedTiming) => void
+  close: (sceneId: string, revision: number | undefined, target?: string) => void
+  saved: (previous: number, receipt: SavedTiming, label: "tmTitle" | "storyboard") => void
   denied: () => void
 }
 type Destination = Pick<SceneRow, "id" | "title" | "position">
@@ -84,7 +84,11 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
   const [clip, pick] = useState<Block>()
   const [error, fail] = useState<Failure>()
   const [saving, wait] = useState(false)
-  const busy = saving || !!visit
+  const [editor] = useState(uid)
+  const sequence = useRef(0)
+  const [pending, verify] = useState<{ number: number; next?: Destination }>()
+  const [missed, notSaved] = useState(false)
+  const busy = saving || !!visit || !!pending
   const [shortcut, requestSave] = useState(false)
   const [confirm, ask] = useState(false)
   const [copy, showCopy] = useState<"done" | "manual">()
@@ -106,6 +110,7 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
       load(source.project)
       undo([])
       redo([])
+      notSaved(false)
       showCopy(undefined)
       fail(undefined)
       move(undefined)
@@ -218,14 +223,17 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
     else close(sceneId, revision, target ?? (sceneId !== current.scene.id ? selected : undefined))
   }
   async function submit(next?: Destination) {
-    if (busy || !dirty || !base || !project || error?.code === "conflict") return
+    if (saving || visit || !dirty || !base || !project || (!pending && error?.code === "conflict")) return
+    const attempt = { editor, number: pending?.number ?? ++sequence.current }
+    const destination = pending?.next ?? next
+    notSaved(false)
     prompt(undefined)
     retry(undefined)
     wait(true)
     fail(undefined)
     const finish = (receipt: SavedTiming) => {
-      saved(revision, receipt)
-      if (!next) return close(sceneId, receipt.revision, selected)
+      saved(revision, receipt, payload.storyboard ? "storyboard" : "tmTitle")
+      if (!destination) return close(sceneId, receipt.revision, selected)
       // The write is durable even if opening the next scene fails or is cancelled.
       const published = new Set(payload.storyboard?.images?.map((a) => a.id))
       const assets = project.assets?.filter((a) => !uploaded.current.has(a.id) || published.has(a.id))
@@ -235,32 +243,28 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
       load(committed)
       undo([])
       redo([])
-      navigate({ ...next, revision: receipt.revision, locate: !!receipt.reconciledFrom })
+      navigate({ ...destination, revision: receipt.revision, locate: !!receipt.reconciledFrom })
     }
     try {
-      // Paged readers reload the scene on close. A long picture track can
-      // otherwise dwarf its patch by several orders of magnitude.
-      const result = await call<SavedTiming>("saveScriptTiming",
-        payload.storyboard || scene.shots?.length ? { ...payload, receiptOnly: true } : payload,
-      )
-      finish(result)
-    } catch (e) {
-      // A transport failure may follow a commit. Never repeat the write
-      // automatically. Check the same scene under current access first.
-      if (e instanceof Error && draft) {
-        const latest = await latestScene(id, sceneId).catch(() => undefined)
-        if (latest && latest.revision === revision + 1 && latest.scene.blocks.length === draft.blocks.length &&
-          (revision !== current.revision || sceneId !== current.scene.id || sameDraft(current.scene, latest.scene)) &&
-          sameShots(latest.scene.shots, draft.shots) &&
-          draft.blocks.every((b, i) => {
-            const row = latest.scene.blocks[i]
-            return row.id === b.id && row.kind === b.kind && row.speaker === b.speaker &&
-              row.text === b.text && sameTiming(b.timing, row.timing)
-          })) {
-          finish({ ...latest, id })
-          return
-        }
+      if (!pending) {
+        // A long picture track can dwarf its patch. The reader reloads on close.
+        const receipt = await call<SavedTiming>("saveScriptTiming", {
+          ...payload, attempt, receiptOnly: payload.storyboard || scene.shots?.length ? true : undefined,
+        }).catch((e) => {
+          if (!(e instanceof Error)) throw e
+          verify({ number: attempt.number, next })
+        })
+        if (receipt) return finish(receipt)
       }
+      // This authenticated lookup either recovers our exact revision or
+      // cancels a late delivery. Matching cue values alone cannot prove ownership.
+      const result = await call<{ saved: true; receipt: SavedTiming } | { saved: false }>(
+        "checkScriptSceneSave", { id, sceneId, position, revision, attempt },
+      )
+      verify(undefined)
+      if (result.saved) finish(result.receipt)
+      else notSaved(true)
+    } catch (e) {
       fail(e as Failure)
     } finally {
       wait(false)
@@ -350,9 +354,15 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
               <Button variant="secondary" size="sm" onPress={() => move(undefined)}>{t("cancel")}</Button>
             </div>
           )}
-          {error && (
+          {(error || pending || (missed && dirty)) && (
             <div className="pg-cue-warning" role="alert">
-              {error.code === "conflict" ? t("pgChanged") : failure(t, error)}
+              {pending ? (
+                <>
+                  <span>{t("swUnverified")}</span>
+                  <Button size="sm" isDisabled={saving} onPress={() => void submit()}>{t("swCheckSave")}</Button>
+                </>
+              ) : missed && dirty ? t("swNotSaved") : null}
+              {error && (error.code === "conflict" ? t("pgChanged") : failure(t, error))}
               {dirty && (
                 <Button variant="secondary" size="sm" onPress={copyChanges}>
                   <Copy size={14} />{t(copy === "done" ? "refCopied" : "pgCopyChanges")}
@@ -433,7 +443,7 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
             </Popup>
           )}
           {confirm && (
-            <Popup title={t("unsaved")} close={() => ask(false)} submit={() => close(sceneId, revision, selected)} button={t("recDrop")} danger>
+            <Popup title={t("unsaved")} close={() => ask(false)} submit={() => close(sceneId, pending ? undefined : revision, selected)} button={t("recDrop")} danger>
               <Button variant="secondary" onPress={() => ask(false)}>{t("wcKeep")}</Button>
             </Popup>
           )}

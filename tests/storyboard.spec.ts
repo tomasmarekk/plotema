@@ -309,13 +309,95 @@ test("paged storyboard edits an existing shot and a linked cue in one revision a
   expected.blocks[0].timing = { ...before.blocks[0].timing, durationMs: 3421 }
   expect(writes).toEqual([{
     id: story.id, sceneId: before.id, position: 0, revision: 1, reconcile: true,
+    attempt: { editor: expect.stringMatching(/^[0-9a-f-]{36}$/), number: 1 },
     changes: [{ lineId: before.blocks[0].id, timing: expected.blocks[0].timing }],
     storyboard: { shots: [expected.shots![0]] }, receiptOnly: true,
   }])
   expect(await read(2)).toEqual(expected)
+  const history = page.locator(".pg-wording")
+  await expect(history).toContainText("Storyboard")
+  await button(history, "Undo").click()
+  await expect(button(history, "Redo")).toBeEnabled()
+  expect(await read(3)).toEqual(before)
+  await button(history, "Redo").click()
+  await expect(button(history, "Undo")).toBeEnabled()
+  expect(await read(4)).toEqual(expected)
+  expect(writes).toHaveLength(1)
   await button(page, "Scene timing").click()
   await button(modal, "Storyboard").click()
   await expect(board).toContainText("The searchlight pauses.")
+})
+
+test("paged storyboard recovers a panel image and dialogue timing together through undo, redo and reopening", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const story = example()
+  const { modal, board, read, id } = await openPaged(page, story)
+  const before = await read(1)
+  const images = async (revision: number) =>
+    (await request<{ rows: { id: string }[] }>(page, "scriptAssets", { id, revision, filter: "image" })).rows
+  await button(board, "Next panel").click()
+  await button(board, "Next panel").click()
+  await expect(board.locator(".sb-stage-title")).toContainText("Carrier wave")
+  await button(board, "Edit shot and panel").click()
+  const editor = page.locator(".se-editor")
+  const action = "The needle flickers in time with Eli’s voice."
+  await editor.getByRole("textbox", { name: "Panel action" }).fill(action)
+  const data = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1])
+  await editor.locator('input[type="file"]').setInputFiles({
+    name: "Meter.png", mimeType: "image/png", buffer: Buffer.from(data, "base64"),
+  })
+  await expect(editor.locator(".se-frame img")).toBeVisible()
+  await button(editor, "Save").click()
+  await expect(board.locator(".sb-stage img")).toHaveAttribute("alt", "Meter.png")
+  await button(board, "Open in Timing").click()
+  await expect(button(modal, "Cue 3 · Eli Ward")).toHaveAttribute("aria-current", "true")
+  const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
+  await duration.fill("4150")
+  await duration.press("Tab")
+  expect(await images(1)).toEqual([])
+  const writes: object[] = []
+  const checks: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "checkScriptSceneSave") checks.push(payload.attempt)
+    if (action !== "saveScriptTiming") return route.continue()
+    writes.push(payload.attempt)
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort()
+  })
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  const files = await images(2)
+  expect(files).toEqual([expect.objectContaining({ name: "Meter.png", usage: 1 })])
+  const expected = structuredClone(before)
+  const panel = expected.shots![1].panels[1]
+  panel.action = action
+  panel.imageId = files[0].id
+  expected.blocks[2].timing = { ...before.blocks[2].timing, durationMs: 4150 }
+  expect(await read(2)).toEqual(expected)
+
+  const history = page.locator(".pg-wording")
+  await button(history, "Undo").click()
+  await expect(button(history, "Redo")).toBeEnabled()
+  expect(await images(3)).toEqual([])
+  expect(await read(3)).toEqual(before)
+  await button(history, "Redo").click()
+  await expect(button(history, "Undo")).toBeEnabled()
+  expect(await images(4)).toEqual(files)
+  expect(await read(4)).toEqual(expected)
+  expect(writes).toEqual([{ editor: expect.any(String), number: 1 }])
+  expect(checks).toEqual(writes)
+
+  await page.reload()
+  await button(page, story.title).click()
+  await button(page, "Scene timing").click()
+  await button(modal, "Cue 3 · Eli Ward").click()
+  await expect(duration).toHaveValue("4150")
+  await button(modal, "Storyboard").click()
+  await expect(board.locator(".sb-entry[aria-pressed=true]")).toContainText(action)
+  await expect(board.locator(".sb-stage img")).toHaveJSProperty("naturalWidth", 300)
 })
 
 test("paged storyboard finds cast and images beyond the first page without opening a second project", async ({
@@ -411,6 +493,18 @@ test("paged storyboard uploads art to a silent shot, navigates and exports the r
   expect(html).toContain("data:image/png;base64," + data)
   expect(html).toContain("2 · #2A")
   expect(html).toContain("Earth hangs in the sky.")
+  await expect(report).toHaveCount(0)
+  await button(modal, "Close").click()
+  const history = page.locator(".pg-wording")
+  await expect(history).toContainText("Storyboard")
+  await button(history, "Undo").click()
+  await expect(button(history, "Redo")).toBeEnabled()
+  expect((await files(3)).matches).toBe(0)
+  expect((await read(3, 1)).shots).toBeUndefined()
+  await button(history, "Redo").click()
+  await expect(button(history, "Undo")).toBeEnabled()
+  expect((await files(4)).matches).toBe(1)
+  expect(await read(4, 1)).toEqual(saved)
 })
 
 const reportDialog = (page: Page) => page.getByRole("dialog", { name: "Export storyboard", exact: true })

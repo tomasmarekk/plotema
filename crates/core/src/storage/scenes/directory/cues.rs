@@ -33,6 +33,7 @@ struct Edit {
     storyboard: Option<BoardEdit>,
     #[serde(default)]
     receipt_only: bool,
+    attempt: Option<super::receipts::Attempt>,
 }
 
 #[derive(Deserialize)]
@@ -263,7 +264,11 @@ impl Store {
             changes,
             storyboard,
             receipt_only,
+            attempt,
         } = parse(payload)?;
+        if let Some(attempt) = &attempt {
+            attempt.check_new(self, &id, caller)?;
+        }
         if changes.is_empty() && storyboard.is_none() {
             return Err(Invalid("Expected a timing change"));
         }
@@ -333,6 +338,18 @@ impl Store {
             }
             self.save_selected_scene(&mut request, revision, scene, caller)?
         };
+        if let Some(attempt) = attempt {
+            // Both the storyboard and timing writers leave request pointing
+            // at the committed scene, even after an unrelated edit moved it.
+            self.record_scene_save(
+                &request,
+                caller,
+                attempt,
+                revision,
+                position,
+                saved.get("reconciledFrom").is_some(),
+            )?;
+        }
         if !receipt_only {
             saved["scene"] = self.at_scene(request, |s, _| json!(s))?;
         }

@@ -95,7 +95,7 @@ import {
 import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
 import "./script-browser.css"
 
-type WordingLabel = "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+type WordingLabel = "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
 
@@ -2090,8 +2090,12 @@ export default function ScriptBrowser({
                     visit({ ...start, locate: sceneId, focus, fallbackToStart: true })
                   } else if (focus) follow(row.id, focus)
                 }}
-                saved={(previous, receipt) => {
+                saved={(previous, receipt, label) => {
                   if ("scene" in receipt) updated?.(previous, receipt)
+                  // Use the acknowledged head, including any intervening saves
+                  // that were reconciled before the timing edit landed.
+                  markWording({ revision: receipt.revision, count: 1, redo: false, requestId: uid(), label })
+                  rememberUndo(undefined)
                   setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
                 }}
               />

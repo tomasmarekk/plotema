@@ -6293,9 +6293,10 @@ test("paged timing revises one cue, exports subtitles and keeps another writer's
   const after = await read(page, 3)
   before.scene.blocks[1].timing = { durationMs: 4150 }
   expect(after.scene).toEqual(before.scene)
-  expect(changes).toEqual([{ ...location, revision: 1, reconcile: true, changes: [
-    { lineId: "radio", timing: { durationMs: 4150 } },
-  ] }])
+  expect(changes).toEqual([{ ...location, revision: 1, reconcile: true,
+    attempt: { editor: expect.stringMatching(/^[0-9a-f-]{36}$/), number: 1 },
+    changes: [{ lineId: "radio", timing: { durationMs: 4150 } }],
+  }])
   await expect(page.locator(".pg-list")).toContainText("Save the last seat")
   await button(page, "Scene timing").click()
   await expect(button(modal, "Cue 2 · Daniel")).toHaveAttribute("aria-current", "true")
@@ -6345,6 +6346,96 @@ test("paged timing confirms a lost reply once without repeating the write", asyn
   await expect(page.locator(".pg-head")).toContainText("Revision 2")
   expect((await read(page, 2)).scene.blocks[1].timing).toEqual({ durationMs: 5500 })
   expect(attempts).toBe(1)
+})
+
+test("paged timing checks a reconciled save again after a second outage and only undoes its own revision", async ({
+  page, signIn, browserName,
+}) => {
+  await signIn(page, "admin")
+  const { modal, duration } = await timeRadio(page)
+  await editDeck(page, 1, "The other writer's scene")
+  const checks: object[] = []
+  const saves: { attempt: object }[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptTiming") {
+      saves.push(payload)
+      expect((await route.fetch()).ok()).toBe(true)
+      return route.abort("failed")
+    }
+    if (action === "checkScriptSceneSave") {
+      checks.push(payload)
+      if (checks.length === 1) return route.abort("failed")
+    }
+    await route.continue()
+  })
+  await button(modal, "Save").click()
+  await expect(button(modal, "Check save")).toBeEnabled()
+  await expect(button(modal, "Save")).toBeDisabled()
+  await expect(duration).toHaveValue("4150")
+  await expect(button(modal, "Copy changes")).toBeEnabled()
+  if (process.env.PLOTEMA_PAGE_SHOTS)
+    await page.screenshot({path: process.env.PLOTEMA_PAGE_SHOTS + "/" + browserName + "-check.png", animations:"disabled"})
+  await button(modal, "Check save").click()
+  await expect(modal).toHaveCount(0)
+  expect(saves).toHaveLength(1)
+  expect(checks).toEqual(Array(2).fill({ ...location, revision: 1, attempt: saves[0].attempt }))
+  const bar = page.locator(".pg-wording")
+  await expect(bar).toContainText("Scene timing")
+  await expect(bar).toContainText("Revision 3")
+  await button(bar, "Undo").click()
+  await expect(button(bar, "Redo")).toBeEnabled()
+  expect((await read(page, 4)).scene.blocks[1].timing).toBeUndefined()
+  await expect(page.locator(".pg-list")).toContainText("The other writer's scene")
+  await button(bar, "Redo").click()
+  await expect(button(bar, "Undo")).toBeEnabled()
+  expect((await read(page, 5)).scene.blocks[1].timing).toEqual({ durationMs: 4150 })
+  expect(saves).toHaveLength(1)
+})
+
+test("paged timing never claims a matching edit committed by another editor instance", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const { modal, duration } = await timeRadio(page)
+  const saves: { editor: string; number: number }[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "saveScriptTiming") return route.continue()
+    saves.push(payload.attempt)
+    if (saves.length === 1) {
+      // The original request never arrived. A separate editor saved exactly
+      // the same duration in the same scene under a distinct attempt.
+      await api(page, action, { ...payload, attempt: { editor: "05ba3931-0e91-469d-a67f-039e50b64228", number: 1 } })
+      return route.abort("failed")
+    }
+    await route.continue()
+  })
+  await button(modal, "Save").click()
+  await expect(modal.getByRole("alert")).toContainText("didn’t reach the project")
+  await expect(duration).toHaveValue("4150")
+  await expect(page.locator(".pg-wording")).toHaveCount(0)
+  await duration.fill("4250")
+  await duration.press("Tab")
+  await button(modal, "Save").click()
+  await expect(modal.getByRole("alert")).toContainText("The script changed")
+  expect(saves).toEqual([{ editor: expect.any(String), number: 1 }, { editor: saves[0].editor, number: 2 }])
+  await expect(duration).toHaveValue("4250")
+  expect((await read(page, 2)).scene.blocks[1].timing).toEqual({ durationMs: 4150 })
+})
+
+test("paged timing suppresses undo for a recovered save superseded by a colleague", async ({ page, signIn }) => {
+  await signIn(page, "admin")
+  const { modal } = await timeRadio(page)
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "saveScriptTiming") return route.continue()
+    expect((await route.fetch()).ok()).toBe(true)
+    await api(page, "saveParagraph", { ...location, revision: 2, lineId: "radio", text: "One last transmission." })
+    await route.abort()
+  })
+  await button(modal, "Save").click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  await expect(page.locator(".pg-scroll")).toContainText("One last transmission.")
+  await expect(page.locator(".pg-wording")).toHaveCount(0)
 })
 
 test.describe("paged timing navigation", () => {

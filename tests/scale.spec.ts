@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test"
+import { readFile } from "node:fs/promises"
 
 test("navigate, write and find a specific line among 20,000 dialogue records", async ({ page }) => {
   test.setTimeout(90000)
@@ -60,11 +61,17 @@ test("navigate, write and find a specific line among 20,000 dialogue records", a
       }, before),
     )
   }
-  await expect(line).toHaveValue(input.scenes[0].blocks[0].text + "x".repeat(20))
+  const edited = input.scenes[0].blocks[0].text + "x".repeat(20)
+  await expect(line).toHaveValue(edited)
   const write = Date.now()
   await page.keyboard.press("Control+s")
   await expect(page.locator(".save-state")).toHaveText("Saved", { timeout: 10000 })
   const ack = Date.now() - write
+  const reopen = Date.now()
+  await page.reload()
+  await expect(line).toHaveValue(edited, { timeout: 30000 })
+  await page.locator(".graph-node.current").waitFor()
+  const opened = Date.now() - reopen
   const nav = Date.now()
   await page.locator(".nav-tools input").fill("Take 999")
   await page.locator(".scene-link").filter({ hasText: "Take 999" }).click()
@@ -77,6 +84,21 @@ test("navigate, write and find a specific line among 20,000 dialogue records", a
   await expect(page.locator(".production-grid [data-line-id]")).toContainText(
     "Script line 19 in recording session 999.",
   )
+  const found = Date.now() - find
+  const gridHeapBytes = await page.evaluate(
+    () => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize,
+  )
+  await page.getByRole("button", { name: "Export", exact: true }).click()
+  const download = page.waitForEvent("download")
+  const exporting = Date.now()
+  await modal.getByRole("button", { name: "Export", exact: true }).click()
+  const path = await (await download).path()
+  const exported = Date.now() - exporting
+  const data = await readFile(path)
+  const copy = JSON.parse(data.toString("utf8"))
+  expect(copy.scenes).toHaveLength(count)
+  expect(copy.scenes[0].blocks[0].text).toBe(edited)
+  expect(copy.scenes[count - 1].blocks[19]).toMatchObject(input.scenes[count - 1].blocks[19])
   console.log(
     JSON.stringify({
       scenes: count,
@@ -86,8 +108,12 @@ test("navigate, write and find a specific line among 20,000 dialogue records", a
       keyToTwoFramesMs: times,
       keyP95Ms: times.slice().sort((a, b) => a - b)[18],
       saveMs: ack,
+      reopenMs: opened,
       filterNavigateMs: navigate,
-      openGridAndFindMs: Date.now() - find,
+      openGridAndFindMs: found,
+      gridHeapBytes,
+      exportMs: exported,
+      exportBytes: data.length,
     }),
   )
 })

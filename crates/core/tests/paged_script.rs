@@ -4739,7 +4739,19 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     });
     let mut run =
         |i, action: &str, payload| store.managed_call(&accounts[i], &accounts, action, payload);
-    let saved = run(0, "save", json!({"project":regular_story()})).unwrap();
+    let image = json!({
+        "mime":"image/png",
+        "base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    });
+    let mut asset = run(0, "putAsset", image.clone()).unwrap();
+    let media = json!({"hash":asset["hash"]});
+    asset["id"] = json!("map");
+    asset["name"] = json!("Pier.png");
+    asset["description"] = json!("Landing point");
+    let mut project = regular_story();
+    project["assets"] = json!([asset]);
+    project["scenes"][0]["assetIds"] = json!(["map"]);
+    let saved = run(0, "save", json!({"project":project})).unwrap();
     let id = json!({"id":"harbor"});
     let first = json!({"id":"harbor","revision":1});
     let acl = run(0, "projectAccess", id.clone()).unwrap();
@@ -4751,9 +4763,20 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     )
     .unwrap();
     let rights = run(0, "projectAccess", id.clone()).unwrap();
+    let edition = run(
+        1,
+        "editionCreate",
+        json!({"id":"harbor","revision":1,"latest":0,"base":null,"name":"First issue",
+            "color":"white","date":"2026-03-16","paper":"a4","includeTitle":false,"showNumbers":true}),
+    )
+    .unwrap();
+    let issued = json!({"id":"harbor","seq":1});
+    let pdf = run(1, "editionPdf", issued.clone()).unwrap();
     let mut note = comment();
     note["anchor"].as_object_mut().unwrap().remove("position");
     run(2, "reviewCreate", note).unwrap();
+    let discussion = json!({"id":"harbor","sceneId":"pier"});
+    let original = run(2, "reviewList", discussion.clone()).unwrap();
     run(
         0,
         "checkpointCreate",
@@ -4801,6 +4824,9 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     assert_eq!(run(1, "sceneBrief", brief(2)).unwrap(), job);
     let thread = run(2, "reviewList", json!({"id":"harbor","sceneId":"pier"})).unwrap();
     assert_eq!(thread["threads"][0]["events"][0]["authorId"], "Reader");
+    assert_eq!(thread["threads"], original["threads"]);
+    assert_eq!(run(1, "editionRead", issued.clone()).unwrap(), edition);
+    assert_eq!(run(1, "getAsset", media.clone()).unwrap(), image);
     let mut line = edit();
     line["revision"] = json!(2);
     line["text"] = json!("Listen for the bell.");
@@ -4877,6 +4903,13 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
         full["scenes"][0]["blocks"][0]["text"],
         "Listen for the bell."
     );
+    assert_eq!(full["assets"], saved["assets"]);
+    assert_eq!(full["scenes"][0]["assetIds"], json!(["map"]));
+    assert_eq!(full["scenes"][0]["choices"], saved["scenes"][0]["choices"]);
+    assert_eq!(
+        full["scenes"][0]["blocks"][0]["meta"]["translations"],
+        old["scenes"][0]["blocks"][0]["meta"]["translations"]
+    );
     assert_eq!(run(1, "sceneBrief", brief(4)).unwrap(), job);
     assert_eq!(run(0, "projectAccess", id.clone()).unwrap(), rights);
     let history = run(1, "history", id.clone()).unwrap();
@@ -4893,6 +4926,29 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
         run(0, "list", json!({})).unwrap().as_array().unwrap().len(),
         1
     );
+    // The writer never uploaded the image. Reading its bytes must still
+    // depend on the project grant, even after restoring the workspace.
+    let check_links = |db: &mut Store, revision| {
+        let mut read =
+            |i, action: &str, payload| db.managed_call(&accounts[i], &accounts, action, payload);
+        assert_eq!(read(0, "projectAccess", id.clone()).unwrap(), rights);
+        assert_eq!(read(1, "sceneBrief", brief(revision)).unwrap(), job);
+        let current = read(2, "reviewList", discussion.clone()).unwrap();
+        assert_eq!(current["revision"], revision);
+        assert_eq!(current["threads"], original["threads"]);
+        for (action, request, expected) in [
+            ("getAsset", &media, &image),
+            ("editionRead", &issued, &edition),
+            ("editionPdf", &issued, &pdf),
+        ] {
+            assert_eq!(read(1, action, request.clone()).unwrap(), *expected);
+            assert!(matches!(
+                read(2, action, request.clone()),
+                Err(Error::Forbidden)
+            ));
+        }
+    };
+    check_links(&mut store, 4);
     drop(store);
     let file = tmp.path().join("backup");
     let report = backup::create(&path, &file).unwrap();
@@ -4902,7 +4958,7 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
     let mut reopened = Store::open(copy).unwrap();
     assert_eq!(
         reopened
-            .managed_call(&accounts[1], &accounts, "get", id)
+            .managed_call(&accounts[1], &accounts, "get", id.clone())
             .unwrap(),
         full
     );
@@ -4916,6 +4972,43 @@ fn format_change_keeps_collaboration_and_prior_versions_in_both_directions() {
         .unwrap();
     assert_eq!(restored["revision"], 5);
     assert_eq!(restored["scenes"], old["scenes"]);
+    assert_eq!(restored["assets"], saved["assets"]);
+    check_links(&mut reopened, 5);
+
+    let restore = json!({"id":"harbor","revision":5,"fromRevision":3});
+    for who in [2, 3] {
+        assert!(matches!(
+            reopened.managed_call(
+                &accounts[who],
+                &accounts,
+                "restoreScriptRevision",
+                restore.clone()
+            ),
+            Err(Error::Forbidden)
+        ));
+    }
+    let paged = reopened
+        .managed_call(&accounts[1], &accounts, "restoreScriptRevision", restore)
+        .unwrap();
+    assert_eq!(paged["id"], "harbor");
+    assert_eq!(paged["revision"], 6);
+    assert_eq!(paged["paged"], true);
+    check_links(&mut reopened, 6);
+    let pier = reopened
+        .managed_call(
+            &accounts[1],
+            &accounts,
+            "scriptScene",
+            json!({"id":"harbor","revision":6,"position":0,"sceneId":"pier"}),
+        )
+        .unwrap();
+    assert_eq!(pier["scene"], full["scenes"][0]);
+    let after = reopened
+        .managed_call(&accounts[1], &accounts, "history", id)
+        .unwrap();
+    assert_eq!(after[0]["sourceRevision"], 3);
+    assert_eq!(after[1]["sourceRevision"], 2);
+    assert_eq!(&after.as_array().unwrap()[2..], history.as_array().unwrap());
 }
 
 #[test]
@@ -4952,6 +5045,7 @@ fn format_change_preserves_the_edit_that_crosses_the_full_save_limit() {
         store.call("compactScript", json!({"id":"harbor","revision":2})),
         Err(Error::Invalid(_))
     ));
+    assert_eq!(export(&store)[1..], draft["scenes"].as_array().unwrap()[..]);
     assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
     assert_eq!(
         store.call("get", id).unwrap()["scenes"]

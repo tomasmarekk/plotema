@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { readFile } from "node:fs/promises"
 import { button, test, users } from "./accountServer"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
 import type { ReviewList } from "../src/reviewModel"
@@ -72,6 +73,31 @@ async function preview(page: Page) {
   return desk
 }
 
+async function suggestOpening(peer: Page, project: Project) {
+  await button(peer, project.title).click()
+  await button(peer, "Comments").click()
+  const line = peer.locator('[data-review-text="' + project.scenes[0].blocks[0].id + '"]')
+  await expect(line).toContainText("Wait")
+  await peer.locator(".reviewer-page").focus()
+  await line.evaluate((el) => {
+    const first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = document.createRange()
+    range.setStart(first, 0)
+    range.setEnd(first, 4)
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(range)
+  })
+  await peer.keyboard.press("Control+Alt+m")
+  await button(dialog(peer), "Suggest an edit").click()
+  const text = dialog(peer).getByLabel("Proposed wording", { exact: true })
+  await expect(text).toHaveValue("Wait")
+  await text.fill("Watch")
+  await button(dialog(peer), "Send suggestion").click()
+  await expect(panel(peer).locator(".sg-pending")).toBeVisible()
+  await expect(button(panel(peer), "Review edit")).toHaveCount(0)
+  await expect(button(panel(peer), "Decline")).toHaveCount(0)
+}
+
 test("a reviewer proposes a quote after growth and an editor accepts both revisions of the same line together", async ({
   page,
   browser,
@@ -106,28 +132,7 @@ test("a reviewer proposes a quote after growth and an editor accepts both revisi
         if (r.url().endsWith("/api/call")) reads.push(r.postDataJSON().action)
       })
     }
-    await button(peer, project.title).click()
-    await button(peer, "Comments").click()
-    const line = peer.locator('[data-review-text="' + scene.blocks[0].id + '"]')
-    await expect(line).toContainText("Wait")
-    await peer.locator(".reviewer-page").focus()
-    await line.evaluate((el) => {
-      const first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!
-      const range = document.createRange()
-      range.setStart(first, 0)
-      range.setEnd(first, 4)
-      document.getSelection()!.removeAllRanges()
-      document.getSelection()!.addRange(range)
-    })
-    await peer.keyboard.press("Control+Alt+m")
-    await button(dialog(peer), "Suggest an edit").click()
-    const text = dialog(peer).getByLabel("Proposed wording", { exact: true })
-    await expect(text).toHaveValue("Wait")
-    await text.fill("Watch")
-    await button(dialog(peer), "Send suggestion").click()
-    await expect(panel(peer).locator(".sg-pending")).toBeVisible()
-    await expect(button(panel(peer), "Review edit")).toHaveCount(0)
-    await expect(button(panel(peer), "Decline")).toHaveCount(0)
+    await suggestOpening(peer, project)
     await page.bringToFront()
     await open(page, project)
     await expect(panel(page).locator(".note-card")).toHaveCount(2)
@@ -191,6 +196,98 @@ test("a reviewer proposes a quote after growth and an editor accepts both revisi
     expect(errors).toEqual([])
   } finally {
     await peer.close()
+  }
+})
+
+test("an assigned editor recovers after an outage and revocation without replacing an accepted review", async ({
+  page, browser, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = await setup(page)
+  const { id, scenes: [opening, exit] } = project
+  await api(page, "expandScript", { id, revision: 1 })
+  async function share(allow: boolean) {
+    const { version } = await api<{ version: number }>(page, "projectAccess", { id })
+    const members = [{ username: users.reviewer.username, access: "reviewer" }]
+    if (allow) members.push({ username: users.successor.username, access: "editor" })
+    await api(page, "updateProjectAccess", { id, version, owner: users.editor.username, members })
+  }
+  await share(true)
+  const brief = "Describe the shore."
+  await api(page, "assignScenes", {
+    id, revision: 2, edit: { scenes: [{ id: exit.id, version: 0 }], writer: "@noa", brief },
+  })
+  const writer = await browser.newPage()
+  const reviewer = await browser.newPage()
+  try {
+    await signIn(reviewer, "reviewer")
+    await suggestOpening(reviewer, project)
+    await signIn(writer, "successor")
+    await button(writer, "Writing inbox").click()
+    await expect(writer.locator(".ib-entry")).toContainText(exit.title)
+    await button(writer, "Open in script").click()
+    await button(writer, "Edit scene").click()
+    const scene = writer.getByRole("dialog", { name: "Edit scene", exact: true })
+    await expect(scene.locator(".sb-brief")).toContainText(brief)
+    const line = scene.getByLabel("Action 1", { exact: true })
+    const mine = "A wave crosses the path."
+    await line.fill(mine)
+    let offline = true
+    await writer.route("**/api/call", (route) =>
+      offline && route.request().postDataJSON().action === "saveScriptScene" ? route.abort() : route.continue())
+    await button(scene, "Save").click()
+    await expect(scene.getByRole("alert")).toContainText("This save didn’t reach the project")
+    await expect(line).toHaveValue(mine)
+
+    await open(page, project)
+    const desk = await preview(page)
+    await button(desk, "Accept selection").click()
+    const accepted = "Watch 🌒 for the white light."
+    await expect(page.locator(".reviewer-page")).toContainText(accepted)
+    await share(false)
+    offline = false
+    const denied = writer.waitForResponse((response) =>
+      response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptScene")
+    await button(scene, "Save").click()
+    expect((await denied).status()).toBe(403)
+    await expect(scene).toHaveCount(0)
+    const file = writer.waitForEvent("download")
+    await button(writer, "Download draft").click()
+    const local = await readFile(await (await file).path(), "utf8")
+    expect(JSON.parse(local)).toMatchObject({
+      id, sceneId: exit.id, revision: 2, changes: [{ id: exit.blocks[0].id, line: 1, text: mine }],
+    })
+    expect(local).not.toMatch(/shore|lantern|light|Attends/)
+    const ref = { id, position: 1, sceneId: exit.id }
+    expect(await api(page, "scriptScene", { ...ref, revision: 3 })).toMatchObject({ scene: exit })
+
+    await share(true)
+    await button(writer, "Edit scene").click()
+    await expect(line).toHaveValue(mine)
+    await button(scene, "Save").click()
+    const merge = writer.getByRole("dialog", { name: "Merge changes", exact: true })
+    await expect(merge).toContainText("Revision 3")
+    await button(merge, "Keep editing").click()
+    await expect(line).toHaveValue(mine)
+    await button(scene, "Save").click()
+    await expect(scene.getByText("Revision 4", { exact: true })).toBeVisible()
+    await button(scene, "Read script").click()
+    await expect(writer.locator(".read-chapter")).toContainText(mine)
+    expect(await api(page, "sceneBrief", { id, sceneId: exit.id, revision: 4 })).toMatchObject({
+      assignment: { writer: "@noa", brief, version: 1 },
+    })
+    expect(await api(page, "scriptScene", { ...ref, revision: 4 })).toMatchObject({
+      scene: { blocks: [{ ...exit.blocks[0], text: mine }] },
+    })
+    expect(await api(page, "scriptScene", { id, position: 0, sceneId: opening.id, revision: 4 })).toMatchObject({
+      scene: { blocks: [{ id: opening.blocks[0].id, text: accepted, meta: { voice: "pickup" } }] },
+    })
+    const { threads } = await api<ReviewList>(page, "reviewList", { id, sceneId: opening.id })
+    const suggestion = threads!.find((t) => t.events[0].authorId === users.reviewer.username)
+    expect(suggestion?.suggestion).toMatchObject({ status: "accepted", revision: 3 })
+    expect(suggestion?.events.at(-1)?.authorId).toBe(users.editor.username)
+  } finally {
+    await Promise.all([reviewer.close(), writer.close()])
   }
 })
 

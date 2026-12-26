@@ -50,13 +50,33 @@ type Board = AccessDrafts & {
   notice?: Key
 }
 
+function RecoveryPrompt({ leave, ...props }: Pick<ComponentProps<typeof Popup>, "button" | "submit" | "children"> & {
+  leave: () => void
+}) {
+  const t = useT()
+  const [discard, confirmDiscard] = useState(false)
+  return discard ? (
+    <Popup
+      key="discard"
+      title={t("unsaved")}
+      button={t("recDrop")}
+      danger
+      close={() => confirmDiscard(false)}
+      submit={leave}
+    >
+      <p>{t("drDiscardHint")}</p>
+    </Popup>
+  ) : (
+    <Popup key="recover" title={t("accessChanged")} close={() => confirmDiscard(true)} {...props} />
+  )
+}
+
 function ResumeProject({ recovery, enter, leave }: {
   recovery: NonNullable<AccessDrafts["recovery"]>
   enter: (next: Destination, sceneId: string) => void
   leave: () => void
 }) {
   const t = useT()
-  const [discard, confirmDiscard] = useState(false)
   const [opening, wait] = useState(false)
   const { draft, base, sceneId } = recovery
   async function resume() {
@@ -77,25 +97,8 @@ function ResumeProject({ recovery, enter, leave }: {
       wait(false)
     }
   }
-  return discard ? (
-    <Popup
-      key="discard"
-      title={t("unsaved")}
-      button={t("recDrop")}
-      danger
-      close={() => confirmDiscard(false)}
-      submit={leave}
-    >
-      <p>{t("drDiscardHint")}</p>
-    </Popup>
-  ) : (
-    <Popup
-      key="resume"
-      title={t("accessChanged")}
-      button={t("drResumeScene")}
-      close={() => confirmDiscard(true)}
-      submit={resume}
-    >
+  return (
+    <RecoveryPrompt button={t("drResumeScene")} leave={leave} submit={resume}>
       <p>{t("accessResumeHint")}</p>
       <Button
         type="button"
@@ -108,7 +111,7 @@ function ResumeProject({ recovery, enter, leave }: {
       >
         {t("accessDownload")}
       </Button>
-    </Popup>
+    </RecoveryPrompt>
   )
 }
 
@@ -148,42 +151,41 @@ export function ManagedStudio({ user, settings }: Props) {
           }
         />
         {wording ? (
-          <Popup
-            title={t("accessChanged")}
+          <RecoveryPrompt
+            key="wording"
             button={t("mergeDownload")}
-            close={() => set({ notice, recovery, comments, edits })}
+            leave={() => set({ notice, recovery, comments, edits })}
             submit={async () => {
               await download(t("mergeCustom"), "txt", wording)
               set({ notice, recovery, comments, edits })
             }}
           >
             <p>{t("mergeRecover")}</p>
-          </Popup>
+          </RecoveryPrompt>
         ) : comments ? (
-          <Popup
-            title={t("accessChanged")}
+          <RecoveryPrompt
+            key="comments"
             button={t("accessNotes")}
-            close={() => set({ notice, recovery, edits })}
+            leave={() => set({ notice, recovery, edits })}
             submit={async () => {
               await download(t("notePanel"), "txt", comments)
               set({ notice, recovery, edits })
             }}
           >
             <p>{t("accessNotesHint")}</p>
-          </Popup>
+          </RecoveryPrompt>
         ) : edits ? (
-          <Popup
+          <RecoveryPrompt
             key="edits"
-            title={t("accessChanged")}
             button={t("accessDownload")}
-            close={() => set({ notice, recovery })}
+            leave={() => set({ notice, recovery })}
             submit={async () => {
               await download(t("pgWrite"), "json", edits)
               set({ notice, recovery })
             }}
           >
             <p>{t("accessRecover")}</p>
-          </Popup>
+          </RecoveryPrompt>
         ) : (
           recovery && <ResumeProject recovery={recovery} enter={enter} leave={() => set({ notice })} />
         )}
@@ -280,7 +282,6 @@ function Projects({
   const unsent = useRef("")
   const unsentEdits = useRef<UnsentEdits["current"]>(undefined)
   const [interruption, hold] = useState<{ draft: Interrupted; edits: string }>()
-  const [discarding, confirmDiscard] = useState(false)
   useEffect(() => {
     if (!interruption) return
     const warn = (event: BeforeUnloadEvent) => {
@@ -718,26 +719,10 @@ function Projects({
           </Pagination>
         )}
       </main>
-      {interruption && !recoveringNotes && (discarding ? (
-        <Popup
-          key="discard"
-          title={t("unsaved")}
-          button={t("recDrop")}
-          danger
-          close={() => confirmDiscard(false)}
-          submit={() => {
-            confirmDiscard(false)
-            hold(undefined)
-          }}
-        >
-          <p>{t("drDiscardHint")}</p>
-        </Popup>
-      ) : (
-        <Popup
-          key="rejoin"
-          title={t("accessChanged")}
+      {interruption && !recoveringNotes && (
+        <RecoveryPrompt
           button={t("pgWrite")}
-          close={() => confirmDiscard(true)}
+          leave={() => hold(undefined)}
           submit={rejoin}
         >
           <p>{t("accessRecover")}</p>
@@ -748,8 +733,8 @@ function Projects({
           >
             {t("accessDownload")}
           </Button>
-        </Popup>
-      ))}
+        </RecoveryPrompt>
+      )}
       {preview && (
         <ScriptPreview
           entry={preview}

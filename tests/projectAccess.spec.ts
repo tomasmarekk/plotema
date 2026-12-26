@@ -430,6 +430,11 @@ test("a reviewer can keep unsent writing without downloading the project's quote
     await reviewer.bringToFront()
     const keep = button(reviewer, "Download unsent comments")
     await expect(keep).toBeVisible({ timeout: 14000 })
+    // Escape in the last recovery prompt must not delete the only copy.
+    await reviewer.keyboard.press("Escape")
+    await expect(button(reviewer, "Discard")).toBeVisible()
+    await button(reviewer, "Cancel").click()
+    await expect(keep).toBeVisible()
     const file = reviewer.waitForEvent("download")
     await keep.click()
     expect(await readFile(await (await file).path(), "utf8")).toBe("Comment\n" + ownText)

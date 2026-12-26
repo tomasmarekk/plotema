@@ -714,6 +714,12 @@ for (const mode of ["source", "cleared translation", "translation and project", 
       }
       if (mode !== "unchanged") {
         await expect(recover).toBeVisible()
+        if (mode === "translation and project") {
+          await page.keyboard.press("Escape")
+          await expect(button(page, "Discard")).toBeVisible()
+          await page.keyboard.press("Escape")
+          await expect(recover).toBeVisible()
+        }
         expect(await download()).toEqual({
           id, revision, sceneId: "landing2", lineId: "cue2", ...(translated ? { locale: "fr" } : {}), text,
         })

@@ -1373,6 +1373,46 @@ fn paged_inconsistent_finals_rank_only_conflicts_and_refresh_both_sides_after_a_
 }
 
 #[test]
+fn comparing_a_second_scene_rechecks_editor_access_without_restricting_readers() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call(
+        "createPagedScript",
+        json!({"project":inconsistent_project()}),
+    )
+    .unwrap();
+    let scene = json!({"id":"p","revision":1,"sceneId":"s","position":0});
+    let mut compare = scene.clone();
+    compare["editorOnly"] = json!("true");
+    assert_eq!(
+        db.call("scriptScene", compare.clone()).unwrap_err().code(),
+        "invalid"
+    );
+    compare["editorOnly"] = json!(true);
+    let users = glossary_accounts();
+    assert_eq!(
+        db.workspace_call(Some(&users[2]), "scriptScene", compare.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    db.enable_project_access().unwrap();
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&users[actor], &users, action, payload)
+    };
+    call(0, "updateProjectAccess", grants(0, "editor")).unwrap();
+    assert_eq!(
+        call(1, "scriptScene", compare.clone()).unwrap()["scene"]["id"],
+        "s"
+    );
+    call(0, "updateProjectAccess", grants(1, "reviewer")).unwrap();
+    assert_eq!(
+        call(1, "scriptScene", compare).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(call(1, "scriptScene", scene).unwrap()["scene"]["id"], "s");
+}
+
+#[test]
 fn paged_inconsistent_finals_require_editor_access_and_exclude_other_checks() {
     let mut p = glossary_project();
     p["scenes"][1]["blocks"] = json!([unit("other", "Ink", "Nanquim")]);

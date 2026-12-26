@@ -276,7 +276,7 @@ impl Store {
         match action {
             "scriptPage" => self.script_page(payload, true),
             "scriptScene" => {
-                let mut result = self.script_scene(payload)?;
+                let mut result = self.script_scene(payload, true)?;
                 let scene = result["scene"].as_object_mut().ok_or(Error::Corrupt)?;
                 if scene
                     .remove("floorId")

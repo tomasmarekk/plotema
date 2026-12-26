@@ -437,7 +437,7 @@ impl Store {
         match action {
             "scriptTransfer" => self.script_transfer(payload, caller),
             "scriptPage" => self.script_page(payload, false),
-            "scriptScene" => self.script_scene(payload),
+            "scriptScene" => self.script_scene(payload, false),
             "scriptTiming" => self.script_timing(payload),
             "scriptSubtitles" => self.script_subtitles(payload),
             "scriptDialogue" => self.script_dialogue(payload),

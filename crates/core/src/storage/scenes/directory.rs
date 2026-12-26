@@ -1270,7 +1270,15 @@ impl Store {
         )
     }
 
-    pub(crate) fn script_scene(&self, payload: Value) -> Result<Value> {
+    pub(crate) fn script_scene(&self, mut payload: Value, reviewer: bool) -> Result<Value> {
+        // An editor can become a reviewer between the results page and its
+        // details. Ordinary reading remains available to both roles.
+        if let Some(flag) = payload.as_object_mut().and_then(|p| p.remove("editorOnly"))
+            && parse::<bool>(flag)?
+            && reviewer
+        {
+            return Err(crate::Error::Forbidden);
+        }
         self.at_scene(parse(payload)?, result)
     }
 

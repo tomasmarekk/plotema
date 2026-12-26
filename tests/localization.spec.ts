@@ -844,3 +844,79 @@ test("keep the active translation visible when a stacked editor replaces the spl
   await expect(rows.nth(3)).toHaveAttribute("data-active", "true")
   await expect.poll(inView).toBe(true)
 })
+
+test("filter placeholder mismatches in Full and retain terminology warnings after corrections", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  project.glossary = [{
+    id: "ship", locale: "fr", source: "Meridian", target: "Méridien",
+    alternatives: [], notes: "", caseSensitive: true,
+  }]
+  const [missing, wording, extra, numbered] = project.scenes[0].blocks
+  missing.meta = { translations: { fr: { text: "Ici le navire.", status: "draft" } } }
+  wording.text = "Call Meridian."
+  wording.meta!.translations!.fr.text = "Appelez le navire."
+  extra.text = "Repeat {count}."
+  extra.meta = { translations: { fr: { text: "Répétez {count} {count} {count}.", status: "draft" } } }
+  numbered.text = "Send %1$s to gate %2$d."
+  numbered.meta = { translations: { fr: { text: "Porte %2$d pour %1$s.", status: "draft" } } }
+  const choice = project.scenes[0].choices[0]
+  choice.label = "Send %s to gate %d."
+  choice.translations = { fr: { text: "Porte %d pour %s.", status: "draft" } }
+
+  const { desk, read } = await open(page, project)
+  const filters = desk.locator(".lz-filters")
+  const rows = desk.locator(".lz-list tbody tr")
+  const alerts = desk.locator(".lz-alerts")
+  const field = input(page)
+  const approve = button(desk, "Mark final")
+  await button(filters, "Issues · 4").click()
+  await expect(rows).toHaveCount(4)
+  await button(filters, "Status · With issues").press("Enter")
+  await page.getByRole("menuitem", { name: "Placeholder mismatch", exact: true }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows).toContainText([missing.text, extra.text, choice.label])
+  await expect(alerts).toContainText("Missing placeholder · {officer}")
+  await expect(alerts).toContainText("Expected term")
+  await expect(approve).toBeDisabled()
+  await glossaryShot(page, "full-placeholders")
+
+  const search = filters.getByLabel("Find text, a speaker, scene or ID")
+  await search.fill("Meridian")
+  await expect(rows).toHaveCount(1)
+  // Simulate a partial check after the first correction, keeping the real findings.
+  let partial = true
+  await page.route("**/api/call", async (route) => {
+    if (!partial || route.request().postDataJSON().action !== "localizationCheck") return route.continue()
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), truncated: true } })
+  })
+  await field.fill("Ici le navire, {officer}.")
+  await expect(desk).toContainText("Partial report.")
+  await expect(desk.locator(".lz-actions")).toContainText("Strings · 0")
+  await expect(alerts).toContainText("Expected term")
+  await expect(approve).toBeDisabled()
+  await search.fill("")
+  await expect(rows).toHaveCount(2)
+  await expect(alerts).toContainText("Extra placeholder · {count} × 2")
+  partial = false
+  await field.fill("Répétez {count}.")
+  await expect(rows).toHaveCount(1)
+  await expect(approve).toBeEnabled()
+  await field.press("Control+Enter")
+  await expect(alerts).toContainText("Keep unnumbered format codes in their original order.")
+  await field.fill("Envoyez %s à la porte %d.")
+  await expect(desk.locator(".lz-actions")).toContainText("Strings · 0")
+  await button(filters, "Issues · 2").click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows).toContainText([missing.text, wording.text])
+  await expect.poll(async () => {
+    const saved = (await read()).scenes[0]
+    return [...saved.blocks.map((b) => b.meta?.translations?.fr.text), saved.choices[0].translations?.fr.text]
+  }).toEqual([
+    "Ici le navire, {officer}.", "Appelez le navire.", "Répétez {count}.",
+    "Porte %2$d pour %1$s.", "Envoyez %s à la porte %d.",
+  ])
+})

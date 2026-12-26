@@ -249,6 +249,7 @@ export default function LocalizationDesk({
     final: "final",
     pending: "locPending",
     issues: "locIssuesOnly",
+    placeholders: "pdVariables",
   } as const
   const clear = !!(
     criteria.query ||

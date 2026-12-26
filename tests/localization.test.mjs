@@ -150,6 +150,28 @@ test("glossary forms, duplicate detection and merge previews are scoped by langu
   assert.deepEqual(setTerm(b, rule, true).glossary, [])
 })
 
+test("placeholder checks group repeated warnings and respect the selected scope and typed IDs", () => {
+  const all = segments(fixture(), "fr")
+  const choice = all.find((s) => s.kind === "choice")
+  const stage = all.find((s) => s.kind === "stage")
+  const report = checkIndex({
+    issues: [
+      { kind: "stage", id: stage.id, code: "placeholderOrder" },
+      { kind: "choice", id: choice.id, code: "term", termId: rule.id },
+      { kind: "choice", id: choice.id, code: "missingPlaceholder", token: "{name}", count: 2 },
+      { kind: "choice", id: choice.id, code: "extraPlaceholder", token: "{port}", count: 1 },
+      { kind: "objective", id: choice.id, code: "length" },
+    ],
+    matches: [{ kind: "choice", id: choice.id, termId: rule.id }],
+  }, [rule])
+  const filter = { ...noFilters, state: "placeholders" }
+  assert.deepEqual(filterSegments(all, filter, report), [choice, stage])
+  assert.deepEqual(filterSegments(all, { ...filter, term: rule.id }, report), [choice])
+  assert.deepEqual(filterSegments(all, { ...filter, only: new Set([stage.key]) }, report), [stage])
+  assert.deepEqual(filterSegments(all, { ...filter, kind: "journal", query: "Record" }, report), [stage])
+  assert.deepEqual(filterSegments(all, { ...filter, kind: "choice", query: "Not present" }, report), [])
+})
+
 test("filtering isolates visible selection, quality checks and current terms while preserving reading order", () => {
   const p = fixture(),
     all = segments(p, "fr")

@@ -172,12 +172,22 @@ export function translate(project: Project, edits: Edit[]): Project {
 export type Criteria = {
   query: string
   kind: "all" | "dialogue" | "directions" | "choice" | "journal"
-  state: "all" | Segment["status"] | "pending" | "issues"
+  state: "all" | Segment["status"] | "pending" | "issues" | "placeholders"
   speaker: string
   term: string
   only: Set<string> | null
 }
 export const noFilters: Criteria = { query: "", kind: "all", state: "all", speaker: "", term: "", only: null }
+export function placeholderProblem(
+  issue: Pick<LanguageIssue, "code" | "token" | "count">,
+  t: import("./i18n").Translate,
+) {
+  if (issue.code === "placeholderOrder") return t("locOrder")
+  const label = t(issue.code === "missingPlaceholder" ? "locToken" : "locExtra")
+  const count = (issue.count ?? 0) > 1 ? " × " + issue.count : ""
+  return label + " · " + issue.token + count
+}
+
 export const formatIssue = (issue: LanguageIssue) =>
   issue.code === "missingPlaceholder" ||
   issue.code === "extraPlaceholder" ||
@@ -211,14 +221,13 @@ export function filterSegments(items: Segment[], c: Criteria, report: Findings) 
       const b = s.row?.entry
       if (!b || !("kind" in b) || (b.kind === "dialogue") !== (c.kind === "dialogue")) return false
     }
-    if (
-      c.state === "issues"
-        ? !report.issues.has(s.key)
-        : c.state === "pending"
-          ? s.status === "final"
-          : c.state !== "all" && s.status !== c.state
-    )
-      return false
+    if (c.state === "issues") {
+      if (!report.issues.has(s.key)) return false
+    } else if (c.state === "placeholders") {
+      if (!report.issues.get(s.key)?.some(formatIssue)) return false
+    } else if (c.state === "pending") {
+      if (s.status === "final") return false
+    } else if (c.state !== "all" && s.status !== c.state) return false
     if (!query) return true
     return [
       s.id,

@@ -17,6 +17,7 @@ import {
   unitKey,
   translationProblem,
   formatIssue,
+  placeholderProblem,
 } from "./localization"
 import type { memoryIndex } from "./translationMemory"
 import { castCell } from "./castModel"
@@ -34,14 +35,8 @@ export function problem(i: LanguageIssue, report: Findings, t: Translate) {
   switch (i.code) {
     case "missingPlaceholder":
     case "extraPlaceholder":
-      return (
-        t(i.code === "missingPlaceholder" ? "locToken" : "locExtra") +
-        " · " +
-        i.token +
-        ((i.count ?? 0) > 1 ? " × " + i.count : "")
-      )
     case "placeholderOrder":
-      return t("locOrder")
+      return placeholderProblem(i, t)
     case "term":
       return t("locRequired") + " · " + (term ? term.source + " → " + term.target : "")
     case "length":

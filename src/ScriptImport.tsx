@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from "react"
 import { Button, Input, ProgressBar, Spinner } from "@heroui/react"
 import { BookOpen } from "lucide-react"
-import { scriptImport, type Failure, type ScriptImportPreview } from "./api"
+import { scriptImport, scriptUploadLimit, type Failure, type ScriptImportPreview } from "./api"
 import { failure, Language, useT, type Translate } from "./i18n"
+import { mediaSize } from "./assetIndex"
 import type { Summary } from "./model"
 import { Popup } from "./ui"
 import "./script-format.css"
@@ -39,7 +40,7 @@ export default function ScriptImport({
   const copy = "copy" in step ? step.copy : undefined
   const busy = step.kind === "apply" || step.kind === "check"
   const uncertain = step.kind === "uncertain"
-  const invalid = file && (!/\.jsonl$/i.test(file.name) || !file.size || file.size > 1024 ** 3 + 64 * 1024)
+  const invalid = file && (!/\.jsonl$/i.test(file.name) || !file.size || file.size > scriptUploadLimit)
 
   useEffect(() => () => {
     current.current?.cancel()
@@ -114,6 +115,9 @@ export default function ScriptImport({
                 <span>{t("pgRange")} {copy.lines.toLocaleString(locale)}</span>
                 <span>{t("choices")} {copy.choices.toLocaleString(locale)}</span>
                 <span>{t("assets")} {copy.assets.toLocaleString(locale)}</span>
+                {copy.media && (
+                  <span>{t("pgMediaFiles")} {copy.media.files.toLocaleString(locale)} · {mediaSize(copy.media.bytes)}</span>
+                )}
               </div>
             </div>
             {uncertain ? (
@@ -129,7 +133,7 @@ export default function ScriptImport({
           </>
         ) : (
           <>
-            <p>{t("pgTransfer")}</p>
+            <p>{t("pgScope")}</p>
             <small>{t("pgUploadHint")} · .jsonl · 1 GiB + 64 KiB</small>
             <Input
               type="file"

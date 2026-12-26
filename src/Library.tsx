@@ -185,8 +185,7 @@ export function Library({
           read(rows.find((p) => p.id === id))
         }}
       >
-        <p>{t("pgTransfer")}</p>
-        <small>{t("pgScope")}</small>
+        <p>{t("pgScope")}</p>
       </Popup>
     )
   if (dialog)

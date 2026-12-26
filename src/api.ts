@@ -65,6 +65,8 @@ export const login = (password: string, username?: string) =>
   request<Session>("login", { password, username })
 export const logout = () => request<Session>("logout", { username: actor })
 
+export const scriptUploadLimit = 1024 ** 3 + 64 * 1024
+
 export type ScriptImportPreview = {
   id: string
   title: string
@@ -72,6 +74,7 @@ export type ScriptImportPreview = {
   lines: number
   choices: number
   assets: number
+  media?: { files: number; bytes: number }
 }
 
 // Keep the upload, its confirmation and any recovery checks bound to the
@@ -339,8 +342,9 @@ export async function download(
   return downloadBlob(filename, blob)
 }
 
-export function downloadScript(title: string, pages: Blob[]) {
-  return downloadBlob(downloadName(title, "jsonl"), new Blob(pages, { type: "application/octet-stream" }))
+export function downloadScript(title: string, pages: Blob[], includeMedia = false) {
+  const name = downloadName(title, includeMedia ? "plotema-media.jsonl" : "jsonl")
+  return downloadBlob(name, new Blob(pages, { type: "application/octet-stream" }))
 }
 
 function downloadBlob(filename: string, blob: Blob) {

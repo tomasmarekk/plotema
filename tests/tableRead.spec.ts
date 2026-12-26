@@ -379,6 +379,52 @@ test("play only the exact translated take in full and stop it when playback sett
   await expect(root.getByText(/Dubs play in full/)).toHaveCount(0)
 })
 
+test("keep the recording count with its label in a Czech rehearsal", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await call(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "take", name: "Signal.wav", description: "" }]
+  project.scenes[0].blocks[2].meta = {
+    translations: {
+      fr: { text: "On se retrouve une dernière fois sous l’horloge avant minuit. ".repeat(9), status: "final" },
+    },
+    voiceTracks: { fr: { voice: "recorded", audioId: "take" } },
+  }
+  await call(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.setViewportSize({ width: 1366, height: 840 })
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, "Zobrazení").click()
+  await page.getByRole("menuitem", { name: "Číst", exact: true }).click()
+  await button(page.locator(".read-bar"), "Čtená zkouška").click()
+  const root = page.locator(".tr-reader")
+  await root.getByRole("button", { name: /Jazyk textu/ }).click()
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  const label = root.locator(".tr-setup .label").filter({ hasText: /nahrávky\s*·\s*1/ })
+  await expect(label).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const labelLines = () => label.evaluate((el) => {
+    const text = el.firstChild!
+    const range = document.createRange()
+    range.setStart(text, text.textContent!.lastIndexOf("nahrávky"))
+    range.setEnd(text, text.textContent!.length)
+    return Math.round(range.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+  })
+  expect(await labelLines()).toBe(1)
+  await shot(page, "dub-cs")
+  await page.setViewportSize({ width: 320, height: 640 })
+  await button(root.locator(".tr-top"), "Nastavit hlasy a role").click()
+  const toggle = root.getByRole("checkbox", { name: /nahrávky/ })
+  await toggle.press("Space")
+  await expect(toggle).toBeFocused()
+  await expect(root.getByText(/Dabing se přehraje celý/)).toHaveCount(0)
+  await toggle.press("Space")
+  await expect(root.getByText(/Dabing se přehraje celý/)).toBeVisible()
+  expect(await labelLines()).toBe(1)
+  await shot(page, "dub-cs-small")
+})
+
 test("recover a scene with narration only and loop its single cue until paused", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const small = makeProject("One scene", "The Night Watch")

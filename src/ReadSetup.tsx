@@ -226,7 +226,7 @@ export function ReadSetup({
             <p>{t(r.voices.size ? "trLocal" : "trNone")}</p>
             {!!r.index?.clips && (
               <Toggle
-                label={t("trUseClips") + " · " + r.index.clips}
+                label={t("trUseClips") + "\u00a0·\u00a0" + r.index.clips}
                 checked={r.clips}
                 set={(v) => {
                   r.pause()

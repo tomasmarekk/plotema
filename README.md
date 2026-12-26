@@ -193,6 +193,10 @@ To review inconsistent terminology, open **Paragraph filters** on the matching l
 
 Saving a correction removes the row from the issues list. If the wording is valid, you can add it to **Accepted alternatives** in the glossary. Saving, undoing or redoing that edit refreshes the same search. Removing the active term returns you to the scene.
 
+Choose **Check all terms** in the glossary to review the entire target language, even when the glossary search shows just one entry. You can also select a target language and **Terminology issues** in **Paragraph filters**. Each affected paragraph or choice appears once. The arrow shows the first source term and its preferred translation. A **+** count indicates how many other terms need attention on that line. Blank or untranslated entries and omitted scenes are skipped.
+
+The list shows how many translations were checked, including those with no issues. If you see **Partial report**, only part of the selection was checked. Narrow the search by wording or translation status and check the remaining groups separately, even if the partial list was empty.
+
 Open **Translation memory** beside a line or choice ID. The dialog checks the draft against the project glossary as you type. Place the cursor or select a phrase in the translation and choose **Insert preferred term** beside a match. This edits only the draft in the dialog. You can also keep a different term. Fix missing or extra placeholders and the order of unnumbered format codes before applying the wording here.
 
 The list shows up to eight distinct final translations for the same source text and language. Matches with the same context appear first. Check each suggestion's scene, line ID and revision. Choose **Open a saved revision** to search an earlier version, including a version saved in Full. **Current draft** returns to the latest saved version. **Use as draft** copies a suggestion into the dialog. **Cancel** leaves your own edits intact. **Apply changes** puts the text in the scene as a draft. Use **Save changes** in the scene to record it.

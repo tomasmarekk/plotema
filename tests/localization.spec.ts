@@ -57,6 +57,149 @@ async function glossaryShot(page: Page, name: string) {
   await page.screenshot({ path: "target/glossary-" + name + ".png", animations: "disabled" })
 }
 
+test("check all terms despite a filtered glossary and repair the only choice on the last page", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const ship = {
+    id: "ship", locale: "fr", source: "Meridian", target: "Méridien",
+    alternatives: ["Étoile"], notes: "Radio call sign", caseSensitive: true,
+  }
+  project.glossary = [
+    ship,
+    { ...ship, id: "pier", source: "Pier", target: "quai", alternatives: [], notes: "" },
+    { ...ship, id: "nave", locale: "it", target: "Meridiano" },
+  ]
+  function line(source: string, text: string, status: "draft" | "final" = "final") {
+    const block = makeBlock("dialogue", source, "pilot")
+    block.meta = { translations: { fr: { text, status } } }
+    return block
+  }
+  const first = project.scenes[0]
+  first.blocks = [
+    line("Meridian, clear Pier Seven.", "Libérez le passage.", "draft"),
+    line("Meridian is back at the Pier.", "Le Méridien est de retour."),
+    line("Meridian left the Pier.", "Étoile a quitté le quai."),
+    line("Pier closed.", " ", "draft"),
+    line(" ", "Ancien signal.", "draft"),
+    makeBlock("dialogue", "Meridian calling.", "pilot"),
+  ]
+  for (let i = 1; i <= 38; i++) {
+    const scene = makeScene("Radio check " + i)
+    scene.blocks = [line("Meridian, switch to channel " + i + ".", "Passez sur le canal " + i + ".")]
+    project.scenes.push(scene)
+  }
+  const last = makeScene("Departure")
+  const board = makeChoice(first.id, "Board Meridian")
+  board.translations = { fr: { text: "Monter à bord", status: "draft" } }
+  last.choices = [board]
+  project.scenes.push(last, {
+    ...makeScene("Old departure"), omitted: true, productionNumber: "41",
+    blocks: [line("Meridian is late.", "Le bateau est en retard.")],
+  })
+  await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  await button(page, project.title).click()
+  const translate = button(page, "Translate scene")
+  await translate.click()
+  await button(page, "Glossary").click()
+  const glossary = page.getByRole("dialog", { name: "Glossary · fr", exact: true })
+  await glossary.getByLabel("Find term or translation").fill("Meridian")
+  await expect(glossary.locator(".lz-entry")).toHaveCount(1)
+  const check = button(glossary, "Check all terms")
+  await check.focus()
+  await glossaryShot(page, "all-terms")
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/api/call") && r.request().postDataJSON().action === "scriptPage",
+  )
+  await check.press("Enter")
+  const result = await response
+  expect(result.request().postDataJSON().payload).toMatchObject({
+    text: true, query: "", lineFilter: { locale: "fr", glossaryIssues: true },
+  })
+  const report = await result.json()
+  expect(report.glossaryCheck).toEqual({ terms: 2, checked: 42, truncated: false })
+  expect(report.matches).toBe(41)
+  expect(report.rows[0].line.termIssue).toEqual({ source: "Meridian", target: "Méridien", count: 2 })
+  expect(JSON.stringify(report)).not.toContain(ship.notes)
+
+  const rows = page.locator(".pg-list [role=option]")
+  const active = page.locator(".pg-active-filter")
+  const summary = page.locator(".pg-glossary-check")
+  await expect(active).toContainText("Terminology issues")
+  await expect(summary.locator("[role=status] span")).toHaveText(["Glossary · 2", "Translations checked · 42"])
+  await expect(rows).toHaveCount(40)
+  await expect(rows.locator(".pg-term-issue")).toHaveCount(40)
+  await expect(rows.first().locator(".pg-target-result")).toContainText("Draft")
+  await expect(rows.first().locator(".pg-term-issue")).toContainText("Meridian → Méridien")
+  await expect(rows.first()).toContainText(/\+\s*1\b/)
+  await expect(rows.nth(1).locator(".pg-term-issue")).toContainText("Pier → quai")
+  await expect(rows.last()).toContainText("Radio check 38")
+  await glossaryShot(page, "all-issues")
+  const next = button(page, "Next page of scenes")
+  await next.click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.locator(".pg-line-no")).toHaveText("Choice 1")
+  await expect(rows.locator(".pg-term-issue")).toContainText("Meridian → Méridien")
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText(board.label)
+  await translate.click()
+  const entry = page.getByRole("textbox", { name: "Translation · " + board.id, exact: true })
+  await expect(entry).toHaveValue("Monter à bord")
+  await entry.fill("Embarquer sur Étoile")
+  await button(page, "Save changes · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  await expect(active).toContainText("Terminology issues")
+  await expect(summary).toContainText("Translations checked · 42")
+  await expect(page.getByRole("navigation", { name: "Scenes", exact: true })).toContainText("1–40 / 40")
+  await expect(rows).toHaveCount(40)
+  await expect(rows.first()).toContainText("Libérez le passage.")
+  await expect(next).toBeDisabled()
+})
+
+test("start a terminology check in paragraph filters and undo an accepted alternative from an empty list", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  project.glossary = [{
+    id: "again", locale: "fr", source: "Again", target: "De nouveau",
+    alternatives: [], notes: "", caseSensitive: true,
+  }]
+  await request(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Script text" }).click()
+  const directory = page.locator(".pg-directory")
+  await button(directory, "Paragraph filters").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByText("Terminology issues", { exact: true }).click()
+  await button(filters, "Show results").click()
+  const query = directory.getByRole("searchbox")
+  await query.fill("Encore")
+  const issue = directory.locator(".pg-term-issue")
+  await expect(issue).toHaveText("Again → De nouveau")
+  await expect(directory.locator("mark")).toHaveText("Encore")
+  await button(page, "Translate scene").click()
+  await button(page, "Glossary").click()
+  await page.locator(".lz-dictionary button").filter({ hasText: "De nouveau" }).click()
+  await page.getByLabel("Accepted alternatives").fill("Encore")
+  await button(page, "Save").click()
+  const clean = directory.getByText("No terminology issues in the checked translations.")
+  await expect(clean).toBeVisible()
+  await expect(issue).toHaveCount(0)
+  await button(page.locator(".pg-wording"), "Undo").click()
+  await expect(query).toHaveValue("Encore")
+  await expect(issue).toHaveText("Again → De nouveau")
+  await button(page.locator(".pg-wording"), "Redo").click()
+  await expect(clean).toBeVisible()
+  await expect(query).toHaveValue("Encore")
+  await expect(directory.locator(".pg-glossary-check")).toContainText("Translations checked · 1")
+})
+
 test("follow a glossary term across pages and recover after it is renamed or removed", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = sample()

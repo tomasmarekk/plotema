@@ -153,6 +153,7 @@ test("reviewers can search target strings but have no translation editor", async
   await button(reader(page), "Paragraph filters").click()
   await language(page).fill("it")
   await page.getByRole("option", { name: "it", exact: true }).click()
+  await expect(page.getByRole("checkbox", { name: "Terminology issues" })).toHaveCount(0)
   await button(page.getByRole("dialog", { name: "Paragraph filters", exact: true }), "Show results").click()
   await reader(page).getByRole("searchbox").fill("Aspetta")
   await expect(reader(page).locator(".pg-list mark")).toHaveText("Aspetta")
@@ -184,6 +185,87 @@ test("keep the full save control visible and open a scene's unfinished queue in 
   await expect(reader(page).locator(".pg-list").getByRole("option")).toHaveCount(12)
   await expect(reader(page).locator(".pg-list")).not.toContainText("Aspetta")
   await expect(reader(page).locator(".pg-list")).toContainText("Last call.")
+})
+
+test.describe("whole glossary checks", () => {
+  function denseGlossary() {
+    const [header, first, last] = work().split("\n").map((line) => JSON.parse(line))
+    // Each dense line is within the candidate budget on its own.
+    header.project.glossary = Array.from({ length: 100 }, (_, i) => ({
+      id: "phrase" + i, locale: "fr", source: "!".repeat(i + 1), target: "Bon",
+      alternatives: [], notes: "", caseSensitive: false,
+    }))
+    first.blocks = ["Start " + "!".repeat(6000), "Middle " + "!".repeat(6000), "Tail !"].map((text, i) => ({
+      ...makeBlock("action", text), id: "line" + i,
+      meta: { translations: { fr: { text: i ? "Autre" : "Bon", status: i ? "draft" : "final" } } },
+    }))
+    return [header, first, last].map((row) => JSON.stringify(row)).join("\n")
+  }
+  test.use({ pagedScript: denseGlossary() })
+
+  test("a partial glossary check cannot look clean and can be narrowed to the unseen translation", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+    await page.reload()
+    await page.getByRole("button", { name: /^Night Watch/ }).click()
+    await button(page, "Přeložit scénu").click()
+    await button(page, "Glosář").click()
+    await page.setViewportSize({ width: 390, height: 812 })
+    const glossary = page.getByRole("dialog", { name: "Glosář · fr", exact: true })
+    await expect(glossary.locator(".lz-dictionary")).toBeVisible()
+    const launch = button(glossary, "Zkontrolovat všechny termíny")
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/glossary-all-cs.png", animations: "disabled" })
+    await expect(launch).toBeInViewport()
+    await launch.press("Enter")
+    const directory = page.locator(".pg-directory")
+    const report = directory.locator(".pg-glossary-check")
+    const partial = directory.getByText("Výsledky nejsou úplné.", { exact: false })
+    await expect(report).toContainText("Glosář · 100")
+    await expect(report).toContainText("Zkontrolované překlady · 1")
+    await expect(partial).toBeInViewport()
+    await expect(directory).not.toContainText("Žádné výsledky")
+    await expect(directory.getByRole("option")).toHaveCount(0)
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/glossary-partial-cs.png", animations: "disabled" })
+
+    const query = directory.getByRole("searchbox")
+    await query.fill("Tail")
+    const matches = directory.getByRole("option")
+    await expect(matches).toHaveCount(1)
+    await expect(matches.locator(".pg-term-issue")).toContainText("! → Bon")
+    await expect(matches.locator("mark")).toHaveText("Tail")
+    await expect(partial).toHaveCount(0)
+    await query.fill("Start")
+    await expect(directory).toContainText("V kontrolovaných překladech nejsou žádné terminologické chyby.")
+    await expect(report).toContainText("Zkontrolované překlady · 1")
+    await query.fill("Absent")
+    await expect(directory).toContainText("Filtrům neodpovídá žádný přeložený text.")
+    await expect(report).toContainText("Zkontrolované překlady · 0")
+    await query.fill("")
+    await expect(partial).toBeVisible()
+    await button(directory, "Filtry odstavců").click()
+    const filters = page.getByRole("dialog", { name: "Filtry odstavců", exact: true })
+    const check = filters.getByRole("checkbox", { name: "Terminologické chyby" })
+    await expect(check).toBeChecked()
+    await filters.locator(".select__trigger").first().click()
+    await page.getByRole("option", { name: "Chybí", exact: true }).waitFor({ state: "detached" })
+    await page.getByRole("option", { name: "Hotovo", exact: true }).click()
+    await button(filters, "Zobrazit výsledky").click()
+    await expect(directory).toContainText("V kontrolovaných překladech nejsou žádné terminologické chyby.")
+    await button(directory, "Filtry odstavců").click()
+    const locale = filters.getByRole("combobox", { name: "Cílový jazyk" })
+    await locale.fill("de")
+    await locale.press("Tab")
+    await button(filters, "Zobrazit výsledky").click()
+    await expect(report).toContainText("Glosář · 0")
+    await expect(directory).toContainText("Pro tento jazyk")
+    await button(directory, "Zrušit filtry").click()
+    await expect(report).toHaveCount(0)
+    await expect(matches).toHaveCount(2)
+  })
 })
 
 const source = "Meridian here, {officer}."

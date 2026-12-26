@@ -35926,6 +35926,61 @@
       "ja": "翻訳できるテキストがありません。まずシーン、選択肢、目標のいずれかを作成してください。",
       "ko": "아직 번역할 텍스트가 없습니다. 먼저 장면, 선택지 또는 목표를 작성하세요."
     },
+    "locCheckTerms": {
+      "en": "Check all terms",
+      "cs": "Zkontrolovat všechny termíny",
+      "de": "Alle Begriffe prüfen",
+      "es": "Comprobar todos los términos",
+      "fr": "Vérifier tous les termes",
+      "pt-BR": "Verificar todos os termos",
+      "zh-CN": "检查所有术语",
+      "ja": "すべての用語をチェック",
+      "ko": "모든 용어 검사"
+    },
+    "locGlossaryIssues": {
+      "en": "Terminology issues",
+      "cs": "Terminologické chyby",
+      "de": "Terminologieprobleme",
+      "es": "Problemas de terminología",
+      "fr": "Problèmes de terminologie",
+      "pt-BR": "Problemas de terminologia",
+      "zh-CN": "术语问题",
+      "ja": "用語の問題",
+      "ko": "용어 문제"
+    },
+    "locCheckedTranslations": {
+      "en": "Translations checked",
+      "cs": "Zkontrolované překlady",
+      "de": "Geprüfte Übersetzungen",
+      "es": "Traducciones comprobadas",
+      "fr": "Traductions vérifiées",
+      "pt-BR": "Traduções verificadas",
+      "zh-CN": "已检查的译文",
+      "ja": "確認済みの翻訳",
+      "ko": "검사한 번역"
+    },
+    "locNoTermIssues": {
+      "en": "No terminology issues in the checked translations.",
+      "cs": "V kontrolovaných překladech nejsou žádné terminologické chyby.",
+      "de": "Keine Terminologieprobleme in den geprüften Übersetzungen.",
+      "es": "No hay problemas de terminología en las traducciones comprobadas.",
+      "fr": "Aucun problème de terminologie dans les traductions vérifiées.",
+      "pt-BR": "Nenhum problema de terminologia nas traduções verificadas.",
+      "zh-CN": "已检查的译文中没有术语问题。",
+      "ja": "確認した翻訳に用語の問題はありません。",
+      "ko": "검사한 번역에 용어 문제가 없습니다."
+    },
+    "locNoTranslated": {
+      "en": "No translated text matches these filters.",
+      "cs": "Filtrům neodpovídá žádný přeložený text.",
+      "de": "Kein übersetzter Text entspricht diesen Filtern.",
+      "es": "Ningún texto traducido coincide con los filtros.",
+      "fr": "Aucun texte traduit ne correspond aux filtres.",
+      "pt-BR": "Nenhum texto traduzido corresponde aos filtros.",
+      "zh-CN": "没有符合筛选条件的译文。",
+      "ja": "フィルターに一致する翻訳はありません。",
+      "ko": "필터에 맞는 번역문이 없습니다."
+    },
     "locTermIssuesOnly": {
       "en": "Only translations without an accepted term",
       "cs": "Jen překlady bez povolené varianty termínu",

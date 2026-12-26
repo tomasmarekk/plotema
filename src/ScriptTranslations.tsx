@@ -40,6 +40,7 @@ export type TranslationSearch = (request: {
   query: string
   translation?: Progress
   termId?: string
+  glossaryIssues?: boolean
   revision?: number
 }) => void
 
@@ -181,8 +182,8 @@ export default function ScriptTranslations({
     if (active) area.querySelector("[data-highlight=true]")?.scrollIntoView({ block: "nearest" })
   }, [active, offset, progress, query])
 
-  function findTerm(termId: string) {
-    if (!protect) search({ locale, query: "", termId, revision })
+  function findTerm(termId?: string) {
+    if (!protect) search({ locale, query: "", termId, glossaryIssues: termId ? undefined : true, revision })
   }
   function cancel() {
     if (!busy) dirty ? ask(true) : close()
@@ -526,6 +527,7 @@ export default function ScriptTranslations({
               {...{ id, revision, locale, speakers, unsentEdits }}
               saved={(receipt, addedOrRemovedTerm) => termSaved(locale, receipt, addedOrRemovedTerm)}
               findTerm={findTerm}
+              checkTerms={() => findTerm()}
               refresh={exchange.refresh}
               denied={exchange.denied}
               close={() => manage(undefined)}

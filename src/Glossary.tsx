@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from "react"
 import { Button, Input, Spinner, TextArea } from "@heroui/react"
-import { ArrowRight, ListFilter, Plus, Search, Trash2, X } from "lucide-react"
+import { ArrowRight, ListChecks, ListFilter, Plus, Search, Trash2, X } from "lucide-react"
 import { revisionCommitter, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { UnsentEdits } from "./sceneDraft"
@@ -36,12 +36,13 @@ type Scope = { id: string; revision: number; locale: string }
 type Dictionary = { revision: number; terms: GlossaryTerm[]; total: number }
 
 export function ScriptGlossary({
-  id, revision, locale, speakers, unsentEdits, saved, denied, refresh, findTerm, close,
+  id, revision, locale, speakers, unsentEdits, saved, denied, refresh, findTerm, checkTerms, close,
 }: Scope & {
   speakers: Record<string, string>
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision, addedOrRemovedTerm?: string) => void
   findTerm: (termId: string) => void
+  checkTerms: () => void
   denied: () => void
   refresh: () => void
   close: () => void
@@ -71,7 +72,7 @@ export function ScriptGlossary({
   return (
     <Glossary
       project={{ glossary: data.terms, characters: Object.entries(speakers).map(([id, name]) => ({ id, name })) }}
-      paged={{ scope, total: data.total, unsentEdits, refresh, findTerm }}
+      paged={{ scope, total: data.total, unsentEdits, refresh, findTerm, checkTerms }}
       locale={locale}
       close={close}
       apply={async (term, remove) => {
@@ -101,6 +102,7 @@ type Props = {
     unsentEdits?: UnsentEdits
     refresh: () => void
     findTerm: (termId: string) => void
+    checkTerms: () => void
   }
   locale: string
   close: () => void
@@ -207,6 +209,12 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
             <Plus />
             {t("locNew")}
           </Button>
+          {paged && terms.length > 0 && (
+            <Button size="sm" variant="secondary" onPress={paged.checkTerms}>
+              <ListChecks />
+              {t("locCheckTerms")}
+            </Button>
+          )}
         </div>
         {atLimit && <small>{t("locAtLimit")}</small>}
         {!filtered.length ? (

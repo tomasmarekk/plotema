@@ -717,6 +717,35 @@
   }
 }
 
+.pg-glossary-check {
+  flex: none;
+  margin: 0 18px 8px;
+  color: var(--secondary-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pg-glossary-check [role="status"] {
+  display: flex;
+  gap: 2px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pg-glossary-check [role="alert"] {
+  display: block;
+  margin-top: 6px;
+  color: var(--foreground);
+}
+.pg-title .pg-term-issue {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--foreground);
+  font-size: 12px;
+}
+.pg-term-issue svg,
+.pg-term-issue strong {
+  flex: none;
+}
 .pg-title .pg-target-result {
   color: var(--foreground);
 }

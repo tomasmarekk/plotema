@@ -128,12 +128,14 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
     voice?: import("./model").Voice
     choice?: boolean
     translation?: { status: Status; excerpt: Excerpt }
+    termIssue?: { source: string; target: string; count: number }
     excerpt: Excerpt
   }
 }
 type Page = {
   located?: string
   termSource?: string
+  glossaryCheck?: { terms: number; checked: number; truncated: boolean }
   revision: number
   title: string
   total: number
@@ -155,6 +157,13 @@ type Props = {
   updated?: (previous: number, saved: SavedRevision) => void
   close: () => void
   open: (project: Project, sceneId: string, access: Access, visit?: WritingVisit) => void
+}
+
+function emptyResultLabel(check: Page["glossaryCheck"]) {
+  if (!check) return "noResults"
+  if (check.truncated) return "locWarning"
+  if (!check.terms) return "locTermsEmpty"
+  return check.checked ? "locNoTermIssues" : "locNoTranslated"
 }
 
 function rowId(row: Row) {
@@ -435,16 +444,16 @@ export default function ScriptBrowser({
     visit({ query, status, text, lineFilter: text ? place.lineFilter : undefined, offset: 0 })
   }
   const searchTranslations: import("./ScriptTranslations").TranslationSearch = (request) => {
-    const { locale, query, translation, termId } = request
+    const { locale, query, translation, termId, glossaryIssues } = request
     translate(false)
     showDelivery(false)
     rememberLocale(locale)
     setThreadMode(false)
     depart()
     // Delivery can already be on a newer revision than the underlying reader.
-    if (delivery || termId) revision.current = request.revision
-    if (termId) list(matchMedia("(max-width: 760px)").matches)
-    visit({ text: true, query, offset: 0, lineFilter: { locale, translation, termId } })
+    if (delivery || termId || glossaryIssues) revision.current = request.revision
+    if (termId || glossaryIssues) list(matchMedia("(max-width: 760px)").matches)
+    visit({ text: true, query, offset: 0, lineFilter: { locale, translation, termId, glossaryIssues } })
   }
   function applyLines(lineFilter?: LineFilter) {
     setFiltering(false)
@@ -801,9 +810,10 @@ export default function ScriptBrowser({
     rememberUndo(undefined)
     remember(emptySteps)
     const { query, status, lineFilter, offset } = place
-    // An active term exists in the old revision. Only removing it (including
-    // undoing its creation) makes it impossible to run the same search again.
-    if (label === "locGlossary" && lineFilter?.termId && context?.addedOrRemovedTerm !== lineFilter.termId) {
+    // A language-wide check survives any glossary edit. A single-term search
+    // can only be repeated if its term still exists in the new revision.
+    const keepTerm = lineFilter?.termId && context?.addedOrRemovedTerm !== lineFilter.termId
+    if (label === "locGlossary" && (lineFilter?.glossaryIssues || keepTerm)) {
       list(matchMedia("(max-width: 760px)").matches)
       visit({ text: true, query, status, lineFilter, offset, index })
       return
@@ -992,6 +1002,8 @@ export default function ScriptBrowser({
   const missingTerm = place.lineFilter?.termId && problem?.code === "invalid" && problem.message === "Unknown glossary term"
   const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
+  const glossaryCheck = page?.glossaryCheck
+  const emptyResults = t(emptyResultLabel(glossaryCheck))
   const range =
     page && page.rows.length
       ? page.offset + 1 + "–" + (page.offset + page.rows.length) + " / " + page.matches
@@ -1569,6 +1581,17 @@ export default function ScriptBrowser({
                           </Icon>
                         </div>
                       )}
+                      {glossaryCheck && (
+                        <div className="pg-glossary-check">
+                          <div role="status">
+                            <span>{t("locGlossary")} · {glossaryCheck.terms}</span>
+                            {glossaryCheck.terms > 0 && (
+                              <span>{t("locCheckedTranslations")} · {glossaryCheck.checked}</span>
+                            )}
+                          </div>
+                          {glossaryCheck.truncated && !!page?.rows.length && <span role="alert">{t("locWarning")}</span>}
+                        </div>
+                      )}
                       {page?.rows.length ? (
                         <ListBox
                           aria-label={t("scenes")}
@@ -1633,18 +1656,30 @@ export default function ScriptBrowser({
                                     {r.line.translation && <Snippet value={r.line.translation.excerpt} />}
                                   </small>
                                 )}
+                                {r.line?.termIssue && (
+                                  <small className="pg-term-issue" title={t("locRequired") + " · " +
+                                    r.line.termIssue.source + " → " + r.line.termIssue.target}>
+                                    <BookOpen size={13} aria-label={t("locRequired")} />
+                                    <span className="ellipsis">
+                                      <bdi>{r.line.termIssue.source}</bdi> → <bdi>{r.line.termIssue.target}</bdi>
+                                    </span>
+                                    {r.line.termIssue.count > 1 && <strong>+{r.line.termIssue.count - 1}</strong>}
+                                  </small>
+                                )}
                               </span>
                               <StatusIcon status={r.status} />
                             </ListBox.Item>
                           ))}
                         </ListBox>
                       ) : (
-                        <div className="pg-message">
-                          {page ? t("noResults") : <Spinner aria-label={t("loading")} />}
+                        <div className="pg-message" role={glossaryCheck?.truncated ? "alert" : glossaryCheck ? "status" : undefined}>
+                          {page ? emptyResults : <Spinner aria-label={t("loading")} />}
                         </div>
                       )}
                       <Pagination aria-label={t("scenes")} size="sm">
-                        <Pagination.Summary aria-live="polite">{page ? range : ""}</Pagination.Summary>
+                        <Pagination.Summary aria-live="polite">
+                          {page ? range : ""}{glossaryCheck?.truncated && "…"}
+                        </Pagination.Summary>
                         <Pagination.Content>
                           <Pagination.Item>
                             <Pagination.Previous
@@ -1825,7 +1860,7 @@ export default function ScriptBrowser({
                   </div>
                 ) : (
                   <div className="pg-message">
-                    {page && !row ? t("noResults") : <Spinner aria-label={t("loading")} />}
+                    {page && !row ? emptyResults : <Spinner aria-label={t("loading")} />}
                   </div>
                 )}
               </div>

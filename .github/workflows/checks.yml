@@ -44,9 +44,17 @@ jobs:
 
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: rustup target add wasm32-unknown-unknown
+      - name: Check Rust formatting
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all -- --check
       - run: npm ci
       - run: npm run build
       - run: npm run test:unit
+      - name: Run Clippy on all workspace targets
+        if: runner.os == 'Linux'
+        run: cargo clippy --locked --workspace --all-targets -j 4 -- -D warnings
       - run: cargo test --workspace --locked
       - name: Package and exercise the native story player
         run: node tests/engine/verify.mjs
@@ -69,6 +77,17 @@ jobs:
           node tests/desktop.macos.mjs
       - name: Build workspace server and transfer tools
         run: cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-script --bin plotema-backup
+      - name: Install the Playwright browser and Linux dependencies
+        if: runner.os == 'Linux'
+        run: npm exec --offline -- playwright install --with-deps --only-shell chromium
+      - name: Verify Full and Paged editing, continuity and recovery
+        if: runner.os == 'Linux'
+        run: >-
+          npm test --
+          tests/scriptFlow.spec.ts tests/continuity.spec.ts tests/sceneSplit.spec.ts
+          tests/pagedScene.spec.ts tests/storyboard.spec.ts
+          --forbid-only --reporter=list
+          --grep "edit the next scene in place|change an obligation|paged setups cover|preview the cut|paged split crosses|paged split rejects|a lost scene reply|paged storyboard recovers"
       - name: Verify HTTPS, access changes and backup recovery
         if: runner.os == 'Windows' || runner.os == 'Linux'
         run: |

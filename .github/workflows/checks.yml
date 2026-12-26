@@ -1,4 +1,4 @@
-name: Checks
+name: Main CI
 
 on:
   push:
@@ -15,13 +15,15 @@ jobs:
   build:
     name: Build and test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, macos-15, macos-15-intel, ubuntu-24.04]
     env:
       RUSTUP_TOOLCHAIN: stable
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "3"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,6 +34,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+
+      - name: Install the native player test SDK
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
 
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
@@ -97,7 +105,7 @@ jobs:
   container:
     name: Verify the self-hosted image
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

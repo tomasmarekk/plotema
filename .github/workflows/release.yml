@@ -1,0 +1,155 @@
+name: Release CI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plotema-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v0.1.0-rc.1
+
+jobs:
+  check:
+    name: Require Main CI for this commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - &check-main
+        name: Check main head, Main CI and unused tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_REF" != refs/heads/main || "$(gh api "$repo/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Select the current head of main."
+            exit 1
+          fi
+          run=$(gh api "$repo/actions/workflows/checks.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | [.head_sha, .status, .conclusion] | join(" ")')
+          if [[ "$run" != "$GITHUB_SHA completed success" ]]; then
+            echo "::error::The latest Main CI push run for $GITHUB_SHA must have passed."
+            exit 1
+          fi
+          tags=$(gh api "$repo/git/matching-refs/tags/$RELEASE_TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$RELEASE_TAG" <<< "$tags"; then
+            echo "::error::The release tag already exists."
+            exit 1
+          fi
+
+  build:
+    name: Package ${{ matrix.platform }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows-x64
+            bundles: nsis
+          - os: ubuntu-24.04
+            platform: linux-x64
+            bundles: deb,appimage
+          - os: macos-15
+            platform: macos-arm64
+            bundles: app,dmg
+          - os: macos-15-intel
+            platform: macos-x64
+            bundles: app,dmg
+    env:
+      CARGO_BUILD_JOBS: "3"
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file libssl-dev libwebkit2gtk-4.1-dev \
+            libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf squashfs-tools xdg-utils
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - run: rustup target add wasm32-unknown-unknown
+      - run: npm ci
+      - run: npm run source
+      - run: npm run build
+      - name: Build server and command-line tools
+        run: node scripts/rust.mjs build --locked --release --bins -p plotema-core -p plotema-server -p plotema-runtime
+      - name: Build desktop with embedded web assets
+        run: node scripts/rust.mjs build --locked --release -p plotema --features tauri/custom-protocol
+      - name: Preserve the standalone Windows binary before bundling
+        if: runner.os == 'Windows'
+        run: Copy-Item target/release/plotema.exe target/standalone.exe
+      - name: Bundle desktop
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm exec --offline -- tauri bundle --ci --bundles ${{ matrix.bundles }}
+      - name: Verify the macOS app and disk image
+        if: runner.os == 'macOS'
+        run: node tests/desktop.macos.mjs
+      - run: npm run package:unity
+      - run: npm run package:unreal
+      - name: Collect native packages and matching sources
+        run: node scripts/release.mjs ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Publish RC1 prerelease
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check the four sets of five packages and three common files
+        working-directory: assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(*)
+          test "${#files[@]}" -eq 23
+          for file in "${files[@]}"; do test -f "$file" && test -s "$file" || exit 1; done
+          sha256sum "${files[@]}" > SHA256SUMS
+      - *check-main
+      - name: Publish assets at the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "$RELEASE_TAG" assets/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "$RELEASE_TAG" --notes-file /dev/null

@@ -224,7 +224,7 @@ export function ReadSetup({
             </div>
             {(r.voices.size > 0 || r.casting.has("*")) && <Voice r={r} id="*" label={t("trDefault")} />}
             <p>{t(r.voices.size ? "trLocal" : "trNone")}</p>
-            {!!r.index?.clips && !r.options.locale && (
+            {!!r.index?.clips && (
               <Toggle
                 label={t("trUseClips") + " · " + r.index.clips}
                 checked={r.clips}
@@ -234,6 +234,7 @@ export function ReadSetup({
                 }}
               />
             )}
+            {!!r.index?.clips && r.options.locale && r.clips && <p>{t("trDub")}</p>}
             {tab === "trVoices" ? (
               <Actors r={r} collapse={props.collapse} />
             ) : (

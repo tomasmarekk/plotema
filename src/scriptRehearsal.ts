@@ -139,12 +139,15 @@ export function checkPerformance(
     const mark = marks[i]
     const role = cue.line?.kind === "dialogue" ? cue.line.speaker : ""
     const clip = cue.line?.timing?.audioId
+    const dub = cue.dubAudioId
     if (
       cue.block !== mark.block ||
       (cue.block !== null) !== !!cue.line ||
       role !== (mark.role ?? "") ||
       !!clip !== (!!mark.recorded && !translated) ||
-      (clip && !assets.has(clip))
+      (clip && !assets.has(clip)) ||
+      !!dub !== (translated && !!mark.dubbed) ||
+      (dub && (cue.missing || cue.line?.kind !== "dialogue" || !assets.has(dub)))
     )
       throw { code: "conflict" }
   })

@@ -1,8 +1,8 @@
 import type { Asset, Block, Character, Scene } from "./model"
 
-export type Part = { block: number | null; text: string; ms: number; missing: boolean }
+export type Part = { block: number | null; text: string; ms: number; missing: boolean; dubAudioId?: string }
 export type Visit = { index: number; page: number; first: number }
-export type CueMark = { block: number | null; role?: string; recorded?: boolean }
+export type CueMark = { block: number | null; role?: string; recorded?: boolean; dubbed?: boolean }
 export type Performance = {
   id: string
   revision: number
@@ -38,7 +38,7 @@ function lowerBound<T>(items: T[], test: (item: T) => boolean) {
   return lo
 }
 
-export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[]) {
+export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[], translated = false) {
   const { visits, pages, total } = plan
   const byPage = pages.map(() => new Map<string, number[]>())
   const repeats = new Map<number, { count: number; scene: Scene }>()
@@ -52,7 +52,10 @@ export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[]) {
   for (const [page, { count, scene }] of repeats) {
     pages[page].cues.forEach((part, i) => {
       const b = part.block === null ? undefined : scene.blocks[part.block]
-      if (b?.timing?.audioId || ("recorded" in part && part.recorded)) clips += count
+      const linked = translated
+        ? ("dubbed" in part && part.dubbed) || ("dubAudioId" in part && part.dubAudioId && !part.missing)
+        : b?.timing?.audioId || ("recorded" in part && part.recorded)
+      if (linked) clips += count
       const speaker = "role" in part ? part.role : b?.kind === "dialogue" ? b.speaker : undefined
       if (!speaker) return
       const points = byPage[page].get(speaker)
@@ -84,6 +87,12 @@ export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[]) {
     const role = "role" in cue ? (cue.role ?? "") : block?.kind === "dialogue" ? block.speaker : ""
     return { scene, visit, index: v.index, page: v.page, offset, role, block: cue.block }
   }
+  function audio(cue: Part, block?: Block) {
+    if (translated)
+      return cue.dubAudioId && !cue.missing ? { audioId: cue.dubAudioId, offsetMs: 0, ms: undefined } : undefined
+    const timing = block?.timing
+    return timing?.audioId ? { audioId: timing.audioId, offsetMs: timing.offsetMs ?? 0, ms: cue.ms } : undefined
+  }
   function at(n: number, performance?: Performance) {
     const point = mark(n)
     if (!point) return
@@ -92,11 +101,11 @@ export function readIndex(plan: ReadPlan | SavedPlan, order: Scene[]) {
       if (!performance || performance.sceneId !== scene.id) return
       const cue = performance.cues[offset]
       const block = cue.line && { ...cue.line, text: cue.text }
-      return { scene, visit, index, cue, block, role }
+      return { scene, visit, index, cue, block, role, clip: audio(cue, block) }
     }
     const cue = plan.pages[page].cues[offset]
     const block = cue.block === null ? undefined : scene.blocks[cue.block]
-    return { scene, visit, index, cue, block, role }
+    return { scene, visit, index, cue, block, role, clip: audio(cue, block) }
   }
   function roleCue(role: string, n: number, direction: 1 | -1) {
     if (!lines.has(role)) return

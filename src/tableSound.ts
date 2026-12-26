@@ -73,7 +73,7 @@ export function speakLocal(
 export function playTake(
   load: () => Promise<string>,
   offset: number,
-  ms: number,
+  ms: number | undefined,
   rate: number,
   finish: Finish,
   create: () => HTMLAudioElement = () => new Audio(),
@@ -108,6 +108,8 @@ export function playTake(
     if (closed || !audio) return
     clearTimeout(limit)
     clearTimeout(watchdog)
+    // A translated take is a separate file with no source trim or duration limit.
+    if (ms === undefined) return
     const left = offset + ms - audio.currentTime * 1000
     if (left <= 0) end()
     else limit = setTimeout(() => end(), left / rate)
@@ -126,7 +128,7 @@ export function playTake(
       clip.onwaiting = wait
       clip.onplaying = running
       clip.ontimeupdate = () => {
-        if (clip.currentTime * 1000 >= offset + ms) end()
+        if (ms !== undefined && clip.currentTime * 1000 >= offset + ms) end()
       }
       clip.onloadedmetadata = () => {
         if (closed) return

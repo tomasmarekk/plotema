@@ -255,6 +255,130 @@ test("play linked audio from the trim point, stop on a bad offset and keep it ou
   await expect(root.getByRole("alert")).toHaveCount(0)
 })
 
+test("play only the exact translated take in full and stop it when playback settings change", async ({
+  page,
+  signIn,
+}) => {
+  await page.addInitScript(() => {
+    class MutedClip extends Audio {
+      constructor() {
+        super()
+        this.muted = true
+      }
+      async play() {
+        const start = this.currentTime
+        await super.play()
+        sessionStorage.setItem("start", String(start))
+      }
+      pause() {
+        sessionStorage.setItem("stop", String(this.currentTime))
+        super.pause()
+      }
+    }
+    Object.defineProperty(window, "Audio", { value: MutedClip })
+  })
+  await signIn(page, "editor")
+  const source = Buffer.from(wave(), "base64")
+  // Change one PCM sample so the source and dub have distinct hashes.
+  source[44] ^= 1
+  const asset = async (id: string, base64: string) => ({
+    ...(await call(page, "putAsset", { base64, mime: "audio/wav" })),
+    id,
+    name: id + ".wav",
+    description: "",
+  })
+  const p = example()
+  const take = await asset("brazil", wave())
+  p.assets = [await asset("source", source.toString("base64")), take]
+  const blocks = p.scenes[0].blocks
+  for (const i of [2, 4, 6]) blocks[i].timing = { audioId: "source", offsetMs: 1200, durationMs: 300 }
+  blocks[2].meta = {
+    translations: {
+      "pt-BR": { text: "Vocês conseguem nos ver?", status: "final" },
+      pt: { text: "Conseguem ver-nos?", status: "final" },
+    },
+    voiceTracks: { "pt-br": { voice: "recorded", audioId: "brazil" } },
+  }
+  blocks[4].meta = {
+    translations: { "pt-BR": { text: "É você?", status: "final" } },
+    voiceTracks: { "pt-br": { voice: "pickup", audioId: "source" } },
+  }
+  blocks[6].meta = { voiceTracks: { "pt-br": { voice: "recorded", audioId: "source" } } }
+  p.scenes[1].blocks[0].meta = {
+    translations: { "pt-BR": { text: "O que deixou no meu casaco?", status: "review" } },
+    voiceTracks: { "pt-br": { voice: "recorded", audioId: "source" } },
+  }
+  await enter(page, p)
+  await reader(page)
+  const root = await stage(page)
+  await dialogueOnly(root)
+  const language = async (name: string) => {
+    await root.getByRole("button", { name: /Text language/ }).click()
+    await page.getByRole("option", { name, exact: true }).click()
+  }
+  const linked = root.getByText("Play linked audio first · 1", { exact: true })
+  await expect(root.getByText("Play linked audio first · 3", { exact: true })).toBeVisible()
+  await language("pt-BR")
+  await expect(focus(root)).toContainText("Vocês conseguem nos ver?")
+  await expect(linked).toBeVisible()
+  await expect(root.getByText(/Dubs play in full/)).toBeVisible()
+  await shot(page, "dub")
+  const requested: string[] = []
+  page.on("request", (request) => {
+    if (!request.url().endsWith("/api/call")) return
+    const body = request.postDataJSON()
+    if (body.action === "getAsset") requested.push(body.payload.hash)
+  })
+  const stopped = () => page.evaluate(() => Number(sessionStorage.getItem("stop") ?? -1))
+  const interrupted = async () => {
+    await expect.poll(stopped).toBeGreaterThanOrEqual(0)
+    expect(await stopped()).toBeLessThan(3)
+    await expect(button(root, "Play")).toBeVisible()
+  }
+  const play = async () => {
+    await page.evaluate(() => {
+      sessionStorage.removeItem("start")
+      sessionStorage.removeItem("stop")
+    })
+    await expect(root.locator(".tr-output")).toContainText("Audio clip")
+    await button(root, "Play").click()
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("start"))).toBe("0")
+  }
+  await play()
+  await linked.click()
+  await interrupted()
+  await expect(root.locator(".tr-output")).toContainText("Silent timing")
+  await linked.click()
+  await play()
+  await language("pt")
+  await interrupted()
+  await expect(focus(root)).toContainText("Conseguem ver-nos?")
+  await expect(root.locator(".tr-output")).toContainText("Silent timing")
+  await expect(root.getByText(/Play linked audio first/)).toHaveCount(0)
+  await root.getByText("Pause after each scene", { exact: true }).click()
+  await button(root, "Play").click()
+  await expect(root.locator(".tr-scene")).toContainText("A Familiar Voice")
+  await button(root, "Previous scene").click()
+  await language("pt-BR")
+  await expect(focus(root)).toContainText("Vocês conseguem nos ver?")
+  await play()
+  await expect.poll(stopped, { timeout: 10000 }).toBeGreaterThan(2.9)
+  await expect(root.locator(".tr-scene")).toContainText("A Familiar Voice")
+  await expect(focus(root)).toContainText("O que deixou no meu casaco?")
+  await expect(root.locator(".tr-output")).toContainText("Silent timing")
+  await expect(button(root, "Play")).toBeVisible()
+  expect(requested).toEqual([take.hash, take.hash, take.hash])
+  await page.setViewportSize({ width: 320, height: 640 })
+  await button(root.locator(".tr-top"), "Set up voices and roles").click()
+  await linked.scrollIntoViewIfNeeded()
+  await shot(page, "dub-small")
+  expect(await root.locator(".tr-setup").evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  const toggle = root.getByRole("checkbox", { name: /Play linked audio first/ })
+  await toggle.press("Space")
+  await expect(toggle).not.toBeChecked()
+  await expect(root.getByText(/Dubs play in full/)).toHaveCount(0)
+})
+
 test("recover a scene with narration only and loop its single cue until paused", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const small = makeProject("One scene", "The Night Watch")

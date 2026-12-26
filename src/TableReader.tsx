@@ -74,7 +74,7 @@ function Stage({ r, part }: { r: ReaderControls; part: Moment }) {
           const kind = m.block?.kind ?? "heading"
           const title = actor?.name ?? (kind === "dialogue" ? t("noteUnassigned") : t(kind))
           const secret = !!r.mine && m.role === r.mine && r.hidden && (d !== 0 || !r.revealed)
-          const timed = m.block?.timing?.audioId && !r.options.locale && r.clips
+          const timed = m.clip && r.clips
           return (
             <Button
               key={n}

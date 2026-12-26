@@ -56,6 +56,63 @@ test("navigate by original visit, paragraph or role through a long repeating rou
   assert.equal(long.lines.get("a"), 20000)
 })
 
+test("translated rehearsals count only dubs on repeated visits and ignore source trims", () => {
+  const scene = { id: "s", blocks: [0, 1].map(() => ({
+    kind: "dialogue", speaker: "a", timing: { audioId: "source", offsetMs: 1200 },
+  })) }
+  const plan = {
+    total: 4, visits: [{ index: 0, page: 0, first: 0 }, { index: 1, page: 0, first: 2 }],
+    pages: [{ cues: [{ block: 0, ms: 310, dubAudioId: "dub" }, { block: 1, ms: 320, missing: true }] }],
+  }
+  const order = [scene, scene]
+  const source = readIndex(plan, order)
+  assert.equal(source.clips, 4)
+  assert.deepEqual(source.at(0).clip, { audioId: "source", offsetMs: 1200, ms: 310 })
+  const translated = readIndex(plan, order, true)
+  assert.equal(translated.clips, 2)
+  assert.deepEqual(translated.at(2).clip, { audioId: "dub", offsetMs: 0, ms: undefined })
+  assert.equal(translated.at(3).clip, undefined)
+  const marks = [{ block: 0, recorded: true, dubbed: true, role: "a" }, { block: 1, recorded: true, role: "a" }]
+  const paged = readIndex({ ...plan, characters: [], pages: [{ cues: marks }] }, [{ id: "s", blocks: [] }], true)
+  assert.equal(paged.clips, 2)
+  const cues = plan.pages[0].cues.map((cue) => ({ ...cue, line: { kind: "dialogue", speaker: "a" } }))
+  const detail = { id: "p", revision: 3, sceneId: "s", cues, assets: [{ id: "dub" }] }
+  const check = (d, expected = marks, translated = true) => checkPerformance(d, "p", 3, "s", expected, translated)
+  assert.deepEqual(paged.at(0, check(detail)).clip, translated.at(0).clip)
+  assert.equal(paged.at(1, check(detail)).clip, undefined)
+  const unmarked = marks.map(({ block, role }) => ({ block, role }))
+  for (const patch of [{ dubAudioId: undefined }, { dubAudioId: "other" }, { missing: true }])
+    assert.throws(() => check({ ...detail, cues: [{ ...cues[0], ...patch }, cues[1]] }), { code: "conflict" })
+  assert.throws(() => check(detail, unmarked), { code: "conflict" })
+  assert.throws(() => check(detail, unmarked, false), { code: "conflict" })
+  assert.throws(() => check({ ...detail, assets: [] }), { code: "conflict" })
+})
+
+test("an untrimmed take ends with the audio and cancellation discards late events", async (t) => {
+  const released = []
+  t.mock.method(URL, "revokeObjectURL", (s) => released.push(s))
+  const results = []
+  const clip = { duration: 4, play: async () => {}, pause() {}, removeAttribute() {}, load() {} }
+  for (const name of ["first", "second"]) {
+    const stop = playTake(async () => name, 0, undefined, 1.25, (fail) => results.push(fail), () => clip)
+    await Promise.resolve()
+    clip.onloadedmetadata()
+    assert.equal(clip.currentTime, 0)
+    assert.equal(clip.playbackRate, 1.25)
+    clip.onplaying()
+    const end = clip.onended
+    clip.currentTime = 3.9
+    clip.ontimeupdate?.()
+    await new Promise((resolve) => setTimeout(resolve, 12))
+    assert.deepEqual(results, [])
+    if (name === "first") stop()
+    end()
+    end()
+  }
+  assert.deepEqual(results, [false])
+  assert.deepEqual(released, ["first", "second"])
+})
+
 test("long multilingual utterances are short literal segments without broken code points", () => {
   const parts = [...speechParts("Hello <speak> " + "字🌌".repeat(220) + " End.")]
   assert.ok(parts.length > 3)

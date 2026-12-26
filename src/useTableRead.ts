@@ -76,7 +76,7 @@ export function useTableRead(
   }, [saved, project.assets, active])
   const part = useMemo(() => index?.at(cursor, active), [cursor, index, active])
   const turn = !!mine && mine === part?.role && mode !== "end"
-  const clip = clips && !options.locale && part?.block?.timing?.audioId ? part.block.timing : undefined
+  const clip = clips ? part?.clip : undefined
   const synth = service()
   const role = part?.role || ""
   const selected = (id: string) => casting.get(id) ?? casting.get("*") ?? "-"
@@ -113,7 +113,7 @@ export function useTableRead(
         if (signal.aborted) return
         // Publish the cursor with its index. Otherwise a rehearsal starting
         // late in the script can briefly request text for the first visit.
-        const index = readIndex(value, order)
+        const index = readIndex(value, order, !!options.locale)
         seek(index.position(anchor.current))
         receive({ plan: value, index })
       })
@@ -235,8 +235,10 @@ export function useTableRead(
       // A one-cue scene can loop without changing the cursor.
       completed()
     }
-    if (clip && source)
-      return playTake(() => mediaUrl(source.hash), clip.offsetMs ?? 0, part.cue.ms, rate, finish)
+    if (clip) {
+      if (!source) return finish(true)
+      return playTake(() => mediaUrl(source.hash), clip.offsetMs, clip.ms, rate, finish)
+    }
     if (voice !== "-") return speakLocal(synth, voice, part.cue.text, rate, finish)
     const timer = setTimeout(() => finish(), part.cue.ms / rate)
     return () => clearTimeout(timer)

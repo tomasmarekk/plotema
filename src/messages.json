@@ -10252,6 +10252,17 @@
       "ja": "リンクした音声を優先",
       "ko": "연결된 오디오 우선 재생"
     },
+    "trDub": {
+      "en": "Dubs play in full, regardless of source timing.",
+      "cs": "Dabing se přehraje celý bez ohledu na časování originálu.",
+      "de": "Synchronaufnahmen werden unabhängig vom Timing des Originals vollständig abgespielt.",
+      "es": "El doblaje se reproduce completo, sin aplicar los tiempos del original.",
+      "fr": "Le doublage est lu en entier, indépendamment du minutage de l’original.",
+      "pt-BR": "A dublagem é reproduzida na íntegra, sem aplicar os tempos do original.",
+      "zh-CN": "配音将完整播放，不受原文时长限制。",
+      "ja": "吹き替えは原文のタイミングに関係なく、最後まで再生されます。",
+      "ko": "더빙은 원본의 타이밍과 관계없이 처음부터 끝까지 재생됩니다."
+    },
     "trMine": {
       "en": "My role",
       "cs": "Moje role",

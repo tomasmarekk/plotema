@@ -723,6 +723,12 @@ function SceneEditor({
       const options = { capture: true, signal: events.signal }
       window.addEventListener("pointerdown", cancel, options)
       window.addEventListener("keydown", cancel, options)
+      // The speaker picker keeps the manuscript inert until React finishes
+      // cleanup. Reclaim lost focus before the enclosing dialog's next frame
+      // can send it back to the previously edited paragraph.
+      queueMicrotask(() => {
+        if (!events.signal.aborted && input.isConnected && document.activeElement === document.body) restore()
+      })
       requestAnimationFrame(() => {
         if (events.signal.aborted) return
         events.abort()

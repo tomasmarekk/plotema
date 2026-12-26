@@ -4908,6 +4908,33 @@ test.describe("paged speaker picker", () => {
     await expect(notes).not.toBeVisible()
   })
 
+  test("return to dialogue before the scene dialog restores the previous paragraph", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const previous = writer(page).getByLabel("Action 1", { exact: true })
+    await previous.focus()
+    const line = dialogue(page)
+    await line.focus()
+    await line.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 6, "backward"))
+    await line.press("F2")
+    await search(page).fill("Pilot 84")
+    await expect(picker(page).locator(".speaker-match strong")).toHaveText("Pilot 84")
+
+    // WebKit can run the enclosing focus scope's fallback before the
+    // picker's next frame. Reproduce that ordering without a timer.
+    await previous.evaluate((paragraph: HTMLTextAreaElement) => {
+      window.addEventListener("keydown", () => {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) paragraph.focus()
+        })
+      }, { capture: true, once: true })
+    })
+    await search(page).press("Enter")
+    await expect(button(writer(page), "Pilot 84")).toBeVisible()
+    await expect(line).toBeFocused()
+    expect(await range(page)).toEqual([1, 6, "backward"])
+  })
+
   test("page suggestions, keep same-name cues distinct and restore the backward selection", async ({
     page,
     signIn,

@@ -95,7 +95,7 @@ jobs:
           tests/scriptFlow.spec.ts tests/continuity.spec.ts tests/sceneSplit.spec.ts
           tests/pagedScene.spec.ts tests/storyboard.spec.ts
           --forbid-only --reporter=list
-          --grep "edit the next scene in place|change an obligation|paged setups cover|preview the cut|paged split crosses|paged split rejects|a lost scene reply|paged storyboard recovers"
+          --grep "edit the next scene in place|change an obligation|paged setups cover|preview the cut|paged split crosses|paged split rejects|a lost scene reply|paged storyboard recovers|return to dialogue before the scene dialog"
       - name: Verify HTTPS, access changes and backup recovery
         if: runner.os == 'Windows' || runner.os == 'Linux'
         run: |

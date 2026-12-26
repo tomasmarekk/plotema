@@ -307,6 +307,10 @@ test("jump to the last dialogue page and change the export selection with the mo
   const target = table.getByLabel("Page", { exact: true })
   await target.fill("4")
   await expect(button(table, "Go to page")).toBeDisabled()
+  // An unrelated tooltip must not consume the page field's first Escape.
+  await button(table, "Save as new view").hover()
+  await expect(page.getByRole("tooltip")).toHaveText("Save as new view")
+  await expect(target).toBeFocused()
   await target.press("Escape")
   await expect(target).toHaveValue("1")
   let release!: () => void

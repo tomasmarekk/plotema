@@ -530,6 +530,18 @@ export function PageJump({
   useLayoutEffect(() => {
     setValue(current)
   }, [current, count])
+  useLayoutEffect(() => {
+    if (count < 2 || pending || value === current) return
+    // A hovered tooltip can intercept Escape at document capture.
+    function cancel(event: globalThis.KeyboardEvent) {
+      if (event.target !== input.current || event.key !== "Escape" || event.isComposing || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      setValue(current)
+    }
+    window.addEventListener("keydown", cancel, true)
+    return () => window.removeEventListener("keydown", cancel, true)
+  }, [count, current, pending, value])
   const n = Number(value)
   const valid = /^\d+$/.test(value) && n >= 1 && n <= count
   if (count < 2) return null
@@ -551,12 +563,6 @@ export function PageJump({
           aria-label={t("spPage")}
           inputMode="numeric"
           readOnly={pending}
-          onKeyDown={(e) => {
-            if (e.key !== "Escape" || pending || value === current || e.nativeEvent.isComposing) return
-            e.preventDefault()
-            e.stopPropagation()
-            setValue(current)
-          }}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onFocus={(e) => e.target.select()}

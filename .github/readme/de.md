@@ -1,4 +1,6 @@
-# Plotema
+[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
+![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
+[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 **Quelloffene Drehbuchsoftware für Film, Fernsehen und Spiele.**
 
@@ -9,10 +11,6 @@ Arbeite unter Windows, macOS oder Linux offline und ohne Konto. Für dein Autore
 **[Plotema herunterladen](#plotema-herunterladen)** · [Beispiel ausprobieren](#the-last-signal-durchspielen) · [Handbuch](../../docs/guide.md)
 
 **0.1.0 RC1** ist eine Vorabversion. [Sichere deinen Arbeitsbereich](../../docs/guide.md#workspace-backups), bevor du sie mit vorhandenen Daten startest.
-
-[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
-![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
-[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 Sprachen [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · **Deutsch** · [Português do Brasil](pt-BR.md)
 

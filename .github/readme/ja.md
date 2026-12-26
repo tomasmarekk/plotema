@@ -1,4 +1,6 @@
-# Plotema
+[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
+![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
+[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 **映画、テレビ、ゲームの脚本を書くためのオープンソースソフトウェアです。**
 
@@ -9,10 +11,6 @@ Windows、macOS、Linux で、アカウントを作らずにオフラインで�
 **[Plotema を入手](#plotema-を入手する)** · [サンプルを試す](#the-last-signal-をプレイする) · [ユーザーガイド](../../docs/guide.md)
 
 **0.1.0 RC1** はプレリリース版です。既存のデータを使う場合は、起動前に[ワークスペースをバックアップ](../../docs/guide.md#workspace-backups)してください。
-
-[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
-![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
-[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 表示言語 · [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · **日本語** · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
 

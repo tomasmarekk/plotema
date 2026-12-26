@@ -1,4 +1,6 @@
-# Plotema
+[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
+![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
+[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 **영화, TV 드라마, 게임 시나리오를 위한 오픈 소스 집필 도구입니다.**
 
@@ -9,10 +11,6 @@ Windows, macOS, Linux에서 계정 없이 오프라인으로 작업할 수 있�
 **[Plotema 다운로드](#plotema-다운로드)** · [예제 살펴보기](#the-last-signal-플레이하기) · [사용자 가이드](../../docs/guide.md)
 
 **0.1.0 RC1**은 정식 출시 전 버전입니다. 기존 데이터를 사용할 때는 앱을 실행하기 전에 [작업 공간을 백업하세요](../../docs/guide.md#workspace-backups).
-
-[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
-![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
-[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
 언어 선택 · [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · **한국어** · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
 

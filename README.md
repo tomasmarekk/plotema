@@ -1,4 +1,6 @@
-# Plotema
+[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
+![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
+[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](LICENSE)
 
 **Open-source screenwriting software for film, TV and games.**
 
@@ -9,10 +11,6 @@ Work offline on Windows, macOS or Linux without an account. [Host a shared works
 **[Get Plotema](#get-plotema)** · [Explore the sample](#play-the-last-signal) · [User guide](docs/guide.md)
 
 **0.1.0 RC1** is a prerelease. [Back up your workspace](docs/guide.md#workspace-backups) before launching it with existing data.
-
-[![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
-![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
-[![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](LICENSE)
 
 Read this page in **English** · [Español](.github/readme/es.md) · [Русский](.github/readme/ru.md) · [Français](.github/readme/fr.md) · [简体中文](.github/readme/zh-CN.md) · [日本語](.github/readme/ja.md) · [한국어](.github/readme/ko.md) · [Deutsch](.github/readme/de.md) · [Português do Brasil](.github/readme/pt-BR.md)
 

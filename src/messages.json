@@ -1056,6 +1056,127 @@
       "ja": "検索と段落の修正に使える新規プロジェクトを作成します。参照先のメディアを先にこのワークスペースに追加してください。",
       "ko": "문단을 검색하고 수정할 새 프로젝트를 만듭니다. 참조하는 미디어를 먼저 이 작업 공간에 추가하세요."
     },
+    "pgUploadHint": {
+      "en": "Preview uploads the script to this workspace for validation. Maximum size",
+      "cs": "Náhled odešle scénář ke kontrole do tohoto pracovního prostoru. Maximální velikost",
+      "de": "Die Vorschau lädt das Drehbuch zur Prüfung in diesen Arbeitsbereich hoch. Maximale Größe",
+      "es": "La vista previa sube el guion a este espacio de trabajo para validarlo. Tamaño máximo",
+      "fr": "L’aperçu envoie le scénario dans cet espace de travail pour vérification. Taille maximale",
+      "pt-BR": "A prévia envia o roteiro a este espaço de trabalho para validação. Tamanho máximo",
+      "zh-CN": "预览会将剧本上传至此工作区进行验证。大小上限",
+      "ja": "プレビューのため、このワークスペースに脚本をアップロードして検証します。上限",
+      "ko": "미리 보기를 위해 이 작업 공간에 대본을 업로드하고 검사합니다. 최대 크기"
+    },
+    "pgUploadCopy": {
+      "en": "Create a separate paged copy without revision history or access settings. The copy gets a new ID, even if the original already exists. Referenced media files must already be available to you in this workspace. The preview expires after 10 minutes of inactivity.",
+      "cs": "Vznikne samostatná stránkovaná kopie bez historie revizí a přístupových práv. Kopie dostane nové ID, i když původní projekt už existuje. K odkazovaným souborům médií už musíte mít v tomto pracovním prostoru přístup. Náhled po 10 minutách nečinnosti vyprší.",
+      "de": "Es entsteht eine separate seitenweise Kopie ohne Versionsverlauf und Zugriffsrechte. Die Kopie erhält auch bei vorhandenem Original eine neue ID. Die verknüpften Mediendateien müssen für Sie bereits in diesem Arbeitsbereich zugänglich sein. Die Vorschau läuft nach 10 Minuten Inaktivität ab.",
+      "es": "Se creará una copia independiente por páginas sin historial de revisiones ni permisos. La copia recibe un nuevo ID aunque el original ya exista. Debes tener acceso a los archivos multimedia vinculados en este espacio de trabajo. La vista previa caduca tras 10 minutos de inactividad.",
+      "fr": "Une copie paginée distincte sera créée sans historique des révisions ni autorisations. La copie reçoit un nouvel identifiant même si l’original existe déjà. Les médias référencés doivent déjà vous être accessibles dans cet espace de travail. L’aperçu expire après 10 minutes d’inactivité.",
+      "pt-BR": "Será criada uma cópia paginada independente sem histórico de revisões nem permissões. A cópia recebe um novo ID mesmo que o original já exista. Você já deve ter acesso aos arquivos de mídia vinculados neste espaço de trabalho. A prévia expira após 10 minutos de inatividade.",
+      "zh-CN": "将创建独立的分页副本，不含修订历史或访问权限设置。即使原项目已存在，副本也会获得新 ID。您必须已能在此工作区访问引用的媒体文件。预览会在闲置 10 分钟后失效。",
+      "ja": "変更履歴とアクセス権を引き継がずに、独立したページ式のコピーを作成します。元のプロジェクトが存在していても、コピーには新しい ID が割り当てられます。参照先のメディアファイルには、このワークスペースですでにアクセスできる必要があります。10 分間操作しないとプレビューは無効になります。",
+      "ko": "수정 기록과 접근 권한을 제외하고 별도의 페이지 단위 사본을 만듭니다. 원본이 이미 있어도 사본에는 새 ID가 할당됩니다. 이 작업 공간에서 참조된 미디어 파일에 이미 접근할 수 있어야 합니다. 10분 동안 작업이 없으면 미리 보기가 만료됩니다."
+    },
+    "pgUploadConflict": {
+      "en": "The upload is busy or has expired. Cancel other uploads or try again.",
+      "cs": "Přenos je obsazený nebo vypršel. Zrušte ostatní přenosy nebo to zkuste znovu.",
+      "de": "Der Upload ist ausgelastet oder abgelaufen. Brechen Sie andere Uploads ab oder versuchen Sie es erneut.",
+      "es": "La carga está ocupada o ha caducado. Cancela otras cargas o inténtalo de nuevo.",
+      "fr": "Le transfert est occupé ou a expiré. Annulez les autres transferts ou réessayez.",
+      "pt-BR": "O envio está ocupado ou expirou. Cancele outros envios ou tente novamente.",
+      "zh-CN": "上传繁忙或已过期。请取消其他上传或重试。",
+      "ja": "アップロードが混み合っているか、期限切れです。ほかのアップロードを中止するか、再度お試しください。",
+      "ko": "업로드가 진행 중이거나 만료되었습니다. 다른 업로드를 취소하거나 다시 시도하세요."
+    },
+    "pgUploadUnknown": {
+      "en": "The copy may already exist. Check again before importing the file another time.",
+      "cs": "Kopie už možná vznikla. Než soubor znovu importujete, ověřte výsledek.",
+      "de": "Die Kopie wurde möglicherweise bereits erstellt. Prüfen Sie dies erneut, bevor Sie die Datei nochmals importieren.",
+      "es": "Es posible que la copia ya exista. Compruébalo antes de volver a importar el archivo.",
+      "fr": "La copie existe peut-être déjà. Vérifiez à nouveau avant de réimporter le fichier.",
+      "pt-BR": "A cópia já pode existir. Verifique novamente antes de reimportar o arquivo.",
+      "zh-CN": "副本可能已创建。请再次检查后再决定是否重新导入文件。",
+      "ja": "コピーがすでに作成されている可能性があります。ファイルを再度読み込む前にもう一度確認してください。",
+      "ko": "사본이 이미 생성되었을 수 있습니다. 파일을 다시 가져오기 전에 한 번 더 확인하세요."
+    },
+    "pgUploadAgain": {
+      "en": "Check again",
+      "cs": "Ověřit znovu",
+      "de": "Erneut prüfen",
+      "es": "Volver a comprobar",
+      "fr": "Revérifier",
+      "pt-BR": "Verificar novamente",
+      "zh-CN": "重新检查",
+      "ja": "再確認",
+      "ko": "다시 확인"
+    },
+    "pgUploading": {
+      "en": "Uploading script",
+      "cs": "Odesílání scénáře",
+      "de": "Drehbuch wird hochgeladen",
+      "es": "Subiendo guion",
+      "fr": "Envoi du scénario",
+      "pt-BR": "Enviando roteiro",
+      "zh-CN": "正在上传剧本",
+      "ja": "脚本をアップロード中",
+      "ko": "대본 업로드 중"
+    },
+    "pgUploadChecking": {
+      "en": "Checking the script…",
+      "cs": "Kontrola scénáře…",
+      "de": "Drehbuch wird geprüft…",
+      "es": "Comprobando el guion…",
+      "fr": "Vérification du scénario…",
+      "pt-BR": "Verificando o roteiro…",
+      "zh-CN": "正在验证剧本…",
+      "ja": "脚本を検証中…",
+      "ko": "대본 검사 중…"
+    },
+    "pgUploadMissing": {
+      "en": "A referenced media file is missing or unavailable to you. Check your access and add the media to this workspace first.",
+      "cs": "Některý z odkazovaných souborů médií chybí nebo k němu nemáte přístup. Zkontrolujte svá oprávnění a nejprve přidejte média do tohoto pracovního prostoru.",
+      "de": "Eine verknüpfte Mediendatei fehlt oder ist für Sie nicht zugänglich. Prüfen Sie die Zugriffsrechte und fügen Sie die Medien zuerst diesem Arbeitsbereich hinzu.",
+      "es": "Falta un archivo multimedia vinculado o no tienes acceso a él. Comprueba los permisos y añade los archivos a este espacio de trabajo primero.",
+      "fr": "Un fichier multimédia référencé manque ou vous est inaccessible. Vérifiez vos droits et ajoutez d’abord les médias à cet espace de travail.",
+      "pt-BR": "Um arquivo de mídia vinculado está ausente ou inacessível. Verifique suas permissões e adicione a mídia a este espaço de trabalho primeiro.",
+      "zh-CN": "缺少引用的媒体文件，或您无权访问。请检查权限并先将媒体添加到此工作区。",
+      "ja": "参照先のメディアファイルがないか、アクセスできません。権限を確認し、先にこのワークスペースにメディアを追加してください。",
+      "ko": "참조된 미디어 파일이 없거나 접근할 수 없습니다. 권한을 확인하고 먼저 이 작업 공간에 미디어를 추가하세요."
+    },
+    "pgUploadExpired": {
+      "en": "The preview is no longer available. Select the file again.",
+      "cs": "Náhled už není dostupný. Vyberte soubor znovu.",
+      "de": "Die Vorschau ist nicht mehr verfügbar. Wählen Sie die Datei erneut aus.",
+      "es": "La vista previa ya no está disponible. Vuelve a seleccionar el archivo.",
+      "fr": "L’aperçu n’est plus disponible. Sélectionnez à nouveau le fichier.",
+      "pt-BR": "A prévia não está mais disponível. Selecione o arquivo novamente.",
+      "zh-CN": "预览已失效。请重新选择文件。",
+      "ja": "プレビューは無効になりました。もう一度ファイルを選択してください。",
+      "ko": "미리 보기를 더 이상 사용할 수 없습니다. 파일을 다시 선택하세요."
+    },
+    "pgUploadInvalid": {
+      "en": "Invalid Plotema JSONL file. Check the export and try again.",
+      "cs": "Neplatný soubor Plotema JSONL. Zkontrolujte export a zkuste to znovu.",
+      "de": "Ungültige Plotema-JSONL-Datei. Prüfen Sie den Export und versuchen Sie es erneut.",
+      "es": "Archivo JSONL de Plotema no válido. Comprueba la exportación y vuelve a intentarlo.",
+      "fr": "Fichier JSONL Plotema non valide. Vérifiez l’export et réessayez.",
+      "pt-BR": "Arquivo JSONL do Plotema inválido. Verifique a exportação e tente novamente.",
+      "zh-CN": "Plotema JSONL 文件无效。请检查导出内容并重试。",
+      "ja": "無効な Plotema JSONL ファイルです。書き出したデータを確認して、もう一度お試しください。",
+      "ko": "올바르지 않은 Plotema JSONL 파일입니다. 내보낸 데이터를 확인하고 다시 시도하세요."
+    },
+    "pgUploadLimit": {
+      "en": "Choose a nonempty .jsonl file up to 1 GiB + 64 KiB.",
+      "cs": "Vyberte neprázdný soubor .jsonl o velikosti nejvýše 1 GiB + 64 KiB.",
+      "de": "Wählen Sie eine nicht leere .jsonl-Datei mit höchstens 1 GiB + 64 KiB.",
+      "es": "Elige un archivo .jsonl no vacío de hasta 1 GiB + 64 KiB.",
+      "fr": "Choisissez un fichier .jsonl non vide de 1 GiB + 64 KiB maximum.",
+      "pt-BR": "Escolha um arquivo .jsonl não vazio de até 1 GiB + 64 KiB.",
+      "zh-CN": "请选择不超过 1 GiB + 64 KiB 的非空 .jsonl 文件。",
+      "ja": "1 GiB + 64 KiB 以下の空でない .jsonl ファイルを選択してください。",
+      "ko": "크기가 1 GiB + 64 KiB 이하이고 비어 있지 않은 .jsonl 파일을 선택하세요."
+    },
     "pgExists": {
       "en": "A project with this ID already exists. Nothing was imported.",
       "cs": "Projekt s tímto ID už existuje. Nic se neimportovalo.",

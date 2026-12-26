@@ -39,6 +39,7 @@ const DraftRecovery = lazy(() => import("./DraftRecovery"))
 const ArticyImport = lazy(() => import("./ArticyImport"))
 const TwineImport = lazy(() => import("./TwineImport"))
 const SheetImport = lazy(() => import("./SheetImport"))
+const ScriptImport = lazy(() => import("./ScriptImport"))
 const InboxDialog = lazy(() => import("./WritingInbox"))
 export function WritingInbox(props: ComponentProps<typeof InboxDialog>) {
   const t = useT()
@@ -160,7 +161,14 @@ export function Library({
   if (dialog === "new")
     return <NewProject openPaged={created} shared={shared} active={active} save={save} close={() => set(undefined)} />
   if (dialog === "import")
-    return <ImportProject save={save} close={() => set(undefined)} paged={desktop ? () => set("paged") : undefined} />
+    return (
+      <ImportProject
+        save={save}
+        close={() => set(undefined)}
+        paged={desktop ? () => set("paged") : undefined}
+        created={!desktop && (shared || (user && user.role !== "reviewer")) ? created : undefined}
+      />
+    )
   if (dialog === "paged")
     return (
       <Popup
@@ -315,15 +323,18 @@ export function ImportProject({
   close,
   comparing,
   paged,
+  created,
 }: {
   save: (project: Project) => Promise<void>
   close: () => void
   comparing?: boolean
   paged?: () => void
+  created?: (entry: Summary) => void
 }) {
   const t = useT()
   const [file, setFile] = useState<File>()
   const [sheet, show] = useState(false)
+  const [script, showScript] = useState(false)
   const [paste, setPaste] = useState(false)
   const [twine, openTwine] = useState(false)
   const [articy, inspectFlow] = useState<string>()
@@ -332,6 +343,12 @@ export function ImportProject({
   const format = file?.name.split(".").pop()?.toLowerCase()
   const screenplay = format === "fdx" || format === "fountain"
   const title = file?.name.replace(/\.[^.]*$/, "") ?? ""
+  if (script && created && !comparing)
+    return (
+      <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+        <ScriptImport close={() => showScript(false)} created={created} />
+      </Suspense>
+    )
   if (articy)
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
@@ -444,8 +461,13 @@ export function ImportProject({
           {t("oxReview")}
         </Button>
       )}
-      {paged && (
-        <Button type="button" variant="secondary" onPress={paged}>
+      {!comparing && (paged || created) && (
+        <Button
+          type="button"
+          variant="secondary"
+          className={created ? "sf-upload-link" : undefined}
+          onPress={paged ?? (() => showScript(true))}
+        >
           <BookOpen />
           {t("pgImport")} · .jsonl
         </Button>

@@ -771,6 +771,7 @@
 !src/script-dialogue.css
 !tests/scriptDialogue.spec.ts
 !src/ScriptFormat.tsx
+!src/ScriptImport.tsx
 !src/ScriptInsert.tsx
 !src/ScriptLibrary.tsx
 !src/ScriptLineFields.tsx
@@ -1534,6 +1535,7 @@
 !tests/scriptContinuity.test.mjs
 !tests/scriptFlow.spec.ts
 !tests/scriptFlow.test.mjs
+!tests/scriptImport.spec.ts
 !tests/scriptLibrary.spec.ts
 !tests/scriptPath.spec.ts
 !tests/scriptPath.test.mjs

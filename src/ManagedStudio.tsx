@@ -341,12 +341,12 @@ function Projects({
       wait(false)
     }
   }
-  const created = (p: Summary) => {
+  const created = (p: Summary & { access?: Access }) => {
     close()
     archived(false)
     list(undefined)
     refresh()
-    if (p.paged) read({ ...p, access: "owner" })
+    if (p.paged) read({ ...p, access: p.access ?? "owner" })
     else void run(async () => enter(await call<Opened>("openProject", { id: p.id })))
   }
   const open = (p: Entry) =>
@@ -717,7 +717,7 @@ function Projects({
       )}
       {dialog === "settings" && <Settings {...settings} close={close} />}
       {dialog === "new" && <NewProject openPaged={created} save={save} close={close} />}
-      {dialog === "import" && <ImportProject save={save} close={close} />}
+      {dialog === "import" && <ImportProject save={save} close={close} created={writing ? created : undefined} />}
       {typeof dialog === "object" &&
         (dialog.kind === "copy" ? (
           <CopyProject entry={dialog.entry} created={created} close={() => { close(); refresh() }} />

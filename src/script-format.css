@@ -90,6 +90,11 @@
   width: 100%;
   min-width: 0;
 }
+.sf-upload :is(button, input):focus-visible,
+.sf-upload button[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 
 .modal__dialog:has(.sf-dialog) .modal__heading {
   max-width: calc(100% - 32px);
@@ -97,6 +102,8 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 480px) {
+  .fields .sf-upload-link,
+  .sf-upload .button,
   .dialog-form:has(.sf-dialog) .modal__footer .button {
     width: 100%;
     min-width: 0;

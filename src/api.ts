@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core"
-import type { Format } from "./model"
+import type { Format, Summary } from "./model"
 
 export const desktop = isTauri()
 export type TeamUser = { username: string; displayName: string; role: "admin" | "editor" | "reviewer" }
@@ -20,6 +20,13 @@ export function mediaLibraryKey(projectId: string) {
   return JSON.stringify([actor ?? null, projectId])
 }
 export type Failure = { code: string; message: string }
+
+function notAdmitted(response: Response, value: Failure | undefined) {
+  return response.status === 503 &&
+    value?.code === "storage" &&
+    response.headers.get("Plotema-Admission") === "rejected" &&
+    response.headers.get("Retry-After") === "1"
+}
 
 async function request<T>(
   path: string,
@@ -43,14 +50,7 @@ async function request<T>(
     if (response.ok) return value
     // A generic 503, network failure or lost response could follow a commit.
     // Only this server's admission gate can prove it never dispatched a write.
-    if (
-      retryRejected &&
-      attempt === 0 &&
-      response.status === 503 &&
-      value?.code === "storage" &&
-      response.headers.get("Plotema-Admission") === "rejected" &&
-      response.headers.get("Retry-After") === "1"
-    ) {
+    if (retryRejected && attempt === 0 && notAdmitted(response, value)) {
       await new Promise((resolve) => setTimeout(resolve, 1000 + Math.random() * 350))
       if (actor === username) continue
     }
@@ -64,6 +64,105 @@ export const session = (): Promise<Session> =>
 export const login = (password: string, username?: string) =>
   request<Session>("login", { password, username })
 export const logout = () => request<Session>("logout", { username: actor })
+
+export type ScriptImportPreview = {
+  id: string
+  title: string
+  scenes: number
+  lines: number
+  choices: number
+  assets: number
+}
+
+// Keep the upload, its confirmation and any recovery checks bound to the
+// original account even if another tab changes the session cookie.
+export function scriptImport(file: File) {
+  const username = actor
+  const token = crypto.randomUUID()
+  const upload = new AbortController()
+  let submitted = false
+  let uncertain = false
+  function checkUser() {
+    if (actor !== username) throw { code: "unauthorized" }
+  }
+  async function send<T>(action: "chunk" | "preview" | "apply" | "receipt" | "cancel", offset = 0): Promise<T> {
+    checkUser()
+    const headers: Record<string, string> = {
+      "Content-Type": "application/octet-stream",
+      "Plotema-Import": token,
+      "Plotema-Action": action,
+    }
+    if (username) headers["Plotema-User"] = username
+    if (action === "chunk") {
+      headers["Plotema-Offset"] = String(offset)
+      headers["Plotema-Size"] = String(file.size)
+    }
+    const response = await fetch("/api/script-import", {
+      method: "POST",
+      headers,
+      body: action === "chunk" ? file.slice(offset, offset + chunkSize) : undefined,
+      signal: action === "cancel" ? undefined : upload.signal,
+      keepalive: action === "cancel",
+    })
+    checkUser()
+    if (response.status === 401) {
+      if (action !== "cancel") window.dispatchEvent(new Event("expired"))
+      throw { code: "unauthorized" }
+    }
+    const value = await response.json()
+    checkUser()
+    if (notAdmitted(response, value)) throw { code: "conflict" }
+    if (!response.ok) throw value
+    return value
+  }
+  const chunkSize = 4 * 1024 * 1024
+  return {
+    async preview(progress: (offset: number) => void) {
+      for (let offset = 0; offset < file.size; offset += chunkSize) {
+        const result = await send<{ offset: number }>("chunk", offset)
+        if (result.offset !== Math.min(offset + chunkSize, file.size)) throw { code: "invalid" }
+        progress(result.offset)
+      }
+      return send<ScriptImportPreview>("preview")
+    },
+    cancel() {
+      if ((submitted && !uncertain) || upload.signal.aborted) return false
+      upload.abort()
+      void send("cancel").catch(() => {})
+      return true
+    },
+    async apply(id: string) {
+      // Only a definitive rejection permits starting over. Never repeat an
+      // ambiguous write. Its result can be located by the preview's copy ID.
+      if (submitted) return
+      submitted = true
+      try {
+        const result = await send<{ id: string }>("apply")
+        if (result.id !== id) throw new Error()
+      } catch (error) {
+        const rejected = ["conflict", "forbidden", "invalid", "missing_asset", "not_found", "unauthorized"]
+        if (rejected.includes((error as Failure)?.code)) {
+          submitted = false
+          throw error
+        }
+        uncertain = true
+      }
+    },
+    async find(id: string) {
+      checkUser()
+      if (uncertain) {
+        // The preview ID alone could belong to a competing creation.
+        const receipt = await send<{ id: string | null }>("receipt")
+        if (receipt.id !== id) return
+        uncertain = false
+      }
+      const rows = await call<Summary[]>("list")
+      checkUser()
+      return rows.find((row) => row.id === id && row.paged)
+    },
+  }
+}
+
 export function call<T>(action: string, payload: unknown = {}, signal?: AbortSignal): Promise<T> {
   const path = action === "storyTestImportPreview" || action === "storyTestImport" ? "test-import" : "call"
   return desktop

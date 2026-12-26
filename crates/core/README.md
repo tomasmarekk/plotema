@@ -214,6 +214,10 @@ Use `plotema-script` for local transfer. The tool runs on the database host and 
 cargo build --release --locked -p plotema-core --bin plotema-script
 plotema-script export ferry --database source.sqlite3 --output ferry.jsonl
 plotema-script import ferry.jsonl --database destination.sqlite3
+
+# Alternatively, include this revision's complete asset library.
+plotema-script export ferry --database source.sqlite3 --output ferry.plotema-media.jsonl --include-media
+plotema-script import ferry.plotema-media.jsonl --database empty.sqlite3
 ```
 
 A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional final newline and no extra records. The first record contains the project with an empty scene list and zeroed revision and timestamp. In the default format, each subsequent record is a complete scene, including its choices and translations. The count is required to detect a truncated transfer. The following file illustrates a choice that points forward.

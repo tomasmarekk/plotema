@@ -11,12 +11,14 @@ use std::{
 use tempfile::NamedTempFile;
 
 const HELP: &str = "plotema-script import FILE.jsonl --database DB
-plotema-script export PROJECT_ID --database DB --output FILE.jsonl
+plotema-script export PROJECT_ID --database DB --output FILE.jsonl [--include-media]
 
 Import creates a new paged project. Export reads the active head of a regular
 or paged project. Neither command replaces an existing project or output file.
-These commands are local to unmanaged workspaces. Referenced media must be
-present in the receiving workspace. Use plotema-backup for a complete backup.";
+These commands are local to unmanaged workspaces. Without --include-media,
+referenced files must already exist in the receiving workspace. With it,
+export includes the current project's media library. Import detects either
+format automatically. Use plotema-backup for a complete backup.";
 
 fn import(path: &Path, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let input = BufReader::new(File::open(path)?);
@@ -26,7 +28,12 @@ fn import(path: &Path, database: &Path) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-fn export(id: &OsStr, database: &Path, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn export(
+    id: &OsStr,
+    database: &Path,
+    path: &Path,
+    include_media: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let id = id.to_str().ok_or("Invalid project ID")?;
     if !database.is_file() {
         return Err("Workspace not found".into());
@@ -38,7 +45,11 @@ fn export(id: &OsStr, database: &Path, path: &Path) -> Result<(), Box<dyn std::e
     let mut file = NamedTempFile::new_in(path.parent().ok_or("Invalid output path")?)?;
     let count = {
         let mut output = BufWriter::new(file.as_file_mut());
-        let count = store.export_paged(id, None, &mut output)?;
+        let count = if include_media {
+            store.export_paged_with_media(id, None, &mut output)?
+        } else {
+            store.export_paged(id, None, &mut output)?
+        };
         output.flush()?;
         count
     };
@@ -54,10 +65,13 @@ fn main() -> ExitCode {
         [cmd, file, flag, db] if cmd == "import" && flag == "--database" => {
             import(file.as_ref(), db.as_ref())
         }
-        [cmd, id, flag, db, out, file]
-            if cmd == "export" && flag == "--database" && out == "--output" =>
+        [cmd, id, flag, db, out, file, options @ ..]
+            if cmd == "export"
+                && flag == "--database"
+                && out == "--output"
+                && (options.is_empty() || matches!(options, [arg] if arg == "--include-media")) =>
         {
-            export(id, db.as_ref(), file.as_ref())
+            export(id, db.as_ref(), file.as_ref(), !options.is_empty())
         }
         [cmd] if cmd == "--help" => {
             println!("{HELP}");

@@ -256,6 +256,106 @@ fn paged_file_and_stdin_match_editor_stories_checkpoints_and_response_banks() {
 }
 
 #[test]
+fn script_cli_transfers_playable_media_only_on_request_and_never_replaces_files() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use plotema_core::Store;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let target = dir.path().join("empty.db");
+    let links = dir.path().join("Links.jsonl");
+    let bundle = dir.path().join("Ship.plotema-media.jsonl");
+    let broken = dir.path().join("Truncated.jsonl");
+    let mut store = Store::open(&source).unwrap();
+    // 200 ms of mono PCM at 8 kHz.
+    let mut wav = b"RIFF\xa4\x0c\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\
+        \x80\x3e\0\0\x02\0\x10\0data\x80\x0c\0\0"
+        .to_vec();
+    wav.extend_from_slice(&[0x42; 3200]);
+    let contents = json!({"mime":"audio/wav","base64":STANDARD.encode(wav)});
+    let mut clip = store.call("putAsset", contents.clone()).unwrap();
+    clip["id"] = json!("bell");
+    clip["name"] = json!("Bell.wav");
+    clip["description"] = json!("");
+    let mut doc = project();
+    doc["revision"] = json!(0);
+    doc["updatedAt"] = json!(0);
+    doc["assets"] = json!([clip]);
+    doc["characters"] = json!([{"id":"a","name":"Ari","color":"#12ccee","description":""}]);
+    doc["scenes"][0]["blocks"][0] = json!({"id":"s","kind":"dialogue","speaker":"a",
+        "text":"All aboard","timing":{"audioId":"bell","offsetMs":10,"durationMs":150}});
+    store.call("save", json!({"project":doc})).unwrap();
+    drop(store);
+
+    let cli = || Command::new(env!("CARGO_BIN_EXE_plotema-script"));
+    let export = |path: &std::path::Path, args: &[&str]| {
+        cli()
+            .args(["export", "ship", "--database"])
+            .arg(&source)
+            .arg("--output")
+            .arg(path)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let import = |path: &std::path::Path, args: &[&str]| {
+        cli()
+            .arg("import")
+            .arg(path)
+            .arg("--database")
+            .arg(&target)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let with_media = &["--include-media"];
+    assert!(export(&links, &[]).status.success());
+    assert_eq!(import(&links, with_media).status.code(), Some(2));
+    assert!(!target.exists());
+    assert_eq!(import(&links, &[]).status.code(), Some(1));
+    let result = export(&bundle, with_media);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let saved = fs::read(&bundle).unwrap();
+    assert_eq!(export(&bundle, with_media).status.code(), Some(1));
+    assert_eq!(fs::read(&bundle).unwrap(), saved);
+    fs::write(&broken, &saved[..saved.len() - 4]).unwrap();
+    assert_eq!(import(&broken, &[]).status.code(), Some(1));
+    let mut empty = Store::open(&target).unwrap();
+    assert_eq!(empty.call("list", json!({})).unwrap(), json!([]));
+    assert!(
+        empty
+            .call("getAsset", json!({"hash":clip["hash"]}))
+            .is_err()
+    );
+    drop(empty);
+
+    let result = import(&bundle, &[]);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(import(&bundle, &[]).status.code(), Some(1));
+    let mut reopened = Store::open(&target).unwrap();
+    let options = json!({"startSceneId":"","reachableOnly":true,"directions":true,"audio":true,
+        "locales":[],"requireFinal":false,"allowFallback":true});
+    let build = reopened
+        .call(
+            "scriptRuntimeBuild",
+            json!({"id":"ship","revision":1,"options":options,"emit":true}),
+        )
+        .unwrap();
+    let story =
+        plotema_runtime::Story::from_json(build["content"].as_str().unwrap().as_bytes()).unwrap();
+    let reader = story.start();
+    assert_eq!(reader.text("s"), Some("All aboard"));
+    let audio = reader.scene().lines[0].audio.as_ref().unwrap();
+    assert_eq!(audio.hash, clip["hash"].as_str().unwrap());
+    assert_eq!(audio.offset_ms, 10);
+    let read = reopened
+        .call("getAsset", json!({"hash":audio.hash,"waveform":true}))
+        .unwrap();
+    assert_eq!(read["base64"], contents["base64"]);
+    assert_eq!(read["waveform"]["durationMs"], 200);
+}
+
+#[test]
 #[ignore = "large multilingual transfer and disk-backed compilation"]
 fn paged_cli_compiles_the_final_selected_scene_beyond_full_limits() {
     compare_transfer(10037);

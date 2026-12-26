@@ -352,7 +352,7 @@ export default function ScriptDialogue({
     return () => window.removeEventListener("keydown", handle, true)
   }, [])
   function repairTranslation(line: string) {
-    if (!editable || !translationVisible || !selected.has(line)) return
+    if (!editable || !translationVisible || !production?.lineIds.includes(line)) return
     // Recheck the selection and revision even when the line is already
     // on screen. Another editor may have saved since the preview.
     manage(undefined)
@@ -386,6 +386,10 @@ export default function ScriptDialogue({
       wait(false)
       const code = (reason as Failure)?.code
       if (code === "forbidden") return denied()
+      if (code === "invalid" && "translation" in change && change.translation.status === "final") {
+        // Preview just the rejected row. The checked lines are a separate selection.
+        return manage({ action: "translation", lineIds: [row.id], initialStatus: "final" })
+      }
       fail(code === "invalid" && "translation" in change ? { code: "locBad" } : reason)
     }
   }

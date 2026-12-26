@@ -816,6 +816,65 @@ test("remove translations across pages only after confirming the target language
   await expect(button(table, "Edit selection · 2")).toBeVisible()
 })
 
+test("repair a single rejected translation from its status menu without approving the checked line", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { table, id, project } = await start(page)
+  await button(table, "Filter").press("Enter")
+  const filter = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  const language = filter.getByRole("combobox", { name: "Target language", exact: true })
+  await language.fill("pt-BR")
+  await language.press("Tab")
+  await button(filter, "Show results").press("Enter")
+  const row = table.locator("[data-line-id=line-4]")
+  const other = table.locator("[data-line-id=line-7]").getByRole("checkbox")
+  const input = row.getByRole("textbox", { name: "Edit cell · pt-BR · line-4", exact: true })
+  const status = "Translation · pt-BR · Status · line-4 · "
+  const approve = async () => {
+    await button(row, status + "Draft").press("Enter")
+    await page.getByRole("menuitem", { name: "Final", exact: true }).press("Enter")
+  }
+  const original = project.scenes[0]
+  const verify = async (revision: number, text: string, state: "draft" | "final") => {
+    await expect(table.locator("header")).toContainText("Revision " + revision)
+    await expect(other).toBeChecked()
+    await expect(row.getByRole("checkbox")).not.toBeChecked()
+    const { scene } = await call(page, "scriptScene", { id, revision, position: 0, sceneId: original.id })
+    const expected = structuredClone(original.blocks)
+    expected[4].meta!.translations!["pt-BR"] = { text, status: state }
+    expect(scene.blocks).toEqual(expected)
+  }
+  await expect(row).toContainText("Estação 4")
+  await other.press("Space")
+  await row.press("F2")
+  await expect(input).toHaveValue("Estação 4")
+  await input.fill("Estação {extra}")
+  await input.press("Control+s")
+  await approve()
+  const preview = page.getByRole("dialog", { name: "Translation · pt-BR · Status · 1", exact: true })
+  await expect(preview.getByRole("radio", { name: "Final" })).toBeChecked()
+  await expect(preview).toContainText("Placeholder mismatch")
+  await expect(button(preview, "Apply changes")).toBeDisabled()
+  const edit = button(preview, "Edit cell · line-4")
+  await edit.press("Enter")
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue("Estação {extra}")
+  await input.press("Escape")
+  await expect(row).toBeFocused()
+  await verify(2, "Estação {extra}", "draft")
+
+  await approve()
+  await edit.press("Enter")
+  await expect(input).toBeFocused()
+  await input.fill("Estação quatro")
+  await input.press("Control+s")
+  await verify(3, "Estação quatro", "draft")
+  await approve()
+  await expect(button(row, status + "Final")).toBeVisible()
+  await verify(4, "Estação quatro", "final")
+})
+
 test("production menus update the chosen language, source, recording and assignee independently", async ({
   page, signIn,
 }) => {

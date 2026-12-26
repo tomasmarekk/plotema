@@ -18,7 +18,7 @@ export type DialogueChange =
   | { values: Record<string, import("./model").LineValue | null> }
 
 type Action = "status" | "translation" | "voice" | "assignee" | "removeTranslation"
-export type ProductionEdit = { action: Action; lineIds: string[]; name?: string }
+export type ProductionEdit = { action: Action; lineIds: string[]; name?: string; initialStatus?: Status }
 export type Preview = {
   selected: number
   changed: number
@@ -157,7 +157,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
   const removing = action === "removeTranslation"
   const [name, rename] = useState(edit.name ?? "")
   const [clear, unassign] = useState(false)
-  const [choice, choose] = useState("")
+  const [choice, choose] = useState<string>(edit.initialStatus ?? "")
   const [attempt, retry] = useState(0)
   const [saving, wait] = useState(false)
   const [result, receive] = useState<{ change: DialogueChange; preview?: Preview; error?: unknown }>()

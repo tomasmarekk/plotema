@@ -411,6 +411,27 @@ struct PageRequest {
     status: Option<Status>,
     locate: Option<String>,
     locate_block: Option<String>,
+    #[serde(default, deserialize_with = "match_target")]
+    match_target: Option<MatchTarget>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MatchTarget {
+    scene_id: String,
+    line_id: Option<String>,
+}
+
+fn match_target<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<MatchTarget>, D::Error> {
+    let fields = serde_json::Map::deserialize(d)?;
+    if fields.get("lineId").is_some_and(Value::is_null) {
+        return Err(serde::de::Error::custom("Expected a line ID"));
+    }
+    serde_json::from_value(Value::Object(fields))
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Deserialize)]
@@ -849,6 +870,19 @@ impl Store {
             filter.validate()?;
         }
         let paragraphs = req.text && (!req.query.trim().is_empty() || req.line_filter.is_some());
+        if let Some(target) = &req.match_target {
+            if req.locate.is_some()
+                || req.locate_block.is_some()
+                || (!paragraphs && req.query.trim().is_empty() && req.status.is_none())
+                || target.line_id.is_some() != paragraphs
+            {
+                return Err(Invalid("Match target must agree with the filtered search"));
+            }
+            valid_id(&target.scene_id)?;
+            if let Some(id) = &target.line_id {
+                valid_id(id)?;
+            }
+        }
         let (revision, blob) = self.revision_bytes(&req.id, None, true)?;
         let max = match (paged::is_paged(&blob), paragraphs) {
             (true, true) => PAGED_LINES,
@@ -886,6 +920,7 @@ impl Store {
         let query = fold(&req.query);
         let mut rows = Vec::new();
         let mut located = None;
+        let mut match_index = None;
         let mut offset = req.offset;
         let mut matches = 0;
         let mut term_source = None;
@@ -904,7 +939,7 @@ impl Store {
             && filter.glossary_issues
             && let Some(locale) = &filter.locale
         {
-            (matches, rows) =
+            (matches, rows, match_index) =
                 self.with_directory_header(&req.id, revision, &directory, |project| {
                     let mut check = crate::localization::GlossaryCheck::new(project, locale)?;
                     let page = self.1.text.borrow_mut().search(
@@ -939,7 +974,7 @@ impl Store {
                 .as_mut()
                 .map(text::Check::Placeholders)
                 .or(limits.map(|limits| text::Check::Limits(limits, &mut limit_checked)));
-            (matches, rows) = self.1.text.borrow_mut().search(
+            (matches, rows, match_index) = self.1.text.borrow_mut().search(
                 self,
                 &directory,
                 &req,
@@ -989,6 +1024,13 @@ impl Store {
                     {
                         continue;
                     }
+                    if req
+                        .match_target
+                        .as_ref()
+                        .is_some_and(|target| target.scene_id == e.id)
+                    {
+                        match_index = Some(matches);
+                    }
                     if matches >= offset && rows.len() < PAGE {
                         rows.push(e.summary(position));
                     }
@@ -1008,6 +1050,9 @@ impl Store {
             "offset":offset,"pageSize":PAGE,"rows":rows});
         if let Some(scene) = located {
             result["located"] = json!(scene);
+        }
+        if let Some(index) = match_index {
+            result["matchIndex"] = json!(index);
         }
         if let Some(source) = term_source {
             result["termSource"] = Value::String(source);

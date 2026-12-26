@@ -656,7 +656,7 @@ impl TextIndex {
         revision: i64,
         term: Option<&crate::localization::SourceTerm>,
         mut check: Option<Check<'_, '_>>,
-    ) -> Result<(usize, Vec<Value>)> {
+    ) -> Result<(usize, Vec<Value>, Option<usize>)> {
         let locale = req
             .line_filter
             .as_ref()
@@ -702,6 +702,7 @@ impl TextIndex {
         }
         let needle = fold(&req.query.trim().nfc().collect::<String>());
         let mut matches = 0;
+        let mut match_index = None;
         let mut rows = Vec::new();
         let mut entries = Vec::new();
         let mut page = None;
@@ -713,6 +714,11 @@ impl TextIndex {
             {
                 continue;
             }
+            let match_line = req
+                .match_target
+                .as_ref()
+                .filter(|target| target.scene_id == scene.id)
+                .and_then(|target| target.line_id.as_deref());
             let blocks = scene.blocks.iter().enumerate().map(|(index, line)| {
                 (
                     index,
@@ -791,6 +797,10 @@ impl TextIndex {
                 } else {
                     None
                 };
+                // Rank only completed matches, even outside the requested page.
+                if match_line == Some(id.as_ref()) {
+                    match_index = Some(matches);
+                }
                 if matches >= req.offset && rows.len() < PAGE {
                     if page != Some(position / PAGE) {
                         entries = directory.page(db, &req.id, position / PAGE)?;
@@ -853,6 +863,6 @@ impl TextIndex {
                 matches += 1;
             }
         }
-        Ok((matches, rows))
+        Ok((matches, rows, match_index))
     }
 }

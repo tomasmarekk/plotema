@@ -20,6 +20,12 @@ The [server upload endpoint](../../docs/hosting.md#large-script-transfer) passes
 
 Call `Store::preview_paged_import(user, directory, &import)` with the authenticated account for named sessions and the current account directory for managed access. The result includes `id`, `title`, `scenes`, `lines` (paragraphs), `choices` and `assets`. A portable copy also reports `media` with `files` and `bytes`. Preview verifies the included files without storing them. On confirmation, `Store::apply_paged_import(user, directory, &mut import, active)` rechecks access, required media, the destination ID and the uploaded bytes inside the write transaction. The final callback supplies a live session guard held through commit or returns `None` to roll back. Success returns the same `id` that was previewed. Reviewers cannot use either operation.
 
+### Returning to filtered results
+
+On a filtered `scriptPage` request, pass `matchTarget: {sceneId}` for a scene search or `matchTarget: {sceneId, lineId}` for a paragraph or choice search. The latter requires `text: true` and either a nonblank query or a line filter. Do not combine this option with `locate` or `locateBlock`. The requested page and counts stay unchanged.
+
+If the exact target matches all filters, the response includes `matchIndex`, its zero-based position across all matches, even outside the requested page. Otherwise the field is absent. A partial report can only locate a result within its checked portion. To retrieve a different page, keep the same filters and returned revision, set `offset` to `Math.floor(matchIndex / pageSize) * pageSize` and confirm the IDs before selecting the result.
+
 ### Paged translation queues
 
 Pass `"text":true` and `"lineFilter":{"locale":"pt-BR","translation":"unfinished"}` to `scriptPage`. Omit `translation` to see all strings, or choose `missing`, `draft`, `review`, `final` or `unfinished` (everything except final). The query searches both versions. Empty sources and omitted scenes are skipped. With a locale, unfiltered results include choice labels after the paragraphs of each scene. Use `choicesOnly:true` to isolate them, or use the usual paragraph and recording filters to narrow the search to blocks. A choice row has `line.choice:true` and its own zero-based choice index. An absent `line.translation` means missing text. The server returns excerpts and keeps a search projection for one language per connection.

@@ -495,6 +495,79 @@ fn older_shared_scripts_build_disposable_pages_and_reindex_on_the_next_edit() {
 }
 
 #[test]
+fn filtered_match_index_tracks_a_choice_across_pages_without_moving_the_requested_page() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut draft = browse_project(true);
+    draft["scenes"][39]["choices"] = json!([{
+        "id":"stay","label":"Stay","target":"scene-40","condition":"","effect":""
+    }]);
+    let mut current = save(&mut store, &draft);
+    let check = |store: &mut Store, mut req: Value, target: Value, index: Option<usize>| {
+        req["id"] = json!("p");
+        let mut expected = store.call("scriptPage", req.clone()).unwrap();
+        assert!(expected.get("matchIndex").is_none());
+        if let Some(i) = index {
+            expected["matchIndex"] = json!(i);
+        }
+        req["matchTarget"] = target;
+        assert_eq!(store.call("scriptPage", req).unwrap(), expected);
+    };
+
+    let scene = |i: usize| json!({"sceneId":format!("scene-{i}")});
+    let reply =
+        |i: usize, n: usize| json!({"sceneId":format!("scene-{i}"),"lineId":format!("reply-{n}")});
+    let scenes = json!({"query":"ferry","status":"review"});
+    check(&mut store, scenes.clone(), scene(90), Some(44));
+    check(&mut store, scenes.clone(), scene(86), None);
+    check(&mut store, scenes, scene(89), None);
+    let status = json!({"status":"review","text":true,"query":"  ","offset":40});
+    check(&mut store, status, scene(0), Some(0));
+    let text = json!({"text":true,"query":"stop"});
+    check(&mut store, text.clone(), reply(80, 80), Some(80));
+    check(&mut store, text, reply(79, 80), None);
+
+    let choice = json!({"sceneId":"scene-39","lineId":"stay"});
+    let mut missing = json!({"text":true,"lineFilter":{"locale":"fr","translation":"missing"}});
+    check(&mut store, missing.clone(), choice.clone(), Some(40));
+    current["scenes"][0]["blocks"][0]["meta"] =
+        json!({"translations":{"fr":{"status":"final","text":"Arrêt zéro"}}});
+    save(&mut store, &current);
+    missing["offset"] = json!(40);
+    check(&mut store, missing.clone(), choice, Some(39));
+    check(&mut store, missing, reply(0, 0), None);
+}
+
+#[test]
+fn filtered_match_target_rejects_bad_ids_and_ambiguous_searches() {
+    let mut store = Store::open(":memory:").unwrap();
+    save(&mut store, &browse_project(false));
+    let scene = json!({"sceneId":"scene-0"});
+    let line = json!({"sceneId":"scene-0","lineId":"reply-0"});
+    for mut req in [
+        json!({"matchTarget":scene}),
+        json!({"text":true,"query":"  ","matchTarget":line}),
+        json!({"query":"tower","matchTarget":line}),
+        json!({"text":true,"query":"stop","matchTarget":scene}),
+        json!({"text":true,"lineFilter":{"locale":"fr"},"matchTarget":scene}),
+        json!({"query":"tower","locate":"scene-0","matchTarget":scene}),
+        json!({"query":"tower","locateBlock":"reply-0","matchTarget":scene}),
+        json!({"query":"tower","matchTarget":null}),
+        json!({"query":"tower","matchTarget":["scene-0"]}),
+        json!({"query":"tower","matchTarget":{"sceneId":""}}),
+        json!({"query":"tower","matchTarget":{"sceneId":"scene-0","lineId":null}}),
+        json!({"query":"tower","matchTarget":{"sceneId":"scene-0","extra":true}}),
+        json!({"text":true,"query":"stop","matchTarget":{"sceneId":"scene-0","lineId":"bad id"}}),
+    ] {
+        req["id"] = json!("p");
+        assert_eq!(
+            store.call("scriptPage", req.clone()).unwrap_err().code(),
+            "invalid",
+            "{req}"
+        );
+    }
+}
+
+#[test]
 fn paragraph_search_preserves_script_order_across_pages_and_uses_current_text() {
     for large in [false, true] {
         let mut store = Store::open(":memory:").unwrap();

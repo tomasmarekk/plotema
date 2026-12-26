@@ -274,7 +274,7 @@ impl Store {
             return Err(Error::Forbidden);
         }
         match action {
-            "scriptPage" => self.script_page(payload),
+            "scriptPage" => self.script_page(payload, true),
             "scriptScene" => {
                 let mut result = self.script_scene(payload)?;
                 let scene = result["scene"].as_object_mut().ok_or(Error::Corrupt)?;

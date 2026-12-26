@@ -434,6 +434,220 @@ fn glossary_project() -> Value {
     p
 }
 
+fn glossary_accounts() -> [Account; 3] {
+    [
+        ("owner", Role::Admin),
+        ("author", Role::Editor),
+        ("viewer", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    })
+}
+
+fn grants(version: u32, role: &str) -> Value {
+    json!({"id":"p","version":version,"owner":"owner","members":[
+        {"username":"author","access":role},{"username":"viewer","access":"reviewer"}
+    ]})
+}
+
+fn term_page(id: &str) -> Value {
+    json!({"id":"p","revision":1,"text":true,"lineFilter":{"locale":"Pt-Br","termId":id}})
+}
+
+#[test]
+fn paged_term_matches_full_source_boundaries_case_and_unicode_for_lines_and_choices() {
+    let mut p = project();
+    let mut exact = term("port", "Port", "Porto");
+    exact["caseSensitive"] = json!(true);
+    p["glossary"] = json!([
+        term("summer", "Été", "Verão"),
+        exact,
+        term("key", "鍵", "Chave")
+    ]);
+    p["scenes"][0]["blocks"] = json!([
+        unit("repeat", "İ: Étés, ÉTÉ! été.", "Verão"),
+        unit("partial", "étés at the port", "Porto"),
+        unit("target", "Snow", "Été Port 鍵"),
+        unit("sign", "Port: この鍵です", "Chave")
+    ]);
+    p["scenes"][0]["choices"] = json!([choice("leave", "Été au port", "Embarcar")]);
+    let full = check(&p, json!({}));
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for (id, highlight) in [("summer", "ÉTÉ"), ("port", "Port"), ("key", "鍵")] {
+        let page = db.call("scriptPage", term_page(id)).unwrap();
+        let expected: Vec<_> = full["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["termId"] == id)
+            .map(|m| &m["id"])
+            .collect();
+        let rows = page["rows"].as_array().unwrap();
+        assert_eq!(page["matches"], expected.len());
+        assert_eq!(
+            rows.iter().map(|r| &r["line"]["id"]).collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(rows[0]["line"]["excerpt"]["match"], highlight);
+        assert!(!page.to_string().contains("PRIVATE"));
+    }
+    let mut search = term_page("summer");
+    let page = db.call("scriptPage", search.clone()).unwrap();
+    assert_eq!(page["termSource"], "Été");
+    assert_eq!(page["matches"], 2);
+    assert_eq!(page["rows"][0]["line"]["excerpt"]["before"], "İ: Étés, ");
+    search["lineFilter"]["choicesOnly"] = json!(true);
+    assert_eq!(db.call("scriptPage", search.clone()).unwrap()["matches"], 1);
+    search["lineFilter"]["translation"] = json!("final");
+    search["query"] = json!("EMBARCAR");
+    let choices = db.call("scriptPage", search.clone()).unwrap();
+    assert_eq!(choices["matches"], 1);
+    let line = &choices["rows"][0]["line"];
+    assert_eq!(line["id"], "leave");
+    assert_eq!(line["choice"], true);
+    assert_eq!(line["translation"]["excerpt"]["match"], "Embarcar");
+    search["lineFilter"]["translation"] = json!("unfinished");
+    assert_eq!(db.call("scriptPage", search).unwrap()["matches"], 0);
+}
+
+#[test]
+fn paged_term_preserves_literal_sources_while_queries_normalize_the_same_index() {
+    let mut p = project();
+    let raw = "E\u{301}te\u{301}";
+    p["glossary"] = json!([term("summer", raw, "Verão")]);
+    p["scenes"][0]["blocks"] = json!([unit("line", "Été", "Verão")]);
+    p["scenes"][0]["choices"] = json!([choice("leave", raw, "Verão")]);
+    let full = check(&p, json!({}));
+    assert_eq!(full["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(full["matches"][0]["id"], "leave");
+    let query = json!({"id":"p","text":true,"lineFilter":{"locale":"pt-br"},"query":"Été"});
+    for action in ["save", "createPagedScript"] {
+        let mut db = Store::open(":memory:").unwrap();
+        db.call(action, json!({"project":p})).unwrap();
+        for _ in 0..2 {
+            let page = db.call("scriptPage", query.clone()).unwrap();
+            assert_eq!(page["matches"], 2);
+            assert!(page.get("termSource").is_none());
+            assert_eq!(page["rows"][1]["line"]["excerpt"]["match"], "Été");
+            let page = db.call("scriptPage", term_page("summer")).unwrap();
+            assert_eq!(page["matches"], 1);
+            let line = &page["rows"][0]["line"];
+            assert_eq!(line["id"], "leave");
+            assert_eq!(line["excerpt"]["match"], raw);
+        }
+    }
+}
+
+#[test]
+fn paged_term_pages_skip_omitted_scenes_and_refresh_after_a_glossary_only_edit() {
+    let mut p = glossary_project();
+    p["scenes"][0]["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(unit("paper", "Paper", "Ink"));
+    let scenes = p["scenes"].as_array_mut().unwrap();
+    scenes[1]["omitted"] = json!(true);
+    scenes[1]["productionNumber"] = json!("2");
+    scenes[1]["blocks"] = json!([unit("omitted", "Ink", "Tinta")]);
+    let mut expected = vec![json!("line")];
+    for i in 1..=44 {
+        let mut scene = scenes[0].clone();
+        let id = format!("line-{i}");
+        scene["id"] = json!(format!("s-{i}"));
+        scene["blocks"] = json!([unit(&id, "Ink", "Tinta")]);
+        scenes.push(scene);
+        expected.push(json!(id));
+    }
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = term_page("ink");
+    let first = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(first["matches"], expected.len());
+    assert_eq!(first["termSource"], "Ink");
+    request["offset"] = first["pageSize"].clone();
+    let second = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(second["termSource"], "Ink");
+    assert!(!second["rows"].as_array().unwrap().is_empty());
+    let ids: Vec<_> = [&first, &second]
+        .into_iter()
+        .flat_map(|page| page["rows"].as_array().unwrap())
+        .map(|row| row["line"]["id"].clone())
+        .collect();
+    assert_eq!(ids, expected);
+
+    let change = edit_term(1, json!({"term":term("ink", "Paper", "Papel")}));
+    db.call(EDIT_TERM, change).unwrap();
+    assert_eq!(
+        db.call("scriptPage", request).unwrap_err().code(),
+        "conflict"
+    );
+    let mut fresh = term_page("ink");
+    fresh["revision"] = json!(2);
+    let page = db.call("scriptPage", fresh).unwrap();
+    assert_eq!(page["termSource"], "Paper");
+    assert_eq!(page["matches"], 1);
+    assert_eq!(page["rows"][0]["line"]["id"], "paper");
+    assert_eq!(page["rows"][0]["line"]["excerpt"]["match"], "Paper");
+}
+
+#[test]
+fn paged_term_requires_a_matching_language_and_current_editor_access() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":glossary_project()}))
+        .unwrap();
+    for filter in [
+        json!({"termId":"ink"}),
+        json!({"termId":"ink","locale":"pt_BR"}),
+        json!({"termId":"ink","locale":"pt"}),
+        json!({"termId":"INK","locale":"pt-BR"}),
+        json!({"termId":"french","locale":"pt-BR"}),
+    ] {
+        let mut bad = term_page("ink");
+        bad["lineFilter"] = filter;
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    let users = glossary_accounts();
+    let ordinary = json!({"id":"p","text":true,"query":"Ink"});
+    let reader = Some(&users[2]);
+    assert_eq!(
+        db.workspace_call(reader, "scriptPage", ordinary.clone())
+            .unwrap()["matches"],
+        1
+    );
+    assert_eq!(
+        db.workspace_call(reader, "scriptPage", term_page("ink"))
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    db.enable_project_access().unwrap();
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&users[actor], &users, action, payload)
+    };
+    call(0, "updateProjectAccess", grants(0, "editor")).unwrap();
+    assert_eq!(
+        call(1, "scriptPage", term_page("ink")).unwrap()["termSource"],
+        "Ink"
+    );
+    call(0, "updateProjectAccess", grants(1, "reviewer")).unwrap();
+    for actor in [1, 2] {
+        assert_eq!(
+            call(actor, "scriptPage", ordinary.clone()).unwrap()["matches"],
+            1
+        );
+        assert_eq!(
+            call(actor, "scriptPage", term_page("ink"))
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
 #[test]
 fn paged_glossary_edits_recheck_the_line_and_survive_reopen_and_compaction() {
     let dir = tempfile::tempdir().unwrap();
@@ -557,16 +771,7 @@ fn paged_glossary_rejects_ambiguous_edits_duplicates_and_cross_locale_ids_atomic
 
 #[test]
 fn paged_glossary_requires_current_edit_access_even_for_a_receipt_retry() {
-    let users = [
-        ("owner", Role::Admin),
-        ("author", Role::Editor),
-        ("viewer", Role::Reviewer),
-    ]
-    .map(|(name, role)| Account {
-        username: name.into(),
-        display_name: name.into(),
-        role,
-    });
+    let users = glossary_accounts();
     let mut db = Store::open(":memory:").unwrap();
     db.enable_project_access().unwrap();
     let mut call = |actor: usize, action: &str, payload| {
@@ -578,11 +783,6 @@ fn paged_glossary_requires_current_edit_access_even_for_a_receipt_retry() {
         json!({"project":glossary_project()}),
     )
     .unwrap();
-    let grants = |version, role| {
-        json!({"id":"p","version":version,"owner":"owner","members":[
-            {"username":"author","access":role},{"username":"viewer","access":"reviewer"}
-        ]})
-    };
     call(0, "updateProjectAccess", grants(1, "editor")).unwrap();
     let remove = edit_term(1, json!({"removeId":"ink"}));
     assert_eq!(

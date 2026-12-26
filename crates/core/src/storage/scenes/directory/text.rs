@@ -64,7 +64,7 @@ impl Progress {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Filter {
     kind: Option<Kind>,
-    locale: Option<String>,
+    pub(super) locale: Option<String>,
     translation: Option<Progress>,
     #[serde(default)]
     choices_only: bool,
@@ -73,6 +73,7 @@ pub(super) struct Filter {
     voice: Option<Voice>,
     #[serde(default)]
     both_ways: bool,
+    pub(super) term_id: Option<String>,
 }
 
 impl Filter {
@@ -87,10 +88,13 @@ impl Filter {
             {
                 return Err(Invalid("Cannot combine choices and paragraph filters"));
             }
-        } else if self.translation.is_some() || self.choices_only {
+        } else if self.translation.is_some() || self.choices_only || self.term_id.is_some() {
             return Err(Invalid("Translation status requires a language"));
         }
-        for id in [&self.speaker, &self.listener].into_iter().flatten() {
+        for id in [&self.speaker, &self.listener, &self.term_id]
+            .into_iter()
+            .flatten()
+        {
             valid_id(id)?;
         }
         if self.both_ways
@@ -265,14 +269,11 @@ impl Passage {
                 scene
                     .choices
                     .iter()
-                    .map(|choice| {
-                        let text = choice.label.nfc().collect::<String>().into_boxed_str();
-                        Label {
-                            id: choice.id.as_str().into(),
-                            folded: fold(&text).into_boxed_str(),
-                            text,
-                            target: target(choice.translations.as_ref(), locale),
-                        }
+                    .map(|choice| Label {
+                        id: choice.id.as_str().into(),
+                        folded: Box::default(),
+                        text: choice.label.as_str().into(),
+                        target: target(choice.translations.as_ref(), locale),
                     })
                     .collect()
             } else {
@@ -306,13 +307,24 @@ impl Passage {
         }
     }
 
-    fn prepare(&mut self) {
-        for line in &mut self.blocks {
-            if line.text.is_ascii() {
-                line.folded = line.text.to_ascii_lowercase().into_boxed_str();
+    fn prepare(&mut self, localized: bool) {
+        // Language searches need the original source for glossary boundaries
+        // and a folded NFC key for literal queries. Normalize display text
+        // only for the returned page instead of caching a third copy.
+        let blocks = self.blocks.iter_mut().map(|b| (&mut b.text, &mut b.folded));
+        let labels = self
+            .choices
+            .iter_mut()
+            .map(|c| (&mut c.text, &mut c.folded));
+        for (text, folded) in blocks.chain(labels) {
+            if text.is_ascii() {
+                *folded = text.to_ascii_lowercase().into_boxed_str();
             } else {
-                line.text = line.text.nfc().collect::<String>().into_boxed_str();
-                line.folded = fold(&line.text).into_boxed_str();
+                let normalized = text.nfc().collect::<String>();
+                *folded = fold(&normalized).into_boxed_str();
+                if !localized {
+                    *text = normalized.into_boxed_str();
+                }
             }
         }
     }
@@ -350,6 +362,10 @@ fn excerpt(text: &str, at: Option<usize>, len: usize) -> Value {
             break;
         }
     }
+    matched_excerpt(text, first, last)
+}
+
+fn matched_excerpt(text: &str, first: usize, last: usize) -> Value {
     let start = text[..first]
         .char_indices()
         .rev()
@@ -415,7 +431,7 @@ impl TextIndex {
                 return Err(Corrupt);
             }
             for scene in &mut scenes {
-                scene.prepare();
+                scene.prepare(locale.is_some());
             }
             self.groups.insert(
                 *key,
@@ -557,12 +573,14 @@ impl TextIndex {
         directory: &Directory,
         req: &PageRequest,
         revision: i64,
+        term: Option<&crate::localization::SourceTerm>,
     ) -> Result<(usize, Vec<Value>)> {
         let locale = req
             .line_filter
             .as_ref()
             .and_then(|f| f.locale.as_deref())
             .map(str::to_ascii_lowercase);
+        let localized = locale.is_some();
         let db = &store.0;
         let inline;
         let scenes: Vec<&Passage> = match directory {
@@ -572,7 +590,7 @@ impl TextIndex {
                     .iter()
                     .map(|scene| {
                         let mut entry = Passage::project(scene, locale.as_deref());
-                        entry.prepare();
+                        entry.prepare(localized);
                         entry
                     })
                     .collect::<Vec<_>>();
@@ -642,6 +660,14 @@ impl TextIndex {
                 if at.is_none() && translated.is_none() {
                     continue;
                 }
+                let hit = if let Some(term) = term {
+                    let Some(range) = term.first(text, folded) else {
+                        continue;
+                    };
+                    Some((range, term.case_sensitive))
+                } else {
+                    None
+                };
                 if matches >= req.offset && rows.len() < PAGE {
                     if page != Some(position / PAGE) {
                         entries = directory.page(db, &req.id, position / PAGE)?;
@@ -656,8 +682,19 @@ impl TextIndex {
                         return Err(Corrupt);
                     }
                     let mut row = entry.summary(position);
-                    row["line"] =
-                        json!({"id":id, "index":index, "excerpt":excerpt(text,at,needle.len())});
+                    let snippet =
+                        if let Some((range, sensitive)) = hit.filter(|_| needle.is_empty()) {
+                            if sensitive {
+                                matched_excerpt(text, range.start, range.end)
+                            } else {
+                                excerpt(text, Some(range.start), range.len())
+                            }
+                        } else if localized && !text.is_ascii() {
+                            excerpt(&text.nfc().collect::<String>(), at, needle.len())
+                        } else {
+                            excerpt(text, at, needle.len())
+                        };
+                    row["line"] = json!({"id":id, "index":index, "excerpt":snippet});
                     if let Some(t) = target {
                         row["line"]["translation"] = json!({"status": t.status, "excerpt":excerpt(&t.text, translated, needle.len())});
                     }

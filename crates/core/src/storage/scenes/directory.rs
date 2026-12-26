@@ -836,10 +836,13 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn script_page(&self, payload: Value) -> Result<Value> {
+    pub(crate) fn script_page(&self, payload: Value, reviewer: bool) -> Result<Value> {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
         if let Some(filter) = &req.line_filter {
+            if reviewer && filter.term_id.is_some() {
+                return Err(crate::Error::Forbidden);
+            }
             if !req.text || req.locate.is_some() {
                 return Err(Invalid("Line filters require script text search"));
             }
@@ -885,12 +888,27 @@ impl Store {
         let mut located = None;
         let mut offset = req.offset;
         let mut matches = 0;
+        let mut term_source = None;
         if paragraphs {
-            (matches, rows) = self
-                .1
-                .text
-                .borrow_mut()
-                .search(self, &directory, &req, revision)?;
+            let term = if let Some((id, locale)) = req
+                .line_filter
+                .as_ref()
+                .and_then(|f| f.term_id.as_deref().zip(f.locale.as_deref()))
+            {
+                Some(
+                    self.with_directory_header(&req.id, revision, &directory, |project| {
+                        crate::localization::SourceTerm::new(project, locale, id)
+                    })?,
+                )
+            } else {
+                None
+            };
+            (matches, rows) =
+                self.1
+                    .text
+                    .borrow_mut()
+                    .search(self, &directory, &req, revision, term.as_ref())?;
+            term_source = term.map(|t| t.source);
         } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
                 let position = if let Some(block) = &req.locate_block {
@@ -951,6 +969,9 @@ impl Store {
             "offset":offset,"pageSize":PAGE,"rows":rows});
         if let Some(scene) = located {
             result["located"] = json!(scene);
+        }
+        if let Some(source) = term_source {
+            result["termSource"] = Value::String(source);
         }
         Ok(result)
     }

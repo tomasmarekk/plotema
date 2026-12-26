@@ -119,6 +119,51 @@ struct Dictionary<'a> {
     sensitive: bool,
 }
 
+// A page search needs only one source pattern from the pinned header.
+pub(crate) struct SourceTerm {
+    pub source: String,
+    pub case_sensitive: bool,
+    scanner: AhoCorasick,
+}
+
+impl SourceTerm {
+    pub fn new(project: &Project, locale: &str, id: &str) -> Result<Self> {
+        let term = project
+            .glossary
+            .iter()
+            .flatten()
+            .find(|t| t.id == id && t.locale.eq_ignore_ascii_case(locale))
+            .ok_or(Invalid("Unknown glossary term"))?;
+        let scanner = AhoCorasick::builder()
+            .kind(Some(AhoCorasickKind::ContiguousNFA))
+            .build([term.pattern(&term.source)])
+            .map_err(|_| Invalid("Glossary is too complex"))?;
+        Ok(Self {
+            source: term.source.clone(),
+            case_sensitive: term.case_sensitive,
+            scanner,
+        })
+    }
+
+    // As in Glossary::check, offsets refer to the unnormalized source or
+    // its lowercase form. The search index's scalar fold agrees on ASCII.
+    pub fn first(&self, source: &str, folded: &str) -> Option<std::ops::Range<usize>> {
+        let lowered;
+        let text = if self.case_sensitive {
+            source
+        } else if source.is_ascii() {
+            folded
+        } else {
+            lowered = source.to_lowercase();
+            &lowered
+        };
+        self.scanner
+            .find_overlapping_iter(text)
+            .find(|m| whole(text, m.start(), m.end()))
+            .map(|m| m.range())
+    }
+}
+
 pub(super) struct Glossary<'a> {
     dictionaries: Vec<Dictionary<'a>>,
     // Overlapping literal matches can greatly exceed the input size.

@@ -15,7 +15,7 @@ use crate::{
     objectives::{Objective, ObjectiveStage},
     parse, timing,
 };
-pub(crate) use glossary::Term;
+pub(crate) use glossary::{SourceTerm, Term};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};

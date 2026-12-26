@@ -594,6 +594,123 @@ fn paged_term_pages_skip_omitted_scenes_and_refresh_after_a_glossary_only_edit()
     assert_eq!(page["rows"][0]["line"]["excerpt"]["match"], "Paper");
 }
 
+fn term_issues_page(id: &str) -> Value {
+    let mut request = term_page(id);
+    request["lineFilter"]["termIssueOnly"] = json!(true);
+    request
+}
+
+#[test]
+fn paged_term_issues_match_full_for_approved_forms_boundaries_and_literal_unicode() {
+    let mut p = project();
+    let mut summer = term("summer", "Summer", "Verão");
+    summer["alternatives"] = json!(["São São", "鍵", "ΟΣ"]);
+    let mut port = term("port", "Port", "Porto");
+    port["caseSensitive"] = json!(true);
+    port["alternatives"] = json!(["Cais"]);
+    p["glossary"] = json!([summer, port]);
+    p["scenes"][0]["blocks"] = json!([
+        unit("preferred", "SUMMER Port", "VERÃO! Porto"),
+        // The first occurrence is inside a word, the overlapping second one is valid.
+        unit("overlap", "Summer Port", "xSão São SÃO Cais"),
+        unit("partial", "Summer Summer Port", "Verãos porto cais"),
+        unit("continuous", "Summer", "この鍵です"),
+        unit("sigma", "Summer", "ΟΣ!"),
+        unit("blank", "Summer", "  "),
+        {"id":"absent","kind":"action","text":"Summer","speaker":""},
+        unit("unrelated", "Summertime", "Summer")
+    ]);
+    let mut draft = choice("literal", "Summer", "Vera\u{303}o");
+    draft["translations"]["Pt-BR"]["status"] = json!("draft");
+    p["scenes"][0]["choices"] = json!([draft]);
+    let full = check(&p, json!({}));
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for (id, expected) in [
+        ("summer", json!(["partial", "literal"])),
+        ("port", json!(["partial"])),
+    ] {
+        let issues: Vec<_> = full["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["code"] == "term" && i["termId"] == id)
+            .map(|i| &i["id"])
+            .collect();
+        assert_eq!(json!(issues), expected);
+        let page = db.call("scriptPage", term_issues_page(id)).unwrap();
+        assert_eq!(page["matches"], issues.len());
+        let rows = page["rows"].as_array().unwrap();
+        assert_eq!(
+            rows.iter().map(|r| &r["line"]["id"]).collect::<Vec<_>>(),
+            issues
+        );
+    }
+
+    // Literal glossary checks preserve combining marks even when the query uses NFC.
+    let mut search = term_issues_page("summer");
+    search["query"] = json!("Verão");
+    search["lineFilter"]["translation"] = json!("draft");
+    let page = db.call("scriptPage", search).unwrap();
+    assert_eq!(page["matches"], 1);
+    let line = &page["rows"][0]["line"];
+    assert_eq!(line["id"], "literal");
+    assert_eq!(line["translation"]["excerpt"]["match"], "Verão");
+    let mut missing = term_page("summer");
+    missing["lineFilter"]["translation"] = json!("missing");
+    assert_eq!(
+        db.call("scriptPage", missing.clone()).unwrap()["matches"],
+        2
+    );
+    missing["lineFilter"]["termIssueOnly"] = json!(true);
+    assert_eq!(db.call("scriptPage", missing).unwrap()["matches"], 0);
+    let bad = json!({"id":"p","text":true,"lineFilter":{"locale":"pt-BR","termIssueOnly":true}});
+    assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+}
+
+#[test]
+fn paged_term_issues_page_after_filtering_and_recheck_after_alternative_edit() {
+    let mut p = glossary_project();
+    let blocks = p["scenes"][0]["blocks"].as_array_mut().unwrap();
+    for i in 1..=42 {
+        blocks.push(unit(&format!("ok-{i}"), "Ink", "Nanquim"));
+        blocks.push(unit(&format!("bad-{i}"), "Ink", "Tinta"));
+    }
+    blocks.push(unit("last", "Ink", "Tintas"));
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = term_issues_page("ink");
+    let first = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(first["matches"], 44);
+    assert_eq!(first["pageSize"], first["rows"].as_array().unwrap().len());
+    request["offset"] = first["pageSize"].clone();
+    let second = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(second["matches"], 44);
+    let ids: Vec<_> = second["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| &r["line"]["id"])
+        .collect();
+    assert_eq!(json!(ids), json!(["bad-40", "bad-41", "bad-42", "last"]));
+
+    let mut changed = p["glossary"][0].clone();
+    changed["alternatives"] = json!(["Tinta"]);
+    db.call(EDIT_TERM, edit_term(1, json!({"term":changed})))
+        .unwrap();
+    assert_eq!(
+        db.call("scriptPage", request).unwrap_err().code(),
+        "conflict"
+    );
+    let mut fresh = term_issues_page("ink");
+    fresh["revision"] = json!(2);
+    let page = db.call("scriptPage", fresh.clone()).unwrap();
+    assert_eq!(page["matches"], 1);
+    assert_eq!(page["rows"][0]["line"]["id"], "last");
+    fresh["lineFilter"]["termIssueOnly"] = json!(false);
+    assert_eq!(db.call("scriptPage", fresh).unwrap()["matches"], 86);
+}
+
 #[test]
 fn paged_term_requires_a_matching_language_and_current_editor_access() {
     let mut db = Store::open(":memory:").unwrap();

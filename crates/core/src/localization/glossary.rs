@@ -119,35 +119,64 @@ struct Dictionary<'a> {
     sensitive: bool,
 }
 
-// A page search needs only one source pattern from the pinned header.
+fn scanner(patterns: impl IntoIterator<Item = String>) -> Result<AhoCorasick> {
+    AhoCorasick::builder()
+        .kind(Some(AhoCorasickKind::ContiguousNFA))
+        .build(patterns)
+        .map_err(|_| Invalid("Glossary is too complex"))
+}
+
+// A page search needs one term and, for issue checks, its approved forms.
 pub(crate) struct SourceTerm {
     pub source: String,
     pub case_sensitive: bool,
     scanner: AhoCorasick,
+    forms: Option<AhoCorasick>,
 }
 
 impl SourceTerm {
-    pub fn new(project: &Project, locale: &str, id: &str) -> Result<Self> {
+    pub fn new(project: &Project, locale: &str, id: &str, issues_only: bool) -> Result<Self> {
         let term = project
             .glossary
             .iter()
             .flatten()
             .find(|t| t.id == id && t.locale.eq_ignore_ascii_case(locale))
             .ok_or(Invalid("Unknown glossary term"))?;
-        let scanner = AhoCorasick::builder()
-            .kind(Some(AhoCorasickKind::ContiguousNFA))
-            .build([term.pattern(&term.source)])
-            .map_err(|_| Invalid("Glossary is too complex"))?;
         Ok(Self {
             source: term.source.clone(),
             case_sensitive: term.case_sensitive,
-            scanner,
+            scanner: scanner([term.pattern(&term.source)])?,
+            forms: issues_only
+                .then(|| scanner(term.forms().map(|value| term.pattern(value))))
+                .transpose()?,
         })
+    }
+
+    pub fn first(
+        &self,
+        source: &str,
+        folded: &str,
+        target: Option<(&str, &str)>,
+    ) -> Option<std::ops::Range<usize>> {
+        let hit = self.find(&self.scanner, source, folded)?;
+        if let Some(forms) = &self.forms {
+            // A missing translation is not a terminology issue.
+            let (text, key) = target?;
+            if self.find(forms, text, key).is_some() {
+                return None;
+            }
+        }
+        Some(hit)
     }
 
     // As in Glossary::check, offsets refer to the unnormalized source or
     // its lowercase form. The search index's scalar fold agrees on ASCII.
-    pub fn first(&self, source: &str, folded: &str) -> Option<std::ops::Range<usize>> {
+    fn find(
+        &self,
+        scanner: &AhoCorasick,
+        source: &str,
+        folded: &str,
+    ) -> Option<std::ops::Range<usize>> {
         let lowered;
         let text = if self.case_sensitive {
             source
@@ -157,7 +186,7 @@ impl SourceTerm {
             lowered = source.to_lowercase();
             &lowered
         };
-        self.scanner
+        scanner
             .find_overlapping_iter(text)
             .find(|m| whole(text, m.start(), m.end()))
             .map(|m| m.range())
@@ -188,10 +217,7 @@ impl<'a> Glossary<'a> {
             if terms.is_empty() {
                 continue;
             }
-            let scanner = AhoCorasick::builder()
-                .kind(Some(AhoCorasickKind::ContiguousNFA))
-                .build(terms.iter().map(|(_, t)| t.pattern(&t.source)))
-                .map_err(|_| Invalid("Glossary is too complex"))?;
+            let scanner = scanner(terms.iter().map(|(_, t)| t.pattern(&t.source)))?;
             dictionaries.push(Dictionary {
                 scanner,
                 terms,

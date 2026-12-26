@@ -74,10 +74,15 @@ pub(super) struct Filter {
     #[serde(default)]
     both_ways: bool,
     pub(super) term_id: Option<String>,
+    #[serde(default)]
+    pub(super) term_issue_only: bool,
 }
 
 impl Filter {
     pub(super) fn validate(&self) -> Result<()> {
+        if self.term_issue_only && self.term_id.is_none() {
+            return Err(Invalid("Term issues require a glossary term"));
+        }
         if let Some(locale) = &self.locale {
             check_locale(locale)?;
             if self.choices_only
@@ -200,10 +205,10 @@ fn target<K: AsRef<str>, T: AsRef<str>>(
     if !visible(text) {
         return None;
     }
-    let text = text.nfc().collect::<String>().into_boxed_str();
+    // Keep the original target for glossary checks, as for the source.
     Some(Box::new(Target {
-        folded: fold(&text).into_boxed_str(),
-        text,
+        folded: fold(&text.nfc().collect::<String>()).into_boxed_str(),
+        text: text.into(),
         status: translation.status,
     }))
 }
@@ -336,6 +341,14 @@ impl Paragraph {
             .as_ref()
             .and_then(|m| m.voice)
             .unwrap_or(Voice::Pending)
+    }
+}
+
+fn query_excerpt(text: &str, at: Option<usize>, len: usize) -> Value {
+    if text.is_ascii() {
+        excerpt(text, at, len)
+    } else {
+        excerpt(&text.nfc().collect::<String>(), at, len)
     }
 }
 
@@ -526,7 +539,7 @@ impl TextIndex {
                     // Bound the picker independently of the full source and
                     // never mix a translation preview with its original text.
                     let text = target.map_or(&*line.text, |t| &*t.text);
-                    let mut chars = text.chars();
+                    let mut chars = text.nfc();
                     let mut sample: String = chars.by_ref().take(180).collect();
                     if chars.next().is_some() {
                         sample.push('…');
@@ -661,7 +674,8 @@ impl TextIndex {
                     continue;
                 }
                 let hit = if let Some(term) = term {
-                    let Some(range) = term.first(text, folded) else {
+                    let translation = target.map(|t| (t.text.as_ref(), t.folded.as_ref()));
+                    let Some(range) = term.first(text, folded, translation) else {
                         continue;
                     };
                     Some((range, term.case_sensitive))
@@ -689,14 +703,14 @@ impl TextIndex {
                             } else {
                                 excerpt(text, Some(range.start), range.len())
                             }
-                        } else if localized && !text.is_ascii() {
-                            excerpt(&text.nfc().collect::<String>(), at, needle.len())
+                        } else if localized {
+                            query_excerpt(text, at, needle.len())
                         } else {
                             excerpt(text, at, needle.len())
                         };
                     row["line"] = json!({"id":id, "index":index, "excerpt":snippet});
                     if let Some(t) = target {
-                        row["line"]["translation"] = json!({"status": t.status, "excerpt":excerpt(&t.text, translated, needle.len())});
+                        row["line"]["translation"] = json!({"status": t.status, "excerpt":query_excerpt(&t.text, translated, needle.len())});
                     }
                     if block.is_none() {
                         row["line"]["choice"] = json!(true);

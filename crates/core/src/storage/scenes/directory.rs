@@ -840,7 +840,7 @@ impl Store {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
         if let Some(filter) = &req.line_filter {
-            if reviewer && filter.term_id.is_some() {
+            if reviewer && (filter.term_id.is_some() || filter.term_issue_only) {
                 return Err(crate::Error::Forbidden);
             }
             if !req.text || req.locate.is_some() {
@@ -890,14 +890,17 @@ impl Store {
         let mut matches = 0;
         let mut term_source = None;
         if paragraphs {
-            let term = if let Some((id, locale)) = req
-                .line_filter
-                .as_ref()
-                .and_then(|f| f.term_id.as_deref().zip(f.locale.as_deref()))
+            let term = if let Some(filter) = &req.line_filter
+                && let (Some(id), Some(locale)) = (&filter.term_id, &filter.locale)
             {
                 Some(
                     self.with_directory_header(&req.id, revision, &directory, |project| {
-                        crate::localization::SourceTerm::new(project, locale, id)
+                        crate::localization::SourceTerm::new(
+                            project,
+                            locale,
+                            id,
+                            filter.term_issue_only,
+                        )
                     })?,
                 )
             } else {

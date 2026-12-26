@@ -6,7 +6,7 @@
 
 [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · **简体中文** · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
 
-Plotema 是一款开源桌面编辑器，适合创作剧本、小说和分支故事。写好一个场景后，亲自试试一路上要做出哪些选择才能走到这里，再把这条路线上的所有场景连成一篇剧本，从头读到尾。
+Plotema 是一款开源桌面编辑器，适合创作剧本、小说和分支故事。写好一个场景后，可以从头试玩，看看哪些选择会把你带到这里，再把沿途的场景连成一份完整的剧本，通读一遍。
 
 无需注册账号，即可离线创作。要与他人合作，可以[在自己的服务器上搭建工作区](../../docs/hosting.md)，邀请作者和审阅者加入。
 
@@ -16,13 +16,13 @@ Plotema 是一款开源桌面编辑器，适合创作剧本、小说和分支故
 
 ## 看看同一场景如何随选择而变化
 
-首次启动时，Plotema 会打开示例故事 *The Last Signal*。Mara 独自守在灯塔里，无线电里突然传来一个熟悉的声音。是她的哥哥。他想让她把灯关掉。
+首次启动时，Plotema 会打开示例故事 *The Last Signal*。Mara 独自守着灯塔，忽然从无线电里听到一个熟悉的声音。是哥哥在叫她关掉灯塔的灯。
 
 1. 在 **The Night Watch** 中，依次选择 **Play → Check the logbook → Continue**。到了 **Footsteps Below**，Mara 可以把那一页拿给 Ida 看（**Show Ida the page**）。
 2. 回到开头，依次选择 **Answer the call → Continue**。在同一个楼梯转角，Mara 这次可以向 Eli 询问灯的事（**Ask Eli about the light**）。
-3. 打开 **Inspect path**。走第一条路线，Mara 会拿到航海日志中的一页。走第二条路线，她会接到无线电呼叫，**Trust** 增加两点。选择 **Edit path in script**，就能结合上下文阅读和改写这段对白。
+3. 打开 **Inspect path**。走第一条路线，Mara 会拿到值班日志中的一页。走第二条路线，她会接到无线电呼叫，**Trust** 增加两点。选择 **Edit path in script**，就能结合上下文阅读和改写这段对白。
 
-两条路线共用同一个 *Footsteps Below* 场景。只要改一次钥匙在锁孔里刮擦的声音描写，两条路线上都会出现改后的文字。
+两条路线共用同一个 *Footsteps Below* 场景。试着改写那句描写钥匙在锁孔里刮擦声的文字。只改这一次，两条路线上的文字就会同步更新。
 
 ![剧情图中，从 The Night Watch 分出的两条路线在 Footsteps Below 重新汇合](../screenshots/story-map.png)
 

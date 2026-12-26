@@ -22,7 +22,7 @@ Plotema를 처음 실행하면 예제 작품 *The Last Signal*이 열립니다. 
 2. 처음으로 돌아가 **Answer the call → Continue**를 선택하세요. 같은 계단참에서 이번에는 Mara가 Eli에게 등대 불에 관해 물어볼 수 있습니다(**Ask Eli about the light**).
 3. **Inspect path**를 열어 보세요. 첫 번째 경로에서 Mara는 당직 일지 한 쪽을 얻습니다. 두 번째 경로에서는 무전을 받고 **Trust** 점수가 2점 올라갑니다. **Edit path in script**를 선택하면 앞뒤 맥락을 살피면서 대화를 읽고 고쳐 쓸 수 있습니다.
 
-두 경로는 하나의 *Footsteps Below* 장면으로 이어집니다. 열쇠가 자물쇠 안에서 긁히는 소리를 묘사한 문장을 한 번만 고쳐도 두 경로에 모두 반영됩니다.
+두 경로는 *Footsteps Below* 장면에서 다시 만납니다. 열쇠가 자물쇠 안에서 긁히는 소리를 묘사한 문장을 한 번만 고쳐도 두 경로에 모두 반영됩니다.
 
 ![The Night Watch에서 갈라진 두 경로가 Footsteps Below에서 다시 만나는 스토리 맵](../screenshots/story-map.png)
 
@@ -47,7 +47,7 @@ Plotema를 처음 실행하면 예제 작품 *The Last Signal*이 열립니다. 
 
 서술문을 포함하려면 **Include action and directions**에 체크하세요. 공유하기 전에 해당 문단에 개인 메모가 남아 있지 않은지 확인하세요. [오프라인 플레이 테스트 진행 방법](../../docs/guide.md#sending-an-offline-playtest)
 
-**Locations** 보기에서는 스토리 맵과는 다른 관점에서 이야기를 살펴볼 수 있습니다. Mara가 지금 등대를 떠난다면 다음 무전이 올 때쯤 어디에 있을까요?
+**Locations** 보기에서는 스토리 맵과 다른 관점으로 이야기를 살펴볼 수 있습니다. Mara가 지금 등대를 떠난다면 다음 무전이 올 때쯤 어디에 있을까요?
 
 ![North Point 연안 해도에 각 장면의 위치와 장소를 잇는 경로가 표시된 화면](../screenshots/locations.png)
 

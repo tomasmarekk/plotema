@@ -16,13 +16,13 @@ Plotema は、脚本や小説、選択肢で展開が変わる物語を書くた
 
 ## 選択次第で同じシーンがどう変わるか試してみる
 
-初めて起動すると、サンプル作品 *The Last Signal* が開きます。灯台に一人きりの Mara のもとに、無線から聞き覚えのある声が届きます。灯りを消してほしいと頼む兄の声です。
+初めて起動すると、サンプル作品 *The Last Signal* が開きます。Mara が一人で灯台の番をしていると、無線から聞き覚えのある声が流れてきます。灯りを消してほしいと頼む兄の声です。
 
 1. **The Night Watch** で **Play → Check the logbook → Continue** の順に選びます。**Footsteps Below** に着くと、Mara は日誌のページを Ida に見せられます（**Show Ida the page**）。
 2. 冒頭に戻って **Answer the call → Continue** を選びます。同じ階段の踊り場で、今度は Mara が Eli に灯りのことを尋ねられます（**Ask Eli about the light**）。
 3. **Inspect path** を開きます。最初のルートで Mara が手に入れたのは、当直日誌の 1 ページです。もう一方のルートでは無線の呼びかけに応じ、**Trust** が 2 ポイント上がりました。**Edit path in script** を選ぶと、前後の流れを読みながら会話を書き直せます。
 
-どちらのルートも、同じ *Footsteps Below* というシーンに合流します。鍵が鍵穴の中できしむ音の描写を一度書き換えれば、両方のルートに反映されます。
+2 つのルートは *Footsteps Below* というひとつのシーンで合流します。鍵穴で鍵がこすれる音の描写を一度書き換えれば、両方のルートに反映されます。
 
 ![The Night Watch から分岐した 2 つのルートが Footsteps Below で合流するストーリーマップ](../screenshots/story-map.png)
 

@@ -474,7 +474,8 @@ test("insert a long preferred term at a caret and save only the applied draft", 
   const tail = ", {officer}."
   await page.setViewportSize({ width: 320, height: 720 })
   await field.fill(prefix + tail)
-  await expect(memory.getByRole("status")).toContainText("Expected term")
+  const warning = memory.getByRole("status").filter({ hasText: "Expected term" })
+  await expect(warning).toContainText("Meridian → " + target)
   await field.evaluate((el: HTMLTextAreaElement, n) => el.setSelectionRange(n, n), prefix.length)
   const insert = button(memory, "Insert preferred term · " + target)
   await expect(insert).toBeInViewport()

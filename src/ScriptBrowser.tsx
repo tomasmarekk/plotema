@@ -339,7 +339,7 @@ export default function ScriptBrowser({
   const handoff = typeof studio === "object" ? studio : undefined
   const [taking, record] = useState(false)
   const [timing, timeScene] = useState<boolean | { panel: string }>(false)
-  const [translating, translate] = useState(false)
+  const [translating, translate] = useState<boolean | { lineId: string; text: string }>(false)
   const [comparison, compareFinals] = useState<{ trigger: Element | null }>()
   useReturnFocus(comparison)
   const [lastLocale, rememberLocale] = useState<string>()
@@ -978,7 +978,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
-    !!studio || !!timing || translating || !!comparison || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
+    !!studio || !!timing || !!translating || !!comparison || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -2243,9 +2243,9 @@ export default function ScriptBrowser({
                 compareFinals(undefined)
                 reload()
               }}
-              edit={() => {
+              edit={(draft) => {
                 compareFinals(undefined)
-                translate(true)
+                translate(draft ?? true)
               }}
               follow={({ sceneId, lineId }) => {
                 compareFinals(undefined)
@@ -2268,6 +2268,7 @@ export default function ScriptBrowser({
                 current={current}
                 paged={entry.paged}
                 initial={language ?? lastLocale}
+                suggestion={typeof translating === "object" ? translating : undefined}
                 limits={place.lineFilter?.translationLimits}
                 focus={choiceFocus ?? focus}
                 unsentEdits={unsentEdits}

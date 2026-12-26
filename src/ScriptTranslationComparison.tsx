@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { ArrowRight, Languages } from "lucide-react"
+import { ArrowRight, Copy, Languages } from "lucide-react"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
 import { wordChanges } from "./mergeModel"
@@ -48,7 +48,7 @@ export function ScriptTranslationComparison({
   close: () => void
   latest: () => void
   denied: () => void
-  edit: () => void
+  edit: (draft?: { lineId: string; text: string }) => void
   follow: (other: TranslationLocation) => void
 }) {
   const t = useT()
@@ -95,12 +95,18 @@ export function ScriptTranslationComparison({
                     {t("locShowOther")} <ArrowRight size={15} />
                   </Button>
                 ) : (
-                  <Button size="sm" onPress={edit}>
+                  <Button size="sm" variant="secondary" onPress={() => edit()}>
                     <Languages size={15} /> {t("pgTranslate")}
                   </Button>
                 )}
               </section>
             ))}
+          </div>
+          <div className="pg-use-translation">
+            <small>{t("locTakeOther")}</small>
+            <Button size="sm" onPress={() => edit({ lineId, text: right.text })}>
+              <Copy size={15} /> {t("locAsDraft")}
+            </Button>
           </div>
         </>
       ) : (

@@ -423,6 +423,37 @@ test.describe("inconsistent final translations", () => {
     await expect(launch).toBeEnabled()
     await launch.press("Enter")
     await expect(versions).toHaveText([original, updated])
+    const reuse = button(compare, "Použít jako koncept")
+    await reuse.focus()
+    await expect(reuse).toBeInViewport({ ratio: 1 })
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/reuse-long-cs.png", animations: "disabled" })
+    await reuse.press("Enter")
+    const editor = page.getByRole("dialog", { name: "Přeložit scénu", exact: true })
+    const draft = editor.getByLabel("Překlad · wait", { exact: true })
+    await expect(draft).toHaveValue(updated)
+    await expect(button(editor, "Stav překladu · wait")).toContainText("Koncept")
+    await expect(editor.getByRole("combobox", { name: "Cílový jazyk" })).toBeDisabled()
+    await page.keyboard.press("Escape")
+    await expect(editor.getByRole("alert")).toContainText("Neuložené změny")
+    await button(editor, "Pokračovat v úpravách").press("Enter")
+
+    const { origin } = new URL(page.url())
+    const scene = { id: header.project.id, position: 0, sceneId: first.id }
+    const call = (action: string, payload: object) => page.request.post(origin + "/api/call", {
+      headers: { Origin: origin }, data: { action, payload, username: users.editor.username },
+    })
+    const competing = { text: "Fermati, {name}.", status: "final" }
+    const saved = await call("saveScriptTranslations", {
+      ...scene, revision: 2, locale: "it", changes: [{ ...competing, lineId: wait.id, source: wait.text }],
+    })
+    expect(saved.ok()).toBe(true)
+    await button(editor, "Uložit změny · 1").press("Enter")
+    await expect(editor.getByRole("alert")).toContainText("Scéna se změnila")
+    await expect(button(editor, "Zkopírovat změny")).toBeVisible()
+    await expect(draft).toHaveValue(updated)
+    const persisted = await (await call("scriptScene", { ...scene, revision: 3 })).json()
+    expect(persisted.scene.blocks[1].meta.translations.it).toEqual(competing)
   })
 
   test.describe("managed comparison", () => {

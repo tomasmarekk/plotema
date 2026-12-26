@@ -182,6 +182,96 @@ test("compare inconsistent final translations across pages and resolve the only 
   expect(actions.filter((action) => wholeProject.includes(action))).toEqual([])
 })
 
+test("reuse the other final translation as a draft on the original choice beyond the first page", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Pilot station", "Outer harbour")
+  const partner = project.scenes[0]
+  const original = makeScene("Inner harbour")
+  const port = makeScene("Arrival")
+  project.scenes.push(original, port)
+  original.blocks = Array.from({ length: 10 }, (_, i) => makeBlock("action", "Check buoy " + (i + 1)))
+  const source = "Wait for the pilot to signal before taking the passengers across the harbour."
+  const current = "Guetter le signal du pilote avant de faire traverser le port aux passagers."
+  const other = "Attendre que le pilote donne le signal avant de faire traverser le port aux passagers du ferry."
+  const choice = makeChoice(port.id, source)
+  choice.translations = { fr: { text: current, status: "final" }, it: { text: "Aspettare.", status: "draft" } }
+  original.choices = [choice]
+  partner.choices = [{ ...makeChoice(port.id, source), translations: { fr: { text: other, status: "final" } } }]
+  const { id } = await request(page, "createPagedScript", { project })
+  const read = async (position: number, revision: number) =>
+    (await request<{ scene: typeof original }>(page, "scriptScene", {
+      id, revision, position, sceneId: project.scenes[position].id,
+    })).scene
+  const before = await read(1, 1)
+  const reference = await read(0, 1)
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  const saves: unknown[] = []
+  page.on("request", (r) => {
+    if (!r.url().endsWith("/api/call")) return
+    const { action, payload } = r.postDataJSON()
+    if (action === "saveScriptTranslations") saves.push(payload)
+  })
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Script text" }).click()
+  const directory = page.locator(".pg-directory")
+  await button(directory, "Paragraph filters").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByRole("button", { name: /Quality checks/ }).click()
+  await page.getByRole("option", { name: "Inconsistent final translations", exact: true }).click()
+  await button(filters, "Show results").click()
+  const rows = directory.getByRole("option")
+  await expect(rows).toHaveCount(2)
+  const query = directory.getByRole("searchbox")
+  await query.fill("Guetter")
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText(original.title)
+  const compare = page.getByRole("dialog", { name: "Compare translations", exact: true })
+  const edit = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  const entry = edit.getByLabel("Translation · " + choice.id, { exact: true })
+  const status = button(edit, "Translation status · " + choice.id)
+  const save = button(edit, "Save changes · 1")
+  async function reuse() {
+    await button(page.locator(".pg-right"), "Compare translations").click()
+    await expect(compare).toContainText(other)
+    await button(compare, "Use as draft").click()
+    await expect(edit).toContainText(original.title)
+    await expect(button(edit, "Previous page")).toBeEnabled()
+    await expect(entry).toHaveValue(other)
+    await expect(status).toContainText("Draft")
+    await expect(save).toBeEnabled()
+    expect(saves).toEqual([])
+  }
+  await reuse()
+  await glossaryShot(page, "reuse-final-draft")
+  await button(edit, "Undo · " + choice.id).click()
+  await expect(entry).toHaveValue(current)
+  await expect(status).toContainText("Final")
+  await expect(button(edit, "Save changes")).toBeDisabled()
+  await button(edit, "Cancel").click()
+  await expect(edit).toHaveCount(0)
+  await expect(query).toHaveValue("Guetter")
+  await expect(page.locator(".pg-head")).toContainText("Revision 1")
+  expect(await read(1, 1)).toEqual(before)
+
+  await reuse()
+  await save.click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  await expect(rows).toHaveCount(0)
+  expect(saves).toHaveLength(1)
+  expect(saves[0]).toMatchObject({
+    id, revision: 1, position: 1, sceneId: original.id, locale: "fr",
+    changes: [{ lineId: choice.id, source, text: other, status: "draft" }],
+  })
+  before.choices[0].translations!.fr = { text: other, status: "draft" }
+  expect(await read(1, 2)).toEqual(before)
+  expect(await read(0, 2)).toEqual(reference)
+})
+
 test("check translation length and reading speed across pages and shorten a choice to the limit", async ({
   page, signIn,
 }) => {

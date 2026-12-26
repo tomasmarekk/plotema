@@ -53,6 +53,7 @@ type Props = {
   paged?: boolean
   exchange?: ScriptExchange
   initial?: string
+  suggestion?: { lineId: string; text: string }
   limits?: Limits
   focus?: string
   unsentEdits?: UnsentEdits
@@ -77,6 +78,7 @@ export default function ScriptTranslations({
   paged,
   exchange,
   initial,
+  suggestion,
   limits,
   focus,
   unsentEdits,
@@ -94,7 +96,17 @@ export default function ScriptTranslations({
   const activeLimits = valid && initial?.toLowerCase() === locale.toLowerCase() ? limits : undefined
   const [progress, filter] = useState<Progress>()
   const [query, find] = useState("")
-  const [changes, update] = useState(new Map<string, Draft>())
+  const all = useMemo(() => runtimeRows({ scenes: [scene], characters: [] }, locale), [scene, locale])
+  // Seed the scene's normal pending edits once. Undo must leave the saved
+  // wording intact even after changing filters or reopening translation memory.
+  const [changes, update] = useState(() => {
+    const edits = new Map<string, Draft>()
+    const row = suggestion && all.find((item) => item.id === suggestion.lineId)
+    if (suggestion && row?.status === "final" && row.text !== suggestion.text) {
+      edits.set(row.id, { row, text: suggestion.text, status: "draft" })
+    }
+    return edits
+  })
   const [busy, wait] = useState(false)
   const [job, openJob] = useState<"import" | "export">()
   const [memory, assist] = useState<{
@@ -111,7 +123,6 @@ export default function ScriptTranslations({
   const [copy, showCopy] = useState<"done" | "manual">()
   const list = useRef<HTMLDivElement>(null)
   const [active, select] = useState(focus)
-  const all = useMemo(() => runtimeRows({ scenes: [scene], characters: [] }, locale), [scene, locale])
   // Keep the queue stable while typing and changing status. Only the saved
   // version changes a string's membership or its ordinal in the next search.
   const rows = useMemo(() => {

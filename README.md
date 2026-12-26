@@ -199,7 +199,9 @@ To find formatting errors, choose **Quality checks → Placeholder mismatch** in
 
 Choose **Quality checks → Inconsistent final translations** to review different final translations of the same text in the same context. For dialogue, Plotema checks who speaks, who listens, the direction, the preceding parenthetical and the speaker’s name extension. Choices must lead to the same scene. A search narrows your list while the comparison still covers all scenes in use.
 
-Select a result and choose **Compare translations** to read the original and both translations in full. Plotema highlights differences and scrolls long passages to the first change. Choose **Translate scene** to edit the selected entry, or **Show other translation** to visit the other entry. **Back** restores your previous search. Saving a correction refreshes the list. You can leave intentional differences in place.
+Select a result and choose **Compare translations** to read the original and both translations in full. Plotema highlights differences and scrolls long passages to the first change. Choose **Translate scene** to edit the selected entry, or **Show other translation** to visit the other entry. **Back** restores your previous search. You can leave intentional differences in place.
+
+Choose **Use as draft** in the comparison to copy the other translation into the selected entry. Review it in **Translate scene**. **Undo** restores your entry’s previous wording and status. **Save changes** records the draft and refreshes the list. The other entry keeps its original wording and approval.
 
 Choose **Quality checks → Length and reading speed** and set at least one limit. You can limit the number of characters in dialogue and choices separately. **Characters per second** applies only to dialogue with a duration set in **Scene timing**. A line can show both warnings. Each shows the measured value followed by your limit. For example, **Reading speed exceeded · 9.17 / 8** means the translation needs more time or shorter wording to meet your target. These limits apply to the current view and still allow you to mark the text as final.
 

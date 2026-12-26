@@ -724,6 +724,18 @@
   white-space: pre-wrap;
   font: 16px/1.5 var(--script);
 }
+.pg-use-translation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: var(--hair);
+}
+.pg-use-translation small {
+  flex: 1 1 180px;
+}
+.pg-use-translation button,
 .pg-versions button {
   margin-top: auto;
   max-width: 100%;

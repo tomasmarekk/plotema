@@ -35992,6 +35992,17 @@
       "ja": "翻訳を比較",
       "ko": "번역 비교"
     },
+    "locTakeOther": {
+      "en": "Copy the other translation to the selected entry for review.",
+      "cs": "Zkopírujte druhý překlad do vybrané položky ke kontrole.",
+      "de": "Die andere Übersetzung zur Prüfung in den ausgewählten Eintrag kopieren.",
+      "es": "Copia la otra traducción en la entrada seleccionada para revisarla.",
+      "fr": "Copiez l’autre traduction dans l’entrée sélectionnée pour la relire.",
+      "pt-BR": "Copie a outra tradução para a entrada selecionada para revisão.",
+      "zh-CN": "将另一条译文复制到所选条目中以供审阅。",
+      "ja": "選択中の項目にもう一方の翻訳をコピーして確認します。",
+      "ko": "다른 번역을 선택한 항목에 복사하여 검토합니다."
+    },
     "locShowOther": {
       "en": "Show other translation",
       "cs": "Zobrazit druhý překlad",

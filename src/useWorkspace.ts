@@ -5,6 +5,7 @@ import {
   localEdit,
   reconcileSave,
   recoverReconciled,
+  reviewSavedTracks,
   sceneChanges,
   workspaceChange,
   type SaveReceipt,
@@ -137,6 +138,8 @@ export function useWorkspace(
             current.current = acknowledgeSave(live, saved)
           }
           dirty.current = live !== snapshot
+          // An Undo may have crossed this save while its receipt was in flight.
+          if (dirty.current) current.current = reviewSavedTracks(persisted.current, current.current)
           render(current.current)
           if (dirty.current) journal?.capture(persisted.current, current.current.project)
           else await journal?.clear()
@@ -226,9 +229,10 @@ export function useWorkspace(
     const prev = current.current.project
     ;(redo ? past : future).current.push(prev)
     last.current.key = ""
-    const after = { ...next, revision: prev.revision, updatedAt: prev.updatedAt }
-    saveLater(localEdit(after))
-    return { before: prev, after }
+    const restored = localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt })
+    const edit = reviewSavedTracks(persisted.current, restored)
+    saveLater(edit)
+    return { before: prev, after: edit.project }
   }
   // Keep the unsent draft and the failed-save state intact until the server
   // accepts this exact comparison. Undo must start at the colleague's head,

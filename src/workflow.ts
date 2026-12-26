@@ -40,7 +40,7 @@ function reviewTracks(prior: Block, current: Block, sameSource: boolean, replace
 
 // Writer, inspector, search/replace and spreadsheet all use this transition.
 // Keep existing takes and translations available when their source changes.
-export function trackChanges(previous: Project, next: Project): Project {
+export function trackChanges(previous: Project, next: Project, mode: "edit" | "tracks" = "edit"): Project {
   const old = new Map(previous.scenes.map((s) => [s.id, s]))
   const replaced = new Set<string>()
   if (previous.assets !== next.assets && previous.assets && next.assets) {
@@ -67,7 +67,7 @@ export function trackChanges(previous: Project, next: Project): Project {
   let adjusted = false
   const scenes = next.scenes.map((scene) => {
     const from = old.get(scene.id)
-    if (from?.choices !== scene.choices) {
+    if (mode === "edit" && from?.choices !== scene.choices) {
       const byId = new Map(from?.choices.map((c) => [c.id, c]))
       let reviewed = false
       const choices = scene.choices.map((c) => {
@@ -86,6 +86,7 @@ export function trackChanges(previous: Project, next: Project): Project {
     const index = new Map(from?.blocks.map((b, i) => [b.id, i]))
     let changed = false
     const blocks = scene.blocks.map((b, i) => {
+      if (mode === "tracks" && !replaced.size && !b.meta?.voiceTracks) return b
       const j = index.get(b.id)
       const location =
         from && j !== undefined
@@ -102,7 +103,7 @@ export function trackChanges(previous: Project, next: Project): Project {
       // Plain editors (the dialogue grid, map, inspector and live references)
       // copy the original spans by reference. Leave explicit ranges from the
       // manuscript editor, search and passage operations untouched.
-      if (prior.emphasis?.length && b.emphasis === prior.emphasis && b.text !== prior.text) {
+      if (mode === "edit" && prior.emphasis?.length && b.emphasis === prior.emphasis && b.text !== prior.text) {
         b = { ...b, ...reword(prior, b.text) }
         changed = true
       }
@@ -119,6 +120,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         changed = true
         b = reviewed
       }
+      if (mode === "tracks") return b
       if (prior.kind !== "dialogue" && b.kind !== "dialogue") {
         if (sameText) return b
         const current = b.meta?.translations

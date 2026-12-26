@@ -15,6 +15,14 @@ export function acknowledgeSave(
   return { ...current, project: { ...current.project, revision, updatedAt } }
 }
 
+// Undo restores source approvals from history. A translated recording still
+// has to match the final words and clip on the last acknowledged revision,
+// just as it does in the core's on_save. Keep callbacks valid on a pure ack.
+export function reviewSavedTracks(persisted: Project, current: Snapshot): Snapshot {
+  const project = trackChanges(persisted, current.project, "tracks")
+  return project === current.project ? current : localEdit(project)
+}
+
 export function workspaceChange(base: Snapshot, current: Snapshot, draft: Project): Snapshot | undefined {
   if (
     base.identity !== current.identity ||

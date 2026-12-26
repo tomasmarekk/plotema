@@ -9,6 +9,7 @@ import {
   localEdit,
   reconcileSave,
   recoverReconciled,
+  reviewSavedTracks,
   sceneChanges,
   workspaceChange,
 } from "../src/workspaceChange.ts"
@@ -140,6 +141,53 @@ test("a second edit during a save uses the sent snapshot even when the first edi
   const base = acknowledgeSave(sent, receipt).project
   const pending = acknowledgeSave(undone, receipt).project
   assert.deepEqual(sceneChanges(base, pending), { id: p.id, revision: 8, scenes: p.scenes })
+})
+
+test("undo reviews a dub against the last committed words, preserving the other tracks and source", () => {
+  const opening = fixture()
+  const original = opening.project.scenes[0].blocks[0]
+  original.timing = { audioId: "source", offsetMs: 120 }
+  original.meta.translations = {
+    "pt-BR": { text: "Onde?", status: "final" },
+    it: { text: "Dove?", status: "final" },
+  }
+  original.meta.voiceTracks = {
+    "pt-br": { voice: "recorded", audioId: "porto" },
+    it: { voice: "recorded", audioId: "roma" },
+  }
+  const rewrite = structuredClone(opening.project)
+  rewrite.scenes[0].blocks[0].meta.translations["pt-BR"].text = "Para onde?"
+  const sent = workspaceChange(opening, opening, rewrite)
+  const restored = localEdit(opening.project)
+  // Undo before autosave still has the same approved clip and final text.
+  assert.equal(reviewSavedTracks(opening.project, restored), restored)
+  const receipt = { revision: 8, updatedAt: 250 }
+  const head = acknowledgeSave(sent, receipt).project
+  const undo = acknowledgeSave(restored, receipt)
+  const checked = reviewSavedTracks(head, undo)
+  const expected = structuredClone(original)
+  expected.meta.voiceTracks["pt-br"].voice = "pickup"
+  assert.deepEqual(checked.project.scenes[0].blocks[0], expected)
+  assert.equal(checked.project.revision, 8)
+  assert.equal(original.meta.voiceTracks["pt-br"].voice, "recorded")
+  assert.equal(workspaceChange(undo, checked, undo.project), undefined)
+  assert.equal(reviewSavedTracks(head, checked), checked)
+  assert.equal(reviewSavedTracks(checked.project, sent), sent)
+})
+
+test("undo of a saved source rewrite restores the source approval without reusing a translated take", () => {
+  const opening = fixture()
+  const original = opening.project.scenes[0].blocks[0]
+  original.meta.translations = { it: { text: "Dove?", status: "final" } }
+  original.meta.voiceTracks = { it: { voice: "recorded", audioId: "roma" } }
+  const rewrite = structuredClone(opening.project)
+  rewrite.scenes[0].blocks[0].text = "Where to?"
+  const saved = workspaceChange(opening, opening, rewrite)
+  const undo = reviewSavedTracks(saved.project, localEdit(opening.project))
+  assert.deepEqual(undo.project.scenes[0].blocks[0].meta, {
+    ...original.meta,
+    voiceTracks: { it: { voice: "pickup", audioId: "roma" } },
+  })
 })
 
 test("a missing receipt requires the same whole draft at exactly the next revision", () => {

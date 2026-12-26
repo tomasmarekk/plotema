@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { expect, type Page } from "@playwright/test"
-import { type Project, makeChoice, makeProject, makeBlock, makeScene } from "../src/model"
+import { wave } from "./wave"
+import { type Asset, type Project, makeChoice, makeProject, makeBlock, makeScene } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -271,6 +272,114 @@ test("reuse the other final translation as a draft on the original choice beyond
   expect(await read(1, 2)).toEqual(before)
   expect(await read(0, 2)).toEqual(reference)
 })
+
+for (const timing of ["during autosave", "after autosave", "with a lost save response"]) {
+  test(`undo a translation in Full ${timing} without clearing the dub pickup`, async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const file = await request<Asset>(page, "putAsset", {
+      base64: wave(), mime: "audio/wav",
+    })
+    const project = sample()
+    const clip = { ...file, id: "take", name: "Rae-fr.wav", description: "" }
+    project.assets = [clip]
+    const scene = project.scenes[0]
+    const line = scene.blocks[1]
+    const approved = { text: "Encore.", status: "final" } as const
+    const draft = { text: "Une autre fois.", status: "draft" } as const
+    const track = { audioId: clip.id, voice: "recorded" } as const
+    line.meta = { translations: { fr: approved }, voiceTracks: { fr: track } }
+    scene.blocks = [line]
+    scene.choices = []
+    const { desk, read } = await open(page, project)
+    const snapshot = (p: Project) => {
+      const meta = p.scenes[0].blocks[0].meta
+      return { revision: p.revision, translation: meta?.translations?.fr, track: meta?.voiceTracks?.fr }
+    }
+    await expect(input(page)).toHaveValue(approved.text)
+    expect(snapshot(await read())).toEqual({ revision: 1, translation: approved, track })
+    const pickup = { ...track, voice: "pickup" }
+    const committed = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const writes: number[] = []
+    if (timing === "with a lost save response") {
+      await page.route("**/api/call", async (route) => {
+        const { action, payload } = route.request().postDataJSON()
+        if (action !== "saveScenes") return route.continue()
+        writes.push(payload.revision)
+        if (payload.revision !== 2) return route.continue()
+        const response = await route.fetch()
+        expect(response.status()).toBe(200)
+        await route.abort()
+      })
+    } else if (timing === "during autosave") {
+      await page.route("**/api/call", async (route) => {
+        const { action, payload } = route.request().postDataJSON()
+        if (action !== "saveScenes" || payload.revision !== 1) return route.continue()
+        const response = await route.fetch()
+        committed.resolve()
+        await release.promise
+        await route.fulfill({ response })
+      })
+    }
+    try {
+      await input(page).fill(draft.text)
+      await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Draft")
+      if (timing === "during autosave") await committed.promise
+      else await expect(page.locator(".save-state")).toHaveText("Saved")
+      expect(snapshot(await read())).toEqual({ revision: 2, translation: draft, track: pickup })
+
+      // Leave the textarea so Ctrl+Z uses project history, not native text undo.
+      await desk.locator(".lz-nav strong").click()
+      await page.keyboard.press("Control+z")
+      await expect(input(page)).toHaveValue(approved.text)
+    } finally {
+      release.resolve()
+    }
+    const restored = { revision: 3, translation: approved, track: pickup }
+    if (timing === "with a lost save response") {
+      const retry = button(page.getByRole("alert"), "Try again")
+      await expect(retry).toBeVisible()
+      expect(snapshot(await read())).toEqual(restored)
+      await retry.click()
+    }
+    async function checkRestored(limit: number) {
+      await expect(input(page)).toHaveValue(approved.text)
+      await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Final")
+      await expect(page.locator(".save-state")).toHaveText("Saved")
+      expect(snapshot(await read())).toEqual(restored)
+
+      // Force a fresh check from the live desk after the save was acknowledged.
+      // The limit identifies this request separately from automatic checks.
+      await button(desk, "Quality checks").click()
+      await modal(page).getByLabel("Dialogue characters").fill(String(limit))
+      const check = page.waitForResponse((response) => {
+        if (!response.url().endsWith("/api/call")) return false
+        const { action, payload } = response.request().postDataJSON()
+        return action === "localizationCheck" && payload.locale === "fr" && payload.maxDialogue === limit
+      })
+      await button(modal(page), "Run checks").click()
+      const response = await check
+      expect(response.status()).toBe(200)
+      expect(snapshot(response.request().postDataJSON().payload.project)).toEqual(restored)
+    }
+    await checkRestored(63)
+    if (timing === "with a lost save response") expect(writes).toEqual([1, 2])
+    if (timing === "during autosave") {
+      await desk.locator(".lz-nav strong").click()
+      await page.keyboard.press("Control+Shift+z")
+      await expect(input(page)).toHaveValue(draft.text)
+      await expect(page.locator(".save-state")).toHaveText("Saved")
+      expect(snapshot(await read())).toEqual({ revision: 4, translation: draft, track: pickup })
+      return
+    }
+    await page.reload()
+    await button(page, project.title).click()
+    await expect(page.locator(".scene-title")).toHaveText(scene.title)
+    await page.keyboard.press("Control+g")
+    await button(modal(page), "Localization").click()
+    await checkRestored(64)
+  })
+}
 
 test("review inconsistent finals in Full and use a hidden partner as a draft without changing its approval", async ({
   page, signIn,

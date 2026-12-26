@@ -721,3 +721,244 @@ fn paged_approval_rolls_back_reserved_batches_and_rechecks_access_before_replayi
     assert_eq!(call(1, REVIEW, current).unwrap_err().code(), "forbidden");
     assert_eq!(call(1, APPROVE, request).unwrap_err().code(), "forbidden");
 }
+
+const CHECK: &str = "scriptTranslationCheck";
+const MEMORY: &str = "scriptTranslationMemory";
+
+fn translation_line(id: &str) -> Value {
+    json!({"id":"film","revision":1,"position":0,"sceneId":"s","lineId":id,"locale":"pt-BR"})
+}
+
+#[test]
+fn paged_translation_checks_the_working_text_like_full_without_changing_the_saved_line() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = approval_project();
+    p["glossary"] = json!([
+        {"id":"greet","source":"hello","target":"Olá","locale":"pt-br",
+            "alternatives":["Oi"],"notes":"Informal","caseSensitive":false},
+        {"id":"other","source":"Hello","target":"Bonjour","locale":"fr",
+            "alternatives":[],"notes":"Private other language","caseSensitive":false},
+        {"id":"short","source":"Hell","target":"Inferno","locale":"pt-BR",
+            "alternatives":[],"notes":"Private unrelated term","caseSensitive":true}
+    ]);
+    p["scenes"][0]["blocks"][1]["text"] = json!("Hello, {name} %s %d");
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let saved = p["scenes"][0].clone();
+    let mut q = translation_line("line1");
+    for (text, codes) in [
+        (
+            "Adeus, {x} %s %d",
+            vec!["term", "missingPlaceholder", "extraPlaceholder"],
+        ),
+        ("OI, {name} %d %s", vec!["placeholderOrder"]),
+        ("Olá, {name} %s %d", vec![]),
+        ("", vec![]),
+    ] {
+        q["text"] = json!(text);
+        p["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-br"]["text"] = json!(text);
+        let full = db
+            .call(
+                "localizationCheck",
+                json!({"project":p,"locale":"pt-BR",
+            "units":[{"kind":"block","id":"line1"}]}),
+            )
+            .unwrap();
+        let report = db.call(CHECK, q.clone()).unwrap();
+        assert_eq!(
+            report,
+            json!({"revision":1,"terms":[p["glossary"][0]],
+            "issues":full["issues"],"truncated":false})
+        );
+        let actual: Vec<_> = report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| issue["code"].as_str().unwrap())
+            .collect();
+        assert_eq!(actual, codes);
+    }
+    q["text"] = json!("á".repeat(32_769));
+    assert_eq!(db.call(CHECK, q).unwrap_err().code(), "invalid");
+    let scene = db
+        .call(
+            "scriptScene",
+            json!({"id":"film","revision":1,"position":0,"sceneId":"s"}),
+        )
+        .unwrap();
+    assert_eq!(scene["scene"], saved);
+}
+
+#[test]
+fn paged_translation_memory_selects_one_revision_across_full_and_paged_history() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["notes"] = json!("Private scene notes");
+    p["scenes"][0]["blocks"][1]["meta"]["translations"] = json!({
+        "pt-br":{"status":"final","text":"Olá"},"ja":{"status":"final","text":"Private other language"}
+    });
+    let mut p = db.call("save", json!({"project":p})).unwrap();
+    p["scenes"][0]["title"] = json!("New bridge");
+    p["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-br"]["text"] = json!("Manual");
+    // The earlier "Oi" has a different speaker. Its later occurrence matches
+    // even the parenthetical and must supply the displayed source instead.
+    for i in 1..=41 {
+        let text = if i == 41 { "Oi" } else { "Bom dia" };
+        p["scenes"].as_array_mut().unwrap().push(json!({
+            "id":format!("s{i}"),"title":format!("Deck {i}"),"status":"draft",
+            "heading":"","synopsis":"","notes":"Private".repeat(30_000),"choices":[],
+            "blocks":[
+                {"id":format!("cue{i}"),"kind":"parenthetical","speaker":"","text":"quietly"},
+                {"id":format!("d{i}"),"kind":"dialogue","speaker":"a","text":"Hello.",
+                    "meta":{"direction":"soft","listener":"b",
+                        "translations":{"PT-br":{"status":"final","text":text}}}}
+            ]
+        }));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":p}),
+    )
+    .unwrap();
+    let mut q = translation_line("line1");
+    q["revision"] = json!(2);
+    q["sourceRevision"] = json!(1);
+    assert_eq!(
+        db.call(MEMORY, q.clone()).unwrap(),
+        json!({
+            "revision":2,"sourceRevision":1,"matches":[
+                {"sceneId":"s","title":"Bridge","lineId":"line1","text":"Olá","sameContext":true},
+                {"sceneId":"s","title":"Bridge","lineId":"line2","text":"Oi","sameContext":false}
+            ]
+        })
+    );
+    q["sourceRevision"] = json!(2);
+    let matches = json!([
+        {"sceneId":"s1","title":"Deck 1","lineId":"d1","text":"Bom dia","sameContext":true},
+        {"sceneId":"s41","title":"Deck 41","lineId":"d41","text":"Oi","sameContext":true}
+    ]);
+    assert_eq!(
+        db.call(MEMORY, q.clone()).unwrap(),
+        json!({"revision":2,"sourceRevision":2,"matches":matches})
+    );
+    db.call(
+        "saveScriptTranslations",
+        json!({"id":"film","revision":2,"position":41,
+        "sceneId":"s41","locale":"pt-BR","reconcile":true,
+        "changes":[{"lineId":"d41","source":"Hello.","text":"Agora","status":"draft"}]}),
+    )
+    .unwrap();
+    assert_eq!(db.call(MEMORY, q.clone()).unwrap_err().code(), "conflict");
+    q["revision"] = json!(3);
+    let past = db.call(MEMORY, q.clone()).unwrap();
+    assert_eq!(
+        past,
+        json!({"revision":3,"sourceRevision":2,"matches":[
+            {"sceneId":"s","title":"New bridge","lineId":"line1","text":"Manual","sameContext":true},
+            matches[0], matches[1]
+        ]})
+    );
+    q["sourceRevision"] = json!(3);
+    assert_eq!(
+        db.call(MEMORY, q).unwrap()["matches"],
+        json!([
+            matches[0],
+            {"sceneId":"s","title":"New bridge","lineId":"line2","text":"Oi","sameContext":false}
+        ])
+    );
+}
+
+#[test]
+fn paged_translation_memory_ranks_choices_before_limiting_distinct_exact_matches() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let scene = &mut p["scenes"][0];
+    for i in 0..12 {
+        let source = if i == 0 { "Stay " } else { "Stay" };
+        scene["blocks"].as_array_mut().unwrap().push(json!({
+            "id":format!("b{i}"),"kind":"action","speaker":"","text":source,
+            "meta":{"translations":{"pt-BR":{"status":"final","text":format!("Fique {i}")}}}
+        }));
+    }
+    scene["choices"].as_array_mut().unwrap().push(json!({
+        "id":"stay","label":"Stay","condition":"","effect":"","target":"s",
+        "translations":{"pt-BR":{"status":"final","text":"Fique 2"}}
+    }));
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut q = translation_line("c");
+    q["sourceRevision"] = json!(1);
+    let result = db.call(MEMORY, q).unwrap();
+    let rows = result["matches"].as_array().unwrap();
+    assert_eq!(
+        rows[0],
+        json!({"sceneId":"s","title":"Bridge","lineId":"stay",
+        "text":"Fique 2","sameContext":true})
+    );
+    assert!(rows[1..].iter().all(|row| row["sameContext"] == false));
+    let ids: Vec<_> = rows.iter().map(|row| &row["lineId"]).collect();
+    assert_eq!(
+        json!(ids),
+        json!(["stay", "b1", "b3", "b4", "b5", "b6", "b7", "b8"])
+    );
+}
+
+#[test]
+fn paged_translation_reads_recheck_editor_access_and_the_exact_line_at_the_head() {
+    use plotema_core::{Account, Role};
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let accounts = [("Owner", Role::Admin), ("Author", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&accounts[actor], &accounts, action, payload)
+    };
+    call(
+        0,
+        "createPagedScript",
+        json!({"project":approval_project()}),
+    )
+    .unwrap();
+    let access = |version, role| {
+        json!({"id":"film","owner":"Owner","version":version,
+        "members":[{"username":"Author","access":role}]})
+    };
+    call(0, "updateProjectAccess", access(1, "editor")).unwrap();
+    let mut check = translation_line("line1");
+    check["text"] = json!("Oi");
+    let mut memory = translation_line("line1");
+    for source in [0, 2] {
+        memory["sourceRevision"] = json!(source);
+        assert_eq!(
+            call(1, MEMORY, memory.clone()).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    memory["sourceRevision"] = json!(1);
+    let reads = [(CHECK, check), (MEMORY, memory)];
+    for (action, q) in &reads {
+        call(1, action, q.clone()).unwrap();
+        for (field, value, code) in [
+            ("sceneId", json!("t"), "not_found"),
+            ("position", json!(1), "not_found"),
+            ("lineId", json!("mismatch"), "not_found"),
+            ("lineId", json!("bad id"), "invalid"),
+            ("locale", json!("pt_BR"), "invalid"),
+            ("revision", json!(2), "conflict"),
+        ] {
+            let mut bad = q.clone();
+            bad[field] = value;
+            assert_eq!(
+                call(1, action, bad).unwrap_err().code(),
+                code,
+                "{action} {field}"
+            );
+        }
+    }
+    call(0, "updateProjectAccess", access(2, "reviewer")).unwrap();
+    for (action, q) in reads {
+        assert_eq!(call(1, action, q).unwrap_err().code(), "forbidden");
+    }
+}

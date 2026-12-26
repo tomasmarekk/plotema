@@ -189,3 +189,70 @@
     text-overflow: ellipsis;
   }
 }
+.pg-memory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.pg-memory h3 {
+  font-size: 13px;
+  font-weight: 600;
+  gap: 7px;
+}
+.pg-memory .button {
+  font-size: 12px;
+}
+.pg-memory small {
+  display: block;
+  font-size: 12px;
+  color: var(--secondary-text);
+}
+.pg-memory .pg-memory-same {
+  color: var(--accent-line);
+  font-weight: 550;
+}
+.pg-memory .pg-memory-source,
+.pg-memory article p {
+  white-space: pre-wrap;
+  max-height: 8em;
+  overflow: auto;
+  font-size: 14px;
+}
+.pg-memory textarea {
+  min-height: 72px;
+  font-size: 14px;
+  resize: vertical;
+}
+.pg-memory-note {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  font-size: 12px;
+}
+.pg-memory-note svg {
+  flex: none;
+  color: var(--warning);
+}
+.pg-memory [role="alert"],
+.pg-memory [role="alert"] svg {
+  color: var(--danger);
+}
+.pg-memory section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  border-top: var(--hair);
+  margin-top: 5px;
+  padding-top: 12px;
+}
+.pg-memory article + article {
+  border-top: var(--hair);
+  padding-top: 6px;
+}
+.pg-memory article p {
+  margin-block: 4px;
+}

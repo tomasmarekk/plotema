@@ -183,3 +183,185 @@ test("keep the full save control visible and open a scene's unfinished queue in 
   await expect(reader(page).locator(".pg-list")).not.toContainText("Aspetta")
   await expect(reader(page).locator(".pg-list")).toContainText("Last call.")
 })
+
+const source = "Meridian here, {officer}."
+const oldCall = "Ici le Meridian, {officer}."
+const secondCall = "Le Méridien vous appelle, {officer}."
+const bridge = "Ici le pont du Meridian, {officer}."
+const manual = "Ici la vigie du Meridian, {officer}."
+const notes = "Keep the vessel name in radio calls."
+
+function memoryScript() {
+  const project = makeProject("Radio checks", "Harbour office")
+  project.id = "radio"
+  project.characters = [
+    { id: "lia", name: "Lia", color: "#72aca9", description: "" },
+    { id: "ben", name: "Ben", color: "#9363e1", description: "" },
+  ]
+  project.glossary = [
+    {
+      id: "ship",
+      locale: "fr",
+      source: "Meridian",
+      target: "Meridian",
+      alternatives: ["Méridien"],
+      notes,
+      caseSensitive: true,
+    },
+  ]
+  const approved = (id: string, text: string, speaker = "lia") => ({
+    ...makeBlock("dialogue", source, speaker),
+    id,
+    meta: { translations: { fr: { text, status: "final" as const } } },
+  })
+  const first = project.scenes[0]
+  first.id = "office"
+  first.blocks = [{ ...makeBlock("dialogue", source, "lia"), id: "reply" }, approved("watch", oldCall)]
+  const last = makeScene("The ferry")
+  last.id = "ferry"
+  last.blocks = [approved("port", secondCall), approved("bridge", bridge, "ben")]
+  const head = { format: "plotema-script/1", sceneCount: 2, project: { ...project, scenes: [] } }
+  return [head, first, last].map((row) => JSON.stringify(row)).join("\n")
+}
+
+test.describe("paged translation memory", () => {
+  test.use({ pagedScript: memoryScript() })
+
+  async function translate(page: Page) {
+    await page.getByRole("button", { name: /^Radio checks Paged script/ }).click()
+    await expect(reader(page).locator(".read-chapter")).toContainText(source)
+    await button(reader(page), "Translate scene").click()
+    await expect(target(page, "watch")).toHaveValue(oldCall)
+    const memory = page.getByRole("dialog", { name: "Translation memory", exact: true })
+    return {
+      memory,
+      openMemory: button(desk(page), "Translation memory · reply"),
+      entry: memory.getByRole("textbox", { name: "Translation", exact: true }),
+      match: (text: string) => memory.getByRole("article").filter({ hasText: text }),
+    }
+  }
+
+  test("distinguish competing versions, check terms while typing and cancel without losing edits", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { memory, openMemory, entry, match } = await translate(page)
+    await target(page, "reply").fill(manual)
+    await openMemory.press("Enter")
+    for (const [text, scene, id, context] of [
+      [oldCall, "Harbour office", "watch", "Same context"],
+      [secondCall, "The ferry", "port", "Same context"],
+      [bridge, "The ferry", "bridge", "Different context"],
+    ]) {
+      await expect(match(text)).toContainText(scene)
+      await expect(match(text)).toContainText(id)
+      await expect(match(text)).toContainText("Revision 1")
+      await expect(match(text)).toContainText(context)
+    }
+    await expect(button(memory, "Open a saved revision")).toHaveCount(0)
+    await expect(entry).toHaveValue(manual)
+    await expect(memory).toContainText(notes)
+    const apply = button(memory, "Apply changes")
+    await entry.fill("Ici le navire.")
+    const missing = memory.getByRole("alert").filter({ hasText: "Missing placeholder" })
+    const term = memory.getByRole("status").filter({ hasText: "Expected term" })
+    await expect(missing).toContainText("Missing placeholder · {officer}")
+    await expect(button(memory, "Apply changes")).toBeDisabled()
+    await expect(term).toContainText("Meridian")
+    await expect(apply).toBeDisabled()
+    await entry.fill("Ici le navire, {officer}.")
+    await expect(apply).toBeEnabled()
+    await expect(missing).toHaveCount(0)
+    await expect(term).toBeVisible()
+    await expect(button(memory, "Apply changes")).toBeEnabled()
+    await button(match(secondCall), "Use as draft").click()
+    await expect(entry).toHaveValue(secondCall)
+    await expect(apply).toBeEnabled()
+    await expect(term).toHaveCount(0)
+    await page.keyboard.press("Escape")
+    await expect(memory).toHaveCount(0)
+    await expect(openMemory).toBeFocused()
+    await expect(target(page, "reply")).toHaveValue(manual)
+    await expect(target(page, "watch")).toHaveValue(oldCall)
+    await expect(button(desk(page), "Save changes · 1")).toBeEnabled()
+  })
+
+  test("a newer revision invalidates suggestions without replacing the open draft", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    const peer = await browser.newPage()
+    try {
+      await signIn(page, "editor")
+      await signIn(peer, "editor")
+      await translate(peer)
+      const { memory, openMemory, entry, match } = await translate(page)
+      await target(page, "reply").fill(manual)
+      await openMemory.click()
+      await expect(match(oldCall)).toBeVisible()
+      await target(peer, "watch").fill("Ici le navire, {officer}.")
+      await button(desk(peer), "Save changes · 1").click()
+      await expect(reader(peer).locator(".pg-head")).toContainText("Revision 2")
+      const fresh = "Le Meridian attend, {officer}."
+      await entry.fill(fresh)
+      await expect(memory.getByRole("alert")).toContainText("A newer revision")
+      await expect(memory.getByRole("article")).toHaveCount(0)
+      await expect(button(memory, "Apply changes")).toBeDisabled()
+      await expect(entry).toHaveValue(fresh)
+      await expect(entry).toHaveAttribute("readonly", "")
+      await button(memory, "Cancel").click()
+      await expect(target(page, "reply")).toHaveValue(manual)
+    } finally {
+      await peer.close()
+    }
+  })
+
+  test("apply an older approved version only as a draft and reopen it after saving", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { memory, openMemory, entry, match } = await translate(page)
+    await target(page, "watch").fill(manual)
+    const save = button(desk(page), "Save changes · 1")
+    await save.click()
+    await expect(reader(page).locator(".pg-head")).toContainText("Revision 2")
+    await button(reader(page), "Translate scene").click()
+    await expect(target(page, "watch")).toHaveValue(manual)
+    const actions: string[] = []
+    page.on("request", (r) => {
+      if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+    })
+    await openMemory.click()
+    await expect(match(secondCall)).toContainText("Revision 2")
+    await expect(match(oldCall)).toHaveCount(0)
+    await expect(match(manual)).toHaveCount(0)
+    await expect(entry).toHaveValue("")
+    await button(memory, "Open a saved revision").click()
+    const versions = page.getByRole("dialog", { name: "Open a saved revision", exact: true })
+    await versions.getByRole("button").filter({ hasText: "Revision 1" }).click()
+    await expect(match(oldCall)).toContainText("Revision 1")
+    await expect(match(oldCall)).toContainText("watch")
+    await expect(entry).toHaveValue("")
+    await button(match(oldCall), "Use as draft").click()
+    await expect(entry).toHaveValue(oldCall)
+    await button(memory, "Apply changes").click()
+    await expect(target(page, "reply")).toHaveValue(oldCall)
+    await expect(button(desk(page), "Translation status · reply")).toContainText("Draft")
+    expect(actions).toContain("scriptTranslationMemory")
+    expect(actions).toContain("scriptTranslationCheck")
+    expect(
+      actions.filter((s) => ["saveScriptTranslations", "scriptScene", "scriptRevisionScene"].includes(s)),
+    ).toEqual([])
+    await save.click()
+    await expect(reader(page).locator(".pg-head")).toContainText("Revision 3")
+    await button(reader(page), "Translate scene").click()
+    await expect(target(page, "reply")).toHaveValue(oldCall)
+    await expect(button(desk(page), "Translation status · reply")).toContainText("Draft")
+    await expect(target(page, "watch")).toHaveValue(manual)
+    expect(actions.filter((s) => ["get", "openProject", "save"].includes(s))).toEqual([])
+    expect(actions.filter((s) => s === "saveScriptTranslations")).toHaveLength(1)
+  })
+})

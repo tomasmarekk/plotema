@@ -637,6 +637,9 @@ impl Store {
             "scriptSplitPreview" => self.script_split_preview(parse(payload)?),
             "scriptXliffPreview" => self.script_xliff_preview(payload),
             "scriptTranslationCsvPreview" => self.script_translation_csv_preview(payload),
+            "scriptTranslationCheck" | "scriptTranslationMemory" => {
+                self.script_translation_assistance(action, payload)
+            }
             "scriptRuntimeBuild" => self.script_runtime_build(payload),
             "scriptRuntimePlay" => self.script_runtime_play(payload),
             "scriptResponses" => self.script_responses(payload),

@@ -556,6 +556,55 @@ impl Store {
         })
     }
 
+    // Pin the translator's active line to this exact saved scene. Reuse the
+    // authenticated header (including its glossary) while the writer types.
+    pub(crate) fn translation_scene<T>(
+        &self,
+        id: &str,
+        revision: i64,
+        position: usize,
+        scene_id: &str,
+        read: impl FnOnce(&Scene, &Project) -> Result<T>,
+    ) -> Result<T> {
+        let mut req = SceneRequest {
+            id: id.into(),
+            revision,
+            position,
+            scene_id: scene_id.into(),
+        };
+        self.inspect_scene(&mut req, false, |scene, project, directory| {
+            if !matches!(directory, Directory::Shared { manifest, .. } if manifest.paged) {
+                return Err(Invalid("Expected a paged script"));
+            }
+            read(scene, project)
+        })?
+    }
+
+    // A previous revision may have different scene boundaries, order or
+    // storage. Scan its own immutable records once without using today's index.
+    pub(crate) fn visit_translation_revision(
+        &self,
+        id: &str,
+        revision: i64,
+        mut visit: impl FnMut(&Scene),
+    ) -> Result<()> {
+        let (_, blob) = self.revision_bytes(id, Some(revision), true)?;
+        if !paged::is_paged(&blob) {
+            let project = self.snapshot(id, Some(revision), true)?;
+            for scene in &project.scenes {
+                visit(scene);
+            }
+            return Ok(());
+        }
+        let manifest = Manifest::open(&self.0, id, &blob)?.ok_or(Corrupt)?;
+        reading::decode_header(id, revision, &manifest)?;
+        manifest.visit(&self.0, id, &mut HashMap::new(), |_, bytes| {
+            let scene = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+            visit(&scene);
+            Ok(false)
+        })
+    }
+
     // Resolve the stable IDs against one authenticated revision. A line may
     // have moved since its proposal was written. Deleted IDs have no member.
     pub(crate) fn visit_line_scenes<'a>(

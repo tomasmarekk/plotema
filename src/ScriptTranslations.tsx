@@ -8,6 +8,7 @@ import {
   Download,
   FileUp,
   Languages,
+  Library,
   ListFilter,
   Save,
   Undo2,
@@ -27,7 +28,8 @@ import {
 import type { UnsentEdits } from "./sceneDraft"
 import { ProgressPicker, TargetLanguage, type Progress } from "./ScriptLineFilters"
 import type { SavedParagraph } from "./ScriptRewrite"
-import { Icon, Menu, StatusIcon } from "./ui"
+import { ScriptTranslationMemory } from "./ScriptTranslationMemory"
+import { Icon, Menu, StatusIcon, useReturnFocus } from "./ui"
 import { Xliff, type ScriptExchange } from "./Xliff"
 import "./script-translations.css"
 
@@ -77,6 +79,8 @@ export default function ScriptTranslations({
   const [changes, update] = useState(new Map<string, Draft>())
   const [busy, wait] = useState(false)
   const [job, openJob] = useState<"import" | "export">()
+  const [memory, assist] = useState<{ row: RuntimeRow; text: string; trigger: Element | null }>()
+  useReturnFocus(memory)
   const [confirm, ask] = useState(false)
   const [error, fail] = useState<Failure>()
   const [copy, showCopy] = useState<"done" | "manual">()
@@ -186,9 +190,9 @@ export default function ScriptTranslations({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!job}
+      isKeyboardDismissDisabled={busy || !!job || !!memory}
       onOpenChange={(open) => {
-        if (!open) confirm ? ask(false) : cancel()
+        if (!open && !memory) confirm ? ask(false) : cancel()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -318,6 +322,15 @@ export default function ScriptTranslations({
                       <small className="ellipsis" title={row.id}>
                         {row.id}
                       </small>
+                      {paged && valid && (
+                        <Icon
+                          label={t("locMemory") + " · " + row.id}
+                          disabled={busy || confirm}
+                          run={() => assist({ row, text, trigger: document.activeElement })}
+                        >
+                          <Library />
+                        </Icon>
+                      )}
                     </div>
                     {meta?.direction && <em>{meta.direction}</em>}
                     <p dir="auto">{row.source}</p>
@@ -452,6 +465,18 @@ export default function ScriptTranslations({
               </>
             )}
           </footer>
+          {memory && (
+            <ScriptTranslationMemory
+              {...{ id, position, revision }}
+              row={memory.row}
+              initial={memory.text}
+              close={() => assist(undefined)}
+              apply={(text) => {
+                edit(memory.row, text, "draft")
+                assist(undefined)
+              }}
+            />
+          )}
           {paged && exchange && job && (
             <Xliff
               mode={job}

@@ -135,6 +135,7 @@
 !crates/core/src/line_history/changes.rs
 !crates/core/src/localization.rs
 !crates/core/src/localization/approval.rs
+!crates/core/src/localization/assistance.rs
 !crates/core/src/localization/glossary.rs
 !crates/core/src/localization/paged.rs
 !crates/core/src/localization/placeholders.rs
@@ -718,6 +719,7 @@
 !src/RuleEditor.tsx
 !src/RuntimeStrings.tsx
 !src/RuntimeTest.tsx
+!src/SavedVersions.tsx
 !src/SceneActivity.tsx
 !src/SceneAssignments.tsx
 !src/SceneBrief.tsx
@@ -803,6 +805,7 @@
 !src/ScriptThreads.tsx
 !src/ScriptTiming.tsx
 !src/ScriptTransfer.tsx
+!src/ScriptTranslationMemory.tsx
 !src/ScriptTranslations.tsx
 !src/ScriptReviews.tsx
 !src/ScriptRevision.tsx

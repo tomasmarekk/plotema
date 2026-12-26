@@ -7,10 +7,11 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
 const CAP: usize = 5_000;
+const TOKENS: usize = 250_000;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,6 +41,38 @@ impl Results {
         details["id"] = json!(unit.id);
         details["code"] = json!(code);
         self.issues.push(details);
+    }
+
+    // Both the full desk and a single unsaved translation use the same
+    // terminology, placeholder rules and resource limits.
+    fn wording(
+        &mut self,
+        unit: &Unit<'_>,
+        target: Option<&str>,
+        glossary: &mut Glossary<'_>,
+        tokens: &mut usize,
+    ) -> Option<()> {
+        for (term, used) in glossary.check(unit.source, target)? {
+            if self.matches.len() < CAP {
+                self.matches
+                    .push(json!({"kind":unit.kind,"id":unit.id,"termId":term}));
+            } else {
+                self.truncated = true;
+            }
+            if !used {
+                self.issue(unit, "term", json!({"termId":term}));
+            }
+        }
+        if let Some(text) = target {
+            let reordered =
+                placeholders::compare(unit.source, text, tokens, |code, token, count| {
+                    self.issue(unit, code, json!({"token":token, "count":count}))
+                })?;
+            if reordered {
+                self.issue(unit, "placeholderOrder", json!({}));
+            }
+        }
+        Some(())
     }
 
     fn limits(&mut self, unit: &Unit<'_>, target: &str, request: &Request) {
@@ -98,6 +131,37 @@ fn approved<'a>(list: &[Unit<'a>], locale: &str) -> HashMap<[&'a str; 9], Group<
     groups
 }
 
+pub(super) fn check_translation(
+    project: &Project,
+    unit: &Unit<'_>,
+    locale: &str,
+    text: &str,
+) -> Result<Value> {
+    let mut results = Results::default();
+    let mut glossary = Glossary::new(project, locale)?;
+    let mut tokens = TOKENS;
+    let target = (!timing::blank(text)).then_some(text);
+    if results
+        .wording(unit, target, &mut glossary, &mut tokens)
+        .is_none()
+    {
+        results.truncated = true;
+    }
+    let ids: HashSet<_> = results
+        .matches
+        .iter()
+        .filter_map(|m| m["termId"].as_str())
+        .collect();
+    let terms: Vec<_> = project
+        .glossary
+        .iter()
+        .flatten()
+        .filter(|t| ids.contains(t.id.as_str()))
+        .collect();
+    Ok(json!({"revision":project.revision,"terms":terms,
+        "issues":results.issues,"truncated":results.truncated}))
+}
+
 pub(super) fn check(request: Request) -> Result<Value> {
     let project = &request.project;
     let locale = &request.locale;
@@ -118,38 +182,23 @@ pub(super) fn check(request: Request) -> Result<Value> {
     select(&mut list, request.units.as_deref())?;
     let mut glossary = Glossary::new(project, locale)?;
     let mut results = Results::default();
-    let mut tokens = 250_000;
+    let mut tokens = TOKENS;
     let mut checked = 0;
     for unit in &list {
         let target = unit.target(locale).filter(|t| !timing::blank(&t.text));
-        let Some(matches) = glossary.check(unit.source, target.map(|t| t.text.as_str())) else {
+        if results
+            .wording(
+                unit,
+                target.map(|t| t.text.as_str()),
+                &mut glossary,
+                &mut tokens,
+            )
+            .is_none()
+        {
             results.truncated = true;
             break;
-        };
-        for (term, used) in matches {
-            if results.matches.len() < CAP {
-                results
-                    .matches
-                    .push(json!({"kind":unit.kind,"id":unit.id,"termId":term}));
-            } else {
-                results.truncated = true;
-            }
-            if !used {
-                results.issue(unit, "term", json!({"termId":term}));
-            }
         }
         if let Some(t) = target {
-            let Some(reordered) =
-                placeholders::compare(unit.source, &t.text, &mut tokens, |code, token, count| {
-                    results.issue(unit, code, json!({"token":token, "count":count}))
-                })
-            else {
-                results.truncated = true;
-                break;
-            };
-            if reordered {
-                results.issue(unit, "placeholderOrder", json!({}));
-            }
             results.limits(unit, &t.text, &request);
             if matches!(t.status, Status::Final)
                 && let Some(group) = approved.get(&unit.context())

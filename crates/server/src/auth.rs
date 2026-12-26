@@ -160,6 +160,7 @@ impl Credentials {
 #[derive(Default)]
 pub struct Sessions {
     writing: crate::writing::Rooms,
+    pub(crate) uploads: crate::http::script_import::Uploads,
     attempts: VecDeque<Instant>,
     tokens: HashMap<String, (Instant, Actor, crate::activity::Visits)>,
 }
@@ -191,6 +192,7 @@ impl Sessions {
         }
         self.tokens
             .insert(token.clone(), (now + LIFETIME, actor, Default::default()));
+        self.expire_temporary(now);
         Ok(token)
     }
 
@@ -246,20 +248,23 @@ impl Sessions {
         if !matches!(self.actor(token, now),Some(Actor::Named(current)) if current==user) {
             return Err(plotema_core::Error::Forbidden);
         }
-        self.expire_writing(now);
+        self.expire_temporary(now);
         self.writing.apply(token, user, request, head, opening, now)
     }
 
-    pub fn expire_writing(&mut self, now: Instant) {
-        self.writing.retain(now, |key| {
+    pub fn expire_temporary(&mut self, now: Instant) {
+        let valid = |key: &str| {
             self.tokens
                 .get(key)
                 .is_some_and(|(expires, ..)| *expires > now)
-        });
+        };
+        self.writing.retain(now, valid);
+        self.uploads.retain(now, valid);
     }
 
     pub fn revoke(&mut self, token: &str) {
         self.tokens.remove(token);
+        self.uploads.revoke(token);
         self.writing.retain(Instant::now(), |key| key != token);
     }
 }

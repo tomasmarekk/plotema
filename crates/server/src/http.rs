@@ -1,3 +1,5 @@
+pub(crate) mod script_import;
+
 use std::{
     io::Write,
     sync::{Arc, Mutex, mpsc},
@@ -218,7 +220,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
         readers,
     });
 
-    // Release abandoned temporary text even when every tab has gone away.
+    // Release abandoned drafts and uploads even when every tab has gone away.
     // Do not keep a workspace alive after the listener shuts down.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         let weak = Arc::downgrade(&workspace);
@@ -227,7 +229,7 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
                 tokio::time::sleep(Duration::from_secs(10)).await;
                 let Some(app) = weak.upgrade() else { break };
                 if let Ok(mut sessions) = app.sessions.try_lock() {
-                    sessions.expire_writing(Instant::now());
+                    sessions.expire_temporary(Instant::now());
                 }
             }
         });
@@ -240,6 +242,10 @@ pub fn router(config: Config, mut store: Store) -> Result<Router, plotema_core::
         .route(
             "/api/test-import",
             post(import_suite).layer(DefaultBodyLimit::max(33 * 1024 * 1024)),
+        )
+        .route(
+            "/api/script-import",
+            post(script_import::handle).layer(DefaultBodyLimit::max(script_import::CHUNK)),
         )
         .route_layer(middleware::from_fn_with_state(
             workspace.clone(),

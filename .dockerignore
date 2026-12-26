@@ -445,8 +445,10 @@
 !crates/server/src/auth.rs
 !crates/server/src/config.rs
 !crates/server/src/http.rs
+!crates/server/src/http/script_import.rs
 !crates/server/src/main.rs
 !crates/server/src/tests.rs
+!crates/server/src/tests/script_import.rs
 !crates/server/src/writing.rs
 !crates/server/src/writing/changes.rs
 !docs/hosting.md

@@ -1,3 +1,5 @@
+mod script_import;
+
 use std::{
     fs,
     path::Path,

@@ -324,10 +324,61 @@ fn grow(db: &mut Store, p: &Value) {
 }
 
 #[test]
+fn only_actionable_returns_reopen_the_exact_recorded_language_even_without_a_clip() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = draft();
+    let xml = export(&mut db, &request(&p));
+    let edited = returned(&xml);
+    let meta = &mut p["scenes"][0]["blocks"][1]["meta"];
+    meta["voiceTracks"] = json!({"pt-br":{"voice":"recorded"}});
+    for (text, status) in [
+        (xml.clone(), "unchanged"),
+        (xml.replace("Oi, {name}.", ""), "empty"),
+        (edited.replace("Hello", "Wrong"), "stale"),
+        (edited.replace("block.same.id", "block.absent"), "unknown"),
+    ] {
+        let row = &preview(&mut db, &p, &text)["rows"][1];
+        assert_eq!(row["status"], status);
+        assert!(row.get("pickup").is_none());
+    }
+    let mut ready = p.clone();
+    ready["scenes"][0]["blocks"][1]["meta"]["translations"] = json!({});
+    let result = preview(&mut db, &ready, &edited);
+    assert_eq!(result["rows"][1]["status"], "ready");
+    assert_eq!(result["rows"][1]["pickup"], true);
+    for voice in ["pickup", "pending"] {
+        p["scenes"][0]["blocks"][1]["meta"]["voiceTracks"] =
+            json!({"pt-br":{"voice":voice},"pt":{"voice":"recorded"}});
+        assert!(
+            preview(&mut db, &p, &edited)["rows"][1]
+                .get("pickup")
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn paged_export_matches_full_by_scope_and_import_preserves_typed_ids_history_and_retries() {
     let mut db = Store::open(":memory:").unwrap();
-    let p = draft();
+    let mut p = draft();
     let issued = export(&mut db, &request(&p));
+    let mut clip = db
+        .call(
+            "putAsset",
+            json!({"mime":"audio/wav","base64":"UklGRjAwMDBXQVZFAQ=="}),
+        )
+        .unwrap();
+    clip["id"] = json!("private-take");
+    clip["name"] = json!("Booth.wav");
+    clip["description"] = json!("");
+    p["assets"] = json!([clip]);
+    let line = &mut p["scenes"][0]["blocks"][1];
+    line["timing"] = json!({"audioId":"private-take","durationMs":2300});
+    line["meta"]["voice"] = json!("recorded");
+    line["meta"]["translations"]["fr"] = json!({"text":"Salut, {name}.","status":"final"});
+    let track = json!({"voice":"recorded","audioId":"private-take"});
+    line["meta"]["voiceTracks"] = json!({"pt-br":track,"fr":track});
+    assert_eq!(export(&mut db, &request(&p)), issued);
     grow(&mut db, &p);
     let summary = db
         .call("scriptXliffScope", json!({"id":"film","revision":2}))
@@ -385,6 +436,20 @@ fn paged_export_matches_full_by_scope_and_import_preserves_typed_ids_history_and
         )
         .unwrap();
     assert_eq!(expected, actual);
+    assert_eq!(actual["rows"][1]["pickup"], true);
+    for (i, row) in actual["rows"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(row.get("pickup").is_some(), i == 1);
+    }
+    let response = actual.to_string();
+    for secret in [
+        "voiceTracks",
+        "private-take",
+        "Booth.wav",
+        "Salut",
+        clip["hash"].as_str().unwrap(),
+    ] {
+        assert!(!response.contains(secret));
+    }
     let q = application(&xml);
     for overrides in [
         json!([]),
@@ -426,6 +491,7 @@ fn paged_export_matches_full_by_scope_and_import_preserves_typed_ids_history_and
     let mut expected = p;
     let target = |s: &str| json!({"text":s,"status":"draft"});
     expected["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-br"] = target("Olá, {name}.");
+    expected["scenes"][0]["blocks"][1]["meta"]["voiceTracks"]["pt-br"]["voice"] = json!("pickup");
     expected["scenes"][0]["choices"][0]["translations"] = json!({"PT-br":target("Ficar")});
     expected["objectives"][0]["translations"] = json!({"PT-br":target("O farol")});
     expected["objectives"][0]["stages"][0]["translations"] = json!({"PT-br":target("A luz.")});

@@ -5,7 +5,7 @@ use super::{Key, Kind, Unit, selected, units};
 use crate::{
     Error::Invalid,
     Result,
-    model::{MAX_BYTES, MAX_ID_BYTES, Project, Status, check_locale},
+    model::{MAX_BYTES, MAX_ID_BYTES, Project, Status, Voice, check_locale},
     timing,
 };
 use roxmltree::{Document, Node, ParsingOptions};
@@ -350,6 +350,8 @@ pub(super) struct Row {
     before: String,
     pub(super) after: String,
     pub(super) status: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pickup: bool,
 }
 
 #[derive(Serialize)]
@@ -386,6 +388,11 @@ impl Review {
             } else {
                 "ready"
             };
+            // Both editors apply selected targets as drafts, even if the file says final.
+            row.pickup = matches!(row.status, "ready" | "conflict")
+                && unit.block.is_some_and(|block| {
+                    block.recording_voice(&self.locale) == Some(Voice::Recorded)
+                });
         }
         Ok(())
     }
@@ -466,6 +473,7 @@ pub(super) fn read(project: &Project, text: &str, locale: &str) -> Result<Review
             after: row.target.to_owned(),
             hash: row.hash.to_owned(),
             status: "unknown",
+            pickup: false,
         });
     }
     if rows.is_empty() {

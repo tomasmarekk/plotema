@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader } from "../src/readerTrail.ts"
+import { asPlace, emptySteps, leave, matchTarget, readerStep, readerVisit, reopenReader } from "../src/readerTrail.ts"
 
 const scene = (id) => readerVisit(id, { query: "", offset: 80, index: 6 })
 const actor = { page: "characters", target: { kind: "character", targetId: "eli" } }
@@ -31,6 +31,25 @@ test("distinct result queues on the same line have independent stops and caret r
   assert.equal(more.place.offset, 40)
   assert.deepEqual(reopenReader(a).expected, { sceneId: "pier", lineId: "one" })
   assert.equal(asPlace(readerVisit("pier", query, undefined, undefined, "branch")).writingPlace, undefined)
+})
+
+test("history restores the identity of the result, regardless of its previous page", () => {
+  const queue = { text: true, query: "", offset: 40, index: 0, lineFilter: { locale: "fr", translationLimits: { maxChoice: 8, maxDialogue: 10 } } }
+  const choice = readerVisit("pier", queue, undefined, undefined, "sail")
+  const line = readerVisit("ferry", { ...queue, query: "Fog" }, undefined, "radio")
+  const back = readerStep(leave(emptySteps, choice), line, false)
+  assert.deepEqual(matchTarget(back.place), { sceneId: "pier", lineId: "sail" })
+  assert.equal(back.place.expected.keepQueue, true)
+  const ahead = readerStep(back.steps, choice, true)
+  assert.deepEqual(matchTarget(ahead.place), { sceneId: "ferry", lineId: "radio" })
+  assert.deepEqual(matchTarget(reopenReader(line)), matchTarget(ahead.place))
+  assert.ok(!reopenReader(line).expected.keepQueue)
+
+  // A scene result can carry a paragraph cursor without ranking that line.
+  const cursor = { sceneId: "pier", blockId: "one", start: 5, end: 9, direction: "backward" }
+  const filtered = readerVisit("pier", { query: " ", offset: 0, text: true, status: "draft" }, cursor)
+  assert.deepEqual(matchTarget(reopenReader(filtered)), { sceneId: "pier" })
+  assert.equal(matchTarget(reopenReader(scene("pier"))), undefined)
 })
 
 test("navigation remains bounded and stores no scene content", () => {

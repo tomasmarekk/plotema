@@ -336,6 +336,8 @@ test("find paragraphs on later pages and correct text without fetching a project
   await button(dialog, "Back").click()
   await expect(find).toHaveValue("CHANNEL")
   await expect(hits).toHaveCount(17)
+  await expect(hits.nth(7)).toHaveAttribute("aria-selected", "true")
+  await expect(line).toContainText("channel 88?")
   expect(requests.filter((r) => r === "saveParagraph")).toHaveLength(1)
   expect(requests).not.toContain("get")
   expect(requests).not.toContain("openProject")
@@ -344,6 +346,74 @@ test("find paragraphs on later pages and correct text without fetching a project
   await expect(line).toContainText("Is the light still on?")
   await button(dialog, "Open scene in script").click()
   await expect(page.locator("#b-" + p.scenes[86].blocks[2].id)).toHaveValue("Is the light still on?")
+})
+
+test("Back follows a draft translation across the page boundary after an earlier match leaves the queue", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Tide Table", "Fog Bank")
+  project.scenes[0].blocks = Array.from({ length: 44 }, (_, i) => {
+    const block = makeBlock("action", "Signal " + (i + 1) + ".")
+    block.meta = { translations: { fr: { text: "Balise " + (i + 1), status: i === 43 ? "final" : "draft" } } }
+    return block
+  })
+  const { origin } = new URL(page.url())
+  const result = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { action: "createPagedScript", payload: { project }, username: users.editor.username },
+  })
+  expect(result.ok()).toBe(true)
+  await button(page, "Refresh projects").click()
+  await button(page, "Tide Table").click()
+  const reader = panel(page)
+  await expect(reader.locator(".read-chapter")).toContainText("Signal 41.")
+  await reader.getByRole("tab", { name: "Script text" }).click()
+  await button(reader, "Paragraph filters").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByRole("button", { name: /Translation status/ }).click()
+  await page.getByRole("option", { name: "Draft", exact: true }).click()
+  await button(filters, "Show results").click()
+  const query = reader.getByRole("searchbox")
+  const hits = reader.getByRole("option")
+  const current = reader.locator(".read-block[data-current-line]")
+  await query.fill("Signal")
+  await expect(hits.first().locator("mark")).toHaveText("Signal")
+  await expect(reader.locator(".pagination")).toContainText("1–40 / 43")
+  await button(reader, "Next page of scenes").click()
+  await expect(current).toContainText("Signal 41.")
+  await expect(hits.first()).toHaveAttribute("aria-selected", "true")
+
+  // Edit a neighbour in the same scene without selecting a different search result.
+  await button(reader, "Edit paragraph · 40").click()
+  const editor = correction(page)
+  await expect(editor.getByRole("textbox")).toHaveValue("Signal 40.")
+  await editor.getByRole("textbox").fill("The beacon goes dark.")
+  await button(editor, "Save changes").click()
+  await expect(current).toContainText("The beacon goes dark.")
+  const reads: { action: string; payload: Record<string, unknown> }[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) reads.push(r.postDataJSON())
+  })
+  await button(reader, "Back").click()
+  await expect(query).toHaveValue("Signal")
+  await expect(reader.locator(".pg-active-filter")).toContainText("fr · Draft")
+  await expect(reader.locator(".pagination")).toContainText("1–40 / 42")
+  await expect(hits.last()).toHaveAttribute("aria-selected", "true")
+  await expect(hits.last()).toContainText("Balise 41")
+  await expect(current).toContainText("Signal 41.")
+  const pages = reads.filter((r) => r.action === "scriptPage").map((r) => r.payload)
+  expect(pages.map((p) => p.offset)).toEqual([40, 0])
+  expect(pages[1]).toMatchObject({
+    revision: 2,
+    matchTarget: { sceneId: project.scenes[0].id, lineId: project.scenes[0].blocks[40].id },
+  })
+  expect(reads.some((r) => ["get", "openProject", "scriptTransfer"].includes(r.action))).toBe(false)
+  await button(reader, "Go forward").click()
+  await expect(current).toContainText("The beacon goes dark.")
+  await expect(query).toHaveValue("")
 })
 
 test("compare a concurrent paragraph before replacing it and keep a cancelled draft", async ({

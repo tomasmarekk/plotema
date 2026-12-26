@@ -71,7 +71,7 @@ import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
 import { pagedPlace, type ScriptPlace } from "./scriptPlace"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
-import { asPlace, emptySteps, leave, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
+import { asPlace, emptySteps, leave, matchTarget, readerStep, readerVisit, reopenReader, type Place, type Steps } from "./readerTrail"
 import SceneWriter from "./SceneWriter"
 import { ScheduleWriting } from "./ScheduleWriting"
 import type { WritingSet } from "./scheduleWritingModel"
@@ -144,6 +144,7 @@ type PlaceholderIssue = {
 type TranslationCheck = { checked: number; truncated?: boolean }
 type Page = {
   located?: string
+  matchIndex?: number
   termSource?: string
   glossaryCheck?: TranslationCheck & { terms: number }
   placeholderCheck?: TranslationCheck
@@ -556,12 +557,12 @@ export default function ScriptBrowser({
     committed.current = undefined
     revision.current = undefined
     setDialogueRevision(undefined)
-    visit({ ...place, index })
+    visit({ ...place, index, expected: undefined })
   }
   function reload() {
     revision.current = undefined
     fail(undefined)
-    if (place.lineFilter) visit({ ...place, index })
+    if (place.lineFilter) visit({ ...place, index, expected: undefined })
     else filter("")
   }
 
@@ -570,6 +571,7 @@ export default function ScriptBrowser({
   useEffect(() => {
     let active = true
     const { query, text, status, offset, locate } = place
+    const target = matchTarget(place)
     const timer = window.setTimeout(
       () => {
         void call<Page>("scriptPage", {
@@ -582,28 +584,41 @@ export default function ScriptBrowser({
           locate,
           locateBlock: locate ? place.writingPlace?.blockId || undefined : undefined,
           lineFilter: lineRequest(place.lineFilter),
+          matchTarget: target,
         })
           .then((next) => {
             if (!active) return
             revision.current = next.revision
-            const expected = place.expected
+            const expected = target ?? place.expected
             if (expected) {
               const match = next.rows.findIndex((r) =>
                 r.id === expected.sceneId && (!expected.lineId || r.line?.id === expected.lineId))
-              if (match < 0) {
+              if (match >= 0) {
+                select(match)
+                setPage(next)
+                return
+              }
+              // Fetch only the page now containing this result, pinned to
+              // the revision that supplied its rank. Verify the IDs again.
+              if (next.matchIndex !== undefined) {
+                const startAt = Math.floor(next.matchIndex / next.pageSize) * next.pageSize
+                if (startAt !== offset) {
+                  visit({ ...place, offset: startAt, index: next.matchIndex - startAt })
+                  return
+                }
+              }
+              if (!place.expected?.keepQueue) {
                 visit({ ...start, locate: expected.sceneId, writingPlace: place.writingPlace, choice: place.choice, fallbackToStart: true })
                 return
               }
-              select(match)
-              setPage(next)
-              return
             }
             // Returning from a correction can leave the last page empty.
             if (offset && !next.rows.length) {
               visit({
                 ...place,
                 offset: Math.floor(Math.max(0, next.matches - 1) / next.pageSize) * next.pageSize,
-                index: 0,
+                index: place.expected?.keepQueue ? Math.max(0, next.matches - 1) % next.pageSize : 0,
+                expected: undefined,
               })
               return
             }
@@ -831,7 +846,7 @@ export default function ScriptBrowser({
     revision.current = receipt.revision
     setSyncedRevision(receipt.reconciledFrom ? receipt.revision : undefined)
     committed.current = { ...receipt, speakers: previous.speakers }
-    visit({ ...place, index: startIndex })
+    visit({ ...place, index: startIndex, expected: undefined })
   }
 
   function publishWording(

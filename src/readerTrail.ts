@@ -19,7 +19,7 @@ export type Place = QueuePosition & {
   choice?: string
   writingPlace?: ScriptPlace
   fallbackToStart?: boolean
-  expected?: { sceneId: string; lineId?: string }
+  expected?: { sceneId: string; lineId?: string; keepQueue?: boolean }
 }
 export type Steps = Pick<Trail, "past" | "future">
 export const emptySteps: Steps = { past: [], future: [] }
@@ -66,6 +66,16 @@ function readerKey(visit: Visit) {
   return JSON.stringify([visitKey(visit), reader?.query || "", !!reader?.text, reader?.status, reader?.lineFilter, reader?.choice])
 }
 
+// A scene search can retain a writing cursor even though the results are
+// scenes. Only a text search with a query or paragraph filters ranks lines.
+export function matchTarget(place: Place) {
+  const { expected, query, lineFilter } = place
+  if (!expected || place.locate || (!query.trim() && !lineFilter && !place.status)) return
+  const { sceneId, lineId } = expected
+  if (place.text && (query.trim() || lineFilter)) return lineId ? { sceneId, lineId } : undefined
+  return { sceneId }
+}
+
 // A writer may have changed the very words used to find the paragraph.
 // Keep the result list only if it can still select the same passage.
 export function reopenReader(visit: Visit, writing?: ScriptPlace): Place | undefined {
@@ -87,6 +97,16 @@ export function readerStep(steps: Steps, current: Visit | undefined, forward: bo
   for (let i = from.length - 1; i >= 0; i--) {
     const place = asPlace(from[i])
     if (!place || (current && readerKey(current) === readerKey(from[i]))) continue
+    // Back and Forward retain the queue even if the selected result has
+    // disappeared. The old ordinal is a fallback when its ID no longer matches.
+    const sceneId = from[i].sceneId
+    if (!place.locate && sceneId) {
+      place.expected = {
+        sceneId,
+        lineId: place.choice || place.writingPlace?.blockId || undefined,
+        keepQueue: true,
+      }
+    }
     const to = forward ? steps.past : steps.future
     let across = current ? appendVisit(to, current, readerKey) : to
     for (let j = from.length - 1; j > i; j--) across = appendVisit(across, from[j], readerKey)

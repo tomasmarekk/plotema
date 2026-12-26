@@ -161,6 +161,7 @@ test("repeat visits share one clock input without leaking unused notes, language
     timing: { durationMs: 1250, audioId: "linked", offsetMs: 450 },
     meta: {
       direction: "Private direction",
+      voiceTracks: { fr: { voice: "recorded", audioId: "dub" }, ja: { voice: "pickup", audioId: "unrelated" } },
       translations: { ja: { text: "どうぞ。", status: "draft" }, fr: { text: "Entrez.", status: "final" } },
     },
   }
@@ -171,7 +172,7 @@ test("repeat visits share one clock input without leaking unused notes, language
   const project = {
     id: "example", title: "Harbour", revision: 6, updatedAt: 123,
     characters: [actor, { ...actor, id: "other" }],
-    assets: [file, { ...file, id: "unrelated" }],
+    assets: [file, { ...file, id: "unrelated" }, { ...file, id: "dub" }],
     scenes: [start, { ...end, id: "cut", omitted: true }, end],
     titlePage: { author: "Private" },
   }
@@ -194,6 +195,13 @@ test("repeat visits share one clock input without leaking unused notes, language
     translations: { FR: cue.meta.translations.fr },
   })
   assert.equal(timingSource(project, order, "fr-CA").scenes[1].blocks[0].meta, undefined)
+  const dub = timingSource(project, [start], "FR", "dubs")
+  assert.deepEqual(dub.assets, [{ ...file, id: "dub", description: "" }])
+  assert.deepEqual(dub.scenes[0].blocks[0].meta, {
+    translations: { FR: cue.meta.translations.fr }, voiceTracks: { fr: cue.meta.voiceTracks.fr },
+  })
+  assert.doesNotMatch(JSON.stringify(dub), /Private|Guide|linked|unrelated|offsetMs|どうぞ/)
+  assert.deepEqual(timingSource(project, [start], "ja", "dubs").assets, [])
   const silent = timingSource(project, [end], "")
   assert.deepEqual(silent.characters, [])
   assert.deepEqual(silent.assets, [])

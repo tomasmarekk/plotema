@@ -28,8 +28,12 @@ export function cueAudio(assets: Asset[] | undefined, blocks: Block[], cues: Tim
   // A timing plan may still reflect the previous edit while the next plan loads.
   for (const [i, c] of cues.entries()) {
     const b = blocks[i]
-    if (b?.id !== c.lineId || !b.timing?.audioId) continue
-    clips.push({ ...c, hash: sounds.get(b.timing.audioId) ?? "", offset: b.timing.offsetMs ?? 0 })
+    if (b?.id !== c.lineId) continue
+    if (c.dubHash !== undefined) {
+      if (c.dubHash) clips.push({ ...c, hash: c.dubHash, offset: 0 })
+    } else if (b.timing?.audioId) {
+      clips.push({ ...c, hash: sounds.get(b.timing.audioId) ?? "", offset: b.timing.offsetMs ?? 0 })
+    }
   }
   return clips
 }

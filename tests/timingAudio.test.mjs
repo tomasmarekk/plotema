@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { setImmediate } from "node:timers/promises"
+import { dubPlan, hasCueAudio, retime } from "../src/timing.ts"
 import { cueAudio, remainingAudio, soundtrack, waveform } from "../src/timingSound.ts"
 
 const clip = (hash, startMs, endMs, offset = 0) => ({ hash, startMs, endMs, offset })
@@ -75,6 +76,31 @@ test("the plan uses only attached audio, keeps offsets and skips a stale block a
       ["sound", "y", 312],
     ],
   )
+})
+
+test("dubbed dialogue keeps overlaps and cue boundaries, including after a trim", () => {
+  const assets = [{ id: "original", mime: "audio/wav", hash: "source" }]
+  const timing = { audioId: "original", offsetMs: 370 }
+  const blocks = [
+    { id: "line", kind: "dialogue", timing },
+    { id: "dubOnly", kind: "dialogue", timing: { gapMs: -500 } },
+    { id: "constructor", kind: "dialogue", timing },
+    { id: "door", kind: "action", timing },
+  ]
+  const cues = blocks.map(({ id }, i) => {
+    const startMs = 1000 * i - (i ? 500 : 0)
+    return { lineId: id, startMs, endMs: startMs + 1000, clamped: false, estimated: false }
+  })
+  const original = { cues, durationMs: 3500 }
+  const plan = dubPlan(original, blocks, new Map([["line", "a"], ["dubOnly", "b"], ["door", "ignored"]]))
+  assert.deepEqual(plan.cues.map((cue, i) => hasCueAudio(cue, blocks[i])), [true, true, false, true])
+  const mix = (p) => cueAudio(assets, blocks, p.cues).map(({ hash, offset, startMs, endMs }) =>
+    [hash, offset, startMs, endMs])
+  assert.deepEqual(mix(plan), [["a", 0, 0, 1000], ["b", 0, 500, 1500], ["source", 370, 2500, 3500]])
+  assert.deepEqual(mix(retime(plan, { blocks }, "line", { durationMs: 800 })),
+    [["a", 0, 0, 800], ["b", 0, 300, 1300], ["source", 370, 2300, 3300]])
+  assert.deepEqual(mix(dubPlan(original, blocks, new Map())), [["source", 370, 2500, 3500]])
+  assert.deepEqual(mix(original), [["source", 370, 0, 1000], ["source", 370, 1500, 2500], ["source", 370, 2500, 3500]])
 })
 
 test("fit uses only playable duration within the engine's exact range", () => {

@@ -4,7 +4,7 @@ import { translation } from "./grid.ts"
 // The Rust clock validates the same project shape for playback and export.
 // Only the requested scene bodies, audio links, speakers and selected wording
 // are needed. Repeated visits stay in the separate subtitle sequence.
-export function timingSource(project: Project, scenes: Scene[], locale: string): Project {
+export function timingSource(project: Project, scenes: Scene[], locale: string, mode: "clock" | "dubs" = "clock"): Project {
   const cast = new Set<string>()
   const linked = new Set<string>()
   const seen = new Set<string>()
@@ -15,11 +15,23 @@ export function timingSource(project: Project, scenes: Scene[], locale: string):
     const blocks = scene.blocks.map((block) => {
       const { id, kind, speaker, text, timing } = block
       if (speaker) cast.add(speaker)
-      if (timing?.audioId) linked.add(timing.audioId)
       const row: Block = { id, kind, speaker, text }
-      if (timing) row.timing = timing
+      if (mode === "clock" && timing) {
+        row.timing = timing
+        if (timing.audioId) linked.add(timing.audioId)
+      }
       const value = locale && translation(block, locale)
-      if (value) row.meta = { translations: { [locale]: value } }
+      if (value) {
+        row.meta = { translations: { [locale]: value } }
+        if (mode === "dubs") {
+          const tag = locale.toLowerCase()
+          const track = block.meta?.voiceTracks?.[tag]
+          if (track?.audioId && track.voice === "recorded") {
+            row.meta.voiceTracks = { [tag]: track }
+            linked.add(track.audioId)
+          }
+        }
+      }
       return row
     })
     selected.push({
@@ -45,8 +57,23 @@ export type TimingCue = {
   missing: boolean
   estimated: boolean
   clamped: boolean
+  // Preview only. Absent keeps the source clip, null silences missing dialogue.
+  dubHash?: string | null
 }
 export type TimingPlan = { durationMs: number; cues: TimingCue[] }
+
+export function dubPlan(plan: TimingPlan, blocks: Block[], dubs: ReadonlyMap<string, string>): TimingPlan {
+  return {
+    ...plan,
+    cues: plan.cues.map((cue, i) => blocks[i].kind === "dialogue"
+      ? { ...cue, dubHash: dubs.get(cue.lineId) ?? null }
+      : cue),
+  }
+}
+
+export function hasCueAudio(cue: TimingCue, block: Block) {
+  return cue.dubHash === undefined ? !!block.timing?.audioId : !!cue.dubHash
+}
 
 export function formatClock(ms: number) {
   const value = Math.max(0, Math.round(ms))

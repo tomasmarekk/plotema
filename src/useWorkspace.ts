@@ -139,7 +139,9 @@ export function useWorkspace(
           }
           dirty.current = live !== snapshot
           // An Undo may have crossed this save while its receipt was in flight.
-          if (dirty.current) current.current = reviewSavedTracks(persisted.current, current.current)
+          if (dirty.current) {
+            current.current = reviewSavedTracks(persisted.current, current.current, past.current, future.current)
+          }
           render(current.current)
           if (dirty.current) journal?.capture(persisted.current, current.current.project)
           else await journal?.clear()
@@ -230,7 +232,7 @@ export function useWorkspace(
     ;(redo ? past : future).current.push(prev)
     last.current.key = ""
     const restored = localEdit({ ...next, revision: prev.revision, updatedAt: prev.updatedAt })
-    const edit = reviewSavedTracks(persisted.current, restored)
+    const edit = reviewSavedTracks(persisted.current, restored, past.current, future.current)
     saveLater(edit)
     return { before: prev, after: edit.project }
   }

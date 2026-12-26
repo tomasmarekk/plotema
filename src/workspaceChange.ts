@@ -1,5 +1,5 @@
 import type { Project } from "./model"
-import { trackChanges } from "./workflow.ts"
+import { carryRecordingPickups, trackChanges } from "./workflow.ts"
 
 // Each edit, undo and redo gets a fresh identity. A save acknowledgment can
 // advance the revision more than once while the same local edit is visible.
@@ -18,9 +18,11 @@ export function acknowledgeSave(
 // Undo restores source approvals from history. A translated recording still
 // has to match the final words and clip on the last acknowledged revision,
 // just as it does in the core's on_save. Keep callbacks valid on a pure ack.
-export function reviewSavedTracks(persisted: Project, current: Snapshot): Snapshot {
+export function reviewSavedTracks(persisted: Project, current: Snapshot, ...history: Project[][]): Snapshot {
   const project = trackChanges(persisted, current.project, "tracks")
-  return project === current.project ? current : localEdit(project)
+  if (project === current.project) return current
+  for (const frames of history) carryRecordingPickups(current.project, project, frames)
+  return localEdit(project)
 }
 
 export function workspaceChange(base: Snapshot, current: Snapshot, draft: Project): Snapshot | undefined {

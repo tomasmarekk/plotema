@@ -190,6 +190,60 @@ test("undo of a saved source rewrite restores the source approval without reusin
   })
 })
 
+test("consecutive undo and redo frames carry each dub pickup only up to its own approval boundary", () => {
+  const opening = fixture()
+  const project = opening.project
+  const meta = project.scenes[0].blocks[0].meta
+  meta.translations = { fr: { text: "Où ?", status: "final" }, it: { text: "Dove?", status: "final" } }
+  meta.voiceTracks = { fr: { voice: "recorded", audioId: "a" }, it: { voice: "recorded", audioId: "b" } }
+  const rewrite = structuredClone(project)
+  rewrite.scenes[0].blocks[0].text = "Where to?"
+  const saved = workspaceChange(opening, opening, rewrite)
+  const shared = { ...project, title: "High tide" }
+  const manual = structuredClone(project)
+  manual.scenes[0].blocks[0].meta.voiceTracks.fr.voice = "pickup"
+  const another = structuredClone(project)
+  another.scenes[0].blocks[0].meta.voiceTracks.it.audioId = "another"
+  const otherText = structuredClone(project)
+  otherText.scenes[0].blocks[0].meta.translations.fr.text = "Où ça ?"
+  const past = [project, another, manual, shared]
+  const future = [project, otherText, structuredClone(project)]
+  const restored = reviewSavedTracks(saved.project, localEdit(project), past, future)
+  const voices = (p) => Object.values(p.scenes[0].blocks[0].meta.voiceTracks).map((t) => t.voice)
+  assert.equal(past[3].scenes[0], restored.project.scenes[0])
+  assert.equal(past[3].title, shared.title)
+  assert.deepEqual(voices(past[2]), ["pickup", "pickup"])
+  assert.deepEqual(voices(manual), ["pickup", "recorded"])
+  assert.equal(past[1], another)
+  assert.equal(past[0], project)
+  assert.deepEqual(voices(future[2]), ["pickup", "pickup"])
+  assert.deepEqual(voices(future[1]), ["recorded", "pickup"])
+  assert.deepEqual(voices(future[0]), ["recorded", "pickup"])
+  assert.deepEqual(voices(project), ["recorded", "recorded"])
+})
+
+test("a replaced file keeps both pickups until the source or dub refers to a different clip", () => {
+  const opening = fixture()
+  const original = opening.project.scenes[0].blocks[0]
+  original.timing = { audioId: "clip" }
+  original.meta.translations = { it: { text: "Dove?", status: "final" } }
+  original.meta.voiceTracks = { it: { voice: "recorded", audioId: "clip" } }
+  opening.project.assets = [{ id: "clip", mime: "audio/wav", hash: "old" }]
+  const head = { ...opening.project, assets: [{ ...opening.project.assets[0], hash: "new" }] }
+  const otherSource = structuredClone(opening.project)
+  otherSource.scenes[0].blocks[0].timing.audioId = "studio"
+  const past = [otherSource, structuredClone(opening.project), { ...opening.project, title: "Another title" }]
+  const restored = reviewSavedTracks(head, opening, past)
+  assert.equal(restored.project.scenes[0].blocks[0].meta.voice, "pickup")
+  for (const p of past.slice(1)) {
+    assert.equal(p.scenes[0].blocks[0].meta.voice, "pickup")
+    assert.equal(p.scenes[0].blocks[0].meta.voiceTracks.it.voice, "pickup")
+  }
+  const carried = past[0].scenes[0].blocks[0].meta
+  assert.equal(carried.voice, "recorded")
+  assert.equal(carried.voiceTracks.it.voice, "pickup")
+})
+
 test("a missing receipt requires the same whole draft at exactly the next revision", () => {
   const draft = attach(fixture().project)
   const head = {

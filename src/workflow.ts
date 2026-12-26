@@ -38,6 +38,81 @@ function reviewTracks(prior: Block, current: Block, sameSource: boolean, replace
   return tracks === next ? current : { ...current, meta: { ...current.meta, voiceTracks: next } }
 }
 
+function carryPickup(block: Block, original: Block, reviewed: Block) {
+  const source = original.meta?.voice === "recorded" && reviewed.meta?.voice === "pickup" &&
+    block.meta?.voice === "recorded" && block.timing?.audioId === original.timing?.audioId &&
+    block.text === original.text
+  const tracks = block.meta?.voiceTracks
+  let next = tracks
+  if (tracks) {
+    for (const [locale, track] of Object.entries(tracks)) {
+      const prior = original.meta?.voiceTracks?.[locale]
+      const pickup = reviewed.meta?.voiceTracks?.[locale]
+      if (
+        prior?.voice !== "recorded" || pickup?.voice !== "pickup" ||
+        track.voice !== "recorded" || track.audioId !== prior.audioId ||
+        finalWords(block.meta, locale) !== finalWords(original.meta, locale)
+      ) continue
+      if (!next || next === tracks) next = { ...tracks }
+      next[locale] = pickup
+    }
+  }
+  if (!source && next === tracks) return block
+  const meta = { ...block.meta }
+  if (source) meta.voice = "pickup"
+  if (next) meta.voiceTracks = next
+  return { ...block, meta }
+}
+
+// A second Undo can restore the same approval from an older, unrelated
+// snapshot. Follow only the run of frames that share that exact approval.
+// A different recording decision, take or translation ends the run.
+export function carryRecordingPickups(before: Project, after: Project, history: Project[]) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const shared = new Map<Scene, Scene>()
+    const lines = new Map<string, { original: Block; reviewed: Block }>()
+    for (let j = 0; j < before.scenes.length; j++) {
+      const scene = before.scenes[j]
+      const replacement = after.scenes[j]
+      shared.set(scene, replacement)
+      if (replacement === scene) continue
+      for (let k = 0; k < scene.blocks.length; k++) {
+        const original = scene.blocks[k]
+        const reviewed = replacement.blocks[k]
+        if (original !== reviewed) lines.set(original.id, { original, reviewed })
+      }
+    }
+    if (!lines.size) break
+    const frame = history[i]
+    let adjusted = false
+    const scenes = frame.scenes.map((scene) => {
+      const matching = shared.get(scene)
+      if (matching) {
+        if (matching !== scene) adjusted = true
+        return matching
+      }
+      let blocks = scene.blocks
+      for (let index = 0; index < scene.blocks.length; index++) {
+        const block = scene.blocks[index]
+        if (!block.meta) continue
+        const update = lines.get(block.id)
+        if (!update) continue
+        const next = carryPickup(block, update.original, update.reviewed)
+        if (next === block) continue
+        if (blocks === scene.blocks) blocks = blocks.slice()
+        blocks[index] = next
+      }
+      if (blocks === scene.blocks) return scene
+      adjusted = true
+      return { ...scene, blocks }
+    })
+    if (!adjusted) break
+    before = frame
+    after = { ...frame, scenes }
+    history[i] = after
+  }
+}
+
 // Writer, inspector, search/replace and spreadsheet all use this transition.
 // Keep existing takes and translations available when their source changes.
 export function trackChanges(previous: Project, next: Project, mode: "edit" | "tracks" = "edit"): Project {

@@ -180,6 +180,30 @@ test("apply selected recording outcomes as a single undoable status edit", async
   expect(current.packet).toEqual(issued.packet)
 })
 
+test("undo and redo an explicit pickup for a translated recording", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const p = await screenplay(page)
+  p.scenes[0].blocks[0].meta!.voiceTracks = { es: { voice: "recorded" } }
+  const original = await call<Project>(page, "save", { project: p })
+  await issue(page, original, [["ready", "pickup"]], "es")
+  await open(page, "Spanish")
+  const dialog = await review(page)
+  await button(dialog, "Apply changes").click()
+  await expect(dialog).toHaveCount(0)
+  const read = () => call<Project>(page, "get", { id: original.id })
+  const check = async (step: number, voice: string) => {
+    await expect.poll(async () => (await read()).revision).toBe(original.revision + step)
+    const line = (await read()).scenes[0].blocks[0]
+    expect(line.meta).toEqual({ ...original.scenes[0].blocks[0].meta, voiceTracks: { es: { voice } } })
+  }
+  await check(1, "pickup")
+  await tab(page, "Script").click()
+  await page.keyboard.press("Control+z")
+  await check(2, "recorded")
+  await page.keyboard.press("Control+Shift+z")
+  await check(3, "pickup")
+})
+
 test("translated status review leaves the source alone and stale take decisions cannot edit dialogue", async ({
   page,
   signIn,

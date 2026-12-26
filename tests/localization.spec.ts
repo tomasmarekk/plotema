@@ -381,6 +381,43 @@ for (const timing of ["during autosave", "after autosave", "with a lost save res
   })
 }
 
+test("undoing another translation cannot approve a dub that still needs a pickup", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[0]
+  const line = scene.blocks[1]
+  const file = await request<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "take", name: "Rae-fr.wav", description: "" }]
+  const track = { audioId: "take", voice: "recorded" } as const
+  line.meta!.translations!.it = { text: "Ancora.", status: "final" }
+  line.meta!.voiceTracks = { fr: track, it: track }
+  scene.blocks = [line, makeBlock("dialogue", "Another line", "pilot")]
+  scene.choices = []
+  const { desk, read } = await open(page, project)
+  const rows = desk.locator(".lz-list tbody tr")
+  const saved = page.locator(".save-state")
+  await rows.nth(1).getByText("Another line", { exact: true }).click()
+  await input(page).fill("Autre")
+  await expect(saved).toHaveText("Saved")
+  await rows.first().getByText("Again.", { exact: true }).click()
+  await input(page).fill("Une autre fois.")
+  await expect(saved).toHaveText("Saved")
+  const step = async (revision: number, redo: boolean, other?: string) => {
+    await desk.locator(".lz-nav strong").click()
+    await page.keyboard.press(redo ? "Control+Shift+z" : "Control+z")
+    await expect.poll(async () => (await read()).revision).toBe(revision)
+    await expect(saved).toHaveText("Saved")
+    const [first, second] = (await read()).scenes[0].blocks
+    expect(second.meta?.translations?.fr?.text).toBe(other)
+    expect(first.meta?.translations).toEqual(line.meta!.translations)
+    expect(first.meta?.voiceTracks).toEqual({ fr: { ...track, voice: "pickup" }, it: track })
+  }
+  await step(4, false, "Autre")
+  await step(5, false)
+  await step(6, true, "Autre")
+  await step(7, false)
+})
+
 test("review inconsistent finals in Full and use a hidden partner as a draft without changing its approval", async ({
   page, signIn,
 }) => {

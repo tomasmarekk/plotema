@@ -63,7 +63,7 @@ export function ScriptGlossary({
           if (receipt.revision === revision) close()
           else saved(receipt)
         } catch (reason) {
-          if ((reason as Failure)?.code === "forbidden") denied()
+          if (unsentEdits && (reason as Failure)?.code === "forbidden") denied()
           else throw reason
         }
       }}
@@ -93,19 +93,30 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
   const [alternatives, set] = useState(initial?.alternatives.join("\n") ?? "")
   const [busy, wait] = useState(false)
   const [stale, conflict] = useState(false)
+  const [discard, leave] = useState(false)
   const original = terms.find((e) => e.id === item?.id)
-  const dirty = item && (remove || item !== original || alternatives !== item.alternatives.join("\n"))
+  const changed = !!item && (
+    item.source !== (original?.source ?? "") ||
+    item.target !== (original?.target ?? "") ||
+    item.caseSensitive !== (original?.caseSensitive ?? false) ||
+    item.notes !== (original?.notes ?? "") ||
+    alternatives !== (original?.alternatives.join("\n") ?? "")
+  )
   const draft = useMemo(() => {
-    if (!paged || !item || !dirty) return
+    if (!paged || !item || (!changed && !remove)) return
     const forms = alternatives ? alternatives.split(/\r?\n/) : []
-    const edit = remove ? { removeId: item.id } : { term: { ...item, alternatives: forms } }
+    // Opening the delete confirmation must not replace the writer's pending edits with just an ID.
+    const edit = changed ? { term: { ...item, alternatives: forms } } : { removeId: item.id }
     return () => JSON.stringify({ ...paged.scope, ...edit }, null, 2)
-  }, [paged, dirty, item, remove, alternatives])
+  }, [paged, changed, item, remove, alternatives])
   const unsent = paged?.unsentEdits
   useLayoutEffect(() => {
     if (!draft) return
     if (unsent) unsent.current = draft
-    const guard = (e: Event) => e.preventDefault()
+    const guard = (e: Event) => {
+      e.preventDefault()
+      if (e.type === "plotema:before-close" && !busy && !remove) leave(true)
+    }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
     return () => {
@@ -113,7 +124,7 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [draft, unsent])
+  }, [draft, unsent, remove, busy])
   async function save(term: GlossaryTerm) {
     wait(true)
     try {
@@ -138,6 +149,7 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
     open(value)
   }
   function back() {
+    leave(false)
     if (initial || source || stale) close()
     else open(undefined)
   }
@@ -187,6 +199,12 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
         )}
       </Popup>
     )
+  if (discard)
+    return (
+      <Popup key="discard" title={t("unsaved")} close={() => leave(false)} submit={back} button={t("recDrop")} danger>
+        <p>{t("lfDiscard")}</p>
+      </Popup>
+    )
   const existing = !!original
   const recovery = stale && paged && (
     <>
@@ -223,7 +241,7 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
         disabled={stale}
         title={t("locRemovedTerm")}
         button={t("delete")}
-        close={stale ? close : () => ask(false)}
+        close={stale && !changed ? close : () => ask(false)}
         submit={() => save(item)}
       >
         <p>
@@ -237,7 +255,7 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
     <Popup
       key="edit"
       wide
-      close={back}
+      close={paged && changed ? () => leave(true) : back}
       title={t(existing ? "locEditTerm" : "locNew") + " · " + locale}
       disabled={!!issue || stale}
       submit={() => save(value)}

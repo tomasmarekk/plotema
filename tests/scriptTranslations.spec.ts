@@ -234,6 +234,10 @@ test.describe("paged translation memory", () => {
     await expect(reader(page).locator(".read-chapter")).toContainText(source)
     await button(reader(page), "Translate scene").click()
     await expect(target(page, "watch")).toHaveValue(oldCall)
+    return memoryFields(page)
+  }
+
+  function memoryFields(page: Page) {
     const memory = page.getByRole("dialog", { name: "Translation memory", exact: true })
     return {
       memory,
@@ -372,66 +376,94 @@ test.describe("paged translation memory", () => {
     await expect(edit.getByLabel("Preferred translation")).toHaveValue("Le Meridian")
   })
 
-  test.describe("glossary recovery", () => {
+  test.describe("draft recovery", () => {
     test.use({ managed: true })
 
-    test("keep a conflicting term and download the draft after access is revoked", async ({
-      page, browser, signIn,
-    }) => {
-      const owner = await browser.newPage()
-      try {
-        await signIn(owner, "admin")
-        const origin = new URL(owner.url()).origin
-        const admin = async (action: string, payload: object) => {
-          const response = await owner.request.post(origin + "/api/call", {
-            headers: { Origin: origin },
-            data: { action, payload, username: users.admin.username },
-          })
-          expect(response.status(), action).toBe(200)
-          return response.json()
-        }
-        const id = "radio"
-        const grant = async (enabled: boolean) => {
-          const { version } = await admin("projectAccess", { id })
-          await admin("updateProjectAccess", {
-            id, version, owner: users.admin.username,
-            members: enabled ? [{ username: users.editor.username, access: "editor" }] : [],
-          })
-        }
-        await grant(true)
-        await signIn(page, "editor")
-        await button(page, "Radio checks").click()
-        await button(reader(page), "Translate scene").click()
-        const edit = await frenchTerm(page)
-        const mine = "Keep the ship name in the captain's log."
-        await edit.getByLabel("Usage notes").fill(mine)
-        const scope = { id, revision: 1, locale: "fr" }
-        const { terms: [term] } = await admin("scriptGlossary", scope)
-        const theirs = { ...term, notes: "Use the call sign on deck." }
-        await admin("saveScriptTerm", { ...scope, requestId: randomUUID(), term: theirs })
-        const conflict = page.waitForResponse((response) =>
-          response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptTerm",
-        )
-        await button(edit, "Save").click()
-        expect((await conflict).status()).toBe(409)
-        await expect(edit.getByRole("alert")).toBeVisible()
-        await expect(button(edit, "Save")).toBeDisabled()
-        await expect(edit.getByLabel("Usage notes")).toHaveValue(mine)
-        const copy = edit.getByRole("textbox", { name: "Copy changes" })
-        await expect(copy).toHaveAttribute("readonly", "")
-        const draft = JSON.parse(await copy.inputValue())
-        expect(draft).toEqual({ ...scope, term: { ...term, notes: mine } })
+    const scope = { id: "radio", revision: 1, locale: "fr" }
+    const mine = "Keep the ship name in the captain's log."
 
-        await grant(false)
-        await page.bringToFront()
-        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-        const download = page.waitForEvent("download")
-        await button(page, "Download draft").click()
-        expect(JSON.parse(await readFile(await (await download).path(), "utf8"))).toEqual(draft)
-        expect((await admin("scriptGlossary", { ...scope, revision: 2 })).terms).toEqual([theirs])
-      } finally {
-        await owner.close()
+    function access(owner: Page) {
+      const origin = new URL(owner.url()).origin
+      const admin = async (action: string, payload: object) => {
+        const response = await owner.request.post(origin + "/api/call", {
+          headers: { Origin: origin },
+          data: { action, payload, username: users.admin.username },
+        })
+        expect(response.status(), action).toBe(200)
+        return response.json()
       }
+      const grant = async (enabled: boolean) => {
+        const { id } = scope
+        const { version } = await admin("projectAccess", { id })
+        await admin("updateProjectAccess", {
+          id, version, owner: users.admin.username,
+          members: enabled ? [{ username: users.editor.username, access: "editor" }] : [],
+        })
+      }
+      return { admin, grant }
+    }
+
+    const managed = test.extend<{ project: ReturnType<typeof access> }>({
+      project: async ({ page, browser, signIn }, use) => {
+        const owner = await browser.newPage()
+        try {
+          await signIn(owner, "admin")
+          const project = access(owner)
+          await project.grant(true)
+          await page.bringToFront()
+          await signIn(page, "editor")
+          await button(page, "Radio checks").click()
+          await button(reader(page), "Translate scene").click()
+          await expect(target(page, "watch")).toHaveValue(oldCall)
+          await use(project)
+        } finally {
+          await owner.close()
+        }
+      },
+    })
+
+    async function downloadDraft(page: Page) {
+      const download = page.waitForEvent("download")
+      await button(page, "Download draft").click()
+      return JSON.parse(await readFile(await (await download).path(), "utf8"))
+    }
+
+    managed("keep an edited term until its removal is confirmed", async ({ page, project }) => {
+      const { terms: [term] } = await project.admin("scriptGlossary", scope)
+      const edit = await frenchTerm(page)
+      await edit.getByLabel("Usage notes").fill(mine)
+      await button(edit, "Remove term").click()
+      await expect(button(page, "Delete")).toBeVisible()
+      await project.grant(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(await downloadDraft(page)).toEqual({ ...scope, term: { ...term, notes: mine } })
+      expect((await project.admin("scriptGlossary", scope)).terms).toEqual([term])
+    })
+
+    managed("keep a conflicting term and download the draft after access is revoked", async ({ page, project }) => {
+      const { admin, grant } = project
+      const edit = await frenchTerm(page)
+      await edit.getByLabel("Usage notes").fill(mine)
+      const { terms: [term] } = await admin("scriptGlossary", scope)
+      const theirs = { ...term, notes: "Use the call sign on deck." }
+      await admin("saveScriptTerm", { ...scope, requestId: randomUUID(), term: theirs })
+      const conflict = page.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptTerm",
+      )
+      await button(edit, "Save").click()
+      expect((await conflict).status()).toBe(409)
+      await expect(edit.getByRole("alert")).toBeVisible()
+      await expect(button(edit, "Save")).toBeDisabled()
+      await expect(edit.getByLabel("Usage notes")).toHaveValue(mine)
+      const copy = edit.getByRole("textbox", { name: "Copy changes" })
+      await expect(copy).toHaveAttribute("readonly", "")
+      const draft = JSON.parse(await copy.inputValue())
+      expect(draft).toEqual({ ...scope, term: { ...term, notes: mine } })
+
+      await grant(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(await downloadDraft(page)).toEqual(draft)
+      expect((await admin("scriptGlossary", { ...scope, revision: 2 })).terms).toEqual([theirs])
     })
   })
 

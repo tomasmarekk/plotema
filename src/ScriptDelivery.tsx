@@ -13,10 +13,11 @@ import type { UnsentEdits } from "./sceneDraft"
 import { type CardPage, collectCards } from "./scriptCardsModel"
 import type { Progress } from "./ScriptLineFilters"
 import type { SavedRevision } from "./ScriptRewrite"
-import { Icon } from "./ui"
+import { Icon, useReturnFocus } from "./ui"
 import type { ReviewTarget } from "./useReviews"
 import "./script-cards.css"
 
+const ScriptApproval = lazy(() => import("./ScriptApproval"))
 const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 
 export type Discussion = { target: ReviewTarget; body: string }
@@ -66,11 +67,13 @@ export default function ScriptDelivery(props: Props) {
   const [error, warn] = useState<unknown>()
   const [busy, wait] = useState(false)
   const [translation, translate] = useState<Selected>()
+  const [approval, approve] = useState<{ locale: string; trigger: Element }>()
+  useReturnFocus(approval)
   const changed = useRef(false)
   const stale = (error as Failure)?.code === "conflict"
   const project = catalog?.project
   function leave() {
-    if (!busy && !translation) props.close(changed.current || stale)
+    if (!busy && !translation && !approval) props.close(changed.current || stale)
   }
   function failed(e: unknown) {
     const code = (e as Failure)?.code
@@ -138,11 +141,20 @@ export default function ScriptDelivery(props: Props) {
     retry((n) => n + 1)
   }
 
+  function saved(next: SavedRevision) {
+    translate(undefined)
+    approve(undefined)
+    changed.current = true
+    props.saved(version, next)
+    read(next.revision)
+    reload()
+  }
+
   return (
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!translation}
+      isKeyboardDismissDisabled={busy || !!translation || !!approval}
       onOpenChange={(v) => {
         if (!v) leave()
       }}
@@ -173,7 +185,7 @@ export default function ScriptDelivery(props: Props) {
               <div className="script-cards-content" inert={busy}>
                 <Delivery
                   {...{ project, settings, update, playtest, keepPlaytest, objective }}
-                  paged={{ locales: catalog.locales, failed, busy: wait }}
+                  paged={{ locales: catalog.locales, failed, busy: wait, approve: (locale, trigger) => approve({ locale, trigger }) }}
                   flush={async () => project}
                   state="saved"
                   go={(scene, line) =>
@@ -209,6 +221,22 @@ export default function ScriptDelivery(props: Props) {
                 </div>
               )
             )}
+            {approval && catalog && (
+              <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+                <ScriptApproval
+                  id={id}
+                  revision={version}
+                  initial={approval.locale}
+                  locales={catalog.locales}
+                  saved={saved}
+                  failed={(error) => {
+                    approve(undefined)
+                    failed(error)
+                  }}
+                  close={() => approve(undefined)}
+                />
+              </Suspense>
+            )}
             {translation && (
               <Suspense fallback={<Spinner aria-label={t("loading")} />}>
                 <ScriptTranslations
@@ -217,13 +245,7 @@ export default function ScriptDelivery(props: Props) {
                   {...{ id, unsentEdits, search }}
                   paged
                   close={() => translate(undefined)}
-                  saved={(_, next) => {
-                    translate(undefined)
-                    changed.current = true
-                    props.saved(version, next)
-                    read(next.revision)
-                    reload()
-                  }}
+                  saved={(_, next) => saved(next)}
                 />
               </Suspense>
             )}

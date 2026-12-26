@@ -420,3 +420,304 @@ fn paged_csv_prevents_partial_imports_and_enforces_editor_access_on_both_paths()
         "conflict"
     );
 }
+
+const REVIEW: &str = "previewScriptApproval";
+const APPROVE: &str = "applyScriptApproval";
+
+fn approval_project() -> Value {
+    let mut p = project();
+    let scene = &mut p["scenes"][0];
+    scene["notes"] = json!("Private scene notes");
+    scene["blocks"][0]["meta"] =
+        json!({"translations":{"pt-BR":{"status":"draft","text":"Baixo"}}});
+    scene["blocks"][1]["text"] = json!("Hello, {name}");
+    scene["blocks"][1]["meta"]["translations"] = json!({
+        "pt-br":{"status":"review","text":"Olá, {name}"},
+        "ja":{"status":"draft","text":"Private other language"}
+    });
+    scene["choices"][0]["target"] = json!("t");
+    scene["choices"][0]["translations"] = json!({"pt-BR":{"status":"draft","text":"Fique"}});
+    p["scenes"].as_array_mut().unwrap().extend([
+        json!({"id":"t","title":"Lantern","status":"draft","heading":"","synopsis":"","notes":"",
+            "blocks":[
+                {"id":"empty","kind":"action","speaker":"","text":"  "},
+                {"id":"missing","kind":"action","speaker":"","text":"Dawn.",
+                    "meta":{"translations":{"pt-BR":{"status":"review","text":" \t"}}}},
+                {"id":"mismatch","kind":"dialogue","speaker":"b","text":"Take {n}.",
+                    "meta":{"translations":{"pt-BR":{"status":"draft","text":"Leve."}}}}
+            ],
+            "choices":[{"id":"back","label":"Return","target":"s","condition":"","effect":"",
+                "translations":{"pt-BR":{"status":"review","text":"Voltar"}}}]}),
+        json!({"id":"u","title":"Unused","status":"draft","heading":"","synopsis":"","notes":"",
+            "omitted":true,"productionNumber":"7","choices":[],"blocks":[{"id":"cut","kind":"action","speaker":"","text":"Depart.",
+                "meta":{"translations":{"pt-BR":{"status":"draft","text":"Partir."}}}}]}),
+    ]);
+    p
+}
+
+fn approval(kind: &str, status: &str, query: &str) -> Value {
+    json!({"id":"film","revision":1,"locale":"pt-BR","offset":0,
+        "filter":{"kind":kind,"status":status,"query":query}})
+}
+
+fn confirm(mut preview: Value, expected: usize) -> Value {
+    preview.as_object_mut().unwrap().remove("offset");
+    preview["expected"] = json!(expected);
+    preview["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    preview
+}
+
+#[test]
+fn paged_approval_filters_visible_sources_and_reports_exceptions_without_private_notes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = approval_project();
+    // Both the mismatch and the words used for searching are beyond the preview.
+    let long = &mut p["scenes"][1]["blocks"][2];
+    long["text"] = json!("Ž".repeat(4096) + "Take {n}.");
+    long["meta"]["translations"]["pt-BR"]["text"] = json!("語".repeat(4096) + "Leve.");
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut report = db.call(REVIEW, approval("", "", "")).unwrap();
+    let rows = report.as_object_mut().unwrap().remove("rows").unwrap();
+    assert_eq!(
+        report,
+        json!({"revision":1,"offset":0,"total":8,"eligible":4,"changed":4,
+        "scenes":2,"missing":1,"placeholders":1,"omitted":1,"final":1,"limited":false})
+    );
+    assert!(!rows.to_string().contains("Private"));
+    assert_eq!(rows[1]["source"], "Hello, {name}");
+    assert_eq!(rows[1]["text"], "Olá, {name}");
+    assert_eq!(rows[1]["speaker"], "June");
+    assert_eq!(rows[5]["source"], "Ž".repeat(4096) + "…");
+    assert_eq!(rows[5]["text"], "語".repeat(4096) + "…");
+    assert_eq!(rows[6]["sceneId"], "t");
+    assert_eq!(rows[6]["kind"], "choice");
+    let compact: Vec<_> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| json!([r["id"], r["reason"]]))
+        .collect();
+    assert_eq!(
+        Value::Array(compact),
+        json!([
+            ["cue", null],
+            ["line1", null],
+            ["line2", "final"],
+            ["c", null],
+            ["missing", "missing"],
+            ["mismatch", "placeholders"],
+            ["back", null],
+            ["cut", "omitted"]
+        ])
+    );
+    for (kind, status, query, expected) in [
+        ("choice", "draft", " LANTERN ", json!(["c"])),
+        ("dialogue", "review", "june", json!(["line1"])),
+        ("dialogue", "review", "Rae", json!(["line1"])),
+        ("directions", "", "", json!(["cue", "missing", "cut"])),
+        (
+            "",
+            "pending",
+            "",
+            json!(["cue", "line1", "c", "mismatch", "back", "cut"]),
+        ),
+        ("", "missing", "", json!(["missing"])),
+        ("", "", "Take {n}", json!(["mismatch"])),
+        ("", "", "Leve.", json!(["mismatch"])),
+        ("", "", "voltar", json!(["back"])),
+        ("", "", "private", json!([])),
+    ] {
+        let report = db.call(REVIEW, approval(kind, status, query)).unwrap();
+        let ids: Vec<_> = report["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| &r["id"])
+            .collect();
+        assert_eq!(json!(ids), expected, "{kind} {status} {query}");
+    }
+    let mut foreign = approval("", "", "");
+    foreign["locale"] = json!("fr");
+    let report = db.call(REVIEW, foreign).unwrap();
+    assert_eq!(report["missing"], 7);
+    assert_eq!(report["changed"], 0);
+}
+
+#[test]
+fn paged_approval_rechecks_selection_and_preserves_every_other_field_on_retry_and_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("workspace.db");
+    let mut db = Store::open(&file).unwrap();
+    let original = approval_project();
+    db.call("createPagedScript", json!({"project":original}))
+        .unwrap();
+    let mut other = Store::open(&file).unwrap();
+    let all = approval("", "", "");
+    let mut q = all.clone();
+    q["selected"] = json!(["line1", "back"]);
+    let report = db.call(REVIEW, q.clone()).unwrap();
+    assert_eq!(report["eligible"], 4);
+    assert_eq!(report["changed"], 2);
+    assert_eq!(report["scenes"], 2);
+    for (field, value) in [
+        ("selected", Value::Null),
+        ("selected", json!([])),
+        ("selected", json!(["line1", "line1"])),
+        ("selected", json!(["line1", "missing"])),
+        ("selected", json!(["line1", "mismatch"])),
+        ("selected", json!(["line1", "cut"])),
+        ("selected", json!(["back", "line2"])),
+        ("selected", json!(["line1", "elsewhere"])),
+        ("locale", json!("pt_BR")),
+        ("locale", json!("fr")),
+        ("filter", approval("choice", "", "")["filter"].clone()),
+        ("rows", report["rows"].clone()),
+    ] {
+        let mut bad = q.clone();
+        bad[field] = value;
+        assert_eq!(
+            db.call(REVIEW, bad.clone()).unwrap_err().code(),
+            "invalid",
+            "{bad}"
+        );
+        assert_eq!(
+            db.call(APPROVE, confirm(bad, 2)).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    assert_eq!(
+        db.call(APPROVE, confirm(q.clone(), 4)).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(db.call(REVIEW, q.clone()).unwrap(), report);
+    let competing = confirm(all.clone(), 4);
+    assert_eq!(other.call(REVIEW, all.clone()).unwrap()["changed"], 4);
+    let request = confirm(q, 2);
+    let saved = db.call(APPROVE, request.clone()).unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert!(!saved.to_string().contains("Private"));
+    drop(db);
+    assert_eq!(other.call(APPROVE, request.clone()).unwrap(), saved);
+    assert_eq!(
+        other.call(APPROVE, competing).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(other.call(REVIEW, all).unwrap_err().code(), "conflict");
+    let check = |db: &mut Store, revision, expected: &Value| {
+        for (position, scene) in expected["scenes"].as_array().unwrap().iter().enumerate() {
+            let row = db
+                .call(
+                    "scriptScene",
+                    json!({"id":"film","revision":revision,
+                "position":position,"sceneId":scene["id"]}),
+                )
+                .unwrap();
+            assert_eq!(row["scene"], *scene);
+        }
+    };
+    let mut updated = original.clone();
+    updated["scenes"][0]["blocks"][1]["meta"]["translations"]["pt-br"]["status"] = json!("final");
+    updated["scenes"][1]["choices"][0]["translations"]["pt-BR"]["status"] = json!("final");
+    check(&mut other, 2, &updated);
+    other
+        .call(
+            "restoreScriptRevision",
+            json!({"id":"film","revision":2,"fromRevision":1}),
+        )
+        .unwrap();
+    assert_eq!(other.call(APPROVE, request).unwrap_err().code(), "conflict");
+    check(&mut other, 3, &original);
+}
+
+#[test]
+fn paged_approval_pages_large_scripts_and_confirms_the_entire_filtered_result() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = db.call("save", json!({"project":project()})).unwrap();
+    for i in 0..41 {
+        p["scenes"].as_array_mut().unwrap().push(json!({
+            "id":format!("s{i}"),"title":format!("Deck {i}"),"status":"draft",
+            "heading":"","synopsis":"","notes":"Private".repeat(30_000),
+            "blocks":[{"id":format!("d{i}"),"kind":"dialogue","speaker":"a","text":"Go",
+                "meta":{"translations":{"pt-BR":{"status":"draft","text":"Vamos"}}}}],"choices":[]
+        }));
+    }
+    assert!(p.to_string().len() > 8 * 1024 * 1024);
+    db.call(
+        "expandScript",
+        json!({"id":"film","revision":1,"project":p}),
+    )
+    .unwrap();
+    let mut q = approval("dialogue", "pending", "deck");
+    q["revision"] = json!(2);
+    let first = db.call(REVIEW, q.clone()).unwrap();
+    assert_eq!(first["total"], 41);
+    assert_eq!(first["changed"], 41);
+    assert_eq!(first["scenes"], 41);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(first["rows"][39]["id"], "d39");
+    assert!(!first.to_string().contains("Private"));
+    q["offset"] = json!(40);
+    let last = db.call(REVIEW, q.clone()).unwrap();
+    assert_eq!(last["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(last["rows"][0]["id"], "d40");
+    assert_eq!(last["eligible"], 41);
+    let mut selection = q.clone();
+    selection["selected"] = json!(["d40", "d0"]);
+    assert_eq!(db.call(REVIEW, selection).unwrap()["changed"], 2);
+    assert_eq!(
+        db.call(APPROVE, confirm(q.clone(), 41)).unwrap()["revision"],
+        3
+    );
+    q["revision"] = json!(3);
+    q["filter"]["status"] = json!("final");
+    let after = db.call(REVIEW, q).unwrap();
+    assert_eq!(after["final"], 41);
+    assert_eq!(after["rows"][0]["id"], "d40");
+    assert_eq!(after["changed"], 0);
+}
+
+#[test]
+fn paged_approval_rolls_back_reserved_batches_and_rechecks_access_before_replaying() {
+    use plotema_core::{Account, Role};
+    let accounts = [("Owner", Role::Admin), ("Author", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&accounts[actor], &accounts, action, payload)
+    };
+    call(
+        0,
+        "createPagedScript",
+        json!({"project":approval_project()}),
+    )
+    .unwrap();
+    let access = |version, role| {
+        json!({"id":"film","owner":"Owner","version":version,
+        "members":[{"username":"Author","access":role}]})
+    };
+    call(0, "updateProjectAccess", access(1, "editor")).unwrap();
+    let q = approval("", "", "");
+    let before = call(0, REVIEW, q.clone()).unwrap();
+    call(
+        1,
+        "updateSceneReservation",
+        json!({"id":"film","sceneId":"t","edit":{"kind":"reserve","revision":1}}),
+    )
+    .unwrap();
+    assert_eq!(
+        call(0, APPROVE, confirm(q.clone(), 4)).unwrap_err().code(),
+        "sceneReserved"
+    );
+    assert_eq!(call(0, REVIEW, q.clone()).unwrap(), before);
+    let request = confirm(q.clone(), 4);
+    assert_eq!(call(1, APPROVE, request.clone()).unwrap()["revision"], 2);
+    call(0, "updateProjectAccess", access(2, "reviewer")).unwrap();
+    let mut current = q;
+    current["revision"] = json!(2);
+    assert_eq!(call(1, REVIEW, current).unwrap_err().code(), "forbidden");
+    assert_eq!(call(1, APPROVE, request).unwrap_err().code(), "forbidden");
+}

@@ -307,6 +307,7 @@ impl Store {
             | "removeScriptAsset"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptApproval"
             | "saveScriptLineFields"
             | "applyScriptPaste"
             | "saveScriptWorld"
@@ -432,6 +433,7 @@ impl Store {
             "scriptDialogue" => self.script_dialogue(payload),
             "scriptLineFields" => self.script_line_fields(payload),
             "previewScriptDialogue" => self.edit_script_dialogue(payload, caller, false),
+            "previewScriptApproval" => self.script_approval(payload, caller, false),
             "previewScriptPaste" => self.paste_dialogue(action, payload, caller),
             "scriptStoryboard" => self.script_storyboard(payload),
             "saveScriptTiming" => self.save_script_timing(payload, caller),
@@ -468,6 +470,7 @@ impl Store {
             | "removeScriptAsset"
             | "applyScriptReplace"
             | "applyScriptDialogue"
+            | "applyScriptApproval"
             | "saveScriptLineFields"
             | "applyScriptPaste"
             | "saveScriptWorld"

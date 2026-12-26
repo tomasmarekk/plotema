@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, Label, Spinner, TextArea, TextField } from "@heroui/react"
 import {
   ArrowDown,
@@ -29,6 +29,7 @@ import { call, download } from "./api"
 import { languages, failure, useT, type Key } from "./i18n"
 import { type GlossaryTerm, type Project, type Status } from "./model"
 import { Icon, Menu } from "./ui"
+import { useLanguageChecks } from "./useLanguageChecks"
 import { useVisibleRecord } from "./useNavigation"
 import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
@@ -43,13 +44,11 @@ import { Xliff } from "./Xliff"
 import { LanguageList } from "./LanguageList"
 import { Batch, Preferences, contextTitle, issuesCsv, problem, type BatchMode } from "./LocalizationDialogs"
 import {
-  type Check,
   type Segment,
   type Unit,
   type Limits,
   type Criteria,
   type Edit,
-  checkIndex,
   noFilters,
   neighboring,
   batchEntries,
@@ -80,52 +79,6 @@ function language(tag: string) {
   return name ? name + " · " + tag : tag
 }
 const unit = ({ id, kind }: Unit): Unit => ({ id, kind })
-function useChecks(
-  project: Project,
-  locale: string,
-  limits: Limits,
-  only: Set<string> | null,
-  all: Segment[],
-) {
-  const units = useMemo(() => (only ? all.filter((s) => only.has(s.key)).map(unit) : undefined), [only, all])
-  const input = useMemo(
-    () => ({ project, locale, ...limits, units }),
-    [project.scenes, project.objectives, project.characters, project.glossary, locale, limits, units],
-  )
-  const [result, receive] = useState<{ input: typeof input; data?: Check; error?: unknown }>()
-  useEffect(() => {
-    let active = true
-    const id = setTimeout(() => {
-      if (units && !units.length) {
-        receive({ input, data: { issues: [], matches: [], truncated: false, checked: 0 } })
-        return
-      }
-      call<Check>("localizationCheck", input)
-        .then((data) => {
-          if (active) receive({ input, data })
-        })
-        .catch((error) => {
-          if (active) receive({ input, error })
-        })
-    }, 280)
-    return () => {
-      active = false
-      clearTimeout(id)
-    }
-  }, [input])
-  const pending = result?.input !== input
-  // Keep active filters and context stable during a keystroke. Never use a
-  // previous scan to approve text or send a report.
-  const data = result?.input.locale === locale ? result.data : undefined
-  const report = useMemo(() => checkIndex(data, project.glossary ?? []), [data, project.glossary])
-  return {
-    report,
-    pending,
-    error: pending ? undefined : result?.error,
-    data,
-    complete: !!data && !pending && !data.truncated,
-  }
-}
 
 export default function LocalizationDesk({
   project,
@@ -164,7 +117,11 @@ export default function LocalizationDesk({
   const past = useMemo(() => (prior ? segments(prior, locale) : []), [prior, locale])
   const before = useMemo(() => new Map(past.map((s) => [s.key, s])), [past])
   const memory = useMemo(() => memoryIndex(all, past, prior?.revision), [all, past, prior])
-  const qa = useChecks(project, locale, limits, criteria.only, all)
+  const units = useMemo(
+    () => (criteria.only ? all.filter((s) => criteria.only!.has(s.key)).map(unit) : undefined),
+    [criteria.only, all],
+  )
+  const qa = useLanguageChecks(project, locale, units, limits)
   const { report } = qa
   const rows = useMemo(() => filterSegments(all, criteria, report), [all, criteria, report])
   const items = useMemo(() => batchEntries(rows, marked), [rows, marked])

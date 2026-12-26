@@ -337,6 +337,7 @@ impl Store {
             "alternateApply" => self.alternates(action, payload, caller),
             "applyScriptReplace" => self.script_find(action, parse(payload)?, caller),
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
+            "applyScriptApproval" => self.script_approval(payload, caller, true),
             "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
@@ -417,6 +418,7 @@ impl Store {
                 "alternateApply"
                     | "applyScriptReplace"
                     | "applyScriptDialogue"
+                    | "applyScriptApproval"
                     | "saveScriptLineFields"
                     | "applyScriptPaste"
                     | "saveScriptWorld"
@@ -521,6 +523,7 @@ impl Store {
                         | "alternateApply"
                         | "applyScriptReplace"
                         | "applyScriptDialogue"
+                        | "applyScriptApproval"
                         | "saveScriptLineFields"
                         | "applyScriptPaste"
                         | "saveScriptWorld"

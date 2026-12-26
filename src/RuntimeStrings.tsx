@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
-import { Kbd, Button, Label, Pagination, Table, TextArea } from "@heroui/react"
+import { Kbd, Button, Label, Pagination, Spinner, Table, TextArea } from "@heroui/react"
 import {
   ArrowDown,
   ArrowUp,
@@ -18,14 +18,15 @@ import {
   X,
 } from "lucide-react"
 import { accelerator } from "./shortcuts"
-import { languages, useGridLabels, useT, type Translate } from "./i18n"
+import { failure, languages, useGridLabels, useT, type Translate } from "./i18n"
+import { useLanguageChecks } from "./useLanguageChecks"
+import { formatIssue, unitKey, type Findings, type Unit } from "./localization"
 import { sceneLabel, type Project, type Status } from "./model"
 import { Field, Icon, Menu, Popup, revealEntry, StatusIcon, tabPanel } from "./ui"
 import { CopyText } from "./BuildReport"
 import { Windowed } from "./Windowed"
 import { WorldSearch } from "./WorldLinks"
 import {
-  approvable,
   editRuntimeText,
   filterRuntime,
   runtimeLocales,
@@ -54,7 +55,7 @@ const clear: RuntimeFilter = { query: "", kind: "", status: "" }
 const pageSize = 40
 
 const known = new Map(Object.entries(languages).map(([id, name]) => [id.toLowerCase(), name]))
-function languageName(id: string) {
+export function languageName(id: string) {
   const name = known.get(id.toLowerCase())
   return name ? name + " · " + id : id
 }
@@ -117,6 +118,95 @@ function neighboring(rows: RuntimeRow[], current: RuntimeRow | undefined, index:
   return { prev: i < 0 ? rows.at(-1) : rows[i - 1], next: rows[i] }
 }
 
+export function RuntimeFilters({ locale, filter, narrow }: {
+  locale: string
+  filter: RuntimeFilter
+  narrow: (patch: Partial<RuntimeFilter>) => void
+}) {
+  const t = useT()
+  const l = useGridLabels()
+  const filtered = !!(filter.query || filter.kind || filter.status)
+  const kinds = { dialogue: t("dialogue"), choice: t("choices"), directions: t("rsDirections") }
+  const states = {
+    missing: l("missing"),
+    pending: t("rsPending"),
+    draft: t("draft"),
+    review: t("review"),
+    final: t("final"),
+  }
+  const any = { id: "*", label: t("all") }
+  return (
+    <>
+      <WorldSearch label={t("rsSearch")} value={filter.query} update={(query) => narrow({ query })} />
+      <Menu
+        label={t("type")}
+        style={filter.kind ? "rs-active" : ""}
+        items={[any, ...Object.entries(kinds).map(([id, label]) => ({ id, label }))]}
+        select={(id) => narrow({ kind: id === "*" ? "" : (id as RuntimeFilter["kind"]) })}
+      >
+        <span className="ellipsis">{filter.kind ? kinds[filter.kind] : t("type")}</span>
+        <ChevronDown />
+      </Menu>
+      {!!locale && (
+        <Menu
+          label={t("status")}
+          style={filter.status ? "rs-active" : ""}
+          items={[any, ...Object.entries(states).map(([id, label]) => ({ id, label }))]}
+          select={(id) => narrow({ status: id === "*" ? "" : (id as RuntimeFilter["status"]) })}
+        >
+          <span className="ellipsis">{filter.status ? states[filter.status] : t("status")}</span>
+          <ChevronDown />
+        </Menu>
+      )}
+      {filtered && (
+        <Icon label={l("clear")} run={() => narrow(clear)}>
+          <X />
+        </Icon>
+      )}
+    </>
+  )
+}
+
+export const reasons = {
+  omitted: "spOmitted",
+  missing: "rsNoTranslation",
+  placeholders: "pdVariables",
+  final: "final",
+} as const
+export type Reason = keyof typeof reasons
+
+export function Exceptions({ data }: { data: Record<Reason, number> }) {
+  const t = useT()
+  return (
+    <>
+      {(Object.keys(reasons) as Reason[]).map((reason) =>
+        data[reason] ? <span key={reason}>{t(reasons[reason])} · {data[reason]}</span> : null,
+      )}
+    </>
+  )
+}
+
+function translationUnit(row: RuntimeRow): Unit {
+  return { kind: "label" in row.entry ? "choice" : "block", id: row.id }
+}
+
+function exception(row: RuntimeRow, report: Findings): Reason | undefined {
+  if (row.scene.omitted) return "omitted"
+  if (!row.status || row.status === "missing") return "missing"
+  if (report.issues.get(unitKey(translationUnit(row)))?.some(formatIssue)) return "placeholders"
+  if (row.status === "final") return "final"
+}
+
+function reviewTranslations(rows: RuntimeRow[], report: Findings) {
+  const skipped = { missing: 0, final: 0, omitted: 0, placeholders: 0 }
+  const eligible = rows.filter((row) => {
+    const reason = exception(row, report)
+    if (reason) skipped[reason]++
+    return !reason
+  })
+  return { eligible, skipped }
+}
+
 export function RuntimeStrings(props: Props) {
   return <TranslationDesk key={props.project.id} {...props} />
 }
@@ -128,7 +218,7 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
   const [filter, setFilter] = useState(clear)
   const [selected, select] = useState(focus)
   const [add, show] = useState(false)
-  const [batch, approve] = useState<{ scenes: Project["scenes"]; locale: string; rows: RuntimeRow[] }>()
+  const [batch, approve] = useState<{ locale: string; preview: ReturnType<typeof reviewTranslations> }>()
   const [warning, alert] = useState<ReturnType<typeof runtimeTextIssue>>()
   const tags = useMemo(() => {
     const choices = new Map<string, string>()
@@ -139,15 +229,26 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
   }, [project.scenes, locale])
   const all = useMemo(() => runtimeRows(project, locale), [project.scenes, project.characters, locale])
   const rows = useMemo(() => filterRuntime(all, filter), [all, filter])
-  const pending = useMemo(() => rows.filter(approvable), [rows])
   const current = (selected && all.find((row) => row.id === selected)) || rows[0]
   const index = current ? rows.indexOf(current) : -1
+  const outside = index < 0 ? current : undefined
+  const units = useMemo(() => {
+    if (rows === all) return
+    const list = rows.map(translationUnit)
+    if (outside) list.push(translationUnit(outside))
+    return list
+  }, [rows, all, outside])
+  const qa = useLanguageChecks(project, locale, units)
+  const preview = useMemo(
+    () => (qa.complete ? reviewTranslations(rows, qa.report) : undefined),
+    [rows, qa.report, qa.complete],
+  )
+  const blocked = current && qa.complete && exception(current, qa.report)
   const { prev, next } = neighboring(rows, current, index)
   const offset = index >= 0 ? index : next ? rows.indexOf(next) : Math.max(0, rows.length - 1)
   const start = Math.floor(offset / pageSize) * pageSize
   const visible = rows.slice(start, start + pageSize)
-  const stale = batch && (batch.scenes !== project.scenes || batch.locale !== locale)
-  const filtered = !!(filter.query || filter.kind || filter.status)
+  const stale = batch && (batch.preview !== preview || batch.locale !== locale)
 
   useLayoutEffect(() => {
     if (focus) {
@@ -205,6 +306,7 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
     }
   }
   function status(row: RuntimeRow, value: Status) {
+    if (value === "final" && (!qa.complete || exception(row, qa.report))) return
     const updated = setRuntimeStatus(project, [row], value)
     if (updated !== project) {
       select(row.id)
@@ -213,20 +315,11 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
   }
   function submitBatch() {
     if (!batch || stale) return
-    const updated = setRuntimeStatus(project, batch.rows, "final")
+    const updated = setRuntimeStatus(project, batch.preview.eligible, "final")
     if (updated !== project) change(updated)
     approve(undefined)
     select("")
   }
-  const kinds = { dialogue: t("dialogue"), choice: t("choices"), directions: t("rsDirections") }
-  const states = {
-    missing: l("missing"),
-    pending: t("rsPending"),
-    draft: t("draft"),
-    review: t("review"),
-    final: t("final"),
-  }
-  const any = { id: "*", label: t("all") }
   const lang = locale ? languageName(locale) : t("rtSource")
   return (
     <div className="rs-workspace" {...tabPanel(panelId, "runtimeText")}>
@@ -256,46 +349,23 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
             <Plus />
           </Icon>
         </div>
-        <WorldSearch label={t("rsSearch")} value={filter.query} update={(query) => narrow({ query })} />
-        <Menu
-          label={t("type")}
-          style={filter.kind ? "rs-active" : ""}
-          items={[any, ...Object.entries(kinds).map(([id, label]) => ({ id, label }))]}
-          select={(id) => narrow({ kind: id === "*" ? "" : (id as RuntimeFilter["kind"]) })}
-        >
-          <span className="ellipsis">{filter.kind ? kinds[filter.kind] : t("type")}</span>
-          <ChevronDown />
-        </Menu>
-        {!!locale && (
-          <Menu
-            label={t("status")}
-            style={filter.status ? "rs-active" : ""}
-            items={[any, ...Object.entries(states).map(([id, label]) => ({ id, label }))]}
-            select={(id) => narrow({ status: id === "*" ? "" : (id as RuntimeFilter["status"]) })}
-          >
-            <span className="ellipsis">{filter.status ? states[filter.status] : t("status")}</span>
-            <ChevronDown />
-          </Menu>
-        )}
-        {filtered && (
-          <Icon label={l("clear")} run={() => narrow(clear)}>
-            <X />
-          </Icon>
-        )}
+        <RuntimeFilters {...{ locale, filter, narrow }} />
         {!!locale && (
           <Button
             className="rs-approve"
             size="sm"
             variant="tertiary"
-            isDisabled={!pending.length}
+            isDisabled={!preview?.eligible.length}
             aria-label={t("rsApprove")}
-            onPress={() => approve({ scenes: project.scenes, locale, rows: pending })}
+            onPress={() => preview && approve({ locale, preview })}
           >
-            <CheckCheck />
-            <span className="ellipsis">{t("rsApprove")}</span> · {pending.length}
+            {qa.pending ? <Spinner size="sm" aria-label={t("loading")} /> : <CheckCheck />}
+            <span className="ellipsis">{t("rsApprove")}</span> · {preview?.eligible.length ?? "…"}
           </Button>
         )}
       </div>
+      {!!locale && !!qa.error && <p role="alert">{failure(t, qa.error)}</p>}
+      {!!locale && !qa.pending && qa.data?.truncated && <p role="alert">{t("locWarning")}</p>}
       <div className="rs-body">
         <div className="rs-list">
           <Table variant="secondary" className="rs-grid">
@@ -481,6 +551,9 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
                     aria-invalid={!!warning}
                   />
                   {warning && <p role="alert">{t(warning)}</p>}
+                  {(blocked === "placeholders" || blocked === "omitted") && (
+                    <p role="status">{t(reasons[blocked])}</p>
+                  )}
                   <div className="rs-row rs-status" role="group" aria-label={t("status")}>
                     {statuses.map((value) => (
                       <Button
@@ -489,7 +562,7 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
                         aria-pressed={current.status === value}
                         aria-label={t(value)}
                         size="sm"
-                        isDisabled={current.status === "missing"}
+                        isDisabled={current.status === "missing" || (value === "final" && (!qa.complete || !!blocked))}
                         onPress={() => status(current, value)}
                       >
                         <StatusIcon status={value} />
@@ -555,9 +628,10 @@ function TranslationDesk({ panelId, project, change, locale, setLocale, go, focu
           disabled={stale}
         >
           <strong>
-            {languageName(batch.locale)} · {t("rsPending")} · {batch.rows.length}
+            {languageName(batch.locale)} · {t("rsPending")} · {batch.preview.eligible.length}
           </strong>
           <p>{t("rsConfirm")}</p>
+          <p className="row wrap"><Exceptions data={batch.preview.skipped} /></p>
           {stale && <p role="alert">{t("staleEdit")}</p>}
         </Popup>
       )}

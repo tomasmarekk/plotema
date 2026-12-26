@@ -1,5 +1,6 @@
 //! Translation units use stable, typed identities. This index borrows only
 //! the active draft. Import previews and checks never create a revision.
+mod approval;
 mod glossary;
 mod paged;
 mod placeholders;

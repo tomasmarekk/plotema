@@ -134,6 +134,7 @@
 !crates/core/src/line_history.rs
 !crates/core/src/line_history/changes.rs
 !crates/core/src/localization.rs
+!crates/core/src/localization/approval.rs
 !crates/core/src/localization/glossary.rs
 !crates/core/src/localization/paged.rs
 !crates/core/src/localization/placeholders.rs
@@ -739,6 +740,7 @@
 !src/ScreenplayExchange.tsx
 !src/ScreenplaySetup.tsx
 !src/Script.tsx
+!src/ScriptApproval.tsx
 !src/ScriptArcs.tsx
 !src/ScriptAssignments.tsx
 !src/ScriptAlternatePicker.tsx
@@ -790,6 +792,7 @@
 !src/media-check.css
 !src/mediaCheckModel.ts
 !src/scene-reservation.css
+!src/script-approval.css
 !src/script-assignments.css
 !src/script-format.css
 !src/script-cards.css
@@ -1246,6 +1249,7 @@
 !src/useContinuity.ts
 !src/useDialogueCheckpoint.ts
 !src/useKnowledge.ts
+!src/useLanguageChecks.ts
 !src/useLargePaste.ts
 !src/useNavigation.ts
 !src/usePassage.ts

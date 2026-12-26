@@ -1,10 +1,11 @@
 import type { ObjectiveFocus } from "./objectiveModel"
 import { useId, useContext, useEffect, useMemo, useRef, useState } from "react"
-import { Button, Spinner } from "@heroui/react"
+import { Button, Spinner, Tooltip } from "@heroui/react"
 import {
   ArrowUpRight,
   BookOpen,
   Boxes,
+  CheckCheck,
   ChevronDown,
   Download,
   FileJson,
@@ -59,7 +60,7 @@ type Props = {
   update: (options: BuildOptions) => void
 } & (
   | {
-      paged: { locales: string[]; failed: (error: unknown) => void; busy: (value: boolean) => void }
+      paged: { locales: string[]; approve: (locale: string, trigger: Element) => void; failed: (error: unknown) => void; busy: (value: boolean) => void }
       initial?: never
       change?: never
       history?: never
@@ -299,6 +300,22 @@ export function Delivery({
             <Languages />
             {t("locOpen")}
           </Button>
+        )}
+        {checking && paged && tags.length > 0 && (
+          <Tooltip delay={500}>
+            <Button
+              size="sm"
+              variant="tertiary"
+              className="dl-approval"
+              aria-label={t("rsApprove")}
+              isDisabled={busy}
+              onPress={({ target }) => paged.approve(options.locales[0] || tags[0], target)}
+            >
+              <CheckCheck />
+              <span>{t("rsApprove")}</span>
+            </Button>
+            <Tooltip.Content>{t("rsApprove")}</Tooltip.Content>
+          </Tooltip>
         )}
         {checking && (
           <Button

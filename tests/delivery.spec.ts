@@ -338,6 +338,92 @@ test("reuse build settings, change entry scene and protect against invalid impor
   await expect(button(page, "Entry scene · #7B " + project.scenes[3].title)).toContainText(project.scenes[3].title)
 })
 
+test("full approval skips omitted scenes and missing placeholders in bulk and individually", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night service", "The Night Watch")
+  project.characters = [{ id: "lea", name: "Lea", color: "#57aa91", description: "" }]
+  const line = makeBlock("dialogue", "The ferry leaves at dawn.", "lea")
+  line.meta = { translations: { fr: { text: "Le ferry part à l’aube.", status: "draft" } } }
+  const pier = makeScene("The pier")
+  const choice = makeChoice(pier.id, "Board the ferry to {city}")
+  choice.translations = { fr: { text: "Embarquer vers {city}", status: "review" } }
+  const broken = makeBlock("dialogue", "Ask {captain} about the lighthouse.", "lea")
+  broken.meta = { translations: { fr: { text: "Parlez du phare.", status: "draft" } } }
+  const cut = makeBlock("dialogue", "We should stay here.", "lea")
+  cut.meta = { translations: { fr: { text: "Restons ici.", status: "review" } } }
+  project.scenes[0].blocks = [line]
+  project.scenes[0].choices = [choice]
+  pier.blocks = [broken]
+  project.scenes.push(pier, {
+    ...makeScene("Closed station"),
+    productionNumber: "3",
+    omitted: true,
+    blocks: [cut],
+  })
+  const { id } = await enter(page, project)
+  await tab(page, "Localize").click()
+  await button(page, "Translation language").click()
+  await page.getByRole("menuitem", { name: /Français/ }).click()
+  const approve = button(page, "Approve results")
+  await approve.click()
+  const preview = page.getByRole("dialog", { name: "Approve results" })
+  await expect(preview.locator("strong")).toContainText("Awaiting approval · 2")
+  for (const reason of ["Placeholder mismatch", "Omitted"]) {
+    await expect(preview.getByText(reason + " · 1", { exact: true })).toBeVisible()
+  }
+  await button(preview, "Confirm").click()
+  await expect(preview).toHaveCount(0)
+  await expect(approve).toBeDisabled()
+  for (const [row, reason] of [[broken, "Placeholder mismatch"], [cut, "Omitted"]] as const) {
+    await page.getByRole("textbox", { name: "Find text, scene, speaker or ID" }).fill(row.id)
+    await expect(page.locator(".rs-source")).toHaveText(row.text)
+    await expect(page.locator(".rs-fields").getByRole("status")).toHaveText(reason)
+    await expect(button(page.locator(".rs-status"), "Final")).toBeDisabled()
+  }
+  await expect.poll(async () => (await invoke(page, "get", { id })).revision).toBe(2)
+  const [watch, dock, omitted] = (await invoke(page, "get", { id })).scenes
+  expect(watch.blocks[0].meta?.translations?.fr).toEqual({ text: "Le ferry part à l’aube.", status: "final" })
+  expect(watch.choices[0].translations?.fr).toEqual({ text: "Embarquer vers {city}", status: "final" })
+  expect(dock.blocks[0].meta?.translations).toEqual(broken.meta.translations)
+  expect(omitted.blocks[0].meta?.translations).toEqual(cut.meta.translations)
+})
+
+test("full approval waits for a complete check of the filtered results", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night service", "The Night Watch")
+  // The quality report returns at most 5,000 issues. A partial response
+  // cannot prove that the following draft is safe to approve.
+  const source = Array.from({ length: 5001 }, (_, index) => "{" + index + "}").join(" ")
+  const broken = makeBlock("action", source)
+  broken.meta = { translations: { fr: { text: "Sans variables.", status: "draft" } } }
+  const valid = makeBlock("action", "Platform {number}.")
+  valid.meta = { translations: { fr: { text: "Quai {number}.", status: "review" } } }
+  project.scenes[0].blocks = [broken, valid]
+  const { id } = await enter(page, project)
+  await tab(page, "Localize").click()
+  await button(page, "Translation language").click()
+  await page.getByRole("menuitem", { name: /Français/ }).click()
+  const approve = button(page, "Approve results")
+  const warning = page.locator(".rs-workspace").getByRole("alert")
+  await expect(warning).toContainText("Partial report")
+  await expect(approve).toBeDisabled()
+  await page.getByRole("textbox", { name: "Find text, scene, speaker or ID" }).fill(valid.id)
+  await expect(approve).toBeEnabled()
+  await expect(warning).toHaveCount(0)
+  await approve.click()
+  const preview = page.getByRole("dialog", { name: "Approve results" })
+  await expect(preview.locator("strong")).toContainText("Awaiting approval · 1")
+  await button(preview, "Confirm").click()
+  const read = () => invoke(page, "get", { id })
+  await expect.poll(async () => (await read()).revision).toBe(2)
+  const { blocks } = (await read()).scenes[0]
+  expect(blocks[0].meta!.translations).toEqual(broken.meta.translations)
+  expect(blocks[1].meta!.translations!.fr.status).toBe("final")
+})
+
 test("review approved choice text after a writer revises the source", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = example()

@@ -534,6 +534,11 @@
 .dl-state[data-changed="true"] b {
   color: var(--accent-line);
 }
+@container (max-width: 980px) {
+  .dl-workspace > .bar > .dl-approval span {
+    display: none;
+  }
+}
 @container (max-width:850px) {
   .dl-workspace > .bar > small {
     display: none;

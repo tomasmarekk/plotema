@@ -35926,6 +35926,17 @@
       "ja": "翻訳できるテキストがありません。まずシーン、選択肢、目標のいずれかを作成してください。",
       "ko": "아직 번역할 텍스트가 없습니다. 먼저 장면, 선택지 또는 목표를 작성하세요."
     },
+    "locTermIssuesOnly": {
+      "en": "Only translations without an accepted term",
+      "cs": "Jen překlady bez povolené varianty termínu",
+      "de": "Nur Übersetzungen ohne zulässige Variante des Begriffs",
+      "es": "Solo traducciones sin una variante aceptada del término",
+      "fr": "Uniquement les traductions sans variante acceptée du terme",
+      "pt-BR": "Apenas traduções sem uma variante aceita do termo",
+      "zh-CN": "仅显示未使用认可术语的译文",
+      "ja": "許可された用語が使われていない翻訳のみ",
+      "ko": "허용된 용어를 사용하지 않은 번역만 표시"
+    },
     "locTermMissing": {
       "en": "This term is no longer in the glossary for this language. Clear the filters to continue.",
       "cs": "Tento termín už v glosáři vybraného jazyka není. Pokračujte zrušením filtrů.",

@@ -15,6 +15,7 @@ export type LineFilter = {
   locale?: string
   translation?: Progress
   termId?: string
+  termIssueOnly?: boolean
   choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
@@ -37,7 +38,14 @@ export function useLineLabel(filter?: LineFilter, termSource?: string) {
     ? [speaker?.name, bothWays ? "↔" : "→", listener.name].filter(Boolean).join(" ")
     : speaker?.name
   const scope = filter.choicesOnly ? t("locChoice") : pair || t(kind ?? "all")
-  return [filter.locale, termSource, filter.translation && t(progressKey(filter.translation)), scope, voice && t(voice)]
+  return [
+    filter.locale,
+    filter.termIssueOnly && t("locIssuesOnly"),
+    termSource,
+    filter.translation && t(progressKey(filter.translation)),
+    scope,
+    voice && t(voice),
+  ]
     .filter(Boolean)
     .join(" · ")
 }
@@ -46,7 +54,11 @@ export function progressKey(value: Progress) {
   return value === "unfinished" ? "axOpen" : value === "missing" ? "locMissing" : value
 }
 
-export function ProgressPicker({ value, change }: { value?: Progress; change: (v?: Progress) => void }) {
+export function ProgressPicker({ value, change, translatedOnly }: {
+  value?: Progress
+  change: (v?: Progress) => void
+  translatedOnly?: boolean
+}) {
   const t = useT()
   return (
     <Picker
@@ -55,7 +67,7 @@ export function ProgressPicker({ value, change }: { value?: Progress; change: (v
       options={{
         all: t("all"),
         unfinished: t("axOpen"),
-        missing: t("locMissing"),
+        ...(!translatedOnly && { missing: t("locMissing") }),
         draft: t("draft"),
         review: t("review"),
         final: t("final"),
@@ -213,8 +225,11 @@ export function ScriptLineFilters({
   const [locale, setLocale] = useState(initial?.locale ?? "")
   const [progress, setProgress] = useState(initial?.translation)
   const [term, keepTerm] = useState(initial?.termId)
+  const [issuesOnly, setIssuesOnly] = useState(!!initial?.termIssueOnly)
   const language = locale.trim()
   const termId = language.toLowerCase() === initial?.locale?.toLowerCase() ? term : undefined
+  const termIssueOnly = !!termId && issuesOnly
+  const translation = termIssueOnly && progress === "missing" ? undefined : progress
   const invalid = !!language && !validRuntimeLocale(language)
   const dialogue = !draft.choicesOnly && (!kind || kind === "dialogue")
   const title = (role: Role) => t(role === "speaker" ? "speakerLabel" : "listener")
@@ -236,7 +251,8 @@ export function ScriptLineFilters({
           kind: dialogueOnly ? "dialogue" : draft.kind,
           locale: language || undefined,
           termId,
-          translation: language ? progress : undefined,
+          termIssueOnly: termIssueOnly || undefined,
+          translation: language ? translation : undefined,
         })
       }
       leading={
@@ -263,9 +279,19 @@ export function ScriptLineFilters({
               <X />
             </Icon>
           </div>
+          <Checkbox isSelected={issuesOnly} onChange={setIssuesOnly}>
+            <Checkbox.Content>
+              <Checkbox.Control>
+                <Checkbox.Indicator />
+              </Checkbox.Control>
+              <Label>{t("locTermIssuesOnly")}</Label>
+            </Checkbox.Content>
+          </Checkbox>
         </div>
       )}
-      {language && <ProgressPicker value={progress} change={setProgress} />}
+      {language && (
+        <ProgressPicker value={translation} change={setProgress} translatedOnly={termIssueOnly} />
+      )}
       {!dialogueOnly && (
         <Picker
           label={t("findType")}

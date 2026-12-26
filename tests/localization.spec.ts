@@ -125,6 +125,134 @@ test("follow a glossary term across pages and recover after it is renamed or rem
   await expect(rows.first()).toContainText(first.title)
 })
 
+test("repair a missing glossary term in dialogue and a choice until the issues queue is empty", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  project.glossary = [{
+    id: "ship", locale: "fr", source: "Meridian", target: "Méridien",
+    alternatives: ["Étoile"], notes: "", caseSensitive: true,
+  }]
+  const first = project.scenes[0]
+  const [, call, reply, action] = first.blocks // The first line has no translation.
+  call.text = "Meridian calling."
+  reply.text = "I hear Meridian."
+  reply.meta = { translations: { fr: { text: "Je reçois le Méridien.", status: "final" } } }
+  action.text = "Meridian docks."
+  action.meta = { translations: { fr: { text: "Étoile accoste.", status: "draft" } } }
+  const last = makeScene("Departure")
+  first.choices = [makeChoice(last.id, "Continue")]
+  const board = makeChoice(first.id, "Board Meridian")
+  board.translations = { fr: { text: "Monter à bord", status: "draft" } }
+  last.choices = [board]
+  project.scenes.push(last)
+  await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  await button(page, project.title).click()
+  const translate = button(page, "Translate scene")
+  await translate.click()
+  await button(page, "Glossary").click()
+  await button(page, "Show matching entries · Meridian").click()
+  const rows = page.locator(".pg-list [role=option]")
+  await expect(rows).toHaveCount(5)
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  const label = "Only translations without an accepted term"
+  await button(page, "Paragraph filters").click()
+  await filters.getByText(label, { exact: true }).click()
+  await glossaryShot(page, "term-issues")
+  await button(filters, "Show results").click()
+  const active = page.locator(".pg-active-filter")
+  await expect(active).toContainText("With issues")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("Encore.")
+  await expect(rows.last()).toContainText("Monter à bord")
+
+  async function correct(id: string, text: string) {
+    await translate.click()
+    const desk = page.getByRole("dialog", { name: "Translate scene", exact: true })
+    await desk.getByLabel("Translation · " + id, { exact: true }).fill(text)
+    await button(desk, "Save changes · 1").click()
+    await expect(desk).toHaveCount(0)
+  }
+  await correct(call.id, "Ici le Méridien.")
+  await expect(rows).toHaveCount(1)
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText(board.label)
+  await correct(board.id, "Embarquer sur Étoile")
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  await expect(page.locator(".pg-directory")).toContainText("No matches")
+  await expect(rows).toHaveCount(0)
+  await button(page, "Paragraph filters").click()
+  await expect(filters.getByRole("checkbox", { name: label })).toBeChecked()
+  await filters.getByText(label, { exact: true }).click()
+  await button(filters, "Show results").click()
+  await expect(rows).toHaveCount(5)
+  await expect(rows.nth(1)).toContainText("Ici le Méridien.")
+  await expect(rows.last()).toContainText("Embarquer sur Étoile")
+})
+
+test("keep the term issue filter separate from missing translations and changes of language", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const source = "Meridian".repeat(25)
+  const [untranslated, translated] = project.scenes[0].blocks
+  untranslated.text = source
+  translated.text = "Calling " + source
+  project.glossary = [{
+    id: "ship", locale: "fr", source, target: "Méridien",
+    alternatives: [], notes: "", caseSensitive: true,
+  }]
+  await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, "Přeložit scénu").click()
+  await button(page, "Glosář").click()
+  await page.setViewportSize({ width: 390, height: 812 })
+  await button(page, "Zobrazit odpovídající položky · " + source).press("Enter")
+  const rows = page.locator(".pg-list [role=option]")
+  await expect(rows).toHaveCount(2)
+  const open = button(page, "Filtry odstavců")
+  const filters = page.getByRole("dialog", { name: "Filtry odstavců", exact: true })
+  const apply = button(filters, "Zobrazit výsledky")
+  const issues = filters.getByRole("checkbox", { name: "Jen překlady bez povolené varianty termínu" })
+  const status = filters.locator(".select__trigger").first()
+  await open.press("Enter")
+  await expect(button(filters, "Vymazat · " + source)).toBeInViewport()
+  await glossaryShot(page, "term-filters")
+  await status.click()
+  await page.getByRole("option", { name: "Chybí", exact: true }).click()
+  await issues.press("Space")
+  await expect(issues).toBeChecked()
+  await expect(status).toContainText("Vše")
+  expect(await filters.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await glossaryShot(page, "term-issues-narrow")
+  await issues.press("Space")
+  await expect(status).toContainText("Chybí")
+  await apply.click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText("Chybí")
+  await open.click()
+  await issues.press("Space")
+  await apply.click()
+  const active = page.locator(".pg-active-filter")
+  await expect(active).toContainText("S problémy")
+  await expect(rows.first()).toContainText("Encore.")
+  await open.click()
+  const language = filters.getByRole("combobox", { name: "Cílový jazyk" })
+  await language.fill("it")
+  await language.press("Tab")
+  await expect(issues).toHaveCount(0)
+  await apply.click()
+  await expect(active).toContainText("it")
+  await expect(active).not.toContainText("S problémy")
+  await expect(active).not.toContainText(source)
+  await expect(rows).toHaveCount(5)
+})
+
 test("Czech paged glossary edits a term, reverses a removal and keeps the other language", async ({
   page, signIn,
 }) => {

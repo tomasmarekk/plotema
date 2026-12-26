@@ -1344,15 +1344,29 @@ fn exercise(window: WebviewWindow, stage: &str) {
         return;
     }
     if stage == "quit" {
+        // Confirm that Ctrl+Q reaches the close guard and consumes the key.
+        // On the second press WebKitGTK may destroy the view before it can
+        // deliver an evaluation callback. The process must actually exit.
+        let shortcut = r#"window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'q', ctrlKey: true, cancelable: true, bubbles: true
+        }))"#;
         assert!(
             evaluate(
                 &window,
-                r#"!window.dispatchEvent(new KeyboardEvent('keydown', {
-            key: 'q', ctrlKey: true, cancelable: true, bubbles: true
-        }))"#
+                &format!(
+                    r#"(() => {{
+                    let requested = false
+                    window.addEventListener('plotema:before-close', event => {{
+                        requested = true
+                        event.preventDefault()
+                    }}, {{once: true}})
+                    return !{shortcut} && requested
+                }})()"#
+                )
             ),
             "Desktop shortcut not handled"
         );
+        window.eval(shortcut).unwrap();
         return;
     }
     // A competing edit in this scene must prevent a native close. Only discard this
@@ -1418,8 +1432,9 @@ fn child(stage: String) {
     let config = context.config_mut();
     config.identifier = "com.plotema.desktopcheck".into();
     config.app.windows[0].incognito = true;
-    config.app.windows[0].visible = false;
-    // Hidden WebViews must never take keyboard input from the active desktop.
+    // WebKitGTK allocates a viewport only after mapping the window. Linux
+    // CI runs this check on Xvfb. Never take focus from the active desktop.
+    config.app.windows[0].visible = cfg!(target_os = "linux");
     config.app.windows[0].focus = false;
     config.app.windows[0].focusable = false;
     let app = plotema::build(context).unwrap();

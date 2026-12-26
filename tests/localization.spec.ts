@@ -272,6 +272,177 @@ test("reuse the other final translation as a draft on the original choice beyond
   expect(await read(0, 2)).toEqual(reference)
 })
 
+test("review inconsistent finals in Full and use a hidden partner as a draft without changing its approval", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  project.glossary = [{
+    id: "ship", locale: "fr", source: "Meridian", target: "Méridien",
+    alternatives: [], notes: "", caseSensitive: true,
+  }]
+  const first = project.scenes[0]
+  const last = makeScene("West pier")
+  const source = "Wait for the next signal before leaving the watch station."
+  const other = "Attendez le prochain signal avant de quitter le poste de garde."
+  const original = "Attendez le prochain signal avant de quitter le poste de surveillance."
+  function finalLine(text: string) {
+    const line = makeBlock("dialogue", source, "pilot")
+    line.meta = { translations: { fr: { text, status: "final" } } }
+    return line
+  }
+  const term = first.blocks[0]
+  term.meta = { translations: { fr: { text: "Ici le navire, {officer}.", status: "final" } } }
+  first.blocks = [term, finalLine(other)]
+  last.blocks = [finalLine(original)]
+  project.scenes.push(last)
+
+  const { desk, read } = await open(page, project)
+  const filters = desk.locator(".lz-filters")
+  const rows = desk.locator(".lz-list tbody tr")
+  const search = filters.getByLabel("Find text, a speaker, scene or ID")
+  const state = "Inconsistent final translations"
+  const inspect = button(desk.locator(".lz-alerts"), "Compare translation")
+  await expect(button(filters, "Issues · 3")).toBeVisible()
+  await expect(desk.locator(".lz-alerts")).toContainText("Expected term")
+  await expect(inspect).toHaveCount(0)
+  await button(filters, "Status").click()
+  await glossaryShot(page, "full-finals-filter")
+  await page.getByRole("menuitem", { name: state, exact: true }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows).toContainText([source, source])
+  await search.fill("surveillance")
+  await expect(rows).toHaveCount(1)
+  await expect(input(page)).toHaveValue(original)
+  const mark = rows.getByRole("checkbox")
+  await rows.locator("label").click()
+  await expect(mark).toBeChecked()
+  await inspect.click()
+  const compare = page.getByRole("dialog", { name: "Compare translations", exact: true })
+  for (const text of [source, original, other]) await expect(compare).toContainText(text)
+  await expect(button(compare, "Show other translation")).toBeEnabled()
+  const useDraft = button(compare, "Use as draft")
+  await expect(useDraft).toBeEnabled()
+  await glossaryShot(page, "full-inconsistent-finals")
+  await page.keyboard.press("Escape")
+  await expect(compare).toHaveCount(0)
+  await expect(button(filters, "Status · " + state)).toBeVisible()
+  await expect(search).toHaveValue("surveillance")
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toHaveAttribute("data-active", "true")
+  await expect(input(page)).toHaveValue(original)
+  await expect(mark).toBeChecked()
+  await inspect.click()
+  await button(compare, "Show other translation").click()
+  await expect(input(page)).toHaveValue(other)
+  await expect(search).toHaveValue("surveillance")
+  await expect(mark).toBeChecked()
+  await button(desk, "Next string").click()
+  await expect(input(page)).toHaveValue(original)
+  // The desk keeps findings visible while the next scan runs. They must
+  // not supply a second draft after the first edit invalidates the pair.
+  let resume!: () => void
+  const hold = new Promise<void>((resolve) => { resume = resolve })
+  let partial = true
+  await page.route("**/api/call", async (route) => {
+    if (!partial || route.request().postDataJSON().action !== "localizationCheck") return route.continue()
+    const response = await route.fetch()
+    await hold
+    await route.fulfill({ response, json: { ...await response.json(), truncated: true } })
+  })
+  await inspect.click()
+  await useDraft.click()
+  await expect(compare).toHaveCount(0)
+  try {
+    await expect(inspect).toBeDisabled()
+  } finally {
+    resume()
+  }
+  await expect(desk).toContainText("Partial report.")
+  await expect(inspect).toHaveCount(0)
+  partial = false
+  await expect(input(page)).toHaveValue(other)
+  await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Draft")
+  await expect(button(filters, "Issues · 1")).toBeVisible()
+  const saved = async () => {
+    const [a, b] = (await read()).scenes
+    return [a.blocks[1], b.blocks[0]].map((line) => line.meta?.translations?.fr)
+  }
+  const partner = { text: other, status: "final" }
+  await expect.poll(saved).toEqual([partner, { text: other, status: "draft" }])
+  await desk.locator(".lz-nav strong").click()
+  await page.keyboard.press("Control+z")
+  await expect.poll(saved).toEqual([partner, { text: original, status: "final" }])
+  await expect(desk).not.toContainText("Partial report.")
+  await expect(mark).toBeChecked()
+  await expect(search).toHaveValue("surveillance")
+  await expect(button(filters, "Issues · 3")).toBeVisible()
+})
+
+test("compare selected journal stages in Full by keyboard without losing the checked scope", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const original = "Rejoindre le port."
+  const other = "Aller jusqu’au port."
+  const source = "Go to the port."
+  project.objectives = [{
+    id: "passage", title: "Přístav", notes: "", published: false,
+    stages: [original, other].map((text, i) => ({
+      id: "port-" + i, title: i ? "Ráno" : "Večer", text: source,
+      notes: "", outcome: "active", mode: "all", requires: [],
+      translations: { fr: { text, status: "final" } },
+    })),
+  }]
+  const { id } = await request(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await expect(page.locator(".scene-title")).toHaveText(project.scenes[0].title)
+  await page.keyboard.press("Control+g")
+  await button(page.getByRole("dialog"), "Lokalizace").press("Enter")
+  const desk = page.locator(".lz")
+  await expect(button(desk, "Problémy · 2")).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 800 })
+  await button(desk, "Stav").press("Enter")
+  await page.getByRole("menuitem", { name: "Rozdílné finální překlady" }).press("Enter")
+  const rows = desk.locator(".lz-list tbody tr")
+  await expect(rows).toHaveCount(2)
+  await rows.first().focus()
+  await page.keyboard.press("ArrowRight")
+  await expect(rows.first().locator("td").first()).toBeFocused()
+  await page.keyboard.press("Tab")
+  const mark = rows.first().getByRole("checkbox")
+  await expect(mark).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(mark).toBeChecked()
+  await button(desk, "Operace s překladem").press("Enter")
+  await page.getByRole("menuitem", { name: "Zkontrolovat výběr" }).press("Enter")
+  await expect(desk.locator(".lz-scope")).toContainText("Jen vybrané řetězce · 1")
+  await expect(button(desk, "Problémy · 1")).toBeVisible()
+  const inspect = button(desk, "Porovnat překlad")
+  await inspect.press("Enter")
+  const comparison = page.getByRole("dialog", { name: "Porovnat překlady", exact: true })
+  await expect(comparison.locator(".translation-versions section > div")).toHaveText([original, other])
+  await expect(comparison).toContainText("Přístav / Večer")
+  await expect(comparison).toContainText("Přístav / Ráno")
+  expect(await comparison.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await glossaryShot(page, "full-finals-cs")
+  await page.keyboard.press("Escape")
+  await expect(inspect).toBeFocused()
+  await inspect.press("Enter")
+  await button(comparison, "Použít jako koncept").press("Enter")
+  await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Koncept")
+  await expect(button(desk, "Problémy · 0")).toBeVisible()
+  await expect(desk.locator(".lz-scope")).toContainText("Jen vybrané řetězce · 1")
+  await expect(rows).toHaveCount(1)
+  await expect.poll(async () => (await request(page, "get", { id }))
+    .objectives?.[0].stages.map((s) => s.translations?.fr)).toEqual([
+      { text: other, status: "draft" }, { text: other, status: "final" },
+    ])
+})
+
 test("check translation length and reading speed across pages and shorten a choice to the limit", async ({
   page, signIn,
 }) => {

@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo } from "react"
 import { Button, Spinner } from "@heroui/react"
-import { ArrowRight, Copy, Languages } from "lucide-react"
+import { Languages } from "lucide-react"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
-import { wordChanges } from "./mergeModel"
+import { TranslationComparison } from "./TranslationComparison"
 import { sceneLabel } from "./model"
-import { runtimeRows } from "./runtimeText"
+import { runtimeRows, type RuntimeRow } from "./runtimeText"
 import { Popup } from "./ui"
 import { useStoryPage } from "./useStoryPage"
 
@@ -15,25 +15,6 @@ function resolve(content: SceneContent, lineId: string, locale: string) {
   if (content.scene.omitted) return
   return runtimeRows({ scenes: [content.scene], characters: [] }, locale)
     .find((row) => row.id === lineId && row.status === "final")
-}
-
-function Version({ text, against }: { text: string; against: string }) {
-  const box = useRef<HTMLDivElement>(null)
-  const parts = useMemo(() => wordChanges(against, text), [against, text])
-  useLayoutEffect(() => {
-    const pane = box.current
-    const mark = pane?.querySelector("mark")
-    if (!pane || !mark) return
-    // Keep the dialog in place while revealing a change below a long shared prefix.
-    const area = pane.getBoundingClientRect()
-    const change = mark.getBoundingClientRect()
-    if (change.bottom > area.bottom) pane.scrollTop += change.top - area.top - pane.clientHeight / 3
-  }, [parts])
-  return (
-    <div dir="auto" tabIndex={0} ref={box}>
-      {parts.map((part, i) => part.changed ? <mark key={i}>{part.text}</mark> : part.text)}
-    </div>
-  )
 }
 
 export function ScriptTranslationComparison({
@@ -57,6 +38,14 @@ export function ScriptTranslationComparison({
     id, revision: current.revision, position: other.position, sceneId: other.sceneId, editorOnly: true,
   }), [id, current.revision, other.position, other.sceneId])
   const { data, error, reload } = useStoryPage<SceneContent>(request, "scriptScene")
+  function label(row: RuntimeRow, index: number) {
+    return (
+      <>
+        {sceneLabel(row.scene, index)} · <bdi>{row.scene.title}</bdi>
+        {" · "}{"label" in row.entry ? t("objChoice") + " " : "¶"}{row.index + 1}
+      </>
+    )
+  }
   const left = resolve(current, lineId, locale)
   const right = data && data.revision === current.revision && data.scene.id === other.sceneId
     ? resolve(data, other.lineId, locale)
@@ -77,38 +66,19 @@ export function ScriptTranslationComparison({
           </Button>
         </>
       ) : left && right ? (
-        <>
-          <small>{locale} · {t("locInconsistent")}</small>
-          <div className="pg-take-copy">
-            <div dir="auto" tabIndex={0} aria-label={t("locOriginal")}>{left.source}</div>
-          </div>
-          <div className="pg-versions">
-            {[left, right].map((row, i) => (
-              <section key={row.id}>
-                <strong>
-                  {sceneLabel(row.scene, i ? other.position : position)} · <bdi>{row.scene.title}</bdi>
-                  {" · "}{"label" in row.entry ? t("objChoice") + " " : "¶"}{row.index + 1}
-                </strong>
-                <Version text={row.text} against={i ? left.text : right.text} />
-                {i ? (
-                  <Button size="sm" variant="secondary" onPress={() => follow(other)}>
-                    {t("locShowOther")} <ArrowRight size={15} />
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="secondary" onPress={() => edit()}>
-                    <Languages size={15} /> {t("pgTranslate")}
-                  </Button>
-                )}
-              </section>
-            ))}
-          </div>
-          <div className="pg-use-translation">
-            <small>{t("locTakeOther")}</small>
-            <Button size="sm" onPress={() => edit({ lineId, text: right.text })}>
-              <Copy size={15} /> {t("locAsDraft")}
+        <TranslationComparison
+          locale={locale}
+          source={left.source}
+          current={{ label: label(left, position), text: left.text }}
+          other={{ label: label(right, other.position), text: right.text }}
+          follow={() => follow(other)}
+          apply={() => edit({ lineId, text: right.text })}
+          edit={
+            <Button size="sm" variant="secondary" onPress={() => edit()}>
+              <Languages size={15} /> {t("pgTranslate")}
             </Button>
-          </div>
-        </>
+          }
+        />
       ) : (
         <Spinner aria-label={t("loading")} />
       )}

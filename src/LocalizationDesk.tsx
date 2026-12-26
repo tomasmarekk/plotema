@@ -12,6 +12,7 @@ import {
   Copy,
   Download,
   FileUp,
+  GitCompareArrows,
   History,
   Languages,
   ListFilter,
@@ -28,7 +29,8 @@ import {
 import { call, download } from "./api"
 import { languages, failure, useT, type Key } from "./i18n"
 import { type GlossaryTerm, type Project, type Status } from "./model"
-import { Icon, Menu } from "./ui"
+import { Icon, Menu, Popup, useReturnFocus } from "./ui"
+import { TranslationComparison } from "./TranslationComparison"
 import { useLanguageChecks } from "./useLanguageChecks"
 import { useVisibleRecord } from "./useNavigation"
 import { Windowed } from "./Windowed"
@@ -98,6 +100,8 @@ export default function LocalizationDesk({
   const [selected, select] = useState(initial.key ?? "")
   const [marked, mark] = useState(new Set<string>())
   const [dialog, open] = useState<Dialog>()
+  const [comparison, inspect] = useState<{ trigger: Element | null; key: string; other: string }>()
+  useReturnFocus(comparison)
   const [error, fail] = useState<unknown>()
   const [criteria, filter] = useState(noFilters)
   const [limits, configure] = useState<Limits>({})
@@ -141,6 +145,14 @@ export default function LocalizationDesk({
   }, [all])
   const restricted = !!criteria.only
   const inScope = !!active && (!criteria.only || criteria.only.has(active.key))
+  // Filters may use the last report while a new check is pending. A
+  // comparison that can supply wording must belong to the current report.
+  const reference = issues.find((issue) => issue.code === "inconsistent")?.other
+  const partner = reference && !qa.pending && inScope ? lookup.get(unitKey(reference)) : undefined
+  const comparing = comparison && active?.key === comparison.key && partner?.key === comparison.other
+  useLayoutEffect(() => {
+    if (comparison && !comparing) inspect(undefined)
+  }, [comparison, comparing])
   const canApprove = inScope && qa.complete && !issues.some(formatIssue) && active?.status !== "missing"
   useVisibleRecord("localization", active?.kind ?? "block", active?.id)
   useLayoutEffect(() => {
@@ -169,6 +181,12 @@ export default function LocalizationDesk({
     select(active?.key ?? "")
     filter(noFilters)
     close()
+  }
+  function comparisonLabel(s: Segment) {
+    const ordinal = s.row ? (s.kind === "block" ? "¶" : "") + (s.row.index + 1)
+      : s.stage ? s.objective!.stages.indexOf(s.stage) + 1
+      : (project.objectives?.indexOf(s.objective!) ?? -1) + 1
+    return <><bdi>{contextTitle(s, t)}</bdi> · {ordinal}</>
   }
   function jump(key: string) {
     if (!lookup.has(key)) return
@@ -249,6 +267,7 @@ export default function LocalizationDesk({
     final: "final",
     pending: "locPending",
     issues: "locIssuesOnly",
+    inconsistent: "locInconsistentFinals",
     placeholders: "pdVariables",
   } as const
   const clear = !!(
@@ -586,8 +605,12 @@ export default function LocalizationDesk({
                       <TriangleAlert />
                       <span>{problem(issue, report, t)}</span>
                       {issue.other && (
-                        <Icon label={t("locInspect")} run={() => jump(unitKey(issue.other!))}>
-                          <ArrowUpRight />
+                        <Icon
+                          label={t("locInspect")}
+                          disabled={!partner}
+                          run={() => partner && inspect({ trigger: document.activeElement, key: active.key, other: partner.key })}
+                        >
+                          <GitCompareArrows />
                         </Icon>
                       )}
                     </div>
@@ -646,6 +669,24 @@ export default function LocalizationDesk({
           )}
         </aside>
       </div>
+      {comparing && active && partner && (
+        <Popup wide title={t("locCompareTranslations")} close={() => inspect(undefined)}>
+          <TranslationComparison
+            locale={locale}
+            source={active.source}
+            current={{ label: comparisonLabel(active), text: active.text }}
+            other={{ label: comparisonLabel(partner), text: partner.text }}
+            follow={() => {
+              inspect(undefined)
+              activate(partner)
+            }}
+            apply={() => {
+              inspect(undefined)
+              modify(active, partner.text, true)
+            }}
+          />
+        </Popup>
+      )}
       {dialog === "language" && (
         <ChooseLanguage available={Array.from(choices.values())} close={close} choose={choose} />
       )}

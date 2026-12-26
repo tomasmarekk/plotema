@@ -1248,6 +1248,10 @@ Open **Localization** from **Go to** (Ctrl+G). Choose the target language indepe
 5. Check rows across pages to limit a batch. Without checked rows, **Reuse translations**, **Change status** and **Export XLIFF** use all matches. Undo reverses a batch in one step. Editing approved wording returns it to draft. Changes to source text or delivery context can return final translations to review.
 6. **Translation actions → Export issues CSV** includes source and target wording, context, IDs, missing translations and check results for the selected or filtered rows. This report can include unpublished objectives and journal entries. Review it before sharing.
 
+Use **Status → Inconsistent final translations** to isolate final entries with different wording for the same source and context. In Full, this includes omitted scenes, objective titles and journal entries. A search or **Check selection** can narrow the results to one entry while the comparison still finds its counterpart elsewhere in the project.
+
+Choose **Compare translation** beside a warning to read both versions. **Show other translation** opens its details without clearing the search or checked rows. Use the previous and next arrows to return to matching entries. **Use as draft** replaces the translation of the selected entry and leaves its counterpart untouched. You can undo that edit with Ctrl+Z.
+
 ### Exchange translations with a localization team
 
 In a Paged script open **Translate scene**, set **Target language** and save or discard any pending edits. Choose **Export XLIFF** for the entire project, matching strings in the current scene, an inclusive range of scene positions or just the objectives and journal entries. Scene positions start at 1 and follow manuscript order, including omitted scenes. A scene range excludes the journal. Use a smaller range or narrow the current scene search if the file exceeds 8 MiB.

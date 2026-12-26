@@ -192,7 +192,7 @@ export function translate(project: Project, edits: Edit[]): Project {
 export type Criteria = {
   query: string
   kind: "all" | "dialogue" | "directions" | "choice" | "journal"
-  state: "all" | Segment["status"] | "pending" | "issues" | "placeholders"
+  state: "all" | Segment["status"] | "pending" | "issues" | "placeholders" | "inconsistent"
   speaker: string
   term: string
   only: Set<string> | null
@@ -246,6 +246,8 @@ export function filterSegments(items: Segment[], c: Criteria, report: Findings) 
       if (!report.issues.has(s.key)) return false
     } else if (c.state === "placeholders") {
       if (!report.issues.get(s.key)?.some(formatIssue)) return false
+    } else if (c.state === "inconsistent") {
+      if (!report.issues.get(s.key)?.some((issue) => issue.code === "inconsistent")) return false
     } else if (c.state === "pending") {
       if (s.status === "final") return false
     } else if (c.state !== "all" && s.status !== c.state) return false

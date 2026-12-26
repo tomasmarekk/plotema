@@ -190,6 +190,33 @@ test("glossary forms, duplicate detection and merge previews are scoped by langu
   assert.deepEqual(setTerm(b, rule, true).glossary, [])
 })
 
+test("inconsistent wording keeps typed IDs and filters even when its partner is outside the checked selection", () => {
+  const p = fixture()
+  const objective = p.objectives[0]
+  objective.stages[0].translations.Fr.status = "final"
+  const all = segments(p, "fr")
+  const choice = all.find((s) => s.kind === "choice")
+  const stage = all.find((s) => s.kind === "stage")
+  const report = checkIndex({
+    issues: [
+      { kind: "stage", id: stage.id, code: "inconsistent", other: { kind: "stage", id: "another" } },
+      { kind: "block", id: stage.id, code: "speed" },
+      { kind: "objective", id: choice.id, code: "placeholderOrder" },
+      { kind: "choice", id: choice.id, code: "term", termId: rule.id },
+      { kind: "choice", id: choice.id, code: "inconsistent", other: { kind: "choice", id: "outside" } },
+    ],
+    matches: [{ kind: "choice", id: choice.id, termId: rule.id }],
+    truncated: true,
+  }, [rule])
+  const filter = { ...noFilters, state: "inconsistent" }
+  assert.deepEqual(filterSegments(all, filter, report), [choice, stage])
+  assert.deepEqual(filterSegments(all, { ...filter, term: rule.id }, report), [choice])
+  assert.deepEqual(filterSegments(all, { ...filter, only: new Set([stage.key]) }, report), [stage])
+  assert.deepEqual(filterSegments(all, { ...filter, kind: "journal", query: "Record" }, report), [stage])
+  assert.deepEqual(filterSegments(all, { ...filter, speaker: "other" }, report), [])
+  assert.deepEqual(filterSegments(all, filter, checkIndex(undefined, [])), [])
+})
+
 test("placeholder checks group repeated warnings and respect the selected scope and typed IDs", () => {
   const all = segments(fixture(), "fr")
   const choice = all.find((s) => s.kind === "choice")

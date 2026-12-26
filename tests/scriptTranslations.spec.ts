@@ -355,7 +355,7 @@ test.describe("inconsistent final translations", () => {
     const compare = page.getByRole("dialog", { name: "Porovnat překlady", exact: true })
     const jump = button(compare, "Zobrazit druhý překlad")
     await launch.press("Enter")
-    const versions = compare.locator(".pg-versions section > div")
+    const versions = compare.locator(".translation-versions section > div")
     await expect(versions).toHaveText([original, other])
     const difference = versions.first().locator("mark").first()
     await expect(difference).toBeInViewport({ ratio: 0.99 })
@@ -367,7 +367,7 @@ test.describe("inconsistent final translations", () => {
     await versions.first().press("Control+End")
     await expect(difference).toBeInViewport({ ratio: 0.99 })
     expect(await compare.evaluate((el) =>
-      [el, ...el.querySelectorAll(".modal__body, .pg-versions, .pg-versions section, .pg-versions section > div")]
+      [el, ...el.querySelectorAll(".modal__body, .translation-versions, .translation-versions section, .translation-versions section > div")]
         .every((node) => node.scrollWidth <= node.clientWidth + 1),
     )).toBe(true)
     if (process.env.PLOTEMA_GLOSSARY_SHOTS)

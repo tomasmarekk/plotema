@@ -1,0 +1,57 @@
+.translation-source {
+  padding: 14px;
+  border: var(--hair);
+  border-radius: 8px;
+  background: var(--paper);
+  max-height: 25vh;
+  overflow: auto;
+  font: 16px/1.5 var(--script);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.translation-versions mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-line) 20%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.translation-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.translation-versions section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.translation-versions section > div {
+  width: 100%;
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: 16px/1.5 var(--script);
+}
+.translation-reuse {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: var(--hair);
+}
+.translation-reuse small {
+  flex: 1 1 180px;
+}
+.translation-reuse button,
+.translation-versions button {
+  margin-top: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}

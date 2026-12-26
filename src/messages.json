@@ -35926,6 +35926,17 @@
       "ja": "翻訳できるテキストがありません。まずシーン、選択肢、目標のいずれかを作成してください。",
       "ko": "아직 번역할 텍스트가 없습니다. 먼저 장면, 선택지 또는 목표를 작성하세요."
     },
+    "locTermMissing": {
+      "en": "This term is no longer in the glossary for this language. Clear the filters to continue.",
+      "cs": "Tento termín už v glosáři vybraného jazyka není. Pokračujte zrušením filtrů.",
+      "de": "Dieser Begriff ist im Glossar für diese Sprache nicht mehr vorhanden. Lösche die Filter, um fortzufahren.",
+      "es": "Este término ya no figura en el glosario de este idioma. Borra los filtros para continuar.",
+      "fr": "Ce terme ne figure plus dans le glossaire de cette langue. Effacez les filtres pour continuer.",
+      "pt-BR": "Este termo não está mais no glossário deste idioma. Limpe os filtros para continuar.",
+      "zh-CN": "此术语已不在该语言的术语表中。请清除筛选条件以继续。",
+      "ja": "この言語の用語集にこの用語はもうありません。フィルターを解除して続行してください。",
+      "ko": "이 언어의 용어집에 해당 용어가 더 이상 없습니다. 계속하려면 필터를 지우세요."
+    },
     "locTermsEmpty": {
       "en": "No terms for this language. Add names, places or phrases that need consistent wording.",
       "cs": "Pro tento jazyk zatím chybí termíny. Přidejte jména, místa nebo fráze, které mají mít jednotný překlad.",

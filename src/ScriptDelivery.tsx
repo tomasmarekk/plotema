@@ -11,7 +11,7 @@ import type { ObjectiveFocus } from "./objectiveModel"
 import type { ReturnedPlaytest } from "./PlaytestFeedback"
 import type { UnsentEdits } from "./sceneDraft"
 import { type CardPage, collectCards } from "./scriptCardsModel"
-import type { Progress } from "./ScriptLineFilters"
+import type { TranslationSearch } from "./ScriptTranslations"
 import type { SavedRevision } from "./ScriptRewrite"
 import { Icon, useReturnFocus } from "./ui"
 import type { ReviewTarget } from "./useReviews"
@@ -41,7 +41,7 @@ type Props = {
   go: (scene: string, line?: string, choice?: boolean) => void
   objective: (focus: ObjectiveFocus) => void
   review: (content: SceneContent, position: number, note: Discussion) => void
-  search: (locale: string, query: string, translation?: Progress) => void
+  search: TranslationSearch
 }
 
 export default function ScriptDelivery(props: Props) {

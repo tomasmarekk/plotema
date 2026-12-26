@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { expect, type Page } from "@playwright/test"
-import { type Project, makeChoice, makeProject, makeBlock } from "../src/model"
+import { type Project, makeChoice, makeProject, makeBlock, makeScene } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -55,6 +56,74 @@ async function glossaryShot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: "target/glossary-" + name + ".png", animations: "disabled" })
 }
+
+test("follow a glossary term across pages and recover after it is renamed or removed", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const term = {
+    id: "ship", locale: "FR", source: "Meridian", target: "Méridien",
+    alternatives: ["Le Méridien"], notes: "PRIVATE", caseSensitive: true,
+  }
+  project.glossary = [term]
+  const first = project.scenes[0]
+  first.blocks[1].meta!.translations!.fr.text = "Meridian"
+  first.blocks[2].text = "Meridians and meridian."
+  first.blocks[3].text = "Dawn."
+  for (let i = 0; i < 41; i++) {
+    const scene = makeScene("Call " + i)
+    scene.blocks = [makeBlock("action", "Meridian, Meridian!")]
+    project.scenes.push(scene)
+  }
+  project.scenes.at(-1)!.choices = [makeChoice(first.id, "Board Meridian")]
+  const { id } = await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, "Přeložit scénu").click()
+  await button(page, "Glosář").click()
+  const glossary = page.getByRole("dialog", { name: "Glosář · fr", exact: true })
+  await expect(glossary.locator(".lz-dictionary")).toContainText(term.source)
+  await glossaryShot(page, "term-search")
+  await page.setViewportSize({ width: 390, height: 812 })
+  const find = button(glossary, "Zobrazit odpovídající položky · Meridian")
+  await expect(find).toBeVisible()
+  await find.focus()
+  await glossaryShot(page, "term-search-narrow")
+  await find.press("Enter")
+  const filter = page.locator(".pg-active-filter")
+  const rows = page.locator(".pg-list [role=option]")
+  const next = button(page, "Další stránka scén")
+  await expect(filter).toBeVisible()
+  await expect(filter).toContainText("Meridian")
+  await expect(rows).toHaveCount(40)
+  await expect(rows.first().locator("mark")).toHaveText("Meridian")
+  await next.click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.last()).toContainText("Board Meridian")
+  await expect(rows.last().locator("mark")).toHaveText("Meridian")
+  await glossaryShot(page, "term-matches")
+  const scope = { id, locale: "fr" }
+  await request(page, "saveScriptTerm", {
+    ...scope, revision: 1, requestId: randomUUID(), term: { ...term, source: "Dawn" },
+  })
+  await button(page, "Předchozí stránka scén").click()
+  await button(page, "Načíst nejnovější").click()
+  await expect(filter).toContainText("Dawn")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first().locator("mark")).toHaveText("Dawn")
+  await request(page, "saveScriptTerm", {
+    ...scope, revision: 2, requestId: randomUUID(), removeId: term.id,
+  })
+  await filter.getByRole("button").first().click()
+  await button(page, "Zobrazit výsledky").click()
+  await button(page, "Načíst nejnovější").click()
+  const error = page.locator(".pg-message[role=alert]")
+  await button(error, "Zrušit filtry").click()
+  await expect(error).toHaveCount(0)
+  await expect(filter).toHaveCount(0)
+  await expect(rows).toHaveCount(40)
+  await expect(rows.first()).toContainText(first.title)
+})
 
 test("Czech paged glossary edits a term, reverses a removal and keeps the other language", async ({
   page, signIn,

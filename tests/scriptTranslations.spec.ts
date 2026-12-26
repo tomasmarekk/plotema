@@ -243,9 +243,119 @@ test.describe("paged translation memory", () => {
       memory,
       openMemory: button(desk(page), "Translation memory · reply"),
       entry: memory.getByRole("textbox", { name: "Translation", exact: true }),
+      affected: button(memory.locator(".pg-memory-term"), "Show matching entries · Meridian"),
       match: (text: string) => memory.getByRole("article").filter({ hasText: text }),
     }
   }
+
+  test("block term search while the memory or another translation has unsaved edits", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { memory, openMemory, entry, affected } = await translate(page)
+    await openMemory.click()
+    await expect(affected).toBeEnabled()
+    await entry.fill(manual)
+    await expect(button(memory, "Apply changes")).toBeEnabled()
+    await expect(affected).toBeDisabled()
+    await page.setViewportSize({ width: 320, height: 720 })
+    await affected.scrollIntoViewIfNeeded()
+    await expect(affected).toBeInViewport()
+    expect(await memory.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/glossary-disabled.png", animations: "disabled" })
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await expect(entry).toHaveValue(manual)
+    await button(memory, "Apply changes").click()
+    await expect(target(page, "reply")).toHaveValue(manual)
+
+    await button(desk(page), "Translation memory · watch").click()
+    await expect(entry).toHaveValue(oldCall)
+    await expect(affected).toBeDisabled()
+    await button(memory, "Cancel").click()
+    await expect(target(page, "reply")).toHaveValue(manual)
+    await expect(target(page, "watch")).toHaveValue(oldCall)
+    await button(desk(page), "Undo · reply").click()
+    await openMemory.click()
+    await expect(entry).toHaveValue("")
+    await expect(affected).toBeEnabled()
+  })
+
+  test("find a memory term across the script and retain the queue when approving a translation", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { memory, openMemory, affected } = await translate(page)
+    const requests: { lineFilter?: object }[] = []
+    const actions: string[] = []
+    page.on("request", (request) => {
+      if (!request.url().endsWith("/api/call")) return
+      const { action, payload } = request.postDataJSON()
+      actions.push(action)
+      if (action === "scriptPage") requests.push(payload)
+    })
+    await openMemory.click()
+    await expect(affected).toBeEnabled()
+    const matches = page.waitForResponse((response) =>
+      response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptPage",
+    )
+    await affected.press("Enter")
+    expect(await (await matches).json()).toMatchObject({ termSource: "Meridian" })
+    await expect(memory).toHaveCount(0)
+    await expect(desk(page)).toHaveCount(0)
+    const panel = reader(page)
+    const filter = panel.locator(".pg-active-filter")
+    const results = panel.locator(".pg-list").getByRole("option")
+    const query = panel.getByRole("searchbox")
+    const term = { locale: "fr", termId: "ship" }
+    await expect(filter).toContainText("Meridian")
+    await expect(query).toHaveValue("")
+    await expect(results).toHaveCount(4)
+    expect(requests.at(-1)).toMatchObject({ text: true, query: "", lineFilter: term })
+    const highlights = results.locator(".pg-excerpt:not(.pg-target-result) mark")
+    await expect(highlights).toHaveText(Array(4).fill("Meridian"))
+
+    const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+    await button(panel, "Paragraph filters").click()
+    await expect(language(page)).toHaveValue("fr")
+    await filters.locator(".select__trigger").first().click()
+    await page.getByRole("option", { name: "Final", exact: true }).click()
+    await button(filters, "Show results").click()
+    await expect(results).toHaveCount(3)
+    const approved = { ...term, translation: "final" }
+    expect(requests.at(-1)?.lineFilter).toEqual(approved)
+    await results.filter({ hasText: secondCall }).click()
+    await expect(panel.locator(".read-chapter")).toContainText("The ferry")
+    await button(panel, "Translate scene").click()
+    await expect(target(page, "port")).toHaveValue(secondCall)
+    await target(page, "port").fill(manual)
+    await choose(page, "port", "Final")
+    await button(desk(page), "Save changes · 1").click()
+    await expect(panel.locator(".pg-head")).toContainText("Revision 2")
+    await expect(filter).toContainText("Meridian")
+    await expect(results).toHaveCount(3)
+    await expect(results.filter({ hasText: manual })).toContainText("Final")
+    expect(requests.at(-1)).toMatchObject({ revision: 2, lineFilter: approved })
+
+    await query.fill("vigie")
+    await expect(results).toHaveCount(1)
+    await expect(results.locator(".pg-target-result")).toContainText(manual)
+    expect(requests.at(-1)).toMatchObject({ query: "vigie", lineFilter: approved })
+    await button(panel, "Paragraph filters").click()
+    await language(page).fill("it")
+    await language(page).press("Tab")
+    await button(filters, "Show results").click()
+    await expect.poll(() => requests.at(-1)?.lineFilter).toMatchObject({ locale: "it" })
+    expect(requests.at(-1)?.lineFilter).not.toHaveProperty("termId")
+    await expect(filter).not.toContainText("Meridian")
+    await button(filter, "Clear filters").click()
+    await expect(filter).toHaveCount(0)
+    await expect(query).toHaveValue("vigie")
+    const wholeProject = ["get", "openProject", "expandScript", "scriptTransfer"]
+    expect(actions.filter((action) => wholeProject.includes(action))).toEqual([])
+  })
 
   async function frenchTerm(page: Page) {
     await button(desk(page), "Glossary").click()

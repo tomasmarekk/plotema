@@ -35,6 +35,14 @@ import { Icon, Menu, StatusIcon, useReturnFocus } from "./ui"
 import { Xliff, type ScriptExchange } from "./Xliff"
 import "./script-translations.css"
 
+export type TranslationSearch = (request: {
+  locale: string
+  query: string
+  translation?: Progress
+  termId?: string
+  revision?: number
+}) => void
+
 type Props = {
   id: string
   position: number
@@ -47,7 +55,7 @@ type Props = {
   close: () => void
   termSaved: (locale: string, receipt: SavedRevision) => void
   saved: (locale: string, receipt: SavedParagraph) => void
-  search: (locale: string, query: string, progress?: Progress) => void
+  search: TranslationSearch
 }
 type Draft = { row: RuntimeRow; text: string; status: Status }
 const pageSize = 10
@@ -173,6 +181,9 @@ export default function ScriptTranslations({
     if (active) area.querySelector("[data-highlight=true]")?.scrollIntoView({ block: "nearest" })
   }, [active, offset, progress, query])
 
+  function findTerm(termId: string) {
+    if (!protect) search({ locale, query: "", termId, revision })
+  }
   function cancel() {
     if (!busy) dirty ? ask(true) : close()
   }
@@ -255,7 +266,7 @@ export default function ScriptTranslations({
             <Button
               variant="secondary"
               isDisabled={!valid || dirty || busy}
-              onPress={() => search(locale, query, progress)}
+              onPress={() => search({ locale, query, translation: progress })}
             >
               <ListFilter size={15} />
               {t("pgWholeQueue")}
@@ -502,6 +513,7 @@ export default function ScriptTranslations({
               text={memory.text}
               edit={(text) => assist({ ...memory, text })}
               denied={unsentEdits ? exchange?.denied : undefined}
+              findTerm={protect ? undefined : findTerm}
               close={() => assist(undefined)}
               apply={(text) => {
                 edit(memory.row, text, "draft")
@@ -513,6 +525,7 @@ export default function ScriptTranslations({
             <ScriptGlossary
               {...{ id, revision, locale, speakers, unsentEdits }}
               saved={(receipt) => termSaved(locale, receipt)}
+              findTerm={findTerm}
               refresh={exchange.refresh}
               denied={exchange.denied}
               close={() => manage(undefined)}

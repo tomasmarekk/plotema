@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Label, Spinner, TextArea } from "@heroui/react"
-import { BookOpen, History, Library, Plus, TriangleAlert, Undo2 } from "lucide-react"
+import { BookOpen, History, Library, ListFilter, Plus, TriangleAlert, Undo2 } from "lucide-react"
 import type { Failure } from "./api"
 import { insertPreferredTerm } from "./Glossary"
 import { failure, useT } from "./i18n"
@@ -22,6 +22,7 @@ type Props = {
   text: string
   edit: (text: string) => void
   denied?: () => void
+  findTerm?: (termId: string) => void
   apply: (text: string) => void
   close: () => void
 }
@@ -35,7 +36,11 @@ type Matches = {
   matches: { sceneId: string; title: string; lineId: string; text: string; sameContext: boolean }[]
 }
 
-function Findings({ review, insert }: { review: Review; insert?: (target: string) => void }) {
+function Findings({ review, insert, findTerm }: {
+  review: Review
+  insert?: (target: string) => void
+  findTerm?: Props["findTerm"]
+}) {
   const t = useT()
   const index = checkIndex(undefined, review.terms)
   return (
@@ -70,6 +75,13 @@ function Findings({ review, insert }: { review: Review; insert?: (target: string
                 >
                   <Plus />
                 </Icon>
+                <Icon
+                  label={t("locAffected") + " · " + term.source}
+                  disabled={!findTerm}
+                  run={() => findTerm?.(term.id)}
+                >
+                  <ListFilter />
+                </Icon>
               </div>
             )}
           </Windowed>
@@ -82,7 +94,7 @@ function Findings({ review, insert }: { review: Review; insert?: (target: string
 // Keep the writer's pending edits in the parent intact until Apply. Neither
 // selecting a different revision nor a delayed check may replace typed text.
 export function ScriptTranslationMemory({
-  id, position, revision, row, initial, text, edit, denied, apply, close,
+  id, position, revision, row, initial, text, edit, denied, findTerm, apply, close,
 }: Props) {
   const t = useT()
   const [sample, check] = useState(initial)
@@ -162,6 +174,7 @@ export function ScriptTranslationMemory({
         {!invalidated && review.data && (
           <Findings
             review={review.data}
+            findTerm={issue ? undefined : findTerm}
             insert={issue ? undefined : (target) => insertPreferredTerm(field.current, text, target, edit)}
           />
         )}

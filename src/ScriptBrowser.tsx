@@ -130,6 +130,7 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
 }
 type Page = {
   located?: string
+  termSource?: string
   revision: number
   title: string
   total: number
@@ -286,9 +287,9 @@ export default function ScriptBrowser({
   const [translating, translate] = useState(false)
   const [lastLocale, rememberLocale] = useState<string>()
   const language = place.lineFilter?.locale
-  const filterLabel = useLineLabel(place.lineFilter)
   const [steps, remember] = useState<Steps>(initialVisit?.navigation ?? emptySteps)
   const [page, setPage] = useState<Page>()
+  const filterLabel = useLineLabel(place.lineFilter, page?.termSource)
   const [index, select] = useState(0)
   const [content, show] = useState<Content>()
   const committed = useRef<Content | undefined>(undefined)
@@ -429,6 +430,18 @@ export default function ScriptBrowser({
   function filter(query: string, status?: Status, text = textScope) {
     startSearch()
     visit({ query, status, text, lineFilter: text ? place.lineFilter : undefined, offset: 0 })
+  }
+  const searchTranslations: import("./ScriptTranslations").TranslationSearch = (request) => {
+    const { locale, query, translation, termId } = request
+    translate(false)
+    showDelivery(false)
+    rememberLocale(locale)
+    setThreadMode(false)
+    depart()
+    // Delivery can already be on a newer revision than the underlying reader.
+    if (delivery || termId) revision.current = request.revision
+    if (termId) list(matchMedia("(max-width: 760px)").matches)
+    visit({ text: true, query, offset: 0, lineFilter: { locale, translation, termId } })
   }
   function applyLines(lineFilter?: LineFilter) {
     setFiltering(false)
@@ -963,7 +976,9 @@ export default function ScriptBrowser({
       </Suspense>
     )
   }
-  const stale = (issue as { code?: string } | undefined)?.code === "conflict"
+  const problem = issue as { code?: string; message?: string } | undefined
+  const stale = problem?.code === "conflict"
+  const missingTerm = place.lineFilter?.termId && problem?.code === "invalid" && problem.message === "Unknown glossary term"
   const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
   const range =
@@ -1415,10 +1430,20 @@ export default function ScriptBrowser({
           )}
           {issue ? (
             <div className="pg-message" role="alert">
-              <p>{stale ? t("pgChanged") : failure(t, issue)}</p>
-              <Button variant="secondary" onPress={reload}>
-                {t(stale ? "latest" : "retry")}
-              </Button>
+              <p>{missingTerm ? t("locTermMissing") : stale ? t("pgChanged") : failure(t, issue)}</p>
+              {missingTerm ? (
+                <Button variant="secondary" onPress={() => {
+                  revision.current = undefined
+                  fail(undefined)
+                  applyLines()
+                }}>
+                  {t("findReset")}
+                </Button>
+              ) : (
+                <Button variant="secondary" onPress={reload}>
+                  {t(stale ? "latest" : "retry")}
+                </Button>
+              )}
             </div>
           ) : (
             <div className="pg-body" data-list={listOnly}>
@@ -1851,6 +1876,7 @@ export default function ScriptBrowser({
               source={readOnly ? undefined : { id, revision: page.revision }}
               scene={current?.scene}
               initial={place.lineFilter}
+              termSource={page.termSource}
               apply={applyLines}
               close={() => setFiltering(false)}
             />
@@ -2083,13 +2109,7 @@ export default function ScriptBrowser({
                 focus={choiceFocus ?? focus}
                 unsentEdits={unsentEdits}
                 close={() => translate(false)}
-                search={(locale, query, translation) => {
-                  translate(false)
-                  rememberLocale(locale)
-                  setThreadMode(false)
-                  depart()
-                  visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
-                }}
+                search={searchTranslations}
                 termSaved={(locale, receipt) => {
                   translate(false)
                   rememberLocale(locale)
@@ -2314,14 +2334,7 @@ export default function ScriptBrowser({
                   showDelivery(false)
                   review({ content, position, note })
                 }}
-                search={(locale, query, translation) => {
-                  showDelivery(false)
-                  rememberLocale(locale)
-                  setThreadMode(false)
-                  depart()
-                  revision.current = undefined
-                  visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
-                }}
+                search={searchTranslations}
               />
             </Suspense>
           )}

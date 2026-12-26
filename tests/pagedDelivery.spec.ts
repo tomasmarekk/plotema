@@ -206,6 +206,17 @@ test("edit the last page of a full glossary from a delivery issue beyond the fir
   expect(result.total).toBe(2000)
   expect(result.terms).toHaveLength(21)
   expect(result.terms.at(-1)).toEqual({ ...project.glossary[20], source: "ferry", target: "traversier" })
+
+  // Delivery has revision 2 while the reader behind it still has revision 1.
+  await button(edit, "Undo · " + block.id).click()
+  await button(edit, "Translation memory · " + block.id).click()
+  await button(memory, "Show matching entries · ferry").press("Enter")
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  await expect(page.locator(".pg-active-filter")).toContainText("ferry")
+  const rows = page.locator(".pg-list [role=option]")
+  await expect(rows).toHaveCount(1)
+  await expect(rows.locator("mark")).toHaveText("ferry")
 })
 
 test("resolve an unapproved line in place and stop exporting if another writer saves", async ({

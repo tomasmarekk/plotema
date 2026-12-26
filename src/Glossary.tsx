@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from "react"
 import { Button, Input, Spinner, TextArea } from "@heroui/react"
-import { ArrowRight, Plus, Search, Trash2, X } from "lucide-react"
+import { ArrowRight, ListFilter, Plus, Search, Trash2, X } from "lucide-react"
 import { revisionCommitter, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import type { UnsentEdits } from "./sceneDraft"
@@ -36,11 +36,12 @@ type Scope = { id: string; revision: number; locale: string }
 type Dictionary = { revision: number; terms: GlossaryTerm[]; total: number }
 
 export function ScriptGlossary({
-  id, revision, locale, speakers, unsentEdits, saved, denied, refresh, close,
+  id, revision, locale, speakers, unsentEdits, saved, denied, refresh, findTerm, close,
 }: Scope & {
   speakers: Record<string, string>
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
+  findTerm: (termId: string) => void
   denied: () => void
   refresh: () => void
   close: () => void
@@ -70,7 +71,7 @@ export function ScriptGlossary({
   return (
     <Glossary
       project={{ glossary: data.terms, characters: Object.entries(speakers).map(([id, name]) => ({ id, name })) }}
-      paged={{ scope, total: data.total, unsentEdits, refresh }}
+      paged={{ scope, total: data.total, unsentEdits, refresh, findTerm }}
       locale={locale}
       close={close}
       apply={async (term, remove) => {
@@ -91,7 +92,13 @@ export function ScriptGlossary({
 
 type Props = {
   project: { glossary?: GlossaryTerm[]; characters: { id: string; name: string }[] }
-  paged?: { scope: Scope; total: number; unsentEdits?: UnsentEdits; refresh: () => void }
+  paged?: {
+    scope: Scope
+    total: number
+    unsentEdits?: UnsentEdits
+    refresh: () => void
+    findTerm: (termId: string) => void
+  }
   locale: string
   close: () => void
   apply: (term: GlossaryTerm, remove?: boolean) => Promise<void>
@@ -205,12 +212,19 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
           <div className="lz-dictionary">
             <Windowed items={filtered} key={q} label={t("locGlossary")} size={20}>
               {(entry) => (
-                <Button variant="ghost" key={entry.id} onPress={() => edit(entry)}>
-                  <strong>{entry.source}</strong>
-                  <ArrowRight />
-                  <span>{entry.target}</span>
-                  {!!entry.alternatives.length && <small>{entry.alternatives.join(" · ")}</small>}
-                </Button>
+                <div key={entry.id} className="lz-entry">
+                  <Button variant="ghost" onPress={() => edit(entry)}>
+                    <strong dir="auto">{entry.source}</strong>
+                    <ArrowRight />
+                    <span dir="auto">{entry.target}</span>
+                    {!!entry.alternatives.length && <small dir="auto">{entry.alternatives.join(" · ")}</small>}
+                  </Button>
+                  {paged && (
+                    <Icon label={t("locAffected") + " · " + entry.source} run={() => paged.findTerm(entry.id)}>
+                      <ListFilter />
+                    </Icon>
+                  )}
+                </div>
               )}
             </Windowed>
           </div>

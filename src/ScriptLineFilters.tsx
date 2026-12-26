@@ -14,6 +14,7 @@ export type Progress = Status | "unfinished" | "missing"
 export type LineFilter = {
   locale?: string
   translation?: Progress
+  termId?: string
   choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
@@ -28,7 +29,7 @@ export function lineRequest(filter?: LineFilter) {
   return { ...filter, speaker: filter.speaker?.id, listener: filter.listener?.id }
 }
 
-export function useLineLabel(filter?: LineFilter) {
+export function useLineLabel(filter?: LineFilter, termSource?: string) {
   const t = useT()
   if (!filter) return ""
   const { speaker, listener, bothWays, voice, kind } = filter
@@ -36,7 +37,7 @@ export function useLineLabel(filter?: LineFilter) {
     ? [speaker?.name, bothWays ? "↔" : "→", listener.name].filter(Boolean).join(" ")
     : speaker?.name
   const scope = filter.choicesOnly ? t("locChoice") : pair || t(kind ?? "all")
-  return [filter.locale, filter.translation && t(progressKey(filter.translation)), scope, voice && t(voice)]
+  return [filter.locale, termSource, filter.translation && t(progressKey(filter.translation)), scope, voice && t(voice)]
     .filter(Boolean)
     .join(" · ")
 }
@@ -191,6 +192,7 @@ export function FindPerson({
 export function ScriptLineFilters({
   dialogueOnly = false,
   initial,
+  termSource,
   scene,
   source,
   apply,
@@ -198,6 +200,7 @@ export function ScriptLineFilters({
 }: {
   dialogueOnly?: boolean
   initial?: LineFilter
+  termSource?: string
   scene?: Scene
   source?: SpeakerSource
   apply: (filter?: LineFilter) => void
@@ -209,7 +212,9 @@ export function ScriptLineFilters({
   const { speaker, listener, voice, kind, bothWays } = draft
   const [locale, setLocale] = useState(initial?.locale ?? "")
   const [progress, setProgress] = useState(initial?.translation)
+  const [term, keepTerm] = useState(initial?.termId)
   const language = locale.trim()
+  const termId = language.toLowerCase() === initial?.locale?.toLowerCase() ? term : undefined
   const invalid = !!language && !validRuntimeLocale(language)
   const dialogue = !draft.choicesOnly && (!kind || kind === "dialogue")
   const title = (role: Role) => t(role === "speaker" ? "speakerLabel" : "listener")
@@ -230,6 +235,7 @@ export function ScriptLineFilters({
           ...draft,
           kind: dialogueOnly ? "dialogue" : draft.kind,
           locale: language || undefined,
+          termId,
           translation: language ? progress : undefined,
         })
       }
@@ -248,6 +254,17 @@ export function ScriptLineFilters({
         }}
       />
       {invalid && <small role="alert">{t("pgLanguageHint")}</small>}
+      {termId && termSource && (
+        <div className="pg-cue">
+          <span>{t("locTerm")}</span>
+          <div className="row">
+            <bdi className="ellipsis" title={termSource}>{termSource}</bdi>
+            <Icon label={t("clear") + " · " + termSource} run={() => keepTerm(undefined)}>
+              <X />
+            </Icon>
+          </div>
+        </div>
+      )}
       {language && <ProgressPicker value={progress} change={setProgress} />}
       {!dialogueOnly && (
         <Picker

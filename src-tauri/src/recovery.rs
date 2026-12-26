@@ -952,6 +952,8 @@ mod tests {
         }
         let source = json!({"b":{"revision":1,"position":0}});
         packet["change"]["script"]["restore"] = source.clone();
+        let marks = json!([{"start":2,"end":5,"bold":true}]);
+        packet["change"]["script"]["scene"]["blocks"][0]["emphasis"] = marks.clone();
         journal
             .write(token, serde_json::from_value(packet).unwrap())
             .unwrap();
@@ -960,6 +962,7 @@ mod tests {
         let row = reader.list().unwrap()["entries"][0].clone();
         let draft = reader.run(&mut db, action(&row, "resume")).unwrap();
         assert_eq!(draft["script"]["restore"], source);
+        assert_eq!(draft["script"]["scene"]["blocks"][0]["emphasis"], marks);
         assert_eq!(draft["base"]["scene"]["blocks"], json!([]));
         assert_eq!(draft["saved"], false);
     }

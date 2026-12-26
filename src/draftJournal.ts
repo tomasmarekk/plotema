@@ -159,7 +159,12 @@ export function draftJournal(
           const { id, kind, speaker, text } = block
           const prior = original.get(id)
           const line = { id, kind, speaker, text }
-          if (!prior) return sources?.has(id) ? line : { ...line, ...insertedFormat(block) }
+          if (!prior) {
+            // A restored line has no base in this revision. Preserve its visible
+            // marks locally so the next save can compare it with the original.
+            if (sources?.has(id)) return block.emphasis?.length ? { ...line, emphasis: block.emphasis } : line
+            return { ...line, ...insertedFormat(block) }
+          }
           const textEdits = separateEdits(prior, block)
           return textEdits ? { ...line, textEdits } : line
         })

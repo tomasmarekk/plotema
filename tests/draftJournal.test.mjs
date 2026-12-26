@@ -253,12 +253,14 @@ test("a resumed cut records the returning line's location without copying produc
   const journal = draftJournal(async (r) => calls.push(r), () => {})
   const scene = { ...base.scenes[0], blocks: [] }
   const source = { revision: 7, position: 12000 }
-  const line = { id: "back", text: "Again.", kind: "action", speaker: "", timing: { audioId: "private" } }
+  const emphasis = [{ start: 1, end: 4, bold: true }]
+  const line = { id: "back", text: "Again.", kind: "action", speaker: "", timing: { audioId: "private" }, emphasis }
   journal.captureScene(base.id, base.title, { ...base, scene }, 1, line.id,
     { ...scene, blocks: [line] }, new Map([["back", source], ["absent", source]]))
   await journal.commit()
   const { script } = calls[0].draft.change
   assert.deepEqual(script.restore, { back: source })
+  assert.deepEqual(resumeScene(scene, script.scene).blocks[0].emphasis, emphasis)
   assert(!JSON.stringify(script).includes("private"))
   await journal.clear()
 })

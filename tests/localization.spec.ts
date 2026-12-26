@@ -50,6 +50,78 @@ function sample() {
   return p
 }
 const input = (page: Page) => page.getByRole("textbox", { name: "Target text · fr" })
+async function glossaryShot(page: Page, name: string) {
+  if (!process.env.PLOTEMA_GLOSSARY_SHOTS) return
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: "target/glossary-" + name + ".png", animations: "disabled" })
+}
+
+test("Czech paged glossary edits a term, reverses a removal and keeps the other language", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const term = {
+    id: "ship", locale: "FR", source: "Meridian", target: "Méridien",
+    alternatives: ["Le Méridien"], notes: "Ship name on radio", caseSensitive: true,
+  }
+  const other = { ...term, id: "vessel", locale: "fr-CA", notes: "Other locale" }
+  project.glossary = [term, other]
+  const { id } = await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  const translate = button(page, "Přeložit scénu")
+  await translate.click()
+  const launch = button(page, "Glosář")
+  await expect(page.locator(".pg-loc-list")).toBeVisible()
+  await glossaryShot(page, "desk")
+  await page.setViewportSize({ width: 390, height: 812 })
+  await glossaryShot(page, "narrow")
+  await launch.press("Enter")
+  const list = page.getByRole("dialog", { name: "Glosář · fr", exact: true })
+  const find = list.getByLabel("Hledat termín nebo překlad")
+  const row = list.locator(".lz-dictionary button").filter({ hasText: "Meridian" })
+  await expect(row).toHaveCount(1)
+  await find.fill("ship name")
+  await expect(row).toBeVisible()
+  await find.press("Escape")
+  await expect(launch).toBeFocused()
+  await launch.press("Space")
+  await row.press("Enter")
+  const edit = page.getByRole("dialog", { name: "Upravit termín · fr", exact: true })
+  const notes = edit.getByLabel("Poznámky k použití")
+  await notes.fill("Volací znak lodi")
+  await expect(edit.getByLabel("Povolené varianty")).toHaveValue("Le Méridien")
+  await glossaryShot(page, "term")
+  await button(edit, "Uložit").press("Enter")
+  const header = page.locator(".pg-head")
+  await expect(header).toContainText("2")
+  await translate.click()
+  await launch.click()
+  await row.click()
+  await expect(notes).toHaveValue("Volací znak lodi")
+  await button(edit, "Odebrat termín").click()
+  const confirm = page.getByRole("dialog", { name: "Odebrat tento termín z projektu?" })
+  await button(confirm, "Zrušit").click()
+  await expect(notes).toHaveValue("Volací znak lodi")
+  await button(edit, "Odebrat termín").click()
+  await button(confirm, "Smazat").click()
+  const read = (revision: number) => request<{ terms: unknown[] }>(page, "scriptGlossary", { id, revision, locale: "fr" })
+  await expect(header).toContainText("3")
+  expect((await read(3)).terms).toEqual([])
+  const undo = page.locator(".pg-wording").getByRole("button", { name: "Zpět", exact: true })
+  await undo.click()
+  await expect(header).toContainText("4")
+  expect((await read(4)).terms).toEqual([{ ...term, notes: "Volací znak lodi" }])
+  await button(page.locator(".pg-wording"), "Znovu").click()
+  await expect(header).toContainText("5")
+  expect((await read(5)).terms).toEqual([])
+  const restored = await request(page, "compactScript", { id, revision: 5 })
+  expect(restored.glossary).toEqual([other])
+  expect(restored.scenes).toEqual(project.scenes)
+})
+
 test("format errors prevent approval, while speed limits and glossary forms remain open to judgment", async ({
   page,
   signIn,

@@ -98,7 +98,7 @@ import {
 import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel, useReturnFocus } from "./ui"
 import "./script-browser.css"
 
-type WordingLabel = "splitScene" | "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
+type WordingLabel = "splitScene" | "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "locGlossary" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
 type SplitScenes = { head: string; tail: string }
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
@@ -2089,6 +2089,13 @@ export default function ScriptBrowser({
                   setThreadMode(false)
                   depart()
                   visit({ text: true, query, offset: 0, lineFilter: { locale, translation } })
+                }}
+                termSaved={(locale, receipt) => {
+                  translate(false)
+                  rememberLocale(locale)
+                  list(false)
+                  setThreadMode(false)
+                  publishWording(current.revision, receipt.revision, 1, false, "locGlossary", current.scene.id)
                 }}
                 saved={(locale, receipt) => {
                   translate(false)

@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto"
+import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { makeBlock, makeProject, makeScene } from "../src/model"
-import { button, test } from "./accountServer"
+import { button, test, users } from "./accountServer"
 
 function work() {
   const project = makeProject("Night Watch", "The north pier")
@@ -240,6 +242,198 @@ test.describe("paged translation memory", () => {
       match: (text: string) => memory.getByRole("article").filter({ hasText: text }),
     }
   }
+
+  async function frenchTerm(page: Page) {
+    await button(desk(page), "Glossary").click()
+    const french = page.getByRole("dialog", { name: "Glossary · fr", exact: true })
+    await french.locator(".lz-dictionary").getByRole("button").filter({ hasText: "Méridien" }).click()
+    return page.getByRole("dialog", { name: "Edit term · fr", exact: true })
+  }
+
+  test("add a glossary term after a lost reply and check it in the selected language", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { memory, openMemory, entry } = await translate(page)
+    const actions: string[] = []
+    const reads: { id: string; revision: number; locale: string }[] = []
+    const writes: object[] = []
+    await page.route("**/api/call", async (route) => {
+      const { action, payload } = route.request().postDataJSON()
+      actions.push(action)
+      if (action === "scriptGlossary") reads.push(payload)
+      if (action === "saveScriptTerm") {
+        writes.push(payload)
+        if (writes.length === 1) {
+          expect((await route.fetch()).ok()).toBe(true)
+          return route.abort("failed")
+        }
+      }
+      await route.continue()
+    })
+    const selectLanguage = async (locale: string) => {
+      await language(page).fill(locale)
+      await language(page).press("Tab")
+      await expect(language(page)).toHaveValue(locale)
+    }
+    await selectLanguage("it")
+    await button(desk(page), "Glossary").click()
+    const glossary = page.getByRole("dialog", { name: "Glossary · it", exact: true })
+    await button(glossary, "Add term").click()
+    const form = page.getByRole("dialog", { name: "Add term · it", exact: true })
+    const save = button(form, "Save")
+    const usage = "Use the Italian name in radio calls."
+    await form.getByLabel("Source term").fill("Meridian")
+    await form.getByLabel("Preferred translation").fill("Meridiano")
+    await form.getByLabel("Accepted alternatives").fill("MERIDIANO")
+    await expect(form.getByRole("alert")).toContainText("Each form must be unique")
+    await expect(save).toBeDisabled()
+    expect(writes).toHaveLength(0)
+    await form.getByLabel("Accepted alternatives").fill("Meridian")
+    await form.getByLabel("Usage notes").fill(usage)
+    await save.click()
+    await expect(form).toHaveCount(0)
+    await expect(desk(page)).toHaveCount(0)
+    await expect(reader(page).locator(".pg-head")).toContainText("Revision 2")
+    expect(reads[0]).toEqual({ id: expect.any(String), revision: 1, locale: "it" })
+    expect(writes).toHaveLength(2)
+    expect(writes[1]).toEqual(writes[0])
+    expect(writes[0]).toEqual({
+      ...reads[0],
+      requestId: expect.any(String),
+      term: {
+        id: expect.any(String),
+        locale: "it",
+        source: "Meridian",
+        target: "Meridiano",
+        alternatives: ["Meridian"],
+        notes: usage,
+        caseSensitive: false,
+      },
+    })
+
+    await button(reader(page), "Translate scene").click()
+    await selectLanguage("it")
+    await openMemory.click()
+    await entry.fill("Qui la nave, {officer}.")
+    const warning = memory.getByRole("status").filter({ hasText: "Expected term" })
+    await expect(warning).toContainText("Meridian → Meridiano")
+    await expect(memory.locator(".pg-memory-term")).toContainText(usage)
+    await entry.fill("Qui il Meridian, {officer}.")
+    await expect(button(memory, "Apply changes")).toBeEnabled()
+    await expect(warning).toHaveCount(0)
+    await button(memory, "Cancel").click()
+
+    await selectLanguage("fr")
+    await expect(target(page, "watch")).toHaveValue(oldCall)
+    const edit = await frenchTerm(page)
+    await expect(edit.getByLabel("Preferred translation")).toHaveValue("Meridian")
+    await expect(edit.getByLabel("Accepted alternatives")).toHaveValue("Méridien")
+    await expect(edit.getByLabel("Usage notes")).toHaveValue(notes)
+    await expect(edit.getByRole("checkbox", { name: "Match case" })).toBeChecked()
+    expect(reads.at(-1)).toEqual({ id: reads[0].id, revision: 2, locale: "fr" })
+    expect(actions).toContain("scriptTranslationCheck")
+    const wholeProject = ["get", "openProject", "save", "expandScript", "scriptTransfer"]
+    expect(actions.filter((action) => wholeProject.includes(action))).toEqual([])
+  })
+
+  test("retry a glossary read and load the latest term after a conflicting removal", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    await translate(page)
+    let retry = true
+    await page.route("**/api/call", async (route) => {
+      const body = route.request().postDataJSON()
+      if (body.action === "scriptGlossary" && retry) {
+        retry = false
+        return route.fulfill({ status: 503, json: { code: "storage" } })
+      }
+      if (body.action === "saveScriptTerm") {
+        const { id, revision, locale } = body.payload
+        const term = { id: "ship", locale, source: "Meridian", target: "Le Meridian", alternatives: ["Méridien"], notes, caseSensitive: true }
+        const payload = { id, revision, locale, term, requestId: randomUUID() }
+        expect((await route.fetch({ postData: { ...body, payload } })).ok()).toBe(true)
+      }
+      await route.continue()
+    })
+    await button(desk(page), "Glossary").click()
+    await button(page, "Try again").click()
+    await page.locator(".lz-dictionary button").filter({ hasText: "Méridien" }).click()
+    await button(page, "Remove term").click()
+    await button(page, "Delete").click()
+    await expect(button(page, "Delete")).toBeDisabled()
+    expect(JSON.parse(await page.getByLabel("Copy changes").inputValue())).toEqual({
+      id: "radio", revision: 1, locale: "fr", removeId: "ship",
+    })
+    await button(page, "Load latest").click()
+    await expect(reader(page).locator(".pg-head")).toContainText("Revision 2")
+    await button(reader(page), "Translate scene").click()
+    const edit = await frenchTerm(page)
+    await expect(edit.getByLabel("Preferred translation")).toHaveValue("Le Meridian")
+  })
+
+  test.describe("glossary recovery", () => {
+    test.use({ managed: true })
+
+    test("keep a conflicting term and download the draft after access is revoked", async ({
+      page, browser, signIn,
+    }) => {
+      const owner = await browser.newPage()
+      try {
+        await signIn(owner, "admin")
+        const origin = new URL(owner.url()).origin
+        const admin = async (action: string, payload: object) => {
+          const response = await owner.request.post(origin + "/api/call", {
+            headers: { Origin: origin },
+            data: { action, payload, username: users.admin.username },
+          })
+          expect(response.status(), action).toBe(200)
+          return response.json()
+        }
+        const id = "radio"
+        const grant = async (enabled: boolean) => {
+          const { version } = await admin("projectAccess", { id })
+          await admin("updateProjectAccess", {
+            id, version, owner: users.admin.username,
+            members: enabled ? [{ username: users.editor.username, access: "editor" }] : [],
+          })
+        }
+        await grant(true)
+        await signIn(page, "editor")
+        await button(page, "Radio checks").click()
+        await button(reader(page), "Translate scene").click()
+        const edit = await frenchTerm(page)
+        const mine = "Keep the ship name in the captain's log."
+        await edit.getByLabel("Usage notes").fill(mine)
+        const scope = { id, revision: 1, locale: "fr" }
+        const { terms: [term] } = await admin("scriptGlossary", scope)
+        const theirs = { ...term, notes: "Use the call sign on deck." }
+        await admin("saveScriptTerm", { ...scope, requestId: randomUUID(), term: theirs })
+        const conflict = page.waitForResponse((response) =>
+          response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptTerm",
+        )
+        await button(edit, "Save").click()
+        expect((await conflict).status()).toBe(409)
+        await expect(edit.getByRole("alert")).toBeVisible()
+        await expect(button(edit, "Save")).toBeDisabled()
+        await expect(edit.getByLabel("Usage notes")).toHaveValue(mine)
+        const copy = edit.getByRole("textbox", { name: "Copy changes" })
+        await expect(copy).toHaveAttribute("readonly", "")
+        const draft = JSON.parse(await copy.inputValue())
+        expect(draft).toEqual({ ...scope, term: { ...term, notes: mine } })
+
+        await grant(false)
+        await page.bringToFront()
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        const download = page.waitForEvent("download")
+        await button(page, "Download draft").click()
+        expect(JSON.parse(await readFile(await (await download).path(), "utf8"))).toEqual(draft)
+        expect((await admin("scriptGlossary", { ...scope, revision: 2 })).terms).toEqual([theirs])
+      } finally {
+        await owner.close()
+      }
+    })
+  })
 
   test("distinguish competing versions, check terms while typing and cancel without losing edits", async ({
     page,

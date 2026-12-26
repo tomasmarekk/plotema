@@ -245,6 +245,7 @@ export default function ScriptDelivery(props: Props) {
                   {...{ id, unsentEdits, search }}
                   paged
                   close={() => translate(undefined)}
+                  termSaved={(_, next) => saved(next)}
                   saved={(_, next) => saved(next)}
                 />
               </Suspense>

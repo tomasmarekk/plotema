@@ -59,6 +59,7 @@ import {
   translationProblem,
   unitKey,
   formatIssue,
+  setTerm,
 } from "./localization"
 import "./localization.css"
 
@@ -672,7 +673,7 @@ export default function LocalizationDesk({
           project={project}
           locale={locale}
           close={close}
-          apply={apply}
+          apply={(term, remove) => apply(setTerm(project, term, remove))}
           initial={dialog.term}
           source={dialog.source}
         />

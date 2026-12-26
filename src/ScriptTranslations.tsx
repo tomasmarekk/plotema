@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, SearchField, Spinner, TextArea } from "@heroui/react"
 import {
+  BookText,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +28,8 @@ import {
 } from "./runtimeText"
 import type { UnsentEdits } from "./sceneDraft"
 import { ProgressPicker, TargetLanguage, type Progress } from "./ScriptLineFilters"
-import type { SavedParagraph } from "./ScriptRewrite"
+import { ScriptGlossary } from "./Glossary"
+import type { SavedParagraph, SavedRevision } from "./ScriptRewrite"
 import { ScriptTranslationMemory } from "./ScriptTranslationMemory"
 import { Icon, Menu, StatusIcon, useReturnFocus } from "./ui"
 import { Xliff, type ScriptExchange } from "./Xliff"
@@ -43,6 +45,7 @@ type Props = {
   focus?: string
   unsentEdits?: UnsentEdits
   close: () => void
+  termSaved: (locale: string, receipt: SavedRevision) => void
   saved: (locale: string, receipt: SavedParagraph) => void
   search: (locale: string, query: string, progress?: Progress) => void
 }
@@ -65,6 +68,7 @@ export default function ScriptTranslations({
   focus,
   unsentEdits,
   close,
+  termSaved,
   saved,
   search,
 }: Props) {
@@ -81,6 +85,8 @@ export default function ScriptTranslations({
   const [job, openJob] = useState<"import" | "export">()
   const [memory, assist] = useState<{ row: RuntimeRow; text: string; trigger: Element | null }>()
   useReturnFocus(memory)
+  const [glossary, manage] = useState<{ trigger: Element | null }>()
+  useReturnFocus(glossary)
   const [confirm, ask] = useState(false)
   const [error, fail] = useState<Failure>()
   const [copy, showCopy] = useState<"done" | "manual">()
@@ -190,9 +196,9 @@ export default function ScriptTranslations({
     <Modal.Backdrop
       isOpen
       isDismissable={false}
-      isKeyboardDismissDisabled={busy || !!job || !!memory}
+      isKeyboardDismissDisabled={busy || !!job || !!memory || !!glossary}
       onOpenChange={(open) => {
-        if (!open && !memory) confirm ? ask(false) : cancel()
+        if (!open && !memory && !glossary) confirm ? ask(false) : cancel()
       }}
     >
       <Modal.Container placement="center" size="full">
@@ -247,6 +253,15 @@ export default function ScriptTranslations({
             </strong>
             {paged && exchange && (
               <>
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  isDisabled={!valid || dirty || busy}
+                  onPress={() => manage({ trigger: document.activeElement })}
+                >
+                  <BookText size={15} />
+                  {t("locGlossary")}
+                </Button>
                 <Button
                   size="sm"
                   variant="tertiary"
@@ -475,6 +490,15 @@ export default function ScriptTranslations({
                 edit(memory.row, text, "draft")
                 assist(undefined)
               }}
+            />
+          )}
+          {paged && exchange && glossary && (
+            <ScriptGlossary
+              {...{ id, revision, locale, speakers, unsentEdits }}
+              saved={(receipt) => termSaved(locale, receipt)}
+              refresh={exchange.refresh}
+              denied={exchange.denied}
+              close={() => manage(undefined)}
             />
           )}
           {paged && exchange && job && (

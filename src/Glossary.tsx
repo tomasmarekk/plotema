@@ -1,32 +1,130 @@
-import { useMemo, useState } from "react"
-import { Button, Input } from "@heroui/react"
+import { useLayoutEffect, useMemo, useState } from "react"
+import { Button, Input, Spinner, TextArea } from "@heroui/react"
 import { ArrowRight, Plus, Search, Trash2, X } from "lucide-react"
-import { useT } from "./i18n"
-import { uid, type GlossaryTerm, type Project } from "./model"
+import { revisionCommitter, type Failure } from "./api"
+import { failure, useT } from "./i18n"
+import type { UnsentEdits } from "./sceneDraft"
+import type { SavedRevision } from "./ScriptRewrite"
+import { useStoryPage } from "./useStoryPage"
+import { uid, type GlossaryTerm } from "./model"
 import { fold } from "./navigation"
-import { setTerm, validTerm } from "./localization"
+import { validTerm } from "./localization"
 import { Popup, Field, Icon, SelectionMark } from "./ui"
 import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
+import "./localization.css"
+
+type Scope = { id: string; revision: number; locale: string }
+type Dictionary = { revision: number; terms: GlossaryTerm[]; total: number }
+
+export function ScriptGlossary({
+  id, revision, locale, speakers, unsentEdits, saved, denied, refresh, close,
+}: Scope & {
+  speakers: Record<string, string>
+  unsentEdits?: UnsentEdits
+  saved: (receipt: SavedRevision) => void
+  denied: () => void
+  refresh: () => void
+  close: () => void
+}) {
+  const t = useT()
+  const scope = useMemo(() => ({ id, revision, locale }), [id, revision, locale])
+  const { data, error, reload } = useStoryPage<Dictionary>(scope, "scriptGlossary")
+  const [submit] = useState(revisionCommitter)
+  const code = (error as Failure)?.code
+  useLayoutEffect(() => {
+    if (code === "forbidden") denied()
+  }, [code, denied])
+  const stale = code === "conflict" || (data && data.revision !== revision)
+  if (!data || stale)
+    return (
+      <Popup title={t("locGlossary") + " · " + locale} close={close} wide>
+        {error || stale ? (
+          <>
+            <p role="alert">{stale ? t("pgChanged") : failure(t, error)}</p>
+            <Button onPress={stale ? refresh : reload}>{t(stale ? "latest" : "retry")}</Button>
+          </>
+        ) : (
+          <Spinner aria-label={t("loading")} />
+        )}
+      </Popup>
+    )
+  return (
+    <Glossary
+      project={{ glossary: data.terms, characters: Object.entries(speakers).map(([id, name]) => ({ id, name })) }}
+      paged={{ scope, total: data.total, unsentEdits, refresh }}
+      locale={locale}
+      close={close}
+      apply={async (term, remove) => {
+        try {
+          const receipt = await submit<SavedRevision>("saveScriptTerm", {
+            ...scope, ...(remove ? { removeId: term.id } : { term }),
+          })
+          if (receipt.revision === revision) close()
+          else saved(receipt)
+        } catch (reason) {
+          if ((reason as Failure)?.code === "forbidden") denied()
+          else throw reason
+        }
+      }}
+    />
+  )
+}
 
 type Props = {
-  project: Project
+  project: { glossary?: GlossaryTerm[]; characters: { id: string; name: string }[] }
+  paged?: { scope: Scope; total: number; unsentEdits?: UnsentEdits; refresh: () => void }
   locale: string
   close: () => void
-  apply: (project: Project) => Promise<void>
+  apply: (term: GlossaryTerm, remove?: boolean) => Promise<void>
   initial?: GlossaryTerm
   source?: string
 }
-export function Glossary({ project, locale, close, apply, initial, source }: Props) {
+export function Glossary({ project, paged, locale, close, apply, initial, source }: Props) {
   const t = useT()
   const [query, search] = useState("")
   const [remove, ask] = useState(false)
   const all = project.glossary ?? []
+  const atLimit = (paged?.total ?? all.length) >= 2000
   const terms = all.filter((v) => v.locale.toLowerCase() === locale.toLowerCase())
   const [item, open] = useState<GlossaryTerm | undefined>(
     () => initial ?? (source ? blank(source) : undefined),
   )
   const [alternatives, set] = useState(initial?.alternatives.join("\n") ?? "")
+  const [busy, wait] = useState(false)
+  const [stale, conflict] = useState(false)
+  const original = terms.find((e) => e.id === item?.id)
+  const dirty = item && (remove || item !== original || alternatives !== item.alternatives.join("\n"))
+  const draft = useMemo(() => {
+    if (!paged || !item || !dirty) return
+    const forms = alternatives ? alternatives.split(/\r?\n/) : []
+    const edit = remove ? { removeId: item.id } : { term: { ...item, alternatives: forms } }
+    return () => JSON.stringify({ ...paged.scope, ...edit }, null, 2)
+  }, [paged, dirty, item, remove, alternatives])
+  const unsent = paged?.unsentEdits
+  useLayoutEffect(() => {
+    if (!draft) return
+    if (unsent) unsent.current = draft
+    const guard = (e: Event) => e.preventDefault()
+    window.addEventListener("beforeunload", guard)
+    window.addEventListener("plotema:before-close", guard)
+    return () => {
+      if (unsent?.current === draft) unsent.current = undefined
+      window.removeEventListener("beforeunload", guard)
+      window.removeEventListener("plotema:before-close", guard)
+    }
+  }, [draft, unsent])
+  async function save(term: GlossaryTerm) {
+    wait(true)
+    try {
+      await apply(term, remove)
+    } catch (reason) {
+      if (paged && (reason as Failure)?.code === "conflict") conflict(true)
+      throw reason
+    } finally {
+      wait(false)
+    }
+  }
   const cast = useMemo(
     () => project.characters.map((c) => ({ id: c.id, label: c.name })),
     [project.characters],
@@ -40,7 +138,7 @@ export function Glossary({ project, locale, close, apply, initial, source }: Pro
     open(value)
   }
   function back() {
-    if (initial || source) close()
+    if (initial || source || stale) close()
     else open(undefined)
   }
   const filtered = terms
@@ -65,12 +163,12 @@ export function Glossary({ project, locale, close, apply, initial, source }: Pro
               </Icon>
             )}
           </div>
-          <Button size="sm" isDisabled={all.length >= 2000} onPress={() => edit(blank())}>
+          <Button size="sm" isDisabled={atLimit} onPress={() => edit(blank())}>
             <Plus />
             {t("locNew")}
           </Button>
         </div>
-        {all.length >= 2000 && <small>{t("locAtLimit")}</small>}
+        {atLimit && <small>{t("locAtLimit")}</small>}
         {!filtered.length ? (
           <p className="lz-hint">{t(terms.length ? "noResults" : "locTermsEmpty")}</p>
         ) : (
@@ -89,7 +187,23 @@ export function Glossary({ project, locale, close, apply, initial, source }: Pro
         )}
       </Popup>
     )
-  const existing = terms.some((e) => e.id === item.id)
+  const existing = !!original
+  const recovery = stale && paged && (
+    <>
+      {draft && (
+        <>
+          <small>{t("pgCopyChanges")}</small>
+          <TextArea
+            readOnly
+            aria-label={t("pgCopyChanges")}
+            value={draft()}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </>
+      )}
+      <Button variant="secondary" onPress={paged.refresh}>{t("latest")}</Button>
+    </>
+  )
   const value = {
     ...item,
     source: item.source.trim(),
@@ -104,67 +218,74 @@ export function Glossary({ project, locale, close, apply, initial, source }: Pro
   if (remove)
     return (
       <Popup
+        key="remove"
         danger
+        disabled={stale}
         title={t("locRemovedTerm")}
         button={t("delete")}
-        close={() => ask(false)}
-        submit={() => apply(setTerm(project, item, true))}
+        close={stale ? close : () => ask(false)}
+        submit={() => save(item)}
       >
         <p>
           {item.source} → {item.target}
         </p>
         <small>{t("locRemoved")}</small>
+        {recovery}
       </Popup>
     )
   return (
     <Popup
+      key="edit"
       wide
       close={back}
       title={t(existing ? "locEditTerm" : "locNew") + " · " + locale}
-      disabled={!!issue}
-      submit={() => apply(setTerm(project, value))}
+      disabled={!!issue || stale}
+      submit={() => save(value)}
     >
-      {cast.length > 0 && (
-        <Lookup
-          label={t("locName")}
-          rows={cast}
-          selected={cast.find((c) => c.label === item.source)?.id ?? ""}
-          choose={(id) => patch({ source: cast.find((c) => c.id === id)?.label ?? item.source })}
+      <div inert={busy} style={{ display: "contents" }}>
+        {cast.length > 0 && (
+          <Lookup
+            label={t("locName")}
+            rows={cast}
+            selected={cast.find((c) => c.label === item.source)?.id ?? ""}
+            choose={(id) => patch({ source: cast.find((c) => c.id === id)?.label ?? item.source })}
+          />
+        )}
+        <Field
+          label={t("locTerm")}
+          value={item.source}
+          required
+          focus={!item.source}
+          change={(source) => patch({ source })}
         />
-      )}
-      <Field
-        label={t("locTerm")}
-        value={item.source}
-        required
-        focus={!item.source}
-        change={(source) => patch({ source })}
-      />
-      <Field label={t("locTarget")} value={item.target} required change={(target) => patch({ target })} />
-      <div className="lz-row">
-        <Button
-          size="sm"
-          variant="tertiary"
-          isDisabled={!value.source || item.source === item.target}
-          onPress={() => patch({ target: item.source })}
-        >
-          {t("locKeep")}
-        </Button>
-        <SelectionMark
-          caption
-          label={t("locSensitive")}
-          checked={item.caseSensitive}
-          set={(caseSensitive) => patch({ caseSensitive })}
-        />
+        <Field label={t("locTarget")} value={item.target} required change={(target) => patch({ target })} />
+        <div className="lz-row">
+          <Button
+            size="sm"
+            variant="tertiary"
+            isDisabled={!value.source || item.source === item.target}
+            onPress={() => patch({ target: item.source })}
+          >
+            {t("locKeep")}
+          </Button>
+          <SelectionMark
+            caption
+            label={t("locSensitive")}
+            checked={item.caseSensitive}
+            set={(caseSensitive) => patch({ caseSensitive })}
+          />
+        </div>
+        <Field label={t("locForms")} value={alternatives} hint={t("locFormsHint")} multi change={set} />
+        <Field label={t("locNotes")} value={item.notes} multi change={(notes) => patch({ notes })} />
+        {issue && value.source && value.target && <p role="alert">{t(issue)}</p>}
+        {existing && (
+          <Button size="sm" variant="danger" isDisabled={stale} onPress={() => ask(true)}>
+            <Trash2 />
+            {t("locErase")}
+          </Button>
+        )}
       </div>
-      <Field label={t("locForms")} value={alternatives} hint={t("locFormsHint")} multi change={set} />
-      <Field label={t("locNotes")} value={item.notes} multi change={(notes) => patch({ notes })} />
-      {issue && value.source && value.target && <p role="alert">{t(issue)}</p>}
-      {existing && (
-        <Button size="sm" variant="danger" onPress={() => ask(true)}>
-          <Trash2 />
-          {t("locErase")}
-        </Button>
-      )}
+      {recovery}
     </Popup>
   )
 }

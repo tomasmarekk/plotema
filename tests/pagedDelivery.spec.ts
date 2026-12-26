@@ -152,6 +152,62 @@ test("deliver the same reachable story and a playable update across in-place gro
   expect(JSON.parse(after.content!)).toEqual({ ...pkg, revision: 4 })
 })
 
+test("edit the last page of a full glossary from a delivery issue beyond the first page of scenes", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(45000)
+  await signIn(page, "editor")
+  const project = sample()
+  const block = project.scenes[1].blocks[0]
+  block.meta!.translations!.fr.status = "review"
+  project.scenes.splice(1, 0, ...Array.from({ length: 257 }, (_, i) => makeScene("Waiting " + i)))
+  project.outline = project.scenes.map(({ id }) => ({ type: "scene", id }))
+  const last = "z".repeat(220)
+  project.glossary = Array.from({ length: 2000 }, (_, i) => ({
+    id: "term" + i, locale: i < 21 ? "fr" : "it", source: i === 20 ? last : "Source " + i,
+    target: "Term " + i, alternatives: [], notes: "", caseSensitive: false,
+  }))
+  const { id } = await invoke(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  const modal = await open(page)
+  await button(modal.locator(".dl-tags"), "fr").click()
+  const issue = modal.locator(".dl-issue").filter({ hasText: response })
+  await button(issue, "Localize").click()
+  const edit = page.getByRole("dialog", { name: "Translate scene" })
+  const launch = button(edit, "Glossary")
+  await launch.press("Enter")
+  const list = page.getByRole("dialog", { name: "Glossary · fr", exact: true })
+  await expect(button(list, "Add term")).toBeDisabled()
+  await expect(list).toContainText("This project already has 2,000 terms.")
+  await page.setViewportSize({ width: 320, height: 720 })
+  await button(list, "Glossary · 21–21").press("Enter")
+  const row = list.locator(".lz-dictionary button").filter({ hasText: last })
+  await expect(row).toBeVisible()
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+    await page.screenshot({ path: "target/glossary-long.png", animations: "disabled" })
+  await row.press("Enter")
+  const form = page.getByRole("dialog", { name: "Edit term · fr", exact: true })
+  await form.getByLabel("Source term").fill("ferry")
+  await form.getByLabel("Preferred translation").fill("traversier")
+  await button(form, "Save").press("Enter")
+  await expect(edit).toHaveCount(0)
+  await page.setViewportSize({ width: 1510, height: 950 })
+  await expect(issue).toContainText("Translation needs approval")
+  await button(issue, "Localize").click()
+  await button(edit, "Translation memory · " + block.id).click()
+  const memory = page.getByRole("dialog", { name: "Translation memory", exact: true })
+  await expect(memory.getByRole("status")).toContainText("ferry → traversier")
+  await button(memory, "Cancel").click()
+  await edit.getByLabel("Translation · " + block.id, { exact: true }).fill("Le dernier traversier est parti.")
+  await expect(launch).toBeDisabled()
+  const result = await invoke<{ total: number; terms: unknown[] }>(page, "scriptGlossary", { id, revision: 2, locale: "fr" })
+  expect(result.total).toBe(2000)
+  expect(result.terms).toHaveLength(21)
+  expect(result.terms.at(-1)).toEqual({ ...project.glossary[20], source: "ferry", target: "traversier" })
+})
+
 test("resolve an unapproved line in place and stop exporting if another writer saves", async ({
   page,
   signIn,

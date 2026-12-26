@@ -1,7 +1,9 @@
-import { useState } from "react"
-import { Input, Label, TextField } from "@heroui/react"
-import { useT } from "./i18n"
-import type { Limits } from "./localization"
+import { useContext, useId, useMemo, useState, type ComponentProps } from "react"
+import { Input, Label, TextArea, TextField } from "@heroui/react"
+import { CircleCheck, TriangleAlert } from "lucide-react"
+import { Language, useT } from "./i18n"
+import { previewLimits, type LimitIssue, type Limits } from "./localization"
+import type { RuntimeRow } from "./runtimeText"
 import "./translation-limits.css"
 
 const labels = {
@@ -10,6 +12,58 @@ const labels = {
   maxReadingSpeed: "locLimitSpeed",
 } as const
 const keys = Object.keys(labels) as (keyof Limits)[]
+
+export function LimitMeasure({ issue, choice, approximate }: {
+  issue: LimitIssue
+  choice?: boolean
+  approximate?: boolean
+}) {
+  const t = useT()
+  const locale = useContext(Language)
+  const over = issue.actual > issue.limit
+  const label = issue.code === "speed"
+    ? over ? "locFast" : "locLimitSpeed"
+    : over ? "locLong" : choice ? "locLimitChoice" : "locLimitDialogue"
+  return (
+    <span>
+      {t(label)}{" "}
+      <bdi>· {approximate && "≈"}{issue.actual.toLocaleString(locale)} / {issue.limit.toLocaleString(locale)}</bdi>
+    </span>
+  )
+}
+
+// Only the edited row needs to recount its graphemes on each keystroke.
+export function TranslationInput({ entry, value, limits, ...props }: ComponentProps<typeof TextArea> & {
+  entry: RuntimeRow["entry"]
+  value: string
+  limits?: Limits
+}) {
+  const id = useId()
+  const measurements = useMemo(
+    () => limits ? previewLimits(entry, value, limits) : [],
+    [entry, value, limits],
+  )
+  const approximate = typeof Intl.Segmenter !== "function" && /[^\x00-\x7f]/.test(value)
+  return (
+    <>
+      <TextArea {...props} value={value} aria-describedby={measurements.length ? id : undefined} />
+      {measurements.length > 0 && (
+        <div id={id} className="pg-limit-preview">
+          {measurements.map((issue) => {
+            const over = issue.actual > issue.limit
+            const Icon = over ? TriangleAlert : CircleCheck
+            return (
+              <small key={issue.code} data-over={over}>
+                <Icon size={13} aria-hidden="true" />
+                <LimitMeasure issue={issue} choice={"label" in entry} approximate={approximate} />
+              </small>
+            )
+          })}
+        </div>
+      )}
+    </>
+  )
+}
 
 export function useTranslationLimits(initial?: Limits) {
   const [fields, set] = useState({

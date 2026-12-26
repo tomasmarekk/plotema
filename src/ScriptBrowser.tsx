@@ -1,4 +1,4 @@
-import { useContext, useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { CommandStrip } from "./CommandStrip"
 import { ScriptTransfer } from "./ScriptTransfer"
@@ -64,7 +64,8 @@ import {
   X,
 } from "lucide-react"
 import { call, desktop, download, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
-import { failure, Language, useT } from "./i18n"
+import { failure, useT } from "./i18n"
+import { LimitMeasure } from "./TranslationLimits"
 import { placeholderProblem, type LimitIssue } from "./localization"
 import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
@@ -183,17 +184,11 @@ function emptyResultLabel(page?: Page) {
 }
 
 function LimitWarning({ issue }: { issue: LimitIssue }) {
-  const t = useT()
-  const locale = useContext(Language)
-  const length = issue.code === "length"
-  const Symbol = length ? TextQuote : Timer
+  const Symbol = issue.code === "length" ? TextQuote : Timer
   return (
     <small className="pg-translation-issue">
       <Symbol size={13} aria-hidden="true" />
-      <span>
-        {t(length ? "locLong" : "locFast")}{" "}
-        <bdi>· {issue.actual.toLocaleString(locale)} / {issue.limit.toLocaleString(locale)}</bdi>
-      </span>
+      <LimitMeasure issue={issue} />
     </small>
   )
 }
@@ -2213,6 +2208,7 @@ export default function ScriptBrowser({
                 current={current}
                 paged={entry.paged}
                 initial={language ?? lastLocale}
+                limits={place.lineFilter?.translationLimits}
                 focus={choiceFocus ?? focus}
                 unsentEdits={unsentEdits}
                 close={() => translate(false)}

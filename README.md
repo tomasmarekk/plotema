@@ -199,6 +199,8 @@ To find formatting errors, choose **Quality checks → Placeholder mismatch** in
 
 Choose **Quality checks → Length and reading speed** and set at least one limit. You can limit the number of characters in dialogue and choices separately. **Characters per second** applies only to dialogue with a duration set in **Scene timing**. A line can show both warnings. Each shows the measured value followed by your limit. For example, **Reading speed exceeded · 9.17 / 8** means the translation needs more time or shorter wording to meet your target. These limits apply to the current view and still allow you to mark the text as final.
 
+Open **Translate scene** from the filtered list to see the counts change as you type. **Translation memory** shows its own draft counts until you apply or cancel. The preview follows the selected language. It includes spaces and counts combined characters such as a letter with an accent as one. Older browsers without grapheme segmentation mark estimates with **≈**. Saving reruns the check on the stored text.
+
 The list shows how many translations were checked, including those with no issues. If you see **Partial report**, only part of the selection was checked. Narrow the search by wording or translation status and check the remaining groups separately, even if the partial list was empty.
 
 Open **Translation memory** beside a line or choice ID. The dialog checks the draft against the project glossary as you type. Place the cursor or select a phrase in the translation and choose **Insert preferred term** beside a match. This edits only the draft in the dialog. You can also keep a different term. Fix missing or extra placeholders and the order of unnumbered format codes before applying the wording here.

@@ -1,6 +1,7 @@
 import type { GlossaryTerm, LineMeta, Project, Status, Objective, ObjectiveStage } from "./model.ts"
 import { runtimeRows, validRuntimeLocale, runtimeLocales, type RuntimeRow } from "./runtimeText.ts"
 import { fold } from "./navigation.ts"
+import { graphemeCount } from "./timing.ts"
 
 export type Unit = { kind: "block" | "choice" | "objective" | "stage"; id: string }
 export const unitKey = (item: Unit) => item.kind + ":" + item.id
@@ -40,6 +41,24 @@ export type LimitIssue = { code: "length" | "speed"; actual: number; limit: numb
 export type Limits = { maxDialogue?: number; maxChoice?: number; maxReadingSpeed?: number }
 
 const visible = /[^\p{White_Space}\p{Cc}]/u
+
+// Preview the exact draft, including whitespace. The saved revision is
+// checked by TranslationLimits::evaluate when the reader refreshes.
+export function previewLimits(entry: RuntimeRow["entry"], text: string, limits: Limits): LimitIssue[] {
+  const choice = "label" in entry
+  if ((!choice && entry.kind !== "dialogue") || !visible.test(text)) return []
+  const max = choice ? limits.maxChoice : limits.maxDialogue
+  const ms = choice ? undefined : entry.timing?.durationMs
+  const speed = limits.maxReadingSpeed
+  if (max === undefined && (!ms || speed === undefined)) return []
+  const length = graphemeCount(text)
+  const result: LimitIssue[] = []
+  if (max !== undefined) result.push({ code: "length", actual: length, limit: max })
+  if (ms && speed !== undefined)
+    result.push({ code: "speed", actual: Math.ceil((length * 100_000) / ms) / 100, limit: speed })
+  return result
+}
+
 type Copy = NonNullable<LineMeta["translations"]>
 function translated(values: Copy | undefined, locale: string) {
   const key = Object.keys(values ?? {}).find((k) => k.toLowerCase() === locale.toLowerCase())

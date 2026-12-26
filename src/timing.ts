@@ -192,13 +192,16 @@ export function indexTimes(cues: TimingCue[]) {
 
 const graphemes =
   typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null
-export function characterCount(text: string) {
-  const words = text.trim().replace(/\s+/gu, " ")
-  if (!/[^\x00-\x7f]/.test(words)) return words.length
-  if (!graphemes) return Array.from(words).length
+export function graphemeCount(text: string) {
+  if (!/[^\x00-\x7f]|\r\n/.test(text)) return text.length
+  if (!graphemes) return Array.from(text.replace(/\r\n/g, "\n")).length
   let count = 0
-  for (const _ of graphemes.segment(words)) count++
+  for (const _ of graphemes.segment(text)) count++
   return count
+}
+
+export function characterCount(text: string) {
+  return graphemeCount(text.trim().replace(/\s+/gu, " "))
 }
 
 export function subtitleLocales(scenes: Scene[]) {

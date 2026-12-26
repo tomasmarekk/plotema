@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Button, Label, Spinner, TextArea } from "@heroui/react"
+import { Button, Label, Spinner } from "@heroui/react"
 import { BookOpen, History, Library, ListFilter, Plus, TriangleAlert, Undo2 } from "lucide-react"
 import type { Failure } from "./api"
 import { insertPreferredTerm } from "./Glossary"
 import { failure, useT } from "./i18n"
-import { checkIndex, formatIssue, type LanguageIssue } from "./localization"
+import { checkIndex, formatIssue, type LanguageIssue, type Limits } from "./localization"
+import { TranslationInput } from "./TranslationLimits"
 import { problem } from "./LocalizationDialogs"
 import type { GlossaryTerm } from "./model"
 import { runtimeTextIssue, type RuntimeRow } from "./runtimeText"
@@ -18,6 +19,7 @@ type Props = {
   position: number
   revision: number
   row: RuntimeRow
+  limits?: Limits
   initial: string
   text: string
   edit: (text: string) => void
@@ -94,7 +96,7 @@ function Findings({ review, insert, findTerm }: {
 // Keep the writer's pending edits in the parent intact until Apply. Neither
 // selecting a different revision nor a delayed check may replace typed text.
 export function ScriptTranslationMemory({
-  id, position, revision, row, initial, text, edit, denied, findTerm, apply, close,
+  id, position, revision, row, limits, initial, text, edit, denied, findTerm, apply, close,
 }: Props) {
   const t = useT()
   const [sample, check] = useState(initial)
@@ -156,7 +158,9 @@ export function ScriptTranslationMemory({
             <Undo2 />
           </Icon>
         </div>
-        <TextArea
+        <TranslationInput
+          limits={invalid ? undefined : limits}
+          entry={row.entry}
           id="pg-memory-text"
           aria-label={t("translation")}
           ref={field}

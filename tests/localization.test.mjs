@@ -18,7 +18,47 @@ import {
   validTerm,
   setTerm,
   formatIssue,
+  previewLimits,
 } from "../src/localization.ts"
+
+test("draft measurements match the Rust limits fixture for graphemes, choices and authored durations", () => {
+  const limits = { maxDialogue: 3, maxChoice: 2, maxReadingSpeed: 3 }
+  const text = "a\u0301👩‍🚀日本"
+  const spoken = makeBlock("dialogue", "abc")
+  const timed = { ...spoken, timing: { durationMs: 1200 } }
+  const length = { code: "length", actual: 4, limit: 3 }
+  const speed = { code: "speed", actual: 3.34, limit: 3 }
+  assert.deepEqual(previewLimits(timed, text, limits), [length, speed])
+  assert.deepEqual(previewLimits(timed, text, { maxReadingSpeed: 3 }), [speed])
+  assert.deepEqual(previewLimits(spoken, text, limits), [length])
+  assert.deepEqual(previewLimits({ ...spoken, timing: { gapMs: 700 } }, text, { maxReadingSpeed: 3 }), [])
+  assert.deepEqual(previewLimits({ ...timed, kind: "action" }, text, limits), [])
+  assert.deepEqual(previewLimits(makeChoice("end", "Run"), text, limits), [{ ...length, limit: 2 }])
+})
+
+test("translation previews preserve spaces and line endings, skipping only blank drafts and inactive rules", () => {
+  const choice = makeChoice("end", "Run")
+  const limits = { maxChoice: 8 }
+  assert.deepEqual(previewLimits(choice, " a  b\r\n ", limits), [{ code: "length", actual: 7, limit: 8 }])
+  for (const blank of ["", " \r\n\t\u00a0", "\0\u001f"]) assert.deepEqual(previewLimits(choice, blank, limits), [])
+  assert.deepEqual(previewLimits(choice, "Run", { maxDialogue: 8, maxReadingSpeed: 2 }), [])
+  assert.deepEqual(previewLimits(makeBlock("dialogue"), "Run", {}), [])
+})
+
+test("draft limits include equal and passing values and round a slight speed excess upwards", () => {
+  const spoken = makeBlock("dialogue", "Coffee, quick!")
+  const limits = { maxDialogue: 10, maxReadingSpeed: 8 }
+  const preview = (durationMs, text) => previewLimits({ ...spoken, timing: { durationMs } }, text, limits)
+  assert.deepEqual(preview(1250, "Cafe\u0301, vite"), [
+    { code: "length", actual: 10, limit: 10 },
+    { code: "speed", actual: 8, limit: 8 },
+  ])
+  assert.deepEqual(preview(1250, "Café"), [
+    { code: "length", actual: 4, limit: 10 },
+    { code: "speed", actual: 3.2, limit: 8 },
+  ])
+  assert.deepEqual(preview(12_499, "a".repeat(100))[1], { code: "speed", actual: 8.01, limit: 8 })
+})
 
 function fixture() {
   const p = example()

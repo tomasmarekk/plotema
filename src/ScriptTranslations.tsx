@@ -19,6 +19,8 @@ import { call, type Failure } from "./api"
 import type { SceneContent } from "./draftJournal"
 import { failure, useT } from "./i18n"
 import type { Status } from "./model"
+import type { Limits } from "./localization"
+import { TranslationInput } from "./TranslationLimits"
 import {
   runtimeLocales,
   runtimeRows,
@@ -51,6 +53,7 @@ type Props = {
   paged?: boolean
   exchange?: ScriptExchange
   initial?: string
+  limits?: Limits
   focus?: string
   unsentEdits?: UnsentEdits
   close: () => void
@@ -74,6 +77,7 @@ export default function ScriptTranslations({
   paged,
   exchange,
   initial,
+  limits,
   focus,
   unsentEdits,
   close,
@@ -87,6 +91,7 @@ export default function ScriptTranslations({
   const [language, setLanguage] = useState(initial ?? tags[0] ?? "")
   const locale = language.trim()
   const valid = validRuntimeLocale(locale)
+  const activeLimits = valid && initial?.toLowerCase() === locale.toLowerCase() ? limits : undefined
   const [progress, filter] = useState<Progress>()
   const [query, find] = useState("")
   const [changes, update] = useState(new Map<string, Draft>())
@@ -377,7 +382,9 @@ export default function ScriptTranslations({
                     <p dir="auto">{row.source}</p>
                   </div>
                   <div>
-                    <TextArea
+                    <TranslationInput
+                      limits={issue ? undefined : activeLimits}
+                      entry={b}
                       aria-label={t("translation") + " · " + row.id}
                       fullWidth
                       rows={2}
@@ -510,6 +517,7 @@ export default function ScriptTranslations({
             <ScriptTranslationMemory
               {...{ id, position, revision }}
               row={memory.row}
+              limits={activeLimits}
               initial={memory.initial}
               text={memory.text}
               edit={(text) => assist({ ...memory, text })}

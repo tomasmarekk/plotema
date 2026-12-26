@@ -96,6 +96,32 @@
 .pg-loc-unit [role="alert"] {
   color: var(--danger);
 }
+.pg-limit-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.pg-translations .pg-limit-preview small,
+.pg-memory .pg-limit-preview small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.pg-limit-preview bdi {
+  white-space: nowrap;
+}
+.pg-limit-preview svg {
+  flex: none;
+}
+.pg-limit-preview small[data-over="true"] {
+  color: var(--foreground);
+}
+.pg-limit-preview [data-over="true"] svg {
+  color: var(--warning);
+}
 .pg-loc-source {
   overflow-wrap: anywhere;
   line-height: 1.5;

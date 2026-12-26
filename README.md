@@ -47,10 +47,6 @@ Choose **File → Delivery → Build**, select a starting scene and language, th
 
 For prose, check **Include action and directions**. Read those paragraphs for private notes before sharing. [How to run an offline playtest](docs/guide.md#sending-an-offline-playtest)
 
-The **Locations** view answers a different question from the story map. If Mara leaves the lighthouse now, where could she be when the next call comes in?
-
-![Scenes pinned to a coastal chart of North Point, with routes between locations](.github/screenshots/locations.png)
-
 For games, start with the [runtime format and player](crates/runtime/README.md). The [Godot](integrations/godot/README.md), [Unity](integrations/unity/README.md) and [Unreal Engine](integrations/unreal/README.md) guides cover integration, examples and current limits.
 
 ## Get Plotema

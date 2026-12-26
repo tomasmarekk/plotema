@@ -47,10 +47,6 @@ Plotema は、脚本や小説、選択肢で展開が変わる物語を書くた
 
 地の文を含めるには **Include action and directions** にチェックを入れます。共有する前に、該当する段落に自分用のメモが残っていないか確認してください。[オフラインでプレイテストを行う方法](../../docs/guide.md#sending-an-offline-playtest)
 
-ストーリーマップとは違う角度から物語を見られるのが **Locations** ビューです。Mara が今、灯台を出たら、次の無線が入る頃にはどこにいるでしょうか。
-
-![North Point 沿岸の海図に各シーンの位置を示し、地点間のルートを線で結んだ画面](../screenshots/locations.png)
-
 ゲームを開発する場合は、まず[ランタイムのデータ形式とプレイヤー](../../crates/runtime/README.md)をご覧ください。[Godot](../../integrations/godot/README.md)、[Unity](../../integrations/unity/README.md)、[Unreal Engine](../../integrations/unreal/README.md) の各ガイドでは、組み込み方や実装例、現時点での制限事項を紹介しています。
 
 ## Plotema を入手する

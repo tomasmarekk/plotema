@@ -47,10 +47,6 @@ Acesse **File → Delivery → Build**, escolha a cena inicial e o idioma e cliq
 
 Para incluir a prosa, marque **Include action and directions**. Antes de compartilhar o arquivo, confira se esses parágrafos contêm anotações particulares. [Como organizar um teste de jogo offline](../../docs/guide.md#sending-an-offline-playtest)
 
-O mapa da história mostra como as cenas se conectam. A visualização **Locations** mostra onde elas acontecem. Se Mara sair do farol agora, onde ela poderá estar quando receber a próxima chamada?
-
-![Cenas marcadas em uma carta náutica da costa de North Point, com trajetos entre os locais](../screenshots/locations.png)
-
 Para usar o Plotema em um jogo, comece pelo [formato de execução e pelo reprodutor de histórias](../../crates/runtime/README.md). Os guias de [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md) e [Unreal Engine](../../integrations/unreal/README.md) explicam a integração, apresentam exemplos e descrevem as limitações atuais.
 
 ## Baixe o Plotema

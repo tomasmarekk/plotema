@@ -47,10 +47,6 @@ Wähle **File → Delivery → Build**, lege die Startszene und die Sprache fest
 
 Setze bei Prosa ein Häkchen bei **Include action and directions**. Lies diese Absätze vor der Weitergabe noch einmal durch und prüfe, ob sie private Notizen enthalten. [So organisierst du einen Offline-Spieltest](../../docs/guide.md#sending-an-offline-playtest)
 
-Die Ansicht **Locations** beantwortet eine andere Frage als die Handlungskarte. Wenn Mara jetzt den Leuchtturm verlässt, wo könnte sie beim nächsten Funkspruch sein?
-
-![Auf einer Küstenkarte von North Point sind Szenen und die Wege zwischen den Schauplätzen eingezeichnet](../screenshots/locations.png)
-
 Für Spiele findest du den Einstieg unter [Laufzeitformat und Player](../../crates/runtime/README.md). Die Anleitungen für [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md) und [Unreal Engine](../../integrations/unreal/README.md) erklären die Einbindung, zeigen Beispiele und beschreiben die aktuellen Einschränkungen.
 
 ## Plotema herunterladen

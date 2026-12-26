@@ -47,10 +47,6 @@ Choisissez **File → Delivery → Build**, sélectionnez la scène de départ e
 
 Pour un texte en prose, cochez **Include action and directions**. Avant l’envoi, relisez ces paragraphes pour vérifier qu’ils ne contiennent pas de notes privées. [Organiser un test de jeu hors ligne](../../docs/guide.md#sending-an-offline-playtest)
 
-La vue **Locations** répond à une autre question que la carte du récit. Si Mara quitte le phare maintenant, où pourrait-elle se trouver au prochain appel radio ?
-
-![Scènes repérées sur une carte du littoral de North Point et itinéraires entre les lieux](../screenshots/locations.png)
-
 Pour créer un jeu, commencez par le [format d’exécution et le lecteur de récits](../../crates/runtime/README.md). Les guides pour [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md) et [Unreal Engine](../../integrations/unreal/README.md) expliquent comment intégrer le moteur narratif, donnent des exemples et précisent les limites actuelles.
 
 ## Télécharger Plotema

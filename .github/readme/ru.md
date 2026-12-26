@@ -47,10 +47,6 @@ Plotema — настольный редактор с открытым исход
 
 Для прозы включите **Include action and directions**. Перед отправкой проверьте, не осталось ли в этих абзацах личных заметок. [Как провести тестовое прохождение без интернета](../../docs/guide.md#sending-an-offline-playtest)
 
-Вид **Locations** дополняет карту истории. Если Mara сейчас уйдёт с маяка, где она может оказаться к моменту следующего вызова по рации?
-
-![На карте побережья North Point отмечены сцены и маршруты между локациями](../screenshots/locations.png)
-
 Если вы разрабатываете игру, начните с [формата данных и проигрывателя историй](../../crates/runtime/README.md). В руководствах для [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md) и [Unreal Engine](../../integrations/unreal/README.md) описаны интеграция, примеры и текущие ограничения.
 
 ## Как получить Plotema

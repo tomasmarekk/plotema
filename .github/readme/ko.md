@@ -47,10 +47,6 @@ Plotema를 처음 실행하면 예제 작품 *The Last Signal*이 열립니다. 
 
 서술문을 포함하려면 **Include action and directions**에 체크하세요. 공유하기 전에 해당 문단에 개인 메모가 남아 있지 않은지 확인하세요. [오프라인 플레이 테스트 진행 방법](../../docs/guide.md#sending-an-offline-playtest)
 
-**Locations** 보기에서는 스토리 맵과 다른 관점으로 이야기를 살펴볼 수 있습니다. Mara가 지금 등대를 떠난다면 다음 무전이 올 때쯤 어디에 있을까요?
-
-![North Point 연안 해도에 각 장면의 위치와 장소를 잇는 경로가 표시된 화면](../screenshots/locations.png)
-
 게임을 개발한다면 [런타임 형식과 플레이어](../../crates/runtime/README.md)부터 살펴보세요. [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md), [Unreal Engine](../../integrations/unreal/README.md) 가이드에서 연동 방법과 예제, 현재 제약 사항을 확인할 수 있습니다.
 
 ## Plotema 다운로드

@@ -47,10 +47,6 @@ Plotema 是一款开源桌面编辑器，适合创作剧本、小说和分支故
 
 如果作品包含叙述性文字，请勾选 **Include action and directions**。分享前请通读这些段落，检查是否夹有私人备注。[如何进行离线试玩](../../docs/guide.md#sending-an-offline-playtest)
 
-**Locations** 视图和剧情图关注的问题不同。如果 Mara 现在离开灯塔，下次无线电呼叫响起时，她可能身在何处？
-
-![North Point 沿岸海图上标出了各个场景的位置和地点之间的路线](../screenshots/locations.png)
-
 如果你正在开发游戏，可以先了解[运行时格式和播放器](../../crates/runtime/README.md)。[Godot](../../integrations/godot/README.md)、[Unity](../../integrations/unity/README.md) 和 [Unreal Engine](../../integrations/unreal/README.md) 的指南介绍了集成方法、示例和当前限制。
 
 ## 获取 Plotema

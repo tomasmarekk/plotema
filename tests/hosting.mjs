@@ -320,6 +320,13 @@ async function checkPublicFiles() {
   const script = await request(entry[1])
   assert.equal(script.status, 200)
   assert.match(script.headers["content-type"], /javascript/)
+  for (const name of ["native", "story-runtime", "public-sans", "courier-prime", "droid-sans-fallback"]) {
+    const path = "licenses/" + name + ".txt"
+    const file = await request("/" + path)
+    assert.equal(file.status, 200, path)
+    assert.match(file.headers["content-type"], /^text\/plain\b/)
+    assert.deepEqual(file.bytes, readFileSync(join("public", path)), path)
+  }
   const notices = await request("/licenses/dependencies.txt")
   assert.equal(notices.status, 200)
   assert.match(notices.headers["content-type"], /^text\/plain\b/)

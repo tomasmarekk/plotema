@@ -1,5 +1,5 @@
 import { test } from "node:test"
-import { reword } from "../src/emphasis.ts"
+import { recoverWording, reword } from "../src/emphasis.ts"
 import { localChanges, restoreWriting } from "../src/interruptedWriting.ts"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
@@ -188,6 +188,26 @@ test("keep plain insertions and shared styling separate at boundaries between di
   ])
   const request = scenePayload("p", 0, 1, base, draft)
   assert.deepEqual(request.blocks[2].textEdits, [[0, 0, 3], [0, 3, 2], [3, 3, 1], [3, 6, 2]])
+})
+
+test("overlapping styles keep their common flags after other changes around the word", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A crimson light"
+  original.emphasis = [
+    { start: 2, end: 4, bold: true, italic: true },
+    { start: 4, end: 7, bold: true, italic: true, underline: true },
+    { start: 7, end: 9, bold: true, underline: true },
+  ]
+  for (const [word, replacement] of [["blue", [2, 9, 4]], ["cyan", [3, 8, 2]]]) {
+    const draft = structuredClone(base)
+    const row = draft.blocks[2]
+    for (const text of [`A ${word} light`, `Now A ${word} light`, `Now A ${word} light.`])
+      Object.assign(row, reword(row, text))
+    const { textEdits } = scenePayload("p", 0, 1, base, draft).blocks[2]
+    assert.deepEqual(textEdits, [[0, 0, 4], replacement, [15, 15, 1]])
+    assert.deepEqual(recoverWording(original, row.text, textEdits).emphasis, row.emphasis)
+  }
 })
 
 test("preserve distinct runs in repeated words even when another styled word was deleted", () => {

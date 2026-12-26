@@ -214,6 +214,48 @@ test.describe("inline emphasis in a paged scene", () => {
   })
 })
 
+test.describe("overlapping emphasis", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  const original = {
+    ...quay.blocks[0], text: "A crimson light",
+    emphasis: [
+      { start: 2, end: 4, bold: true, italic: true },
+      { start: 4, end: 7, bold: true, italic: true, underline: true },
+      { start: 7, end: 9, bold: true, underline: true },
+    ],
+  }
+  quay.blocks[0] = original
+  test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("keep shared formatting across adjacent styles when editing the surrounding sentence", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    const line = dialog.locator("#scene-write-start")
+    await line.focus()
+    await line.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 8))
+    await page.keyboard.insertText("ya")
+    await line.press("Home")
+    await page.keyboard.insertText("Now ")
+    await line.press("End")
+    await page.keyboard.insertText(".")
+    await expect(line).toHaveValue("Now A cyan light.")
+    await expect(dialog.locator(".emphasis-text span")).toHaveText(["c", "ya", "n"])
+    await line.press("Control+s")
+    await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[0]).toEqual({
+      ...original, text: "Now A cyan light.",
+      emphasis: [
+        { start: 6, end: 7, bold: true, italic: true },
+        { start: 7, end: 9, bold: true },
+        { start: 9, end: 10, bold: true, underline: true },
+      ],
+    })
+  })
+})
+
 test("write, recast by alias, reorder and reopen a paged scene", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await open(page)

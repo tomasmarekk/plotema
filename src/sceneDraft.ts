@@ -1,5 +1,5 @@
 import type { Block, Choice, Scene, Variable } from "./model.ts"
-import { bits, editSpan, reword, sameEmphasis, type TextEdit } from "./emphasis.ts"
+import { bits, editSpan, recoverWording, reword, sameEmphasis, type TextEdit } from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
@@ -57,6 +57,33 @@ function runs(block: Block, boundaries = false) {
   return result
 }
 
+// Replacing text across several touching marks may inherit a style
+// that no single run had. Try one change per continuous styled passage
+// and per plain gap. Only use the offsets if they reproduce the draft.
+function overlappingEdits(before: Block, after: Block) {
+  function boundaries(block: Block) {
+    const points = [0]
+    for (const mark of block.emphasis ?? []) {
+      if (points.length > 1 && points.at(-1) === mark.start) points.pop()
+      else points.push(mark.start)
+      points.push(mark.end)
+    }
+    return [...points, block.text.length]
+  }
+  const old = boundaries(before)
+  const next = boundaries(after)
+  if (old.length !== next.length) return
+  const edits: TextEdit[] = []
+  for (let i = 1; i < old.length; i++) {
+    const source = before.text.slice(old[i - 1], old[i])
+    const value = after.text.slice(next[i - 1], next[i])
+    if (source === value) continue
+    const { start, end, length } = editSpan(source, value)
+    edits.push([old[i - 1] + start, old[i - 1] + end, length])
+  }
+  if (sameEmphasis(recoverWording(before, after.text, edits).emphasis, after.emphasis)) return edits
+}
+
 // A single prefix/suffix comparison can turn separate changes into one
 // replacement and swallow a styled word between them. Match runs in
 // order. Only send text offsets, so the server can check all unchanged
@@ -70,7 +97,7 @@ export function separateEdits(before: Block, after: Block) {
   let from = 0, index = 0
   for (const run of runs(after)) {
     while (index < prior.length && prior[index].style !== run.style) index++
-    if (index === prior.length) return
+    if (index === prior.length) return overlappingEdits(before, after)
     const old = prior[index++]
     if (old.start > from) edits.push([from, old.start, 0])
     from = old.end

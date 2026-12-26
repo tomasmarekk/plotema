@@ -10,7 +10,7 @@ use crate::{
     Error::Invalid,
     Result,
     emphasis::Emphasis,
-    model::{Project, Status, Translation},
+    model::{Project, Status, Translation, VoiceTrack},
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -181,6 +181,7 @@ impl<'a> Field<'a> {
         visit: &mut Visitor<'_>,
         targets: &mut Option<BTreeMap<String, Translation>>,
         source_changed: bool,
+        mut tracks: Option<&mut BTreeMap<String, VoiceTrack>>,
     ) -> Result<()> {
         for (locale, target) in targets.iter_mut().flatten() {
             let item = Field {
@@ -190,6 +191,13 @@ impl<'a> Field<'a> {
                 ..self
             };
             let changed = item.write(visit, "translation", &mut target.text)?;
+            if changed
+                && let Some(track) = tracks
+                    .as_deref_mut()
+                    .and_then(|m| m.get_mut(&locale.to_ascii_lowercase()))
+            {
+                track.review();
+            }
             if (source_changed || changed) && matches!(target.status, Status::Final) {
                 target.status = Status::Review;
             }

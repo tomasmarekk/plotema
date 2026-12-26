@@ -5,7 +5,7 @@ use crate::{
     Caller,
     Error::Invalid,
     Result, Store,
-    model::{Scene, Status, Voice},
+    model::{Scene, Status},
 };
 use serde_json::{Value, json};
 
@@ -19,9 +19,7 @@ pub(super) fn approved(scene: &Scene) -> (usize, usize) {
     let mut approved = 0;
     for block in &scene.blocks {
         let meta = block.meta.as_ref();
-        if matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)) {
-            recorded += 1;
-        }
+        recorded += block.recorded_tracks();
         if meta.and_then(|m| m.status).unwrap_or(scene.status) == Status::Final {
             approved += 1;
         }

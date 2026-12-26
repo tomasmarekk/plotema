@@ -230,6 +230,70 @@ fn paged_input(text: &str) -> Value {
 }
 
 #[test]
+fn paste_previews_and_reopens_only_the_affected_recordings_in_both_editors() {
+    for (create, preview, apply) in [
+        ("save", PREVIEW, APPLY),
+        ("createPagedScript", PAGED_PREVIEW, PAGED_APPLY),
+    ] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut script = paged_script();
+        let meta = &mut script["scenes"][0]["blocks"][1]["meta"];
+        meta["voice"] = json!("pending");
+        meta["translations"]["es"]["status"] = json!("final");
+        meta["voiceTracks"] = json!({"fr":{"voice":"recorded"},"es":{"voice":"recorded"}});
+        db.call(create, json!({"project":script})).unwrap();
+        let mut req = input("001\tArrêtez.\tAlex");
+        req["lineIds"] = json!(["001"]);
+        req["columns"] = json!(["id", "translation", "assignee"]);
+        req["locale"] = json!("FR");
+        if preview == PAGED_PREVIEW {
+            req["view"] = json!({"query":"","omitted":true,"lineFilter":{"locale":"fr"}});
+        }
+        let unchanged = db.call(preview, req.clone()).unwrap();
+        assert_eq!(unchanged["rows"][0]["pickup"], false);
+        req["text"] = json!("001\tHalte.\tAlex");
+        let report = db.call(preview, req.clone()).unwrap();
+        assert_eq!(report["rows"][0]["pickup"], true);
+        assert_eq!(report["rows"][0]["review"], false);
+        req["picks"] = json!(["001"]);
+        db.call(apply, req).unwrap();
+        let read = |db: &Store, revision| {
+            let mut data = Vec::new();
+            db.export_paged("p", Some(revision), &mut data).unwrap();
+            let scene: Value =
+                serde_json::from_slice(data.split(|b| *b == b'\n').nth(1).unwrap()).unwrap();
+            scene["blocks"][1]["meta"].clone()
+        };
+        let saved = read(&db, 2);
+        assert_eq!(saved["voice"], "pending");
+        assert_eq!(saved["status"], "final");
+        assert_eq!(
+            saved["translations"]["fr"],
+            json!({"text":"Halte.","status":"draft"})
+        );
+        assert_eq!(
+            saved["voiceTracks"],
+            json!({"fr":{"voice":"pickup"},"es":{"voice":"recorded"}})
+        );
+
+        // Only the Spanish recording is still approved when the source changes.
+        let mut source = input("001\tStop now.");
+        source["lineIds"] = json!(["001"]);
+        source["revision"] = json!(2);
+        if preview == PAGED_PREVIEW {
+            source["view"] = json!({"query":"","omitted":true});
+        }
+        assert_eq!(
+            db.call(preview, source.clone()).unwrap()["rows"][0]["pickup"],
+            true
+        );
+        source["picks"] = json!(["001"]);
+        db.call(apply, source).unwrap();
+        assert_eq!(read(&db, 3)["voiceTracks"]["es"]["voice"], "pickup");
+    }
+}
+
+#[test]
 fn paged_paste_resolves_grid_order_with_omissions_and_blank_slots() {
     let mut db = Store::open(":memory:").unwrap();
     let script = paged_script();

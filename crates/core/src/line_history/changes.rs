@@ -107,6 +107,22 @@ impl<'a> Line<'a> {
         )
     }
 
+    fn voice_tracks(&self) -> impl Iterator<Item = (&str, Voice, Option<&str>)> {
+        self.meta()
+            .and_then(|m| m.voice_tracks.as_ref())
+            .into_iter()
+            .flatten()
+            .filter_map(|(locale, track)| {
+                let voice = track.voice.unwrap_or(Voice::Pending);
+                // A missing track means pending without audio.
+                (voice != Voice::Pending || track.audio_id.is_some()).then_some((
+                    locale.as_str(),
+                    voice,
+                    track.audio_id.as_deref(),
+                ))
+            })
+    }
+
     fn same_rules(&self, other: &Self) -> Result<bool> {
         match (self.content, other.content) {
             (Content::Choice(a), Content::Choice(b)) => Ok(a.target == b.target
@@ -326,6 +342,7 @@ pub(super) fn delta<'a>(
             .filter(|v| !v.is_empty())
     };
     if a.production() != b.production()
+        || a.voice_tracks().ne(b.voice_tracks())
         || a.emphasis() != b.emphasis()
         || cells(a) != cells(b)
         || a.block().and_then(|b| b.timing.as_ref()) != b.block().and_then(|b| b.timing.as_ref())

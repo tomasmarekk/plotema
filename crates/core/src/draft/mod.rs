@@ -10,7 +10,7 @@ use crate::{
     Error::Invalid,
     Result, Store, emphasis,
     line_history::{revise_block, revise_choice},
-    model::{Kind, MAX_LINES, MAX_SCENES, Project, Status, Voice},
+    model::{Kind, MAX_LINES, MAX_SCENES, Project, Status},
     parse,
     storage::scenes::directory::drafts::DraftSnapshot,
 };
@@ -350,8 +350,7 @@ fn apply(
             {
                 impact.affected += 1;
                 let meta = b.meta.as_ref();
-                impact.pickups +=
-                    usize::from(matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)));
+                impact.pickups += b.recorded_tracks();
                 impact.reviews += usize::from(matches!(
                     meta.and_then(|m| m.status).unwrap_or(s.status),
                     Status::Final

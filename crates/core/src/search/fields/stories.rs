@@ -31,7 +31,7 @@ fn objective(goal: &mut Objective, names: &Index, visit: &mut Visitor<'_>) -> Re
     let changed = row.write(visit, "title", &mut goal.title)?;
     row.read(visit, "id", &goal.id)?;
     row.write(visit, "notes", &mut goal.notes)?;
-    row.translations(visit, &mut goal.translations, changed)?;
+    row.translations(visit, &mut goal.translations, changed, None)?;
     for (target, table) in [
         (&goal.character_id, &names.characters),
         (&goal.location_id, &names.locations),
@@ -55,7 +55,7 @@ fn objective(goal: &mut Objective, names: &Index, visit: &mut Visitor<'_>) -> Re
         item.read(visit, "id", &stage.id)?;
         let changed = item.write(visit, "text", &mut stage.text)?;
         item.write(visit, "notes", &mut stage.notes)?;
-        item.translations(visit, &mut stage.translations, changed)?;
+        item.translations(visit, &mut stage.translations, changed, None)?;
         if let Some(trigger) = &stage.trigger {
             let table = match trigger.kind {
                 TriggerKind::Choice => &names.choices,

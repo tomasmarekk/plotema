@@ -173,6 +173,28 @@ fn changed_cue_and_its_rewritten_dialogue_count_as_one_pickup() {
     assert_eq!(result["scenes"][0]["blocks"][1]["meta"]["voice"], "pickup");
 }
 #[test]
+fn rewriting_a_draft_counts_each_recorded_translation_before_apply() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut base = draft(&mut db, START);
+    base["scenes"][0]["blocks"][0]["meta"] = json!({
+        "voice":"pending",
+        "translations":{"de":{"status":"final","text":"Los!"},"fr":{"status":"final","text":"Allez !"}},
+        "voiceTracks":{"de":{"voice":"recorded"},"fr":{"voice":"recorded"}}
+    });
+    let head = save(&mut db, &base);
+    base["scenes"][0]["blocks"][0]["text"] = json!("Come on.");
+    let mut plan = req(&head, &base);
+    plan["picks"] = json!([{"incoming":0,"base":0}]);
+    assert_eq!(report(&mut db, &plan)["pickups"], 2);
+    let result = db.call("draftApply", plan).unwrap();
+    let meta = &result["scenes"][0]["blocks"][0]["meta"];
+    assert_eq!(meta["voice"], "pending");
+    for locale in ["de", "fr"] {
+        assert_eq!(meta["voiceTracks"][locale]["voice"], "pickup");
+    }
+}
+
+#[test]
 fn insertion_does_not_shift_subsequent_paragraphs_and_production_number_survives_a_rename() {
     let mut db = Store::open(":memory:").unwrap();
     let mut a = draft(&mut db, START);

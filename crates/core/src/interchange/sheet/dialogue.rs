@@ -249,6 +249,7 @@ fn read_range(req: &Request) -> std::result::Result<Report, Issue> {
 impl Row {
     fn compare(&mut self, block: &Block, status: Status, locale: &str, preview: bool) -> bool {
         let mut source = false;
+        let mut translated = false;
         self.changes.retain_mut(|change| {
             let before = change.field.before(block, locale);
             if before == change.after {
@@ -260,10 +261,12 @@ impl Row {
                 change.before = before;
             }
             source |= matches!(change.field, Field::Text | Field::Direction);
+            translated |= change.field == Field::Translation;
             true
         });
         let meta = block.meta.as_ref();
-        self.pickup = source && matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded));
+        self.pickup = (source && block.recorded_tracks() > 0)
+            || (translated && block.recording_voice(locale) == Some(Voice::Recorded));
         self.review = source
             && (matches!(meta.and_then(|m| m.status).unwrap_or(status), Status::Final)
                 || meta
@@ -288,18 +291,15 @@ impl Row {
                 Field::Assignee => block.meta.get_or_insert_default().assignee = Some(after),
                 Field::Translation => {
                     let key = translation_key(block, locale).to_owned();
-                    block
-                        .meta
-                        .get_or_insert_default()
-                        .translations
-                        .get_or_insert_default()
-                        .insert(
-                            key,
-                            Translation {
-                                text: after,
-                                status: Status::Draft,
-                            },
-                        );
+                    let meta = block.meta.get_or_insert_default();
+                    meta.review_track(locale);
+                    meta.translations.get_or_insert_default().insert(
+                        key,
+                        Translation {
+                            text: after,
+                            status: Status::Draft,
+                        },
+                    );
                 }
                 Field::Ignore | Field::Id => return Err(Invalid(BAD)),
             }

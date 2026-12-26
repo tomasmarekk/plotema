@@ -109,7 +109,7 @@ fn blocks(
         };
         metadata.read(visit, "id", &block.id)?;
         metadata.link(visit, "speaker", &names.characters, &block.speaker)?;
-        if let Some(audio) = block.timing.as_ref().and_then(|t| t.audio_id.as_deref()) {
+        for audio in block.audio_ids() {
             metadata.link(visit, "attachment", &names.assets, audio)?;
         }
         let mut directed = false;
@@ -138,7 +138,12 @@ fn blocks(
                 cell.read(visit, "customField", &column.name)?;
                 cell.read(visit, "customField", &column.format(value)?)?;
             }
-            row.translations(visit, &mut meta.translations, rewritten)?;
+            row.translations(
+                visit,
+                &mut meta.translations,
+                rewritten,
+                meta.voice_tracks.as_mut(),
+            )?;
         }
         // Only a preceding parenthetical is part of the spoken line's context.
         // Changes to a translated string never invalidate the source recording.
@@ -176,5 +181,5 @@ fn decision(
             row.read(visit, "effect", &effect.variable)?;
         }
     }
-    row.translations(visit, &mut choice.translations, changed)
+    row.translations(visit, &mut choice.translations, changed, None)
 }

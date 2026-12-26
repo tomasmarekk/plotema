@@ -662,6 +662,45 @@ fn paged_wording_matches_the_draft_selection_and_replays_only_the_same_head() {
 }
 
 #[test]
+fn replacement_preview_counts_each_affected_language_and_preserves_unrelated_takes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project("Oak");
+    let meta = &mut p["scenes"][0]["blocks"][1]["meta"];
+    meta["translations"]["fr"] = json!({"status":"final","text":"Chêne"});
+    meta["voiceTracks"] = json!({"pt-br":{"voice":"recorded"},"fr":{"voice":"recorded"}});
+    db.call("save", json!({"project":p})).unwrap();
+    let mut change = replacement(
+        json!({"text":"Oak","locale":"pt-BR","speakerId":"pilot","replacement":"Mar"}),
+        true,
+        &[],
+    );
+    let full = db.call("projectReplace", change.clone()).unwrap();
+    let line = &full["project"]["scenes"][0]["blocks"][1]["meta"];
+    assert_eq!(line["voice"], "recorded");
+    assert_eq!(line["voiceTracks"]["pt-br"]["voice"], "pickup");
+    assert_eq!(line["voiceTracks"]["fr"]["voice"], "recorded");
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    let mut cue = replacement(
+        json!({"text":"quietly","replacement":"loudly","kinds":["parenthetical"]}),
+        true,
+        &[],
+    );
+    cue["revision"] = json!(2);
+    assert_eq!(db.call("previewScriptReplace", cue).unwrap()["pickups"], 3);
+    change["revision"] = json!(2);
+    assert_eq!(
+        db.call("previewScriptReplace", change.clone()).unwrap()["pickups"],
+        1
+    );
+    db.call("applyScriptReplace", change).unwrap();
+    let actual = db
+        .call("compactScript", json!({"id":"p","revision":3}))
+        .unwrap();
+    assert_eq!(actual["scenes"], full["project"]["scenes"]);
+}
+
+#[test]
 fn paged_replacement_rejects_spoofed_drafts_and_invalid_selections_without_saving() {
     let mut db = Store::open(":memory:").unwrap();
     db.call("createPagedScript", json!({"project":project("Oak")}))

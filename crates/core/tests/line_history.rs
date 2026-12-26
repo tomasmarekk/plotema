@@ -179,6 +179,72 @@ fn same_id_survives_splits_deletions_reappearances_and_whole_project_restore() {
 }
 
 #[test]
+fn localized_recording_pickup_is_production_only_in_full_and_paged_history() {
+    for paged in [false, true] {
+        let mut db = Store::open(":memory:").unwrap();
+        let saved = save(&mut db, project());
+        let revision = if paged {
+            call(
+                &mut db,
+                "expandScript",
+                json!({"id":"p","revision":1,"project":saved}),
+            );
+            2
+        } else {
+            1
+        };
+        let session = uuid::Uuid::new_v4().to_string();
+        let read = uuid::Uuid::new_v4().to_string();
+        call(
+            &mut db,
+            "recordingIssue",
+            json!({"id":"p","revision":revision,"sessionId":session,
+                "plan":{"alias":"Studio","role":"Voice","brief":"","locale":"pt-BR","fps":24,"picture":"",
+                    "reads":[{"readId":read,"lineId":"hello","cueId":"","direction":"","listener":"",
+                        "variant":"","sync":"free","inTime":"","outTime":""}]}}),
+        );
+        call(
+            &mut db,
+            "recordingLog",
+            json!({"id":"p","sessionId":session,"version":1,"readId":read,"action":"pickup","reason":"Redo"}),
+        );
+        call(
+            &mut db,
+            "recordingApply",
+            json!({"id":"p","sessionId":session,"revision":revision,"version":2,"lineIds":["hello"]}),
+        );
+        let rows = events(&mut db, "hello", revision + 1);
+        assert_eq!(revisions(&rows), [revision + 1, 1]);
+        assert_eq!(rows["entries"][0]["changes"], json!(["production"]));
+        assert_eq!(rows["entries"][0]["locales"], json!([]));
+    }
+}
+
+#[test]
+fn localized_audio_link_alone_is_production_but_an_empty_pending_track_is_not() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut file = call(
+        &mut db,
+        "putAsset",
+        json!({"mime":"audio/wav","base64":"UklGRjAwMDBXQVZFAQ=="}),
+    );
+    file["id"] = json!("clip");
+    file["name"] = json!("Clip");
+    file["description"] = json!("");
+    let mut p = project();
+    p["assets"] = json!([file]);
+    let mut p = save(&mut db, p);
+    p["scenes"][0]["blocks"][1]["meta"]["voiceTracks"] = json!({"fr":{"voice":"pending"}});
+    let mut p = save(&mut db, p);
+    p["scenes"][0]["blocks"][1]["meta"]["voiceTracks"]["fr"]["audioId"] = json!("clip");
+    save(&mut db, p);
+    let rows = events(&mut db, "hello", 3);
+    assert_eq!(revisions(&rows), [3, 1]);
+    assert_eq!(rows["entries"][0]["changes"], json!(["production"]));
+    assert_eq!(rows["entries"][0]["locales"], json!([]));
+}
+
+#[test]
 fn context_production_translation_status_and_rule_deltas_are_distinct() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = save(&mut db, project());

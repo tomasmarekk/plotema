@@ -1495,6 +1495,7 @@
 !tests/planSource.spec.ts
 !tests/presence.spec.ts
 !tests/presence.test.mjs
+!tests/productionJourney.spec.ts
 !tests/profileDocuments.spec.ts
 !tests/projectAccess.spec.ts
 !tests/projectAccess.test.mjs

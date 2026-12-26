@@ -1,5 +1,5 @@
 import { Button, Label, Radio, RadioGroup, Spinner } from "@heroui/react"
-import { ChevronDown, ListChecks, UserRound, UserRoundPlus } from "lucide-react"
+import { ChevronDown, ListChecks, PencilLine, UserRound, UserRoundPlus } from "lucide-react"
 import { useEffect, useEffectEvent, useMemo, useState } from "react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { TranslationRemoval, useDialogueItems } from "./DialogueCells"
@@ -28,6 +28,7 @@ export type Preview = {
   missing: number
   approved: number
   placeholders: number
+  firstPlaceholderId?: string
   limited: boolean
 }
 
@@ -136,11 +137,12 @@ export function LineAssignee({ line, name, open }: {
   )
 }
 
-export function ProductionEditor({ id, revision, edit, locale, close, saved, denied, refresh, unsentEdits }: {
+export function ProductionEditor({ id, revision, edit, locale, close, saved, denied, refresh, repair, unsentEdits }: {
   id: string
   revision: number
   edit: ProductionEdit
   locale?: string
+  repair?: (lineId: string) => void
   close: () => void
   saved: (receipt: SavedRevision) => void
   denied: () => void
@@ -148,6 +150,7 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
   unsentEdits?: UnsentEdits
 }) {
   const t = useT()
+  const l = useGridLabels()
   const labels = useActionLabels(locale)
   const { statusItems, voiceItems } = useDialogueItems()
   const { action, lineIds } = edit
@@ -204,6 +207,9 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
   const stale = (error as Failure)?.code === "conflict"
   const blocked = !p || p.selected !== lineIds.length || !p.changed || p.limited ||
     !!(p.omitted || p.empty || p.missing || p.placeholders)
+  const first = action === "translation" && choice === "final" && p?.placeholders &&
+    p.selected === lineIds.length && p.firstPlaceholderId && lineIds.includes(p.firstPlaceholderId)
+    ? p.firstPlaceholderId : undefined
   const label = labels[action]
   return (
     <Popup
@@ -261,7 +267,23 @@ export function ProductionEditor({ id, revision, edit, locale, close, saved, den
               {!!p.omitted && <p>{t("spOmitted")} · {p.omitted}</p>}
               {!!p.empty && <p>{t("lfEmptyText")} · {p.empty}</p>}
               {!!p.missing && <p>{t("tmMissing")} · {p.missing}</p>}
-              {!!p.placeholders && <p>{t("pdVariables")} · {p.placeholders}</p>}
+              {!!p.placeholders && (
+                <div className="pd-mismatch">
+                  <span>{t("pdVariables")} · {p.placeholders}{first && <> · <bdi>{first}</bdi></>}</span>
+                  {first && repair && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-label={l("editHint") + " · " + first}
+                      onPress={() => repair(first)}
+                    >
+                      <PencilLine size={14} />
+                      {l("editHint")}
+                    </Button>
+                  )}
+                </div>
+              )}
               {!!(p.omitted || p.empty || p.missing || p.placeholders) && <p>{t("pdBlocked")}</p>}
             </div>
           ) : change ? <Spinner aria-label={t("loading")} /> : null}

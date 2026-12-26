@@ -1204,6 +1204,8 @@ Choose a status in the **Status** column to update the original line or mark its
 
 For multiple lines, check the rows and choose **Edit selection**. Pick a field and a new value. The preview counts the lines that will change and the scenes they belong to. For example, if 12 of 20 selected lines are already recorded, marking the selection as recorded changes eight lines. **Apply changes** saves the entire batch in one revision.
 
+In **Paged script**, if the preview for **Final** shows a placeholder mismatch, look for the line ID beside the count. With the translation column visible, choose **Edit cell** to jump to the first mismatch in script order, even on another page. Press **Escape** to cancel or **Ctrl+S** (**Command+S** on macOS) to save the corrected translation as a draft. The rows stay checked. Review the selection again before approving it.
+
 If the preview reports omitted lines or missing translations, adjust the selection or resolve the issues first. If another editor reserves a scene or saves a new revision before you apply the change, review the latest state before trying again. A rejected batch leaves every line unchanged.
 
 In **Paged script**, use **Undo** or **Redo** beside the revision number to reverse or repeat a saved dialogue edit. A batch or paste counts as one step. With focus in the table, press **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo. On macOS use **Command** instead of **Ctrl**. Inside a text field these shortcuts edit the draft.

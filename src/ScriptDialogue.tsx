@@ -174,6 +174,7 @@ export default function ScriptDialogue({
   const { query, omitted, offset, filter, view } = scope
   const tools = useProductionView(id, revision, scope, denied)
   const language = view ? view.settings.locale || undefined : filter?.locale
+  const translationVisible = !!language && (!view || editColumn(view.settings, language) === "translation")
   const simpleLabel = useLineLabel(filter)
   const label = view ? tools.label : simpleLabel
   const [width, measure] = useState(window.innerWidth)
@@ -264,7 +265,8 @@ export default function ScriptDialogue({
         if (signal.aborted) return
         if (validation) {
           const target = validation.advance
-          if (target && data.rows.some((row) => row.id === target.id && !row.omitted)) edit(target)
+          const visible = !target?.locale || (target.locale === language && translationVisible)
+          if (target && visible && data.rows.some((row) => row.id === target.id && !row.omitted)) edit(target)
           setUnavailable(missing)
           if (next !== offset) setScope((scope) => ({ ...scope, offset: next }))
           validate(undefined)
@@ -281,7 +283,7 @@ export default function ScriptDialogue({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [request, offset, attempt, validation, page, view, tools.valid])
+  }, [request, offset, attempt, validation, page, view, tools.valid, language, translationVisible])
 
   const busy = saving || progress !== undefined
   const rows = page?.rows ?? []
@@ -346,6 +348,18 @@ export default function ScriptDialogue({
     window.addEventListener("keydown", handle, true)
     return () => window.removeEventListener("keydown", handle, true)
   }, [])
+  function repairTranslation(line: string) {
+    if (!editable || !translationVisible || !selected.has(line)) return
+    // Recheck the selection and revision even when the line is already
+    // on screen. Another editor may have saved since the preview.
+    manage(undefined)
+    fail(undefined)
+    setAnchor({ id: line, translation: true })
+    validate({
+      selected, anchor: line, includePage: resumePage, revisit: true,
+      advance: { id: line, locale: language },
+    })
+  }
   function removeTranslation(line: string) {
     edit(undefined)
     manage({ action: "removeTranslation", lineIds: [line] })
@@ -752,7 +766,7 @@ export default function ScriptDialogue({
             </Icon>
           </header>
           {(view || result?.data?.productionViews || tools.panel) && (
-            <ViewBar tools={tools} active={!!view} reset={() => switchView()} disabled={busy || !!editing}
+            <ViewBar tools={tools} active={!!view} reset={() => switchView()} disabled={busy || !!editing || !!validation?.advance}
               fields={page?.productionFields && !stale ? () => showFields({}) : undefined}
               report={!!page && !!size && !stale && !unavailable.length}/>
           )}
@@ -1279,6 +1293,7 @@ export default function ScriptDialogue({
               revision={revision}
               edit={production}
               locale={language}
+              repair={editable && translationVisible ? repairTranslation : undefined}
               unsentEdits={unsentEdits}
               denied={denied}
               refresh={() => { manage(undefined); refresh() }}

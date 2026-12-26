@@ -775,6 +775,179 @@ test("edit the flagged translation on another page without changing the checked 
   await expect.poll(async () => (await call(page, "get", { id: saved.id })).scenes).toEqual(expected)
 })
 
+test("repair a flagged translation across pages in Paged dialogue before approving both checked lines", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 41
+  const bad = project.scenes[39].blocks[0]
+  bad.text = "Follow {leader}"
+  bad.meta!.translations = { fr: { text: "Suivre", status: "draft" } }
+  const last = project.scenes[40].blocks[0]
+  last.meta!.translations = { fr: { text: "Marée", status: "review" } }
+  const { id } = await call(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Dialogue").click()
+  const grid = page.getByRole("dialog", { name: "Dialogue", exact: true })
+  await button(grid, "Filter").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language", exact: true }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await button(filters, "Show results").click()
+  const row = (line: string) => grid.locator(`[data-line-id="${line}"]`)
+  const check = (line: string) => row(line).getByRole("checkbox")
+  await expect(row(bad.id)).toContainText("Suivre")
+  await check(bad.id).press("Space")
+  await button(grid, "Next page").click()
+  await check(last.id).press("Space")
+  const preview = page.getByRole("dialog", { name: "Translation · fr · Status · 2", exact: true })
+  const approve = async () => {
+    await button(grid, "Edit selection · 2").press("Enter")
+    await page.getByRole("menuitem", { name: "Translation · fr · Status", exact: true }).press("Enter")
+    await preview.getByRole("radio", { name: "Final" }).press("Space")
+  }
+  const apply = button(preview, "Apply changes")
+  const edit = button(preview, "Edit cell · cue40")
+  const input = row(bad.id).getByRole("textbox", { name: "Edit cell · fr · cue40", exact: true })
+  await approve()
+  await expect(preview).toContainText("Placeholder mismatch")
+  await expect(apply).toBeDisabled()
+  await expect(edit).toBeVisible()
+  await edit.focus()
+  await capture(page, "paged-approval-jump")
+  await edit.press("Enter")
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  await expect(input).toHaveValue("Suivre")
+  await expect(row(bad.id)).toHaveAttribute("data-checked", "true")
+  await input.press("Escape")
+  await expect(row(bad.id)).toBeFocused()
+  await expect(check(bad.id)).toBeChecked()
+  expect((await call(page, "scriptPage", { id })).revision).toBe(1)
+  await button(grid, "Next page").click()
+  await expect(check(last.id)).toBeChecked()
+
+  await approve()
+  await edit.press("Enter")
+  await expect(input).toBeFocused()
+  await page.keyboard.insertText(" {leader}")
+  await expect(input).toHaveValue("Suivre {leader}")
+  await input.press("Control+s")
+  await expect(grid.locator("header")).toContainText("Revision 2")
+  await expect(check(bad.id)).toBeChecked()
+  await button(grid, "Next page").click()
+  await expect(check(last.id)).toBeChecked()
+  await approve()
+  await expect(apply).toBeEnabled()
+  await apply.press("Enter")
+  await expect(grid.locator("header")).toContainText("Revision 3")
+  bad.meta!.translations!.fr = { text: "Suivre {leader}", status: "final" }
+  last.meta!.translations!.fr.status = "final"
+  for (const position of [39, 40]) {
+    const expected = project.scenes[position]
+    const { scene } = await call<{ scene: typeof expected }>(page, "scriptScene", {
+      id, revision: 3, position, sceneId: expected.id,
+    })
+    expect(scene).toEqual(expected)
+  }
+})
+
+test("Paged approval ignores hidden cells and older previews and rechecks the revision before repair", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 2
+  const line = project.scenes[0].blocks[0]
+  line.id = "cue" + "5".repeat(125)
+  line.text = "Follow {leader}"
+  line.meta!.translations = { fr: { text: "Suivre", status: "draft" } }
+  const { id } = await call(page, "createPagedScript", { project })
+  for (const [viewId, name, columns] of [
+    ["source", "Source review", ["id", "text", "status"]],
+    ["paired", "Paired review", ["id", "text", "translation", "status"]],
+  ] as const) {
+    await call(page, "viewSave", {
+      id, viewId, name, version: 0, shared: false,
+      settings: {
+        ...productionSettings(), locale: "fr", status: "", groups: [],
+        columns: columns.map((id) => ({ id, width: 184, pinned: false })),
+      },
+    })
+  }
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page.locator(".pg-head"), "Dialog").click()
+  const grid = page.getByRole("dialog", { name: "Dialog", exact: true })
+  const row = grid.locator(`[data-line-id="${line.id}"]`)
+  const preview = page.getByRole("dialog", { name: "Překlad · fr · Stav · 1", exact: true })
+  const edit = button(preview, "Upravit buňku · " + line.id)
+  async function approve() {
+    await button(grid, "Upravit výběr · 1").click()
+    await page.getByRole("menuitem", { name: "Překlad · fr · Stav", exact: true }).click()
+    await preview.getByRole("radio", { name: "Hotovo" }).press("Space")
+    await expect(preview).toContainText("Neshoda zástupných výrazů")
+    await expect(button(preview, "Použít změny")).toBeDisabled()
+  }
+  await button(grid, "Zobrazení · Všechny dialogy").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Source review" }).click()
+  await expect(row).not.toContainText("Suivre")
+  await row.getByRole("checkbox").press("Space")
+  await approve()
+  await expect(preview).toContainText(line.id)
+  await expect(edit).toHaveCount(0)
+  await button(preview, "Zrušit").click()
+  await button(grid, "Zobrazení · Source review").click()
+  await modal(page).locator(".dv-row").filter({ hasText: "Paired review" }).click()
+  await expect(row).toContainText("Suivre")
+  await expect(row.getByRole("checkbox")).toBeChecked()
+
+  let legacy = true
+  const hold = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (legacy && action === "previewScriptDialogue") {
+      const response = await route.fetch()
+      const json = await response.json()
+      delete json.firstPlaceholderId
+      return route.fulfill({ response, json })
+    }
+    if (action === "scriptDialogue" && payload.resume?.anchor === line.id) await hold.promise
+    await route.continue()
+  })
+  await approve()
+  await expect(edit).toHaveCount(0)
+  await button(preview, "Zrušit").click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  legacy = false
+  await approve()
+  await expect(edit).toBeInViewport({ ratio: 1 })
+  await edit.focus()
+  await expect(edit).toBeFocused()
+  expect(await preview.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await capture(page, "paged-approval-narrow-cs")
+  await call(page, "applyScriptDialogue", {
+    id, revision: 1, lineIds: [line.id], change: { assignee: "Another editor" },
+  })
+  try {
+    await edit.press("Enter")
+    await expect(grid.locator(".pd-views")).toHaveAttribute("inert", "")
+    await expect(grid.locator("textarea")).toHaveCount(0)
+  } finally {
+    hold.resolve()
+  }
+  await expect(grid.getByRole("alert")).toContainText("Během čtení se scénář změnil")
+  await button(grid, "Načíst nejnovější").click()
+  await expect(grid.locator("header")).toContainText("Verze 2")
+  await expect(row.getByRole("checkbox")).toBeChecked()
+  await expect(row).toContainText("Suivre")
+  await expect(grid.locator("textarea")).toHaveCount(0)
+  await expect(button(grid, "Zavřít")).toBeEnabled()
+})
+
 test("an omitted dialogue line blocks only the requested translation approvals", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = productionScript()

@@ -8,6 +8,7 @@ import { uid, type Project } from "./model"
 import type { SavedRevision } from "./ScriptRewrite"
 import { validRuntimeLocale } from "./runtimeText"
 import { Icon, Menu, Picker, SelectionMark } from "./ui"
+import { TranslationVoice } from "./TranslationVoice"
 import { Windowed } from "./Windowed"
 import "./xliff.css"
 
@@ -38,7 +39,7 @@ const labels = {
   unchanged: "csvUnchanged",
 } as const
 type Result = keyof typeof labels
-type Row = Unit & { source: string; before: string; after: string; status: Result }
+type Row = Unit & { source: string; before: string; after: string; status: Result; pickup?: true }
 type Preview = { source: string; locale: string; rows: Row[] }
 
 function Toggle({
@@ -125,7 +126,7 @@ function Incoming({
               <div className="xlf-row">
                 {(ready || conflict) && (
                   <SelectionMark
-                    label={kind + " · " + row.id}
+                    label={kind + " · " + row.id + (row.pickup ? " · " + t("locDubPreview") : "")}
                     checked={selected.has(key)}
                     set={(on) => {
                       const next = new Set(selected)
@@ -171,6 +172,7 @@ function Incoming({
                   </>
                 )}
               </dl>
+              {row.pickup && <TranslationVoice state={{ voice: "pickup", preview: true }} />}
             </article>
           )
         }}
@@ -264,6 +266,8 @@ export function Xliff({ mode, project, locale, units, apply, close: dismiss, pag
     : tag.toLowerCase() === locale.toLowerCase()
       ? "xlPair"
       : undefined
+  const pickups = useMemo(() => preview?.rows.filter((row) => row.pickup).map(unitKey) ?? [], [preview])
+  const pickupCount = pickups.reduce((sum, key) => sum + Number(selected.has(key)), 0)
   const enabled = !stale && !busy && (exporting ? count > 0 && !issue : !!preview && !!selected.size)
 
   async function compare(text: string, base: number | undefined) {
@@ -532,8 +536,9 @@ export function Xliff({ mode, project, locale, units, apply, close: dismiss, pag
             </p>
           )}
           <Modal.Footer className="xlf-foot">
-            <span aria-live="polite">
+            <span aria-live="polite" aria-atomic="true">
               {t("xlUnits")} · {exporting ? count : selected.size + " / " + (preview?.rows.length ?? 0)}
+              {pickupCount > 0 && <strong className="xlf-pickups">{t("findPickups")} · {pickupCount}</strong>}
             </span>
             <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
               {t("cancel")}

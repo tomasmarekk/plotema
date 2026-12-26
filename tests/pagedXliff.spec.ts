@@ -123,6 +123,86 @@ async function download(page: Page, dialog: Locator) {
   return text
 }
 
+test("review new dubbing pickups for a Czech Paged XLIFF import on a narrow screen", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Pobřeží", "Večer")
+  project.characters = [{ id: "rae", name: "Rae", color: "#5282ff", description: "" }]
+  const scene = project.scenes[0]
+  scene.blocks = ["Come back.", "Wait.", "Stay here."].map((text, i) => ({
+    ...makeBlock("dialogue", text, "rae"),
+    meta: {
+      translations: i ? { fr: { text: i === 1 ? "Attends." : "Reste ici.", status: "final" } } : undefined,
+      voiceTracks: { fr: { voice: i ? "recorded" : "pickup" } },
+    },
+  }))
+  const { id } = project
+  const saved = await invoke(page, "save", { project })
+  const xml = await invoke<string>(page, "xliffExport", {
+    project: saved, source: "en", locale: "fr", context: false, includePrivate: false,
+  })
+  const text = xml.replace("<target></target>", "<target>Reviens.</target>")
+    .replace("<target>Attends.</target>", "<target>Patiente.</target>")
+    .replace("<target>Reste ici.</target>", "<target>Ne bouge pas.</target>")
+  await invoke(page, "expandScript", { id, revision: 1, project: saved })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await expect(page.locator(".read-chapter")).toContainText("Come back.")
+  await page.setViewportSize({ width: 360, height: 812 })
+  const translate = button(page, "Přeložit scénu")
+  await expect(translate).toBeEnabled()
+  await translate.press("Enter")
+  const editor = page.getByRole("dialog", { name: "Přeložit scénu", exact: true })
+  await expect(editor.getByRole("combobox", { name: "Cílový jazyk" })).toHaveValue("fr")
+  await button(editor, "Importovat XLIFF").press("Enter")
+  const dialog = page.getByRole("dialog", { name: "Importovat XLIFF" })
+  await dialog.getByLabel("Vybrat soubor").setInputFiles({
+    name: "návrat.xlf", mimeType: "application/xliff+xml", buffer: Buffer.from(text),
+  })
+  const count = dialog.locator(".xlf-pickups")
+  const marks = dialog.getByRole("checkbox")
+  await expect(marks).toHaveCount(3)
+  await expect(marks.first()).toBeChecked()
+  await expect(marks.nth(1)).not.toBeChecked()
+  await expect(marks.last()).not.toBeChecked()
+  await expect(count).toHaveCount(0)
+  await expect(dialog.locator(".xlf-item").first().locator(".translation-voice")).toHaveCount(0)
+  await marks.nth(1).press("Space")
+  await expect(count).toContainText("Nové přetáčky · 1")
+  await expect(dialog.locator(".translation-voice")).toHaveCount(2)
+  await expect(marks.last()).toHaveAccessibleName(/Po uložení přetočit/)
+  await marks.last().press("Space")
+  await expect(marks.last()).toBeFocused()
+  await expect(count).toContainText("Nové přetáčky · 2")
+  await expect(count).toBeInViewport()
+  const out = process.env.PLOTEMA_PAGE_SHOTS
+  if (out) await page.screenshot({ path: out + "/xliff-paged-pickups-cs.png", animations: "disabled" })
+  const overflow = await dialog.evaluate((node) =>
+    [node, ...node.querySelectorAll(".xlf-body, .xlf-item, .xlf-foot, .translation-voice")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
+  )
+  expect(overflow).toEqual([])
+  await marks.last().press("Space")
+  await expect(count).toContainText("Nové přetáčky · 1")
+  await button(dialog, "Importovat koncepty").press("Enter")
+  await expect(dialog).toHaveCount(0)
+  const result = await invoke<{ scene: Scene }>(page, "scriptScene", {
+    id, revision: 3, sceneId: scene.id, position: 0,
+  })
+  expect(result.scene.blocks[0].meta).toEqual({
+    translations: { fr: { text: "Reviens.", status: "draft" } },
+    voiceTracks: { fr: { voice: "pickup" } },
+  })
+  expect(result.scene.blocks[1].meta).toEqual({
+    translations: { fr: { text: "Patiente.", status: "draft" } },
+    voiceTracks: { fr: { voice: "pickup" } },
+  })
+  expect(result.scene.blocks[2]).toEqual(scene.blocks[2])
+})
+
 test("cross the editor boundary with an issued XLIFF, choose conflicts, retry and undo all changes together", async ({
   page,
   signIn,

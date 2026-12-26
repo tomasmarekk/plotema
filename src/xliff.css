@@ -86,6 +86,9 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+.xlf-editor .xlf-body {
+  margin-inline: 0;
+}
 .xlf-body > *,
 .xlf-error {
   flex: none;
@@ -201,6 +204,14 @@
   border: var(--hair);
   border-radius: 10px;
   padding: 11px 13px;
+}
+.xlf-item .translation-voice {
+  margin-top: 6px;
+}
+.xlf-pickups {
+  display: block;
+  font-weight: 550;
+  color: color-mix(in srgb, var(--warning) 55%, var(--foreground));
 }
 .xlf-item[data-selected="true"] {
   background: color-mix(in srgb, var(--success) 4%, transparent);

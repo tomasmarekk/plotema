@@ -1,11 +1,11 @@
 import { Mic, RotateCcw } from "lucide-react"
 import { useT } from "./i18n"
-import type { translationVoice } from "./localization"
+import type { Voice } from "./model"
 import "./translation-voice.css"
 
 export function TranslationVoice({ id, state }: {
   id?: string
-  state: ReturnType<typeof translationVoice>
+  state?: { voice: Voice; preview: boolean; linked?: boolean; needsFinal?: boolean }
 }) {
   const t = useT()
   if (!state) return null
@@ -19,7 +19,7 @@ export function TranslationVoice({ id, state }: {
       <Icon aria-hidden="true" size={14} />
       <span>
         {t("locDub")} · <strong>{t(preview ? "locDubPreview" : voice)}</strong>
-        {" · "}{t(linked ? "locDubLinked" : "rtVoiceMissing")}
+        {linked !== undefined && <> · {t(linked ? "locDubLinked" : "rtVoiceMissing")}</>}
         {needsFinal && <> · {t("locDubNeedsFinal")}</>}
       </span>
     </span>

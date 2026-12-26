@@ -1,6 +1,6 @@
 import { Button, Input, Kbd } from "@heroui/react"
 import { Check, Mic, MicOff, RotateCcw } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useGridLabels, useT } from "./i18n"
 import { accelerator } from "./shortcuts"
 import { Popup, StatusIcon } from "./ui"
@@ -61,6 +61,31 @@ export function DialogueHints({ editable = true }: { editable?: boolean }) {
   )
 }
 
+function ManualCopy({ id, close }: { id: string; close: () => void }) {
+  const t = useT()
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    // A fading toolbar tooltip still consumes Escape in document capture.
+    // Only intercept it inside this dialog, leaving the grid and other overlays alone.
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || !(event.target instanceof Element)) return
+      const dialog = input.current?.closest('[role="dialog"]')
+      if (!dialog || event.target.closest('[role="dialog"]') !== dialog) return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }
+    window.addEventListener("keydown", escape, true)
+    return () => window.removeEventListener("keydown", escape, true)
+  }, [close])
+  return (
+    <Popup title={t("copyId")} close={close}>
+      <p>{t("refCopyFailed")}</p>
+      <Input ref={input} autoFocus readOnly dir="ltr" aria-label="ID" value={id} onFocus={(event) => event.target.select()} />
+    </Popup>
+  )
+}
+
 export function DialogueId({ id, disabled }: { id: string; disabled?: boolean }) {
   const t = useT()
   const [notice, setNotice] = useState<"copied" | "manual">()
@@ -97,12 +122,7 @@ export function DialogueId({ id, disabled }: { id: string; disabled?: boolean })
         )}
       </Button>
       {notice === "copied" && <span className="sr-only" role="status">{t("refCopied")}</span>}
-      {notice === "manual" && (
-        <Popup title={t("copyId")} close={() => setNotice(undefined)}>
-          <p>{t("refCopyFailed")}</p>
-          <Input autoFocus readOnly dir="ltr" aria-label="ID" value={id} onFocus={(event) => event.target.select()} />
-        </Popup>
-      )}
+      {notice === "manual" && <ManualCopy id={id} close={() => setNotice(undefined)} />}
     </>
   )
 }

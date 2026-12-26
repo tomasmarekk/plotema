@@ -636,6 +636,9 @@ test("dialogue shows the row shortcuts and copies the full line ID even when abb
     await expect(table.locator("footer kbd").first()).toBeHidden()
     expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   }
+  // A toolbar hint may still be closing when the copy dialog opens.
+  await button(table, "Save as new view").hover()
+  await expect(page.getByRole("tooltip")).toHaveText("Save as new view")
   await copy.click()
   const manual = page.getByRole("dialog", { name: "Copy ID", exact: true })
   await expect(manual.getByRole("textbox")).toHaveValue(id)

@@ -74,6 +74,10 @@ function finishCell() {
     document.activeElement.blur()
 }
 
+// Keep the actual acknowledged base when reopening a local draft. In
+// particular, its revision must never be replaced with a collaborator's head.
+export type ResumedDraft = { base: Project; conflict: boolean }
+
 // Only a single write may be outstanding. Edits made while waiting are rebased
 // on the acknowledged revision, never replaced with the older response body.
 export function useWorkspace(
@@ -81,17 +85,18 @@ export function useWorkspace(
   staleEdit?: () => void,
   interceptClose?: (finish: () => void) => boolean,
   carried?: WritingTimeline,
+  resumed?: ResumedDraft,
 ) {
   const closeGate = useRef(interceptClose)
   closeGate.current = interceptClose
   const [submitRevision] = useState(revisionCommitter)
   const [view, render] = useState(() => localEdit(initial))
-  const [state, setState] = useState<"saved" | "saving" | "unsaved">("saved")
-  const [error, setError] = useState<unknown>(null)
+  const [state, setState] = useState<"saved" | "saving" | "unsaved">(resumed ? "unsaved" : "saved")
+  const [error, setError] = useState<unknown>(() => resumed?.conflict ? { code: "conflict" } : null)
   // Per-tab activity only. Keep the most recent integration revision per scene.
   const [received, setReceived] = useState<ReadonlyMap<string, number>>(new Map())
   const current = useRef(view)
-  const persisted = useRef(initial)
+  const persisted = useRef(resumed?.base ?? initial)
   const [journalProblem, warn] = useState(false)
   const [journal] = useState(() =>
     desktop ? draftJournal((request) => invoke("draft_recovery", { request }), warn) : undefined,
@@ -100,9 +105,14 @@ export function useWorkspace(
   const pending = useRef<Promise<Project> | null>(null)
   const mounted = useRef(true)
   const applying = useRef(false)
-  const dirty = useRef(false)
+  const dirty = useRef(!!resumed)
+  // Just looking at the recovered text (including switching tabs) is not
+  // consent to publish it. Resume autosave on the next edit or explicit save.
+  const inspecting = useRef(!!resumed)
   const timer = useRef(0)
-  const [opening] = useState(() => compactHistory(initial, carried))
+  const [opening] = useState(() =>
+    resumed ? { past: [resumed.base], future: [] } : compactHistory(initial, carried),
+  )
   const past = useRef<Project[]>(opening.past),
     future = useRef<Project[]>(opening.future)
   const last = useRef({ key: "", time: 0 })
@@ -111,6 +121,7 @@ export function useWorkspace(
     if (!mounted.current) return Promise.reject({ code: "staleEdit" })
     if (pending.current) return pending.current
     if (!dirty.current) return Promise.resolve(current.current.project)
+    inspecting.current = false
     setState("saving")
     pending.current = (async () => {
       try {
@@ -207,6 +218,7 @@ export function useWorkspace(
     return pending.current
   }, [journal])
   const saveLater = (next: typeof view) => {
+    inspecting.current = false
     dirty.current = true
     current.current = next
     journal?.capture(persisted.current, next.project)
@@ -527,7 +539,7 @@ export function useWorkspace(
     const hide = () => {
       if (document.hidden) {
         finishCell()
-        if (dirty.current) void flush().catch(() => {})
+        if (dirty.current && !inspecting.current) void flush().catch(() => {})
       }
     }
     window.addEventListener("beforeunload", protect)

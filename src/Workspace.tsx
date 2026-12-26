@@ -119,7 +119,7 @@ import type { FocusTarget } from "./usePassage"
 import { SceneActivity } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
-import { useWorkspace } from "./useWorkspace"
+import { useWorkspace, type ResumedDraft } from "./useWorkspace"
 import { caretOffset, rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { undoTarget, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
@@ -281,7 +281,7 @@ type Dialog =
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 export type AccessDrafts = {
-  recovery?: Project
+  recovery?: { draft: Project; base: Project; sceneId: string }
   edits?: string
   comments?: string
   wording?: string
@@ -289,6 +289,7 @@ export type AccessDrafts = {
 
 type Props = {
   managed?: {
+    resumed?: ResumedDraft
     access: Access
     user: TeamUser
     openPaged: (entry: Summary & { access?: Access }) => void
@@ -414,7 +415,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     retireDraft,
     state,
     quit,
-  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo)
+  } = useWorkspace(initial, () => fail({ code: "staleEdit" }), protectClose, initialVisit?.undo, managed?.resumed)
   const panelId = useId()
   const dockId = useId()
   const assetLocation = useRef(initialVisit?.assets)
@@ -474,7 +475,9 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   }, [pinnedCast, project.characters, details])
   const [page, setPage] = useState<Page>("script"),
     [dialog, setDialog] = useState<Dialog | undefined>(
-      initialReview ? { kind: "inboxReview", origin: initialReview } : initialPalette,
+      managed?.resumed?.conflict
+        ? "merge"
+        : initialReview ? { kind: "inboxReview", origin: initialReview } : initialPalette,
     )
   const [recent, remember] = useState<Recent[]>([])
   const [jumpTo, revealMatch] = useState<{ page: Page; hit: Jump; serial: number }>()
@@ -1362,7 +1365,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     const wording =
       dialog === "merge" ? [...unsentMerge.current.values()].filter(Boolean).join("\n\n") : undefined
     managed.onAccess(next, {
-      recovery: state === "saved" ? undefined : project,
+      recovery: state === "saved" ? undefined : { draft: project, base: persisted, sceneId: scene.id },
       edits: unsentEdits.current?.(),
       comments: unsentText(reviews, t),
       wording,

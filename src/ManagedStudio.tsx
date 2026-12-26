@@ -32,6 +32,8 @@ import { Reviewer } from "./Reviewer"
 import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Icon, Menu, Popup } from "./ui"
 import { Workspace, type AccessDrafts } from "./Workspace"
+import type { ResumedDraft } from "./useWorkspace"
+import { confirmsSave } from "./workspaceChange"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SavedReference } from "./referenceModel"
@@ -39,13 +41,75 @@ import { restoreWriting, type Interrupted, type Rejoined } from "./interruptedWr
 import "./access.css"
 
 type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "close"> }
-type Destination = Opened & { palette?: PaletteShortcut; visit?: WritingVisit }
+type Destination = Opened & { palette?: PaletteShortcut; visit?: WritingVisit; resumed?: ResumedDraft }
 type Preview = Entry & ScriptEntry & { writing?: Rejoined }
 type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
 type Board = AccessDrafts & {
   paged?: Preview
   view?: View
   notice?: Key
+}
+
+function ResumeProject({ recovery, enter, leave }: {
+  recovery: NonNullable<AccessDrafts["recovery"]>
+  enter: (next: Destination, sceneId: string) => void
+  leave: () => void
+}) {
+  const t = useT()
+  const [discard, confirmDiscard] = useState(false)
+  const [opening, wait] = useState(false)
+  const { draft, base, sceneId } = recovery
+  async function resume() {
+    wait(true)
+    try {
+      // Only ask for the current snapshot. Never send the draft to check access.
+      const current = await call<Opened>("openProject", { id: draft.id })
+      if (current.access !== "editor" && current.access !== "owner") throw { code: "forbidden" }
+      const head = current.project
+      if (head.id !== draft.id || head.revision < draft.revision) throw { code: "conflict" }
+      // A receipt may have been lost just before the editor closed.
+      if (confirmsSave(draft, head)) enter(current, sceneId)
+      else {
+        const resumed = { base, conflict: head.revision !== draft.revision }
+        enter({ project: draft, access: current.access, resumed }, sceneId)
+      }
+    } finally {
+      wait(false)
+    }
+  }
+  return discard ? (
+    <Popup
+      key="discard"
+      title={t("unsaved")}
+      button={t("recDrop")}
+      danger
+      close={() => confirmDiscard(false)}
+      submit={leave}
+    >
+      <p>{t("drDiscardHint")}</p>
+    </Popup>
+  ) : (
+    <Popup
+      key="resume"
+      title={t("accessChanged")}
+      button={t("drResumeScene")}
+      close={() => confirmDiscard(true)}
+      submit={resume}
+    >
+      <p>{t("accessResumeHint")}</p>
+      <Button
+        type="button"
+        variant="secondary"
+        isDisabled={opening}
+        onPress={async () => {
+          await download(draft.title, "json", JSON.stringify(draft))
+          leave()
+        }}
+      >
+        {t("accessDownload")}
+      </Button>
+    </Popup>
+  )
 }
 
 export function ManagedStudio({ user, settings }: Props) {
@@ -107,22 +171,21 @@ export function ManagedStudio({ user, settings }: Props) {
           >
             <p>{t("accessNotesHint")}</p>
           </Popup>
+        ) : edits ? (
+          <Popup
+            key="edits"
+            title={t("accessChanged")}
+            button={t("accessDownload")}
+            close={() => set({ notice, recovery })}
+            submit={async () => {
+              await download(t("pgWrite"), "json", edits)
+              set({ notice, recovery })
+            }}
+          >
+            <p>{t("accessRecover")}</p>
+          </Popup>
         ) : (
-          (recovery || edits) && (
-            <Popup
-              key={edits ? "edits" : "project"}
-              title={t("accessChanged")}
-              button={t("accessDownload")}
-              close={() => set({ notice, recovery: edits ? recovery : undefined })}
-              submit={async () => {
-                if (edits) await download(t("pgWrite"), "json", edits)
-                else if (recovery) await download(recovery.title, "json", JSON.stringify(recovery))
-                set({ notice, recovery: edits ? recovery : undefined })
-              }}
-            >
-              <p>{t("accessRecover")}</p>
-            </Popup>
-          )
+          recovery && <ResumeProject recovery={recovery} enter={enter} leave={() => set({ notice })} />
         )}
       </>
     )
@@ -171,7 +234,10 @@ export function ManagedStudio({ user, settings }: Props) {
             )
           : set({})
       }
-      managed={{ access, user, onAccess: check, openPaged: (entry) => set({ paged: { ...entry, access: entry.access ?? "owner" } }) }}
+      managed={{
+        access, user, resumed: view.resumed, onAccess: check,
+        openPaged: (entry) => set({ paged: { ...entry, access: entry.access ?? "owner" } }),
+      }}
     />
   )
 }

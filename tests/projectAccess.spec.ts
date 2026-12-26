@@ -160,22 +160,27 @@ test("the same editor can own a project and review another until its admin chang
   }
 })
 
+async function sharedSample(admin: Page, signIn: (page: Page, actor: "admin") => Promise<void>) {
+  await signIn(admin, "admin")
+  await button(admin, "Sample project").click()
+  await expect(admin.locator(".scene-title")).toHaveText("The Night Watch")
+  const [{ id }] = await (await command(admin, "admin", "list", {})).json()
+  const head = async () => (await (await command(admin, "admin", "openProject", { id })).json()).project
+  async function grant(access: "editor" | "reviewer" | null) {
+    const { owner, version } = await (await command(admin, "admin", "projectAccess", { id })).json()
+    const members = access ? [{ username: users.editor.username, access }] : []
+    expect((await command(admin, "admin", "updateProjectAccess", { id, owner, version, members })).ok()).toBe(true)
+  }
+  await grant("editor")
+  return { grant, head }
+}
+
 for (const delay of ["receipt", "conflict", "recovery read"]) {
   test("a late " + delay + " cannot restart Full autosave after access returns", async ({
     signIn, browser, page: admin,
   }) => {
     test.setTimeout(45000)
-    await signIn(admin, "admin")
-    await button(admin, "Sample project").click()
-    await expect(admin.locator(".scene-title")).toHaveText("The Night Watch")
-    const [{ id }] = await (await command(admin, "admin", "list", {})).json()
-    const head = async () => (await (await command(admin, "admin", "openProject", { id })).json()).project
-    async function grant(allow: boolean) {
-      const { owner, version } = await (await command(admin, "admin", "projectAccess", { id })).json()
-      const members = allow ? [{ username: users.editor.username, access: "editor" }] : []
-      expect((await command(admin, "admin", "updateProjectAccess", { id, owner, version, members })).ok()).toBe(true)
-    }
-    await grant(true)
+    const { grant, head } = await sharedSample(admin, signIn)
     const editor = await browser.newPage({ viewport: { width: 1440, height: 960 } })
     let release!: () => void
     const delayed = new Promise<void>((resolve) => { release = resolve })
@@ -213,12 +218,12 @@ for (const delay of ["receipt", "conflict", "recovery read"]) {
       const before = await head()
       const later = "The second bell is still a private draft."
       await line.fill(later)
-      await grant(false)
+      await grant(null)
       await editor.evaluate(() => window.dispatchEvent(new Event("online")))
       const recover = button(editor, "Download draft")
       await expect(recover).toBeVisible({ timeout: 14000 })
       await expect(line).toHaveCount(0)
-      await grant(true)
+      await grant("editor")
       const finished = editor.waitForEvent("requestfinished", (req) =>
         req.url().endsWith("/api/call") && req.postDataJSON().action === (delay === "recovery read" ? "get" : "saveScenes"))
       release()
@@ -230,6 +235,118 @@ for (const delay of ["receipt", "conflict", "recovery read"]) {
       expect(await head()).toEqual(before)
     } finally {
       release()
+      await editor.close()
+    }
+  })
+}
+
+for (const outcome of ["unsent", "newer", "confirmed"]) {
+  test("resume a Full draft after access returns · " + outcome, async ({ signIn, browser, page: admin }) => {
+    test.setTimeout(45000)
+    const { grant, head } = await sharedSample(admin, signIn)
+    const editor = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+    const cs = outcome === "unsent"
+    const local = "A bell sounds twice through the fog. Mlžný opar houstne."
+    const peer = "The lens turns in the moonlight."
+    try {
+      await signIn(editor, "editor")
+      if (cs) {
+        await editor.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+        await editor.reload()
+      }
+      await project(editor).click()
+      const line = editor.locator(".manuscript .paragraph textarea").first()
+      const original = (await head()).scenes[0].blocks[0]
+      await expect(line).toHaveValue(original.text)
+      const writes: string[] = []
+      await editor.route("**/api/call", async (route) => {
+        const { action } = route.request().postDataJSON()
+        if (!["save", "saveScenes", "mergeApply"].includes(action)) return route.continue()
+        writes.push(action)
+        if (writes.length > 1) return route.continue()
+        if (outcome === "confirmed") expect((await route.fetch()).ok()).toBe(true)
+        await route.abort("failed")
+      })
+      await line.fill(local)
+      await expect(button(editor, cs ? "Zkusit znovu" : "Try again")).toBeVisible()
+      await grant(null)
+      await editor.evaluate(() => window.dispatchEvent(new Event("online")))
+      const download = button(editor, cs ? "Stáhnout koncept" : "Download draft")
+      await expect(download).toBeVisible({ timeout: 14000 })
+      if (cs) await editor.setViewportSize({ width: 360, height: 740 })
+      const modal = editor.getByRole("dialog")
+      if (process.env.PLOTEMA_VIEW_SHOTS) await capture(editor, "full-rejoin-" + outcome)
+      const resume = button(editor, cs ? "Pokračovat v psaní" : "Resume writing")
+      await expect(resume).toBeInViewport()
+      await expect(download).toBeInViewport()
+      expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      if (cs) {
+        await editor.keyboard.press("Escape")
+        await expect(button(editor, "Zahodit")).toBeVisible()
+        await editor.keyboard.press("Escape")
+        await resume.focus()
+        await expect(resume).toBeFocused()
+        await editor.keyboard.press("Enter")
+        await expect(modal.getByRole("alert")).toContainText("oprávnění")
+        await expect(download).toBeEnabled()
+        await editor.setViewportSize({ width: 1440, height: 960 })
+      }
+      if (outcome === "newer") {
+        await grant("reviewer")
+        await resume.click()
+        await expect(modal.getByRole("alert")).toContainText("permission")
+        await expect(line).toHaveCount(0)
+        const theirs = await head()
+        theirs.scenes[0].blocks[0].text = peer
+        theirs.scenes[1].notes = "Check the light."
+        expect((await command(admin, "admin", "save", { project: theirs })).ok()).toBe(true)
+      }
+      const before = await head()
+      await grant("editor")
+      await resume.click()
+      await expect(line).toHaveValue(local)
+      const status = editor.locator(".save-state")
+      if (outcome === "newer") {
+        const merge = editor.getByRole("dialog", { name: "Merge changes" })
+        await expect(merge).toContainText(peer)
+        await expect(merge).toContainText(local)
+        await button(merge, "Keep mine").click()
+        await button(merge, "Review result").click()
+        expect(await head()).toEqual(before)
+        expect(writes).toEqual(["saveScenes"])
+        await button(merge, "Save merge").click()
+      } else if (outcome === "unsent") {
+        await expect(status).toHaveText("Neuložené změny")
+        // Switching tabs before deciding must not publish the restored draft.
+        await editor.evaluate(() => {
+          Object.defineProperty(document, "hidden", { configurable: true, value: true })
+          document.dispatchEvent(new Event("visibilitychange"))
+          Reflect.deleteProperty(document, "hidden")
+        })
+        await expect(status).toHaveText("Neuložené změny")
+        expect(await head()).toEqual(before)
+        expect(writes).toEqual(["saveScenes"])
+        await editor.keyboard.press("Control+s")
+      }
+      await expect(status).toHaveText(cs ? "Uloženo" : "Saved")
+      const saved = await head()
+      expect(saved.revision).toBe(before.revision + (outcome === "confirmed" ? 0 : 1))
+      expect(saved.scenes[0].blocks[0]).toMatchObject({ id: original.id, text: local })
+      expect(saved.scenes[1]).toEqual(before.scenes[1])
+      if (outcome === "confirmed") expect(writes).toEqual(["saveScenes"])
+      else {
+        expect(writes).toEqual(["saveScenes", outcome === "newer" ? "mergeApply" : "saveScenes"])
+        await editor.keyboard.press("Control+z")
+        await expect(line).toHaveValue(before.scenes[0].blocks[0].text)
+        await editor.keyboard.press("Control+y")
+        await expect(line).toHaveValue(local)
+        await expect(status).toHaveText(cs ? "Uloženo" : "Saved")
+      }
+      await editor.reload()
+      await project(editor).click()
+      await expect(line).toHaveValue(local)
+      expect((await head()).scenes).toEqual(saved.scenes)
+    } finally {
       await editor.close()
     }
   })

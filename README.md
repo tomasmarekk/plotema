@@ -2015,6 +2015,8 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 3. Editors can write, export and restore revisions. Reviewers can navigate the script, propose wording, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
 4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments, edited proposal text and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
 
+For unsaved project changes in **Full**, leave the recovery window open while the owner restores editing access. **Resume writing** checks your current role. If the project is unchanged, check the text and press **Ctrl+S** (**Cmd+S** on Mac) to save. Typing resumes autosave. A newer revision opens **Merge changes** for review. If the server already saved your draft, it opens the saved revision. **Download draft** instead saves the JSON on your device and returns you to Projects.
+
 If access changes while you are typing in a **Full** dialogue table, **Download draft** saves the unfinished cell with its project, revision, scene and line IDs. A translation also includes the language. Empty text records a cleared cell. If you also have unsaved project changes, a second download keeps the project separately.
 
 In **Glossary**, closing an edited term asks whether to discard your changes. If you lose editing access, **Download draft** keeps the term, including unfinished alternatives and usage notes, even while you are confirming its removal.

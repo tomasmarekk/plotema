@@ -13288,6 +13288,17 @@
       "ja": "サーバーで一部の変更を確認できませんでした。終了する前に、メディアを含まないローカルの下書きをダウンロードできます。",
       "ko": "서버에서 일부 변경 사항을 확인하지 못했습니다. 나가기 전에 미디어를 제외한 로컬 초안을 다운로드할 수 있습니다."
     },
+    "accessResumeHint": {
+      "en": "When you can edit again, resume your draft here and review any newer changes before saving. To leave now, download a copy without media.",
+      "cs": "Jakmile budete mít opět právo upravovat projekt, můžete tady pokračovat v psaní a před uložením porovnat novější změny. Pokud chcete odejít hned, stáhněte si kopii bez médií.",
+      "de": "Sobald du wieder bearbeiten darfst, kannst du hier weiterschreiben und neuere Änderungen vor dem Speichern prüfen. Lade vor dem Verlassen eine Kopie ohne Medien herunter.",
+      "es": "Cuando recuperes el permiso de edición, retoma aquí el borrador y revisa los cambios más recientes antes de guardar. Para salir ahora, descarga una copia sin archivos multimedia.",
+      "fr": "Une fois vos droits de modification rétablis, reprenez votre brouillon ici et vérifiez les changements récents avant d’enregistrer. Pour quitter maintenant, téléchargez une copie sans médias.",
+      "pt-BR": "Quando puder editar de novo, retome o rascunho aqui e confira as alterações mais recentes antes de salvar. Para sair agora, baixe uma cópia sem mídia.",
+      "zh-CN": "恢复编辑权限后，你可以在此继续写作，保存前可对比更新的内容。如要立即离开，请下载不含媒体的副本。",
+      "ja": "編集権限が戻ったら、ここで執筆を再開し、保存前に新しい変更を確認できます。今すぐ離れる場合は、メディアを含まないコピーをダウンロードしてください。",
+      "ko": "편집 권한을 다시 받으면 여기서 초안을 이어 쓰고 저장 전에 최신 변경 사항을 검토할 수 있습니다. 지금 나가려면 미디어가 없는 사본을 다운로드하세요."
+    },
     "accessDownload": {
       "en": "Download draft",
       "cs": "Stáhnout koncept",

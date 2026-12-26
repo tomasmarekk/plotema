@@ -205,6 +205,7 @@ export interface Asset {
 export type Voice = "pending" | "recorded" | "pickup"
 export type LineField = Omit<WorldField, "kind"> & { kind: "text" | "number" | "switch" | "list" }
 export type LineValue = string | number | boolean
+export type VoiceTrack = { voice?: Voice; audioId?: string }
 export type LineMeta = {
   values?: Record<string, LineValue>
   listener?: string
@@ -213,6 +214,7 @@ export type LineMeta = {
   tags?: string
   status?: Status
   voice?: Voice
+  voiceTracks?: Record<string, VoiceTrack>
   translations?: Record<string, { text: string; status: Status }>
 }
 export type ObjectiveTrigger = { kind: "scene" | "choice"; target: string }

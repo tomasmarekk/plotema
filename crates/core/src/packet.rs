@@ -244,7 +244,7 @@ fn check_timing(read: &Read, fps: u32) -> Result<()> {
     Ok(())
 }
 
-fn words<'a>(block: &'a Block, locale: &str) -> Result<&'a str> {
+pub(crate) fn words<'a>(block: &'a Block, locale: &str) -> Result<&'a str> {
     let text = if locale.is_empty() {
         &block.text
     } else {

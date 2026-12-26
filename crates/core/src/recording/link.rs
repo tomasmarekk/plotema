@@ -1,4 +1,4 @@
-//! Promote chosen source recordings into the public project in one revision.
+//! Promote chosen recordings into one language of the public project.
 //! Raw production audio and take notes stay in the recording tables.
 use super::{audio, load, wave};
 use crate::{
@@ -6,6 +6,7 @@ use crate::{
     Error::{Invalid, NotFound, RecordingConflict},
     Result, Store,
     model::Kind,
+    packet,
     storage::Commit,
 };
 use serde_json::Value;
@@ -24,8 +25,9 @@ pub(super) fn apply(
     if session.summary.version != version {
         return Err(RecordingConflict);
     }
-    if !session.issue.plan.locale.is_empty() {
-        return Err(Invalid("Only source audio can be linked to the script"));
+    let locale = &session.issue.plan.locale;
+    if fit && !locale.is_empty() {
+        return Err(Invalid("Only source audio can set the script timing"));
     }
     store.edit_recording(
         id,
@@ -63,14 +65,15 @@ pub(super) fn apply(
                     return Err(Invalid("Choose only one performance for each line"));
                 }
                 let block = blocks.get_mut(line).ok_or(NotFound)?;
-                if block.speaker != session.issue.speaker || block.text != row.text {
+                if block.speaker != session.issue.speaker
+                    || packet::words(block, locale)? != row.text
+                {
                     return Err(RecordingConflict);
                 }
                 let data = audio::clean(&store.0, id, key, &take)?;
-                let timing = block.timing.get_or_insert_default();
                 if fit {
                     let duration = wave::analyze(&data)?.duration_ms;
-                    timing.duration_ms = Some(
+                    block.timing.get_or_insert_default().duration_ms = Some(
                         i64::try_from(duration)
                             .map_err(|_| Invalid("Invalid duration"))?
                             .max(100),
@@ -82,8 +85,13 @@ pub(super) fn apply(
                     assets.push(asset);
                     asset_id
                 });
-                timing.audio_id = Some(audio_id.clone());
-                timing.offset_ms = None;
+                if locale.is_empty() {
+                    let timing = block.timing.get_or_insert_default();
+                    timing.audio_id = Some(audio_id.clone());
+                    timing.offset_ms = None;
+                } else {
+                    block.voice_track_mut(locale).audio_id = Some(audio_id.clone());
+                }
             }
             Ok(())
         },

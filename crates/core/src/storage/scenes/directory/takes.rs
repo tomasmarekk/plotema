@@ -6,7 +6,7 @@ use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
-    model::{Block, Kind, Project, Voice, check_id},
+    model::{Block, Kind, Project, VoiceTrack, check_id},
     packet::Plan,
     project_media,
     storage::{
@@ -18,8 +18,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-fn voice(block: &Block) -> Option<&'static str> {
-    block.meta.as_ref()?.voice.map(Voice::label)
+fn track<'a>(block: &'a Block, locale: &str) -> Option<&'a VoiceTrack> {
+    block.meta.as_ref()?.voice_tracks.as_ref()?.get(locale)
 }
 
 impl Store {
@@ -54,6 +54,14 @@ impl Store {
             return Err(Corrupt);
         };
         let (mut after, positions, ordinals) = self.recording_plan(id, revision, plan)?;
+        let locale = plan.locale.to_ascii_lowercase();
+        let changed_recording = |a: &Block, b: &Block| {
+            if locale.is_empty() {
+                a.timing != b.timing || a.recording_voice("") != b.recording_voice("")
+            } else {
+                track(a, &locale) != track(b, &locale)
+            }
+        };
         before.scenes = after.scenes.clone();
         edit(&mut after, &positions)?;
 
@@ -89,7 +97,7 @@ impl Store {
                 .iter()
                 .zip(&next.blocks)
                 .zip(indexes)
-                .filter(|((a, b), _)| a.timing != b.timing || voice(a) != voice(b))
+                .filter(|((a, b), _)| changed_recording(a, b))
                 .peekable();
             if edits.peek().is_none() {
                 continue;
@@ -109,20 +117,24 @@ impl Store {
                 if line.kind != Kind::Dialogue
                     || line.id != a.id
                     || a.id != b.id
-                    || line.timing != a.timing
-                    || voice(line) != voice(a)
+                    || changed_recording(line, a)
                 {
                     return Err(Corrupt);
                 }
-                if a.timing != b.timing {
-                    let timing = b.timing.as_ref().ok_or(Corrupt)?;
-                    timing.validate(&audio)?;
-                    line.timing = Some(timing.clone());
+                if locale.is_empty() {
+                    if a.timing != b.timing {
+                        line.timing = Some(b.timing.clone().ok_or(Corrupt)?);
+                    }
+                    if a.recording_voice("") != b.recording_voice("") {
+                        let decision = b.recording_voice("").ok_or(Corrupt)?;
+                        line.meta.get_or_insert_default().voice = Some(decision);
+                    }
+                } else {
+                    // Only the issued locale was loaded into the projection.
+                    // Check the limit on the complete, stored line.
+                    *line.voice_track_mut(&locale) = track(b, &locale).ok_or(Corrupt)?.clone();
                 }
-                if voice(a) != voice(b) {
-                    let decision = b.meta.as_ref().and_then(|m| m.voice).ok_or(Corrupt)?;
-                    line.meta.get_or_insert_default().voice = Some(decision);
-                }
+                line.validate_audio(&audio)?;
             }
             let data = serde_json::to_vec(&scene).map_err(|_| Corrupt)?;
             if data.len() > paged::SCENE {

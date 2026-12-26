@@ -427,6 +427,8 @@ fn load(db: &Connection, id: &str, key: &str) -> Result<Option<Session>> {
     if summary.session_id != key
         || summary.revision != revision
         || issue.packet.revision != revision
+        || summary.locale != issue.plan.locale
+        || issue.packet.locale != issue.plan.locale
         || issue.plan.reads.len() != summary.total
         || issue.packet.reads.len() != summary.total
         || issue
@@ -566,9 +568,7 @@ impl Session {
             plan,
             packet,
         } = &self.issue;
-        if !plan.locale.is_empty() || !packet.locale.is_empty() {
-            return Err(Invalid("Only source sessions can update recording status"));
-        }
+        let locale = &plan.locale;
         if line_ids.is_empty() || line_ids.len() > plan.reads.len() {
             return Err(Invalid("Select source lines in this recording session"));
         }
@@ -630,7 +630,7 @@ impl Session {
                 || block.speaker.is_empty()
                 || block.speaker != *speaker
                 || block.text.trim().is_empty()
-                || block.text != outcome.words
+                || packet::words(block, locale)? != outcome.words
             {
                 return Err(Invalid("A selected line no longer matches the recording"));
             }
@@ -639,7 +639,7 @@ impl Session {
             } else if outcome.all_chosen {
                 // Status-only sessions and lines awaiting a first link remain
                 // valid. Never confirm an older clip against replacement WAVs.
-                if let Some(id) = block.timing.as_ref().and_then(|t| t.audio_id.as_deref())
+                if let Some(id) = block.recording_audio(locale)
                     && !outcome.recordings.is_empty()
                 {
                     let linked = *assets.get(id).ok_or(Corrupt)?;
@@ -661,11 +661,14 @@ impl Session {
                     "Choose a take for every variant or request a pickup",
                 ));
             };
-            let meta = block.meta.get_or_insert_default();
-            if meta.voice.is_some_and(|v| v.label() == voice.label()) {
+            if block.recording_voice(locale) == Some(voice) {
                 return Err(Invalid("A selected line already has this recording status"));
             }
-            meta.voice = Some(voice);
+            if locale.is_empty() {
+                block.meta.get_or_insert_default().voice = Some(voice);
+            } else {
+                block.voice_track_mut(locale).voice = Some(voice);
+            }
         }
         if !outcomes.is_empty() {
             return Err(Invalid("A selected source line is missing"));

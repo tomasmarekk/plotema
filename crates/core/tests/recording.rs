@@ -631,18 +631,18 @@ fn translated_sessions_never_apply_to_the_source_even_with_matching_words() {
     let mut store = Store::open(":memory:").unwrap();
     let mut project = script();
     project["scenes"][0]["blocks"][1]["meta"]["translations"]["fr"]["text"] = json!("Almost.");
+    project["scenes"][0]["blocks"][1]["meta"]["voice"] = json!("recorded");
     call(&mut store, "save", json!({"project":project}));
     let mut localized = issue();
     localized["plan"]["locale"] = json!("fr");
     call(&mut store, "recordingIssue", localized);
     call(&mut store, "recordingLog", pickup(1, "Retake"));
-    reject(
-        &mut store,
-        "recordingApply",
-        apply(1, 2, &["source_line"]),
-        "invalid",
-    );
-    assert_eq!(call(&mut store, "get", json!({"id":"p"}))["revision"], 1);
+    let updated = call(&mut store, "recordingApply", apply(1, 2, &["source_line"]));
+    let meta = &updated["scenes"][0]["blocks"][1]["meta"];
+    assert_eq!(meta["voice"], "recorded");
+    assert_eq!(meta["voiceTracks"], json!({"fr":{"voice":"pickup"}}));
+    assert_eq!(updated["revision"], 2);
+    assert_eq!(call(&mut store, "get", json!({"id":"p"})), updated);
 }
 
 fn requests() -> [(&'static str, Value); 19] {
@@ -1363,6 +1363,16 @@ fn paged_sessions_keep_script_positions_and_revalidate_the_whole_audio_delivery(
         batch(3, 3, &[READ]),
         "invalid",
     );
+    let mut link = batch(3, 3, &[READ]);
+    link["fit"] = json!(false);
+    reject(&mut store, "recordingAudioLink", link, "invalid");
+    call(&mut store, "recordingLog", pickup(3, "Changed translation"));
+    reject(
+        &mut store,
+        "recordingApply",
+        apply(3, 4, &["source_line"]),
+        "invalid",
+    );
     call(
         &mut store,
         "saveParagraph",
@@ -1454,6 +1464,195 @@ fn paged_export(store: &Store) -> Vec<Value> {
         .lines()
         .map(|s| serde_json::from_str(s).unwrap())
         .collect()
+}
+
+fn choose_wav(store: &mut Store, session: &str, version: i64, sample: u8) {
+    let take = Uuid::new_v4().to_string();
+    let mut data = wav();
+    data[100] = sample;
+    let mut audio = attach(version);
+    audio["base64"] = json!(STANDARD.encode(data));
+    audio["sessionId"] = json!(session);
+    audio["takeId"] = json!(take);
+    audio["note"] = json!("Private take note");
+    call(store, "recordingAudioAdd", audio);
+    let mut selection = choose(version + 1, &take);
+    selection["sessionId"] = json!(session);
+    call(store, "recordingLog", selection);
+}
+
+#[test]
+fn paged_recording_checks_the_track_limit_on_the_complete_line() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut project = script();
+    let meta = &mut project["scenes"][0]["blocks"][1]["meta"];
+    for i in 0..127 {
+        meta["voiceTracks"][format!("en-{i}")] = json!({"voice":"pickup"});
+    }
+    meta["voiceTracks"]["fr"] = json!({"voice":"recorded"});
+    meta["translations"]["de"] = json!({"text":"Fast.","status":"final"});
+    let saved = call(&mut store, "save", json!({"project":project}));
+    call(
+        &mut store,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":saved}),
+    );
+    let mut expected = paged_export(&store);
+    for (locale, revision) in [("fr", 2), ("de", 3)] {
+        let session = Uuid::new_v4().to_string();
+        let mut request = issue();
+        request["plan"]["locale"] = json!(locale);
+        for read in request["plan"]["reads"].as_array_mut().unwrap() {
+            read["cueId"] = json!("");
+        }
+        request["sessionId"] = json!(session);
+        request["revision"] = json!(revision);
+        call(&mut store, "recordingIssue", request);
+        let mut log = pickup(1, "Redo");
+        log["sessionId"] = json!(session);
+        call(&mut store, "recordingLog", log);
+        let mut update = apply(revision, 2, &["source_line"]);
+        update["sessionId"] = json!(session);
+        if locale == "fr" {
+            let result = call(&mut store, "recordingApply", update);
+            assert_eq!(
+                result["scenes"][0]["blocks"][1]["meta"]["voiceTracks"],
+                json!({"fr":{"voice":"pickup"}})
+            );
+            expected[1]["blocks"][1]["meta"]["voiceTracks"]["fr"]["voice"] = json!("pickup");
+        } else {
+            reject(&mut store, "recordingApply", update, "invalid");
+        }
+        assert_eq!(paged_export(&store), expected);
+    }
+}
+
+#[test]
+fn localized_retake_replaces_only_its_own_clip_and_delivery_in_both_editors() {
+    for paged in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        let mut store = Store::open(&path).unwrap();
+        if paged {
+            paged_recording(&mut store);
+        } else {
+            call(&mut store, "save", json!({"project":script()}));
+        }
+        let source = Uuid::new_v4().to_string();
+        for (session, locale, sample) in [(source.as_str(), "", 1), (SESSION, "FR", 2)] {
+            let mut request = issue();
+            request["sessionId"] = json!(session);
+            request["plan"]["locale"] = json!(locale);
+            request["plan"]["reads"].as_array_mut().unwrap().truncate(1);
+            call(&mut store, "recordingIssue", request);
+            choose_wav(&mut store, session, 1, sample);
+        }
+        let link = |session: &str, revision, version, fit| {
+            json!({"id":"p","sessionId":session,"revision":revision,"version":version,
+                "readIds":[READ],"fit":fit})
+        };
+        let confirm = |revision, version| apply(revision, version, &["source_line"]);
+        let line = |store: &Store| {
+            let rows = paged_export(store);
+            rows.last().unwrap()["blocks"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()
+                .clone()
+        };
+        call(&mut store, "recordingAudioLink", link(&source, 1, 3, true));
+        let mut status = confirm(2, 3);
+        status["sessionId"] = json!(source);
+        let original = call(&mut store, "recordingApply", status);
+        let mut expected = line(&store);
+        assert_eq!(expected["meta"]["voice"], "recorded");
+        assert_eq!(expected["timing"]["audioId"], original["assets"][0]["id"]);
+        reject(
+            &mut store,
+            "recordingAudioLink",
+            link(SESSION, 3, 3, true),
+            "invalid",
+        );
+        reject(
+            &mut store,
+            "recordingAudioLink",
+            link(SESSION, 3, 2, false),
+            "conflict",
+        );
+        let mut request = link(SESSION, 3, 3, false);
+        request["requestId"] = json!(Uuid::new_v4().to_string());
+        let first = call(&mut store, "recordingAudioLink", request.clone());
+        assert_eq!(call(&mut store, "recordingAudioLink", request), first);
+        let french = first["assets"].as_array().unwrap().last().unwrap();
+        assert_ne!(french["hash"], original["assets"][0]["hash"]);
+        call(&mut store, "recordingApply", confirm(4, 3));
+        expected["meta"]["voiceTracks"] = json!({"fr":{"voice":"recorded","audioId":french["id"]}});
+        assert_eq!(line(&store), expected);
+
+        call(&mut store, "recordingLog", pickup(3, "Redo in French"));
+        call(&mut store, "recordingApply", confirm(5, 4));
+        expected["meta"]["voiceTracks"]["fr"]["voice"] = json!("pickup");
+        assert_eq!(line(&store), expected);
+        reject(
+            &mut store,
+            "recordingAudioExport",
+            batch(6, 4, &[READ]),
+            "invalid",
+        );
+        if paged {
+            for (locale, voice) in [("", "recorded"), ("fr", "pickup")] {
+                let queue = call(
+                    &mut store,
+                    "recordingQueue",
+                    json!({"id":"p","revision":6,
+                    "selection":{"speaker":"a","locale":locale,"voice":voice,"query":"","offset":0,"limit":25}}),
+                );
+                assert_eq!(queue["lineIds"], json!(["source_line"]));
+                assert_eq!(queue["rows"][0]["voice"], voice);
+            }
+            let scope = call(
+                &mut store,
+                "recordingSource",
+                json!({"id":"p","revision":6,
+                "lineIds":["source_line"],"locale":"fr"}),
+            );
+            assert_eq!(scope["assets"], json!([french]));
+            assert!(
+                !scope
+                    .to_string()
+                    .contains(original["assets"][0]["id"].as_str().unwrap())
+            );
+        }
+        choose_wav(&mut store, SESSION, 4, 3);
+        call(&mut store, "recordingLog", pickup(6, ""));
+        reject(&mut store, "recordingApply", confirm(6, 7), "invalid");
+        assert_eq!(line(&store), expected);
+        let linked = call(&mut store, "recordingAudioLink", link(SESSION, 6, 7, false));
+        let replacement = linked["assets"].as_array().unwrap().last().unwrap();
+        assert_ne!(replacement["hash"], french["hash"]);
+        call(&mut store, "recordingApply", confirm(7, 7));
+        drop(store);
+
+        let mut store = Store::open(&path).unwrap();
+        expected["meta"]["voiceTracks"]["fr"] =
+            json!({"voice":"recorded","audioId":replacement["id"]});
+        assert_eq!(line(&store), expected);
+        for (session, version, asset, suffix, sample) in [
+            (source.as_str(), 3, &original["assets"][0], "", 1),
+            (SESSION, 7, replacement, "_fr", 3),
+        ] {
+            let mut request = batch(8, version, &[READ]);
+            request["sessionId"] = json!(session);
+            let zip = call(&mut store, "recordingAudioExport", request);
+            let bytes = STANDARD.decode(zip.as_str().unwrap()).unwrap();
+            let file = call(&mut store, "getAsset", json!({"hash":asset["hash"]}));
+            let audio = STANDARD.decode(file["base64"].as_str().unwrap()).unwrap();
+            assert_eq!(audio[100 - 14], sample);
+            assert!(!audio.windows(6).any(|s| s == b"SECRET"));
+            assert_archive(&bytes, &[(&format!("read_{READ}{suffix}.wav"), &audio)]);
+        }
+    }
 }
 
 fn paged_pair(store: &mut Store) -> Value {

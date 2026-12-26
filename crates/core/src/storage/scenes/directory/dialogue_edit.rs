@@ -116,6 +116,7 @@ impl Change {
                         && meta.tags.is_none()
                         && meta.status.is_none()
                         && meta.voice.is_none()
+                        && meta.voice_tracks.is_none()
                         && meta.translations.is_none()
                     {
                         block.meta = None;

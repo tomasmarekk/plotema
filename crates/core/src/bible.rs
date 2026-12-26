@@ -423,8 +423,8 @@ impl Project {
             references(scene.cast_ids.as_deref(), cast, "Unknown cast member")?;
             optional_ref(scene.location_id.as_deref(), &locations, "Unknown location")?;
             check_files(scene.asset_ids.as_deref())?;
-            for timing in scene.blocks.iter().filter_map(|b| b.timing.as_ref()) {
-                timing.validate(&audio)?;
+            for block in &scene.blocks {
+                block.validate_audio(&audio)?;
             }
             if let Some(pin) = &scene.pin {
                 pin.coordinates()?;

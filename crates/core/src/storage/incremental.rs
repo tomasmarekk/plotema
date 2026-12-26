@@ -425,8 +425,8 @@ impl Verified {
             .collect();
         for scene in &after.scenes {
             scene.validate_title()?;
-            for timing in scene.blocks.iter().filter_map(|b| b.timing.as_ref()) {
-                timing.validate(&audio)?;
+            for block in &scene.blocks {
+                block.validate_audio(&audio)?;
             }
             scene.validate_lines(&mut lines, &speakers, &schema, &variables, &target)?;
         }

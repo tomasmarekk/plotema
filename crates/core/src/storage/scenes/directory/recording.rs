@@ -100,7 +100,7 @@ impl Store {
         let mut cast = HashSet::new();
         cast.extend(speaker);
         for b in project.scenes.iter().flat_map(|scene| &scene.blocks) {
-            clips.extend(b.timing.as_ref().and_then(|t| t.audio_id.as_deref()));
+            clips.extend(b.audio_ids());
             cast.insert(&b.speaker);
             cast.extend(b.meta.as_ref().and_then(|m| m.listener.as_deref()));
         }
@@ -181,9 +181,26 @@ impl Store {
                     if requested && !seen.insert(b.id.clone()) {
                         return Err(Corrupt);
                     }
+                    // Keep the shared cue duration and gap, but never offer a
+                    // source clip as the current clip of a translated read.
+                    if !locale.is_empty()
+                        && let Some(timing) = &mut b.timing
+                    {
+                        timing.audio_id = None;
+                        timing.offset_ms = None;
+                    }
                     if let Some(meta) = &mut b.meta {
                         meta.values = None;
                         meta.assignee = None;
+                        if !locale.is_empty() {
+                            meta.voice = None;
+                        }
+                        if let Some(map) = &mut meta.voice_tracks {
+                            map.retain(|tag, _| tag.eq_ignore_ascii_case(locale));
+                            if map.is_empty() {
+                                meta.voice_tracks = None;
+                            }
+                        }
                         if let Some(map) = &mut meta.translations {
                             map.retain(|tag, _| tag.eq_ignore_ascii_case(locale));
                         }

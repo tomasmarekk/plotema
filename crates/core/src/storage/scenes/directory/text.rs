@@ -229,6 +229,8 @@ struct Cue {
     direction: Option<Box<str>>,
     assignee: Option<Box<str>>,
     voice: Option<Voice>,
+    #[serde(skip)]
+    localized_voice: Option<Voice>,
 }
 
 #[derive(Deserialize)]
@@ -287,6 +289,7 @@ impl Passage {
                         Box::new(Cue {
                             listener: m.listener.as_deref().map(Into::into),
                             voice: m.voice,
+                            localized_voice: locale.and_then(|tag| b.recording_voice(tag)),
                             tags: m.tags.as_deref().map(Into::into),
                             direction: m.direction.as_deref().map(Into::into),
                             assignee: m.assignee.as_deref().map(Into::into),
@@ -472,12 +475,20 @@ impl TextIndex {
                 continue;
             }
             for line in &scene.blocks {
+                // General script searches still filter the source production
+                // status. Only a recording queue selects a language track.
+                let voice = if translated {
+                    line.meta
+                        .as_ref()
+                        .and_then(|m| m.localized_voice)
+                        .unwrap_or(Voice::Pending)
+                } else {
+                    line.voice()
+                };
                 if line.kind != Kind::Dialogue
                     || line.speaker.as_ref() != selection.speaker
                     || !visible(&line.text)
-                    || selection
-                        .voice
-                        .is_some_and(|v| v.label() != line.voice().label())
+                    || selection.voice.is_some_and(|v| v != voice)
                 {
                     continue;
                 }
@@ -504,9 +515,7 @@ impl TextIndex {
                     if chars.next().is_some() {
                         sample.push('…');
                     }
-                    rows.push(
-                        json!({"scene":position+1, "text":sample, "voice":line.voice().label()}),
-                    );
+                    rows.push(json!({"scene":position+1, "text":sample, "voice":voice}));
                 }
                 total += 1;
             }

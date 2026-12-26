@@ -248,7 +248,7 @@ impl Status {
     }
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Voice {
     Pending,
@@ -273,6 +273,17 @@ pub struct TranslationData<Text> {
     pub status: Status,
 }
 
+/// A translated performance is independent of the source timing and take.
+/// Only cleaned audio promoted to the project library can be linked here.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct VoiceTrack {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_id: Option<String>,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LineMetaData<T> {
@@ -288,6 +299,8 @@ pub struct LineMetaData<T> {
     pub status: Option<Status>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<Voice>,
+    #[serde(rename = "voiceTracks", skip_serializing_if = "Option::is_none")]
+    pub voice_tracks: Option<BTreeMap<String, VoiceTrack>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translations: Option<T>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -313,6 +326,80 @@ pub struct BlockData<T> {
     pub timing: Option<Timing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meta: Option<LineMetaData<T>>,
+}
+
+impl<T> BlockData<T> {
+    pub(crate) fn audio_ids(&self) -> impl Iterator<Item = &str> + Clone {
+        let source = self.timing.as_ref().and_then(|t| t.audio_id.as_deref());
+        let translated = self
+            .meta
+            .as_ref()
+            .and_then(|m| m.voice_tracks.as_ref())
+            .into_iter()
+            .flat_map(|tracks| tracks.values())
+            .filter_map(|t| t.audio_id.as_deref());
+        source.into_iter().chain(translated)
+    }
+
+    pub(crate) fn recording_voice(&self, locale: &str) -> Option<Voice> {
+        let meta = self.meta.as_ref()?;
+        if locale.is_empty() {
+            meta.voice
+        } else {
+            meta.voice_tracks
+                .as_ref()?
+                .get(&locale.to_ascii_lowercase())?
+                .voice
+        }
+    }
+
+    pub(crate) fn recording_audio(&self, locale: &str) -> Option<&str> {
+        if locale.is_empty() {
+            self.timing.as_ref()?.audio_id.as_deref()
+        } else {
+            self.meta
+                .as_ref()?
+                .voice_tracks
+                .as_ref()?
+                .get(&locale.to_ascii_lowercase())?
+                .audio_id
+                .as_deref()
+        }
+    }
+
+    pub(crate) fn validate_audio(&self, audio: &HashSet<&str>) -> Result<()> {
+        if let Some(timing) = &self.timing {
+            timing.validate(audio)?;
+        }
+        if let Some(tracks) = self.meta.as_ref().and_then(|m| m.voice_tracks.as_ref()) {
+            if tracks.len() > 128 {
+                return Err(Invalid("Too many voice tracks on one line"));
+            }
+            for (locale, track) in tracks {
+                check_locale(locale)?;
+                if locale.bytes().any(|b| b.is_ascii_uppercase()) {
+                    return Err(Invalid("Expected a lowercase voice track language"));
+                }
+                if let Some(id) = &track.audio_id
+                    && !audio.contains(id.as_str())
+                {
+                    return Err(Invalid("Expected a linked audio asset"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Block {
+    pub(crate) fn voice_track_mut(&mut self, locale: &str) -> &mut VoiceTrack {
+        self.meta
+            .get_or_insert_default()
+            .voice_tracks
+            .get_or_insert_default()
+            .entry(locale.to_ascii_lowercase())
+            .or_default()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

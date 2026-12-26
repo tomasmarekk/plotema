@@ -654,7 +654,7 @@ export function Settings({
       <small>{t("wcTip").replace("{shortcut}", keys.wcPrompt)}</small>
       <ScriptSettings {...{ prefs, set }} />
       <div className="row spread">
-        <small>Plotema 0.1.0 · AGPL-3.0</small>
+        <small>Plotema 0.1.0 RC1 · AGPL-3.0</small>
         {!desktop && (
           <Link
             href={sourceAvailable ? "/source" : "https://github.com/tomasmarekk/plotema"}

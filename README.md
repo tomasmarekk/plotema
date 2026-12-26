@@ -2,7 +2,9 @@
 
 Plotema is a desktop writing environment for screenplays, branching stories and dialogue production. A script, a storyline board, a chronology, a story graph, character records and a dialogue sheet share one project. You can write locally without an account or run a separate workspace on your own server.
 
-**Status** · Early development, version 0.1.0. Back up your work before trying an import or migrating a real production.
+**Status** · Plotema 0.1.0 Release Candidate 1 (RC1), for local evaluation. The application and installer use version 0.1.0. Check **Settings** for the RC1 label.
+
+Start with the included sample or a copy of your project. Back up the entire workspace before testing an import, changing storage formats or opening existing data in a new build. Keep the matching client and server together for team testing. Installation and upgrade on Windows and macOS still need independent verification. Validate Final Draft and Unity handoffs in the receiving application before relying on them for production.
 
 ## Try a project
 

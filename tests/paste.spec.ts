@@ -1,4 +1,5 @@
 import { expect, type Page, type Locator } from "@playwright/test"
+import { readFile } from "node:fs/promises"
 import { button, test, users } from "./accountServer"
 import type { Project } from "../src/model"
 import { example } from "../src/example"
@@ -12,11 +13,13 @@ test.use({
   viewport: { width: 1440, height: 910 },
 })
 
-async function call(page: Page, action: string, payload: object): Promise<Project> {
+async function call<T = Project>(
+  page: Page, action: string, payload: object, actor: "editor" | "admin" = "editor",
+): Promise<T> {
   const { origin } = new URL(page.url())
   const response = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
-    data: { username: users.editor.username, action, payload },
+    data: { username: users[actor].username, action, payload },
   })
   expect(response.status(), action).toBe(200)
   return response.json()
@@ -50,6 +53,50 @@ async function insert(page: Page, p: Project) {
   const saved = await get(page, p)
   expect(saved.revision).toBe(p.revision + 1)
   return saved
+}
+
+for (const preview of [false, true]) {
+  test("recover a Full paste on access loss · script " + (preview ? "correction" : "input"), async ({
+    page, browser, signIn,
+  }) => {
+    const admin = await browser.newPage()
+    try {
+      await signIn(admin, "admin")
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const saved = await enter(page)
+      const { id, revision } = saved
+      const text = "The last light turns blue."
+      const corrected = "The light goes dark. 🌒"
+      if (preview) {
+        await check(page, text)
+        const row = editor(page).locator(".ps-para").first()
+        await row.click()
+        const correction = page.getByRole("dialog", { name: /^Correct paragraph/ })
+        await correction.getByRole("textbox", { name: "Text", exact: true }).fill(corrected)
+        await button(correction, "Save").click()
+        await expect(row).toContainText(corrected)
+      } else await field(page).fill(text)
+      const { version } = await call<{ version: number }>(admin, "projectAccess", { id }, "admin")
+      await call(admin, "updateProjectAccess", { id, version, owner: users.admin.username, members: [] }, "admin")
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(editor(page)).toHaveCount(0)
+      const recover = button(page, "Download draft")
+      await expect(recover).toBeVisible()
+      const file = page.waitForEvent("download")
+      await recover.click()
+      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({
+        id, revision, sceneId: saved.scenes[0].id, blockId: saved.scenes[0].blocks[2].id,
+        source: { text, format: "auto" }, keepCueExtensions: false,
+        ...(preview ? { adjustments: {
+          edits: [{ scene: 0, block: 0, kind: "action", text: corrected }], cast: [], position: "after", mode: "blocks",
+        } } : {}),
+      })
+      expect(await call(admin, "get", { id }, "admin")).toEqual(saved)
+    } finally {
+      await admin.close()
+    }
+  })
 }
 
 test("a long insertion remains reversible and a rejected paste preserves the draft", async ({

@@ -3352,6 +3352,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <GridPaste
             project={project}
+            unsentEdits={managed && unsentEdits}
             scope={dialog}
             close={close}
             guard={pasteGuard}
@@ -3363,6 +3364,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <PasteScript
             project={project}
+            unsentEdits={managed && unsentEdits}
             sceneId={dialog.sceneId}
             blockId={dialog.blockId}
             close={close}

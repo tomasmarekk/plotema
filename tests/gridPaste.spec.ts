@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { readFile } from "node:fs/promises"
 import { button, test, users } from "./accountServer"
 import { makeBlock, makeProject, type Project } from "../src/model"
 
@@ -20,11 +21,13 @@ async function mark(page: Page, id: string) {
   await expect(marker).toBeChecked()
 }
 
-async function call(page: Page, action: string, payload: object): Promise<Project> {
+async function call<T = Project>(
+  page: Page, action: string, payload: object, actor: "editor" | "admin" = "editor",
+): Promise<T> {
   const { origin } = new URL(page.url())
   const response = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
-    data: { username: users.editor.username, action, payload },
+    data: { username: users[actor].username, action, payload },
   })
   expect(response.status(), action).toBe(200)
   return response.json()
@@ -109,6 +112,53 @@ async function fits(page: Page, width: number, height: number) {
     )
     .toBe(true)
 }
+for (const preview of [false, true]) {
+  test("recover a Full paste on access loss · spreadsheet " + (preview ? "selection" : "input"), async ({
+    page, browser, signIn,
+  }) => {
+    const admin = await browser.newPage()
+    try {
+      await signIn(admin, "admin")
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const { saved } = await open(page)
+      const { id, revision } = saved
+      await button(grid(page), "Translation · Source").click()
+      await page.getByRole("menuitem", { name: "Français", exact: true }).click()
+      await mark(page, "line1")
+      await mark(page, "line3")
+      await button(grid(page), "Paste rows").click()
+      const modal = form(page)
+      await modal.locator(".select__trigger").first().click()
+      await page.getByRole("option", { name: "Use selected rows in grid order" }).click()
+      const text = "Traduction\nAttends le train.\nAu quai 🌊"
+      await field(page).fill(text)
+      await modal.getByRole("checkbox", { name: "First row contains headings" }).press("Space")
+      if (preview) {
+        await compare(page)
+        const first = modal.getByRole("checkbox", { name: "Row 2 · line1" })
+        await first.press("Space")
+        await expect(first).not.toBeChecked()
+      }
+      const { version } = await call<{ version: number }>(admin, "projectAccess", { id }, "admin")
+      await call(admin, "updateProjectAccess", { id, version, owner: users.admin.username, members: [] }, "admin")
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(modal).toHaveCount(0)
+      const recover = button(page, "Download draft")
+      await expect(recover).toBeVisible()
+      const file = page.waitForEvent("download")
+      await recover.click()
+      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({
+        id, revision, lineIds: ["line1", "line3"], text, columns: ["translation"], ordered: true,
+        header: true, locale: "fr", ...(preview ? { picks: ["line3"] } : {}),
+      })
+      expect(await call(admin, "get", { id }, "admin")).toEqual(saved)
+    } finally {
+      await admin.close()
+    }
+  })
+}
+
 test("a keyed spreadsheet round trip previews directions and pickups and undoes as one revision", async ({
   page,
   signIn,

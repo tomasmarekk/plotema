@@ -1240,13 +1240,13 @@ export default function ScriptDialogue({
           {paste && (
             <Suspense fallback={<Spinner aria-label={t("loading")} />}>
               <GridPaste
+                unsentEdits={unsentEdits}
                 project={{ id, revision, title }}
                 scope={{ ids: paste.lineIds, selected: !!selected.size, locale: language ?? "" }}
                 paged={{
                   view: { query: request.query, omitted, lineFilter: request.lineFilter, production: request.production },
                   total: paste.total,
                   omitted: paste.omitted,
-                  unsentEdits,
                   onFailure: (error) => error.code === "forbidden" ? denied() : fail(error),
                 }}
                 close={() => setPaste(undefined)}

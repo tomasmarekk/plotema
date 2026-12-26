@@ -43,6 +43,7 @@ export type PasteView = {
 export type ScriptPaste = Range & { view: PasteView; picks: string[] }
 type Props = {
   scope: Scope
+  unsentEdits?: UnsentEdits
   close: () => void
 } & ({
   project: Project
@@ -56,7 +57,6 @@ type Props = {
     view: PasteView
     total: number
     omitted: number
-    unsentEdits?: UnsentEdits
     onFailure: (error: Failure) => void
   }
   apply: (revision: number, request: ScriptPaste) => Promise<void>
@@ -76,7 +76,7 @@ const issues = {
 } satisfies Record<string, Key>
 type Issue = { issue: { row: number; code: keyof typeof issues } }
 
-export default function GridPaste({ project, scope, guard, close, apply, paged }: Props) {
+export default function GridPaste({ project, scope, guard, close, apply, paged, unsentEdits }: Props) {
   const t = useT()
   const [revision] = useState(project.revision)
   const { selected, locale } = scope
@@ -142,13 +142,12 @@ export default function GridPaste({ project, scope, guard, close, apply, paged }
   }
   useLayoutEffect(() => {
     if (guard) guard.current = protect
-    const unsent = paged?.unsentEdits
-    if (unsent && text) {
-      unsent.current = () => JSON.stringify({
-        id: project.id, revision, lineIds: ids, ...paged.view, text, columns, ordered, header, locale,
-        picks: batch ? [...picks] : undefined,
-      }, null, 2)
-    }
+    // Keep the pasted input and mapping, never the preview's saved dialogue.
+    const draft = () => JSON.stringify({
+      id: project.id, revision, lineIds: ids, ...paged?.view, text, columns, ordered, header, locale,
+      picks: batch ? [...picks] : undefined,
+    }, null, 2)
+    if (unsentEdits && text) unsentEdits.current = draft
     const prevent = (e: BeforeUnloadEvent) => {
       if (!text && !lock.current) return
       e.preventDefault()
@@ -161,7 +160,7 @@ export default function GridPaste({ project, scope, guard, close, apply, paged }
     if (paged) window.addEventListener("plotema:before-close", desktopClose)
     return () => {
       if (guard) guard.current = null
-      if (unsent && text) unsent.current = undefined
+      if (unsentEdits?.current === draft) unsentEdits.current = undefined
       if (paged) window.removeEventListener("plotema:before-close", desktopClose)
       window.removeEventListener("beforeunload", prevent)
     }

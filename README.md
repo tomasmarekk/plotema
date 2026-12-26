@@ -193,7 +193,9 @@ To review inconsistent terminology, open **Paragraph filters** on the matching l
 
 Saving a correction removes the row from the issues list. If the wording is valid, you can add it to **Accepted alternatives** in the glossary. Saving, undoing or redoing that edit refreshes the same search. Removing the active term returns you to the scene.
 
-Choose **Check all terms** in the glossary to review the entire target language, even when the glossary search shows just one entry. You can also select a target language and **Terminology issues** in **Paragraph filters**. Each affected paragraph or choice appears once. The arrow shows the first source term and its preferred translation. A **+** count indicates how many other terms need attention on that line. Blank or untranslated entries and omitted scenes are skipped.
+Choose **Check all terms** in the glossary to review the entire target language, even when the glossary search shows just one entry. You can also select a target language in **Paragraph filters** and choose **Quality checks → Terminology issues**. Each affected paragraph or choice appears once. The arrow shows the first source term and its preferred translation. A **+** count indicates how many other terms need attention on that line. Blank or untranslated entries and omitted scenes are skipped.
+
+To find formatting errors, choose **Quality checks → Placeholder mismatch** instead. The list shows the first problem in each translation. For example, **Missing placeholder · {name} × 2** means two occurrences are missing. **+1** means one other placeholder also needs attention. Numbered codes such as `%1$s` and `%2$d` may change places. Unnumbered codes such as `%s` and `%d` must stay in order. Select a result, choose **Translate scene**, correct the text and save. Choose **Off** to return to the other filters.
 
 The list shows how many translations were checked, including those with no issues. If you see **Partial report**, only part of the selection was checked. Narrow the search by wording or translation status and check the remaining groups separately, even if the partial list was empty.
 

@@ -127,7 +127,7 @@ test("check all terms despite a filtered glossary and repair the only choice on 
 
   const rows = page.locator(".pg-list [role=option]")
   const active = page.locator(".pg-active-filter")
-  const summary = page.locator(".pg-glossary-check")
+  const summary = page.locator(".pg-translation-check")
   await expect(active).toContainText("Terminology issues")
   await expect(summary.locator("[role=status] span")).toHaveText(["Glossary · 2", "Translations checked · 42"])
   await expect(rows).toHaveCount(40)
@@ -176,7 +176,8 @@ test("start a terminology check in paragraph filters and undo an accepted altern
   const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
   await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
   await page.getByRole("option", { name: "fr", exact: true }).click()
-  await filters.getByText("Terminology issues", { exact: true }).click()
+  await filters.getByRole("button", { name: /Quality checks/ }).click()
+  await page.getByRole("option", { name: "Terminology issues", exact: true }).click()
   await button(filters, "Show results").click()
   const query = directory.getByRole("searchbox")
   await query.fill("Encore")
@@ -197,7 +198,7 @@ test("start a terminology check in paragraph filters and undo an accepted altern
   await button(page.locator(".pg-wording"), "Redo").click()
   await expect(clean).toBeVisible()
   await expect(query).toHaveValue("Encore")
-  await expect(directory.locator(".pg-glossary-check")).toContainText("Translations checked · 1")
+  await expect(directory.locator(".pg-translation-check")).toContainText("Translations checked · 1")
 })
 
 test("follow a glossary term across pages and recover after it is renamed or removed", async ({ page, signIn }) => {

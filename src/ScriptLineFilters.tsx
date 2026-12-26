@@ -17,6 +17,7 @@ export type LineFilter = {
   termId?: string
   termIssueOnly?: boolean
   glossaryIssues?: boolean
+  placeholderIssues?: boolean
   choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
@@ -43,6 +44,7 @@ export function useLineLabel(filter?: LineFilter, termSource?: string) {
     filter.locale,
     filter.termIssueOnly && t("locIssuesOnly"),
     filter.glossaryIssues && t("locGlossaryIssues"),
+    filter.placeholderIssues && t("pdVariables"),
     termSource,
     filter.translation && t(progressKey(filter.translation)),
     scope,
@@ -228,13 +230,14 @@ export function ScriptLineFilters({
   const [progress, setProgress] = useState(initial?.translation)
   const [term, keepTerm] = useState(initial?.termId)
   const [issuesOnly, setIssuesOnly] = useState(!!initial?.termIssueOnly)
-  const [checkTerms, setCheckTerms] = useState(!!initial?.glossaryIssues)
+  const [quality, setQuality] = useState(
+    initial?.glossaryIssues ? "terms" : initial?.placeholderIssues ? "placeholders" : "off",
+  )
   const language = locale.trim()
   const termId = language.toLowerCase() === initial?.locale?.toLowerCase() ? term : undefined
   const termIssueOnly = !!termId && issuesOnly
-  const canCheckTerms = !!language && !termId && !!source && !dialogueOnly
-  const glossaryIssues = canCheckTerms && checkTerms
-  const translatedOnly = termIssueOnly || glossaryIssues
+  const canCheck = !!language && !termId && !!source && !dialogueOnly
+  const translatedOnly = termIssueOnly || (canCheck && quality !== "off")
   const translation = translatedOnly && progress === "missing" ? undefined : progress
   const invalid = !!language && !validRuntimeLocale(language)
   const dialogue = !draft.choicesOnly && (!kind || kind === "dialogue")
@@ -258,7 +261,8 @@ export function ScriptLineFilters({
           locale: language || undefined,
           termId,
           termIssueOnly: termIssueOnly || undefined,
-          glossaryIssues: glossaryIssues || undefined,
+          glossaryIssues: (canCheck && quality === "terms") || undefined,
+          placeholderIssues: (canCheck && quality === "placeholders") || undefined,
           translation: language ? translation : undefined,
         })
       }
@@ -296,18 +300,16 @@ export function ScriptLineFilters({
           </Checkbox>
         </div>
       )}
-      {canCheckTerms && (
-        <Checkbox isSelected={checkTerms} onChange={setCheckTerms}>
-          <Checkbox.Content>
-            <Checkbox.Control>
-              <Checkbox.Indicator />
-            </Checkbox.Control>
-            <Label>{t("locGlossaryIssues")}</Label>
-          </Checkbox.Content>
-        </Checkbox>
-      )}
       {language && (
         <ProgressPicker value={translation} change={setProgress} translatedOnly={translatedOnly} />
+      )}
+      {canCheck && (
+        <Picker
+          label={t("locQuality")}
+          value={quality}
+          options={{ off: t("offValue"), terms: t("locGlossaryIssues"), placeholders: t("pdVariables") }}
+          change={setQuality}
+        />
       )}
       {!dialogueOnly && (
         <Picker

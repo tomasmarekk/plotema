@@ -35970,6 +35970,17 @@
       "ja": "確認した翻訳に用語の問題はありません。",
       "ko": "검사한 번역에 용어 문제가 없습니다."
     },
+    "locNoPlaceholderIssues": {
+      "en": "No placeholder mismatches in the checked translations.",
+      "cs": "Zástupné výrazy ve zkontrolovaných překladech odpovídají originálu.",
+      "de": "Keine abweichenden Platzhalter in den geprüften Übersetzungen.",
+      "es": "Los marcadores de las traducciones comprobadas coinciden con los del original.",
+      "fr": "Les variables des traductions vérifiées correspondent à celles de l’original.",
+      "pt-BR": "Os marcadores das traduções verificadas correspondem aos do original.",
+      "zh-CN": "已检查的译文中没有不匹配的占位符。",
+      "ja": "確認した翻訳にプレースホルダーの不一致はありません。",
+      "ko": "검사한 번역문의 자리표시자가 원문과 일치합니다."
+    },
     "locNoTranslated": {
       "en": "No translated text matches these filters.",
       "cs": "Filtrům neodpovídá žádný přeložený text.",

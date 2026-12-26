@@ -717,33 +717,38 @@
   }
 }
 
-.pg-glossary-check {
+.pg-translation-check {
   flex: none;
   margin: 0 18px 8px;
   color: var(--secondary-text);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.pg-glossary-check [role="status"] {
+.pg-translation-check [role="status"] {
   display: flex;
   gap: 2px 12px;
   justify-content: space-between;
   flex-wrap: wrap;
 }
-.pg-glossary-check [role="alert"] {
+.pg-translation-check [role="alert"] {
   display: block;
   margin-top: 6px;
   color: var(--foreground);
 }
-.pg-title .pg-term-issue {
+.pg-title .pg-translation-issue {
   display: flex;
   align-items: center;
   gap: 6px;
   color: var(--foreground);
   font-size: 12px;
 }
-.pg-term-issue svg,
-.pg-term-issue strong {
+.pg-translation-issue > span:not(.ellipsis) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pg-translation-issue svg,
+.pg-translation-issue strong {
   flex: none;
 }
 .pg-title .pg-target-result {

@@ -153,7 +153,7 @@ test("reviewers can search target strings but have no translation editor", async
   await button(reader(page), "Paragraph filters").click()
   await language(page).fill("it")
   await page.getByRole("option", { name: "it", exact: true }).click()
-  await expect(page.getByRole("checkbox", { name: "Terminology issues" })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /Quality checks/ })).toHaveCount(0)
   await button(page.getByRole("dialog", { name: "Paragraph filters", exact: true }), "Show results").click()
   await reader(page).getByRole("searchbox").fill("Aspetta")
   await expect(reader(page).locator(".pg-list mark")).toHaveText("Aspetta")
@@ -185,6 +185,141 @@ test("keep the full save control visible and open a scene's unfinished queue in 
   await expect(reader(page).locator(".pg-list").getByRole("option")).toHaveCount(12)
   await expect(reader(page).locator(".pg-list")).not.toContainText("Aspetta")
   await expect(reader(page).locator(".pg-list")).toContainText("Last call.")
+})
+
+test.describe("placeholder checks", () => {
+  const longToken = "{" + "destination".repeat(11) + "}"
+  function pending() {
+    const [header, first, last] = work().split("\n").map((line) => JSON.parse(line))
+    function pair(id: string, text: string, translation: string) {
+      return {
+        ...makeBlock("dialogue", text, "lia"), id,
+        meta: { translations: { it: { text: translation, status: "draft" } } },
+      }
+    }
+    first.blocks = [
+      first.blocks[1],
+      pair("greeting", "{name}, wait for {name}.", "Aspetta {ship}."),
+      pair("order", "Signal %s at %d", "Segnale %d alle %s"),
+      pair("extra", "Call twice.", "Chiama {name} due volte."),
+      pair("valid", "%1$s at %2$d", "%2$d, %1$s"),
+      ...Array.from({ length: 37 }, (_, i) => pair("alarm" + i, "Alarm " + i + " " + (i ? "{port}" : longToken), "Allarme " + i)),
+    ]
+    first.choices[0].label = "Board at {port}"
+    first.choices[0].translations = { it: { text: "Imbarco", status: "draft" } }
+    // Leave a partial report with matches. A search for the choice alone fits.
+    last.blocks = Array.from({ length: 8 }, (_, i) => pair("dense" + i, "%%".repeat(32_000), "100%"))
+    return [header, first, last].map((row) => JSON.stringify(row)).join("\n")
+  }
+  test.use({ pagedScript: pending() })
+
+  test("read a long placeholder on a narrow screen and switch quality checks by keyboard", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+    await page.reload()
+    await page.getByRole("button", { name: /^Night Watch/ }).click()
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.locator(".pg-toggle").click()
+    await page.getByRole("tab", { name: "Text scénáře" }).click()
+    const directory = page.locator(".pg-directory")
+    await directory.getByRole("searchbox").fill("Alarm 0")
+    const filters = page.getByRole("dialog", { name: "Filtry odstavců", exact: true })
+    await button(directory, "Filtry odstavců").click()
+    await filters.getByRole("combobox", { name: "Cílový jazyk" }).fill("it")
+    await page.getByRole("option", { name: "it", exact: true }).click()
+    const quality = filters.getByRole("button", { name: /Kontrola kvality/ })
+    await quality.press("Enter")
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await expect(quality).toContainText("Neshoda zástupných výrazů")
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/placeholder-cs.png", animations: "disabled" })
+    await button(filters, "Zobrazit výsledky").press("Enter")
+    const problem = directory.locator(".pg-translation-issue")
+    await expect(problem).toContainText("Chybí zástupný symbol · " + longToken)
+    await expect(problem).toBeInViewport()
+    expect(await problem.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/placeholder-long.png", animations: "disabled" })
+    await button(directory, "Filtry odstavců").click()
+    await quality.press("Enter")
+    await page.keyboard.press("ArrowUp")
+    await page.keyboard.press("Enter")
+    await expect(quality).toContainText("Terminologické chyby")
+    await button(filters, "Zobrazit výsledky").press("Enter")
+    await expect(directory).toContainText("Glosář · 0")
+    await expect(problem).toHaveCount(0)
+    await button(directory, "Filtry odstavců").click()
+    await quality.press("Enter")
+    await page.keyboard.press("Home")
+    await page.keyboard.press("Enter")
+    await expect(quality).toContainText("Vypnuto")
+    await button(filters, "Zobrazit výsledky").press("Enter")
+    await expect(directory.locator(".pg-translation-check")).toHaveCount(0)
+    await expect(directory.getByRole("option")).toContainText("Allarme 0")
+  })
+
+  test("find missing, extra and reordered placeholders, correct a choice and reopen the saved text", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    await open(page)
+    const directory = reader(page).locator(".pg-directory")
+    await reader(page).getByRole("tab", { name: "Script text" }).click()
+    await button(directory, "Paragraph filters").click()
+    const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+    await language(page).fill("it")
+    await page.getByRole("option", { name: "it", exact: true }).click()
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/placeholder-filters.png", animations: "disabled" })
+    await filters.getByRole("button", { name: /Quality checks/ }).click()
+    await page.getByRole("option", { name: "Placeholder mismatch", exact: true }).click()
+    await button(filters, "Show results").click()
+    const rows = directory.getByRole("option")
+    await expect(rows).toHaveCount(40)
+    const warning = directory.getByRole("alert")
+    await expect(warning).toContainText("Partial report")
+    const report = directory.locator(".pg-translation-check")
+    await expect(report).toContainText("Translations checked · 50")
+    await expect(directory.locator(".pagination")).toContainText("1–40 / 41…")
+    await expect(rows.first()).toContainText("Missing placeholder · {name} × 2")
+    await expect(rows.first()).toContainText("+1")
+    await expect(rows.nth(1)).toContainText("Keep unnumbered format codes in their original order.")
+    await expect(rows.nth(2)).toContainText("Extra placeholder · {name}")
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/placeholder-partial.png", animations: "disabled" })
+    await button(directory, "Next page of scenes").click()
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText("Choice 1")
+    await expect(rows.first()).toContainText("Missing placeholder · {port}")
+    const query = directory.getByRole("searchbox")
+    await query.fill("Imbarco")
+    await expect(warning).toHaveCount(0)
+    await expect(report).toContainText("Translations checked · 1")
+    await expect(rows.locator("mark")).toHaveText("Imbarco")
+    await button(reader(page), "Translate scene").click()
+    await expect(target(page, "board")).toHaveValue("Imbarco")
+    await choose(page, "board", "Final")
+    await button(desk(page), "Save changes · 1").click()
+    await expect(desk(page).getByRole("alert")).toContainText("placeholders")
+    await expect(target(page, "board")).toHaveValue("Imbarco")
+    await target(page, "board").fill("Imbarco a {port}")
+    await choose(page, "board", "Final")
+    await button(desk(page), "Save changes · 1").click()
+    await expect(reader(page).locator(".pg-head")).toContainText("Revision 2")
+    await expect(directory).toContainText("No placeholder mismatches in the checked translations.")
+    await expect(rows).toHaveCount(0)
+    await query.fill("")
+    await expect(directory.locator(".pagination")).toContainText("1–40 / 40…")
+    await expect(warning).toBeVisible()
+
+    await page.reload()
+    await open(page)
+    await button(reader(page), "Translate scene").click()
+    await desk(page).getByRole("searchbox").fill("Imbarco")
+    await expect(target(page, "board")).toHaveValue("Imbarco a {port}")
+    await expect(button(desk(page), "Translation status · board")).toContainText("Final")
+  })
 })
 
 test.describe("whole glossary checks", () => {
@@ -221,7 +356,7 @@ test.describe("whole glossary checks", () => {
     await expect(launch).toBeInViewport()
     await launch.press("Enter")
     const directory = page.locator(".pg-directory")
-    const report = directory.locator(".pg-glossary-check")
+    const report = directory.locator(".pg-translation-check")
     const partial = directory.getByText("Výsledky nejsou úplné.", { exact: false })
     await expect(report).toContainText("Glosář · 100")
     await expect(report).toContainText("Zkontrolované překlady · 1")
@@ -248,8 +383,8 @@ test.describe("whole glossary checks", () => {
     await expect(partial).toBeVisible()
     await button(directory, "Filtry odstavců").click()
     const filters = page.getByRole("dialog", { name: "Filtry odstavců", exact: true })
-    const check = filters.getByRole("checkbox", { name: "Terminologické chyby" })
-    await expect(check).toBeChecked()
+    const check = filters.getByRole("button", { name: /Kontrola kvality/ })
+    await expect(check).toContainText("Terminologické chyby")
     await filters.locator(".select__trigger").first().click()
     await page.getByRole("option", { name: "Chybí", exact: true }).waitFor({ state: "detached" })
     await page.getByRole("option", { name: "Hotovo", exact: true }).click()

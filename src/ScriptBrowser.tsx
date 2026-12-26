@@ -65,6 +65,7 @@ import {
 } from "lucide-react"
 import { call, desktop, download, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
+import { placeholderProblem } from "./localization"
 import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
@@ -129,13 +130,22 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
     choice?: boolean
     translation?: { status: Status; excerpt: Excerpt }
     termIssue?: { source: string; target: string; count: number }
+    placeholderIssue?: PlaceholderIssue
     excerpt: Excerpt
   }
 }
+type PlaceholderIssue = {
+  code: "missingPlaceholder" | "extraPlaceholder" | "placeholderOrder"
+  token?: string
+  count?: number
+  others: number
+}
+type TranslationCheck = { checked: number; truncated: boolean }
 type Page = {
   located?: string
   termSource?: string
-  glossaryCheck?: { terms: number; checked: number; truncated: boolean }
+  glossaryCheck?: TranslationCheck & { terms: number }
+  placeholderCheck?: TranslationCheck
   revision: number
   title: string
   total: number
@@ -159,11 +169,24 @@ type Props = {
   open: (project: Project, sceneId: string, access: Access, visit?: WritingVisit) => void
 }
 
-function emptyResultLabel(check: Page["glossaryCheck"]) {
+function emptyResultLabel(page?: Page) {
+  const check = page?.glossaryCheck ?? page?.placeholderCheck
   if (!check) return "noResults"
   if (check.truncated) return "locWarning"
-  if (!check.terms) return "locTermsEmpty"
-  return check.checked ? "locNoTermIssues" : "locNoTranslated"
+  if (page?.glossaryCheck?.terms === 0) return "locTermsEmpty"
+  if (!check.checked) return "locNoTranslated"
+  return page?.placeholderCheck ? "locNoPlaceholderIssues" : "locNoTermIssues"
+}
+
+function PlaceholderWarning({ issue }: { issue: PlaceholderIssue }) {
+  const t = useT()
+  return (
+    <small className="pg-translation-issue">
+      <Variable size={13} aria-hidden="true" />
+      <span>{placeholderProblem(issue, t)}</span>
+      {issue.others > 0 && <strong>+{issue.others}</strong>}
+    </small>
+  )
 }
 
 function rowId(row: Row) {
@@ -1002,8 +1025,8 @@ export default function ScriptBrowser({
   const missingTerm = place.lineFilter?.termId && problem?.code === "invalid" && problem.message === "Unknown glossary term"
   const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
-  const glossaryCheck = page?.glossaryCheck
-  const emptyResults = t(emptyResultLabel(glossaryCheck))
+  const translationCheck = page?.glossaryCheck ?? page?.placeholderCheck
+  const emptyResults = t(emptyResultLabel(page))
   const range =
     page && page.rows.length
       ? page.offset + 1 + "–" + (page.offset + page.rows.length) + " / " + page.matches
@@ -1581,15 +1604,15 @@ export default function ScriptBrowser({
                           </Icon>
                         </div>
                       )}
-                      {glossaryCheck && (
-                        <div className="pg-glossary-check">
+                      {translationCheck && (
+                        <div className="pg-translation-check">
                           <div role="status">
-                            <span>{t("locGlossary")} · {glossaryCheck.terms}</span>
-                            {glossaryCheck.terms > 0 && (
-                              <span>{t("locCheckedTranslations")} · {glossaryCheck.checked}</span>
+                            {page?.glossaryCheck && <span>{t("locGlossary")} · {page.glossaryCheck.terms}</span>}
+                            {page?.glossaryCheck?.terms !== 0 && (
+                              <span>{t("locCheckedTranslations")} · {translationCheck.checked}</span>
                             )}
                           </div>
-                          {glossaryCheck.truncated && !!page?.rows.length && <span role="alert">{t("locWarning")}</span>}
+                          {translationCheck.truncated && !!page?.rows.length && <span role="alert">{t("locWarning")}</span>}
                         </div>
                       )}
                       {page?.rows.length ? (
@@ -1656,8 +1679,9 @@ export default function ScriptBrowser({
                                     {r.line.translation && <Snippet value={r.line.translation.excerpt} />}
                                   </small>
                                 )}
+                                {r.line?.placeholderIssue && <PlaceholderWarning issue={r.line.placeholderIssue} />}
                                 {r.line?.termIssue && (
-                                  <small className="pg-term-issue" title={t("locRequired") + " · " +
+                                  <small className="pg-translation-issue pg-term-issue" title={t("locRequired") + " · " +
                                     r.line.termIssue.source + " → " + r.line.termIssue.target}>
                                     <BookOpen size={13} aria-label={t("locRequired")} />
                                     <span className="ellipsis">
@@ -1672,13 +1696,13 @@ export default function ScriptBrowser({
                           ))}
                         </ListBox>
                       ) : (
-                        <div className="pg-message" role={glossaryCheck?.truncated ? "alert" : glossaryCheck ? "status" : undefined}>
+                        <div className="pg-message" role={translationCheck?.truncated ? "alert" : translationCheck ? "status" : undefined}>
                           {page ? emptyResults : <Spinner aria-label={t("loading")} />}
                         </div>
                       )}
                       <Pagination aria-label={t("scenes")} size="sm">
                         <Pagination.Summary aria-live="polite">
-                          {page ? range : ""}{glossaryCheck?.truncated && "…"}
+                          {page ? range : ""}{translationCheck?.truncated && "…"}
                         </Pagination.Summary>
                         <Pagination.Content>
                           <Pagination.Item>

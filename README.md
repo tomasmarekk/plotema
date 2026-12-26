@@ -1,69 +1,117 @@
 # Plotema
 
+**Open-source screenwriting software for film, TV and games.**
+
+Draft a screenplay, outline a season or write dialogue that changes with a player’s choices. Your script, story map and dialogue table share the same scenes. Rewrite a line once and see which translations need review and which recordings need another take.
+
+Work offline on Windows, macOS or Linux without an account. [Host a shared workspace](docs/hosting.md) for your writing team.
+
+**[Get Plotema](#get-plotema)** · [Explore the sample](#play-the-last-signal) · [User guide](docs/guide.md)
+
+**0.1.0 RC1** is a prerelease. [Back up your workspace](docs/guide.md#workspace-backups) before launching it with existing data.
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](LICENSE)
 
-**English** · [Español](.github/readme/es.md) · [Русский](.github/readme/ru.md) · [Français](.github/readme/fr.md) · [简体中文](.github/readme/zh-CN.md) · [日本語](.github/readme/ja.md) · [한국어](.github/readme/ko.md) · [Deutsch](.github/readme/de.md) · [Português do Brasil](.github/readme/pt-BR.md)
+Read this page in **English** · [Español](.github/readme/es.md) · [Русский](.github/readme/ru.md) · [Français](.github/readme/fr.md) · [简体中文](.github/readme/zh-CN.md) · [日本語](.github/readme/ja.md) · [한국어](.github/readme/ko.md) · [Deutsch](.github/readme/de.md) · [Português do Brasil](.github/readme/pt-BR.md)
 
-Plotema is an open-source desktop editor for screenplays, novels and branching stories. Write a scene, play through the choices that lead to it, then read the whole route as one continuous script.
+![The opening of The Last Signal in the screenplay editor, with the scene outline on the left and two intersecting storylines on the right](.github/screenshots/writing.png)
 
-Work offline without an account. For a shared project, [run a workspace on your own server](docs/hosting.md) and invite writers and reviewers.
+## Write for film and TV
 
-**[Downloads](https://github.com/tomasmarekk/plotema/releases)** · [User guide](docs/guide.md) · [Backups and recovery](docs/guide.md#workspace-backups) · [Story runtime](crates/runtime/README.md)
+In **File → New project**, choose **Feature film** for a three-act outline or **Series** to plan episodes. Start with a blank scene if you already know your opening line.
 
-![The Night Watch in the script editor, with Mara’s dialogue and the storylines that meet in the scene](.github/screenshots/writing.png)
+- **Try a different opening.** Rearrange [scene cards](docs/guide.md#trying-and-saving-a-different-order) and compare the new order with your draft before applying it.
+- **Find the right line.** Preview [alternate dialogue](docs/guide.md#trying-alternate-lines) in context, write [two voices at once](docs/guide.md#writing-two-voices-at-once) or rehearse a part with your lines hidden in a [table read](docs/guide.md#rehearsing-a-script-or-a-played-path).
+- **Plan the shoot.** Time [storyboard panels](docs/guide.md#cutting-a-storyboard) to dialogue, [see who appears in each scene](docs/guide.md#tracking-a-cast-across-scenes) and [list props and wardrobe](docs/guide.md#breaking-down-a-script-for-production).
+- **Issue revised pages.** Preserve page numbers after a rewrite and [export just the changed pages](docs/guide.md#issuing-pages-to-cast-and-crew) for cast and crew.
 
-## Try two versions of the same scene
+**Try it in the sample.** In *The Last Signal*, select **The Night Watch** and open [Storyboard](docs/guide.md#cutting-a-storyboard). At `00:07.400`, the storyboard cuts to Mara’s reaction while Eli is still speaking. Move the cut earlier and see how it changes the scene.
 
-On first launch, Plotema opens *The Last Signal*. Mara is alone in a lighthouse when a familiar voice comes over the radio. Her brother wants her to turn off the light.
+Writing a novel? [Write across scene breaks](docs/guide.md#writing-across-scenes) with your chapter outline in view. [Project templates](docs/guide.md#starting-from-a-template) also cover stage plays and audio dramas.
 
-1. In **The Night Watch**, choose **Play → Check the logbook → Continue**. At **Footsteps Below**, Mara can **Show Ida the page**.
-2. Go back to the opening and choose **Answer the call → Continue**. At the same landing, Mara can now **Ask Eli about the light**.
-3. Open **Inspect path**. The first route gives Mara a page from the logbook. The second gives her a radio call and two points of **Trust**. Select **Edit path in script** to read the conversation in context and rewrite it.
+## Write for games and interactive fiction
 
-Both routes lead to one copy of *Footsteps Below*. Change the sound of the key in the lock once and the new line appears on both routes.
+Connect scenes on the story map. Make a reply depend on a previous choice, play through the result and [edit the route as one continuous script](docs/guide.md#writing-along-a-playable-path).
 
-![Story map showing the two branches from The Night Watch converging at Footsteps Below](.github/screenshots/story-map.png)
+![The story map branches from The Night Watch to A Familiar Voice and The Logbook, then reunites at Footsteps Below](.github/screenshots/story-map.png)
 
-Open **File → New project** to start your own story. **File → Projects → Sample project** gives you a fresh copy of the example.
+### Play The Last Signal
 
-## From draft to recording
+A voice on the radio sounds like Mara’s missing brother. Do you answer or check the lighthouse logbook? Both choices lead to the same stairwell. Each unlocks a different reply.
 
-| When you need to… | Try this |
-| --- | --- |
-| Move a reveal earlier | Rearrange [scene cards](docs/guide.md#planning-on-scene-cards), then check [what each character knows](docs/guide.md#checking-what-a-character-knows) when they enter the scene. |
-| Read a chapter without interruptions | [Write across scene boundaries](docs/guide.md#writing-across-scenes). Keep the scene structure for navigation and export. |
-| Check a rewrite | [Save a route as a story test](docs/guide.md#testing-a-story-after-a-rewrite). Replay it to find the first choice that changed. |
-| Send a script to a collaborator | [Prepare a screenplay](docs/guide.md#preparing-a-screenplay) for PDF or Fountain. FDX exchange is experimental. Check the result in the receiving editor. |
-| Update a translation | Exchange [XLIFF files](docs/guide.md#translating-a-project). When the source dialogue changes, approved translations return to review. |
-| Record a second take | [Prepare actor sides](docs/guide.md#preparing-actor-sides) for one performer. Rewriting a recorded line flags it for a [pickup](docs/guide.md#preparing-a-recording-session). |
+<details>
+<summary>Try both routes and rewrite their shared scene</summary>
 
-![Dialogue table with Eli’s lines, recording status and direction for the selected line](.github/screenshots/dialogue.png)
+A new desktop workspace opens *The Last Signal*. For a fresh copy, choose **File → Projects → Sample project**.
 
-## Let someone play the story
+1. In **The Night Watch**, choose **Play → Check the logbook → Continue**. At **Footsteps Below**, open **Inspect path**. **Evidence** is **Logbook**, so Mara can **Show Ida the page**.
+2. Choose **Restart → Answer the call → Continue**. Back in the same scene, **Evidence** is now **Radio call**, **Trust** is **2** and Mara can **Ask Eli about the light**.
+3. Choose **Edit path in script**. Change “A key scrapes in the lock” and play both routes again. One edit changes the scene for both.
 
-Choose **File → Delivery → Build**, select a starting scene and language, then **Download HTML**. Send the file to a reader. They can open it offline in a modern browser without installing Plotema.
+</details>
 
-For prose, check **Include action and directions**. Read those paragraphs for private notes before sharing. [How to run an offline playtest](docs/guide.md#sending-an-offline-playtest)
+[Save a route as a story test](docs/guide.md#testing-a-story-after-a-rewrite) to catch changes in available choices, story state or endings after a rewrite.
 
-For games, start with the [runtime format and player](crates/runtime/README.md). The [Godot](integrations/godot/README.md), [Unity](integrations/unity/README.md) and [Unreal Engine](integrations/unreal/README.md) guides cover integration, examples and current limits.
+## Keep the story straight
+
+Mara finds two coins in her coat. Did the player hear the conversation that gives them meaning? [Compare the paths](docs/guide.md#checking-setups-and-payoffs) to find the one that skips the setup.
+
+Track [what characters know](docs/guide.md#checking-what-a-character-knows) and [who has a particular object](docs/guide.md#tracking-an-object-through-a-story) at a line of dialogue. Reuse [cast profiles](docs/guide.md#reusing-a-cast-in-another-project) and [world entries and locations](docs/guide.md#reusing-a-world-across-episodes) across episodes.
+
+## Take dialogue into the recording studio
+
+Eli’s first line in *The Night Watch* is marked **Final** and **Recorded**.
+
+![The dialogue table shows Eli’s first radio call marked Final and Recorded, with his delivery note beside it](.github/screenshots/dialogue.png)
+
+Change “Can you see us?” to “Can you still see us?” and open **Dialogue**. The line now reads **In review** and **Pickup**. The team can see which take needs replacing.
+
+- **For actors**, [prepare sides](docs/guide.md#preparing-actor-sides) with selected scenes, other speakers’ cues and a note for the performer.
+- **For directors**, [plan a recording session](docs/guide.md#preparing-a-recording-session), compare takes and track lines to record again.
+- **For translators**, [exchange XLIFF files](docs/guide.md#exchange-translations-with-a-localization-team) and review approved translations when the original dialogue changes.
+
+## Write with a team
+
+[Assign scenes](docs/guide.md#assigning-scenes-to-writers), suggest changes to a specific line and [review edits](docs/guide.md#reviewing-a-script) together in a browser. Compare revisions and [recover an earlier line](docs/guide.md#tracking-versions-and-recovering-a-line) without replacing the whole draft.
+
+## Share a script or a playable story
+
+**Screenplays.** Choose **File → Page preview → Save PDF** for a [reading copy](docs/guide.md#preparing-a-screenplay). [Import](docs/guide.md#reviewing-a-screenplay-before-import) or [export](docs/guide.md#sending-an-editable-screenplay) Fountain and Final Draft FDX. FDX exchange is experimental. Check the result in the receiving editor.
+
+**Offline playtests.** Readers can open a single HTML file in a modern browser and [send back their route with comments](docs/guide.md#reviewing-feedback-from-several-branches). No installation or account required.
+
+<details>
+<summary>Make an offline playtest of The Last Signal</summary>
+
+1. Open **File → Delivery → Build**. Select the starting scene and scope. For the sample, enable **Include action and directions** so readers see the logbook page and the action in the stairwell.
+2. Add translations if available, then choose **Download HTML**. Open the file offline and try both routes.
+
+</details>
+
+[Check the file before sharing](docs/guide.md#sending-an-offline-playtest). Readers can inspect all included branches, even locked choices, plus the source text and selected translations. Audio files stay separate.
+
+**Games.** [Import static links from Twine](docs/guide.md#bringing-a-branching-story-from-twine) or build your own branches. Plotema doesn’t run Twine scripts or macros. See the [story runtime](crates/runtime/README.md) and guides for [Unreal Engine](integrations/unreal/README.md), [Unity](integrations/unity/README.md) and [reactive dialogue in Godot](integrations/godot/README.md).
 
 ## Get Plotema
 
-**0.1.0 RC1 is a prerelease.** [Back up your workspace](docs/guide.md#workspace-backups) before opening an existing project. On the [Releases page](https://github.com/tomasmarekk/plotema/releases), look for the package matching your computer.
+Check [GitHub Releases](https://github.com/tomasmarekk/plotema/releases) for **0.1.0 RC1**. If packages aren’t listed yet, you can [run from source](#run-from-source). The app shows the RC1 label in **Settings**.
 
 | System | Desktop package |
 | --- | --- |
-| Windows x64 | `-setup.exe` installer or standalone `.exe` |
+| Windows x64 | `-windows-x64-setup.exe` installer or `-windows-x64.exe` standalone app |
 | macOS | `.dmg` for Apple silicon (`arm64`) or Intel (`x64`) |
 | Linux x64 | `.deb` or `.AppImage` |
 
-Windows builds are unsigned. macOS builds use an ad hoc signature and are not notarized. The operating system may block them. Use `SHA256SUMS` to check the downloaded file.
+Windows builds are unsigned. The standalone app needs WebView2 and uses your normal workspace by default. macOS builds use an ad hoc signature and are not notarized. Your operating system may block these builds. Compare the file’s SHA-256 digest with its entry in `SHA256SUMS`.
 
 ### Run from source
 
-Install stable Rust, Node.js 24 LTS (24.7 or newer), npm, tar and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. From the repository root, run
+<details>
+<summary>Build and run the desktop editor</summary>
+
+Install stable Rust via rustup, Node.js 24 LTS (24.7 or newer), npm, tar and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -73,8 +121,10 @@ npm run desktop
 
 See [desktop development](docs/guide.md#desktop-development) for build options and [architecture and checks](docs/guide.md#architecture-and-checks) for tests.
 
-## Help improve Plotema
+</details>
 
-If something breaks, [open an issue](https://github.com/tomasmarekk/plotema/issues) with your OS, Plotema version, the steps you took and what you expected to happen. A short example using *The Last Signal* helps others reproduce the problem while keeping your manuscript private.
+### Help improve Plotema
 
-Plotema is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+[Report an issue](https://github.com/tomasmarekk/plotema/issues) with your OS, Plotema version, steps, expected result and what happened. An example from *The Last Signal* helps keep your manuscript private.
+
+Plotema is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).

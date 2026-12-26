@@ -1,69 +1,117 @@
 # Plotema
 
+**Logiciel libre d’écriture de scénarios pour le cinéma, la télévision et les jeux vidéo.**
+
+Écrivez un scénario, tracez les grandes lignes d’une saison ou imaginez des dialogues qui changent au gré des choix du joueur. Le scénario, la carte du récit et le tableau des dialogues s’appuient sur les mêmes scènes. Réécrivez une réplique une seule fois pour voir quelles traductions sont à relire et quelles prises sont à refaire.
+
+Travaillez hors ligne sous Windows, macOS ou Linux sans créer de compte. Vous pouvez aussi [héberger un espace de travail partagé](../../docs/hosting.md) pour votre équipe de scénaristes.
+
+**[Télécharger Plotema](#télécharger-plotema)** · [Découvrir le projet d’exemple](#jouer-à-the-last-signal) · [Guide d’utilisation](../../docs/guide.md)
+
+**0.1.0 RC1** est une préversion. [Sauvegardez votre espace de travail](../../docs/guide.md#workspace-backups) avant de la lancer avec vos données existantes.
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
 
-[English](../../README.md) · [Español](es.md) · [Русский](ru.md) · **Français** · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
+Langues [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · **Français** · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
 
-Plotema est un éditeur de bureau libre et open source pour l’écriture de scénarios, de romans et de récits à embranchements. Écrivez une scène, explorez les choix qui y mènent, puis relisez tout le parcours d’un seul tenant, comme un scénario.
+![Le début de The Last Signal dans l’éditeur de scénario, avec le plan des scènes à gauche et deux fils narratifs qui se croisent à droite](../screenshots/writing.png)
 
-Vous pouvez travailler hors ligne sans créer de compte. Pour un projet collectif, [hébergez un espace de travail sur votre propre serveur](../../docs/hosting.md) et invitez d’autres personnes à écrire ou à relire le texte.
+## Écrire pour le cinéma et la télévision
 
-**[Téléchargements](https://github.com/tomasmarekk/plotema/releases)** · [Guide d’utilisation](../../docs/guide.md) · [Sauvegarde et restauration](../../docs/guide.md#workspace-backups) · [Moteur narratif](../../crates/runtime/README.md)
+Dans **File → New project**, choisissez **Feature film** pour partir d’un plan en trois actes ou **Series** pour préparer les épisodes. Si vous avez déjà la première phrase en tête, commencez par une scène vierge.
 
-![The Night Watch dans l’éditeur de scénario, avec les répliques de Mara et les fils narratifs qui se rejoignent dans cette scène](../screenshots/writing.png)
+- **Essayez une autre ouverture.** Réorganisez les [fiches de scènes](../../docs/guide.md#trying-and-saving-a-different-order) et comparez le nouvel ordre à votre version de travail avant de l’appliquer.
+- **Trouvez la réplique juste.** Lisez des [variantes de dialogue](../../docs/guide.md#trying-alternate-lines) en contexte, écrivez un échange où [deux personnages parlent en même temps](../../docs/guide.md#writing-two-voices-at-once) ou répétez un rôle en masquant vos répliques lors d’une [lecture à la table](../../docs/guide.md#rehearsing-a-script-or-a-played-path).
+- **Préparez le tournage.** Réglez la durée des [vignettes du storyboard](../../docs/guide.md#cutting-a-storyboard) en fonction des dialogues, [vérifiez qui apparaît dans chaque scène](../../docs/guide.md#tracking-a-cast-across-scenes) et [dressez la liste des accessoires et des costumes](../../docs/guide.md#breaking-down-a-script-for-production).
+- **Diffusez les pages révisées.** Conservez la pagination après une réécriture et [exportez uniquement les pages modifiées](../../docs/guide.md#issuing-pages-to-cast-and-crew) pour les interprètes et l’équipe technique.
 
-## Essayez deux versions de la même scène
+**Essayez dans le projet d’exemple.** Dans *The Last Signal*, sélectionnez **The Night Watch** et ouvrez [Storyboard](../../docs/guide.md#cutting-a-storyboard). À `00:07.400`, le storyboard passe à un plan sur la réaction de Mara alors qu’Eli parle encore. Avancez la coupe et observez l’effet sur la scène.
 
-Au premier lancement, Plotema ouvre *The Last Signal*. Mara est seule dans un phare quand une voix familière résonne à la radio. Son frère lui demande d’éteindre le feu du phare.
+Vous écrivez un roman ? [Écrivez en continu d’une scène à l’autre](../../docs/guide.md#writing-across-scenes) en gardant le plan des chapitres sous les yeux. Les [modèles de projet](../../docs/guide.md#starting-from-a-template) couvrent aussi les pièces de théâtre et les fictions sonores.
 
-1. Dans **The Night Watch**, choisissez **Play → Check the logbook → Continue**. Dans **Footsteps Below**, Mara peut alors montrer la page à Ida en choisissant **Show Ida the page**.
-2. Revenez au début et choisissez **Answer the call → Continue**. Sur le même palier, Mara peut maintenant interroger Eli sur le feu du phare avec **Ask Eli about the light**.
-3. Ouvrez **Inspect path**. Le premier parcours donne à Mara une page du journal de bord. Dans le second, elle reçoit un appel radio et gagne deux points de **Trust**. Choisissez **Edit path in script** pour relire la conversation dans son contexte et la retravailler.
+## Écrire pour les jeux vidéo et la fiction interactive
 
-Les deux parcours mènent à une seule et même scène, *Footsteps Below*. Il suffit de modifier une fois la description du bruit de la clé dans la serrure pour que la nouvelle ligne apparaisse dans les deux parcours.
+Reliez les scènes sur la carte du récit. Faites dépendre une réponse d’un choix antérieur, jouez le parcours obtenu et [retravaillez l’ensemble comme un scénario continu](../../docs/guide.md#writing-along-a-playable-path).
 
-![Sur la carte du récit, les deux branches qui partent de The Night Watch se rejoignent dans Footsteps Below](../screenshots/story-map.png)
+![Sur la carte du récit, The Night Watch mène à A Familiar Voice et à The Logbook. Les deux branches se rejoignent dans Footsteps Below](../screenshots/story-map.png)
 
-Choisissez **File → New project** pour commencer votre propre récit. La commande **File → Projects → Sample project** vous donne une nouvelle copie du projet d’exemple.
+### Jouer à The Last Signal
 
-## Du brouillon à l’enregistrement
+À la radio, Mara croit reconnaître la voix de son frère disparu. Allez-vous répondre ou consulter le journal de bord du phare ? Les deux choix mènent à la même cage d’escalier. Chacun débloque une réplique différente.
 
-| Votre objectif | Marche à suivre |
-| --- | --- |
-| Avancer une révélation | Réorganisez les [fiches de scènes](../../docs/guide.md#planning-on-scene-cards), puis vérifiez [ce que sait chaque personnage](../../docs/guide.md#checking-what-a-character-knows) au moment où il entre en scène. |
-| Lire un chapitre d’une traite | [Écrivez en continu d’une scène à l’autre](../../docs/guide.md#writing-across-scenes). Le découpage en scènes reste disponible pour la navigation et l’export. |
-| Vérifier une réécriture | [Enregistrez un parcours comme test du récit](../../docs/guide.md#testing-a-story-after-a-rewrite). Rejouez-le pour repérer le premier choix qui a changé. |
-| Envoyer un scénario à un collègue | [Préparez le scénario](../../docs/guide.md#preparing-a-screenplay) au format PDF ou Fountain. Les échanges au format FDX sont expérimentaux. Vérifiez le résultat dans l’éditeur du destinataire. |
-| Mettre à jour une traduction | Échangez des [fichiers XLIFF](../../docs/guide.md#translating-a-project). Si une réplique originale change, les traductions déjà approuvées repassent en relecture. |
-| Enregistrer une deuxième prise | [Préparez des extraits du scénario](../../docs/guide.md#preparing-actor-sides) pour un seul interprète. Si vous réécrivez une réplique déjà enregistrée, Plotema indique qu’il faut [la réenregistrer](../../docs/guide.md#preparing-a-recording-session). |
+<details>
+<summary>Essayer les deux parcours et réécrire leur scène commune</summary>
 
-![Tableau des dialogues avec les répliques d’Eli, leur état d’enregistrement et l’indication de jeu pour la réplique sélectionnée](../screenshots/dialogue.png)
+Lorsque vous créez un espace de travail dans l’application de bureau, *The Last Signal* s’ouvre automatiquement. Pour en obtenir une nouvelle copie, choisissez **File → Projects → Sample project**.
 
-## Faites essayer votre histoire
+1. Dans **The Night Watch**, choisissez **Play → Check the logbook → Continue**. Dans **Footsteps Below**, ouvrez **Inspect path**. Le champ **Evidence** indique **Logbook**. Mara peut donc montrer la page à Ida avec **Show Ida the page**.
+2. Choisissez **Restart → Answer the call → Continue**. De retour dans la même scène, le champ **Evidence** indique maintenant **Radio call** et la valeur de **Trust** est de **2**. Mara peut interroger Eli sur le feu du phare avec **Ask Eli about the light**.
+3. Choisissez **Edit path in script**. Modifiez la phrase « A key scrapes in the lock » et rejouez les deux parcours. Une seule modification suffit pour changer la scène dans les deux cas.
 
-Choisissez **File → Delivery → Build**, sélectionnez la scène de départ et la langue, puis cliquez sur **Download HTML**. Envoyez le fichier à la personne qui va lire votre histoire. Elle pourra l’ouvrir hors ligne dans un navigateur récent, sans installer Plotema.
+</details>
 
-Pour un texte en prose, cochez **Include action and directions**. Avant l’envoi, relisez ces paragraphes pour vérifier qu’ils ne contiennent pas de notes privées. [Organiser un test de jeu hors ligne](../../docs/guide.md#sending-an-offline-playtest)
+[Enregistrez un parcours comme test du récit](../../docs/guide.md#testing-a-story-after-a-rewrite) pour repérer les changements dans les choix disponibles, l’état du récit ou les dénouements après une réécriture.
 
-Pour créer un jeu, commencez par le [format d’exécution et le lecteur de récits](../../crates/runtime/README.md). Les guides pour [Godot](../../integrations/godot/README.md), [Unity](../../integrations/unity/README.md) et [Unreal Engine](../../integrations/unreal/README.md) expliquent comment intégrer le moteur narratif, donnent des exemples et précisent les limites actuelles.
+## Veiller à la cohérence du récit
+
+Mara trouve deux pièces de monnaie dans son manteau. Le joueur a-t-il entendu la conversation qui leur donne tout leur sens ? [Comparez les parcours](../../docs/guide.md#checking-setups-and-payoffs) pour trouver celui qui fait l’impasse sur cette scène préparatoire.
+
+Pour une réplique donnée, vérifiez [ce que savent les personnages](../../docs/guide.md#checking-what-a-character-knows) et [qui détient un objet précis](../../docs/guide.md#tracking-an-object-through-a-story) à ce moment du récit. Réutilisez les [fiches des personnages](../../docs/guide.md#reusing-a-cast-in-another-project) ainsi que les [fiches de l’univers et les lieux](../../docs/guide.md#reusing-a-world-across-episodes) d’un épisode à l’autre.
+
+## Du dialogue au studio d’enregistrement
+
+Dans *The Night Watch*, la première réplique d’Eli porte les mentions **Final** et **Recorded**.
+
+![Le tableau des dialogues montre le premier appel radio d’Eli avec les mentions Final et Recorded et une indication de jeu à côté](../screenshots/dialogue.png)
+
+Remplacez « Can you see us? » par « Can you still see us? » et ouvrez **Dialogue**. La réplique porte maintenant les mentions **In review** et **Pickup**. L’équipe voit quelle prise est à refaire.
+
+- **Pour les interprètes**, [préparez des extraits de scénario](../../docs/guide.md#preparing-actor-sides) avec les scènes choisies, les dernières répliques des autres personnages avant chaque intervention et une note à leur intention.
+- **Pour la direction artistique**, [planifiez une séance d’enregistrement](../../docs/guide.md#preparing-a-recording-session), comparez les prises et suivez les répliques à réenregistrer.
+- **Pour la traduction**, [échangez des fichiers XLIFF](../../docs/guide.md#exchange-translations-with-a-localization-team) et relisez les traductions déjà approuvées lorsque le dialogue original change.
+
+## Écrire en équipe
+
+[Répartissez les scènes entre les scénaristes](../../docs/guide.md#assigning-scenes-to-writers), proposez une modification sur une réplique précise et [relisez les changements](../../docs/guide.md#reviewing-a-script) ensemble dans un navigateur. Comparez les versions et [rétablissez une ancienne réplique](../../docs/guide.md#tracking-versions-and-recovering-a-line) sans remplacer toute la version de travail.
+
+## Partager un scénario ou un récit jouable
+
+**Scénarios.** Choisissez **File → Page preview → Save PDF** pour obtenir une [copie de lecture](../../docs/guide.md#preparing-a-screenplay). Vous pouvez [importer](../../docs/guide.md#reviewing-a-screenplay-before-import) ou [exporter](../../docs/guide.md#sending-an-editable-screenplay) des fichiers Fountain et Final Draft FDX. Les échanges au format FDX sont expérimentaux. Vérifiez le résultat dans l’éditeur du destinataire.
+
+**Tests de jeu hors ligne.** Les lecteurs peuvent ouvrir un seul fichier HTML dans un navigateur récent et [vous renvoyer leur parcours commenté](../../docs/guide.md#reviewing-feedback-from-several-branches). Aucune installation ni création de compte n’est nécessaire.
+
+<details>
+<summary>Préparer un test hors ligne de The Last Signal</summary>
+
+1. Ouvrez **File → Delivery → Build**. Choisissez la scène de départ et la partie du récit à inclure. Pour le projet d’exemple, activez **Include action and directions** afin que les lecteurs voient la page du journal de bord et ce qui se passe dans la cage d’escalier.
+2. Ajoutez les traductions disponibles, puis choisissez **Download HTML**. Ouvrez le fichier hors ligne et essayez les deux parcours.
+
+</details>
+
+[Vérifiez le fichier avant de le partager](../../docs/guide.md#sending-an-offline-playtest). Les lecteurs peuvent examiner toutes les branches incluses, y compris les choix verrouillés, ainsi que le texte original et les traductions sélectionnées. Les fichiers audio restent séparés.
+
+**Jeux vidéo.** [Importez les liens statiques d’un récit Twine](../../docs/guide.md#bringing-a-branching-story-from-twine) ou créez vos propres embranchements. Plotema n’exécute ni les scripts ni les macros de Twine. Consultez la documentation du [moteur narratif](../../crates/runtime/README.md) et les guides pour [Unreal Engine](../../integrations/unreal/README.md), [Unity](../../integrations/unity/README.md) et les [dialogues réactifs dans Godot](../../integrations/godot/README.md).
 
 ## Télécharger Plotema
 
-**La version 0.1.0 RC1 est une préversion.** [Sauvegardez votre espace de travail](../../docs/guide.md#workspace-backups) avant d’ouvrir un projet existant. Sur la [page des versions](https://github.com/tomasmarekk/plotema/releases), choisissez le fichier qui correspond à votre ordinateur.
+Cherchez la version **0.1.0 RC1** sur [GitHub Releases](https://github.com/tomasmarekk/plotema/releases). Si les fichiers ne sont pas encore disponibles, vous pouvez [lancer Plotema à partir des sources](#lancer-plotema-à-partir-des-sources). Dans l’application, la mention RC1 figure dans **Settings**.
 
 | Système | Application de bureau |
 | --- | --- |
-| Windows x64 | Programme d’installation `-setup.exe` ou fichier `.exe` autonome |
+| Windows x64 | Programme d’installation `-windows-x64-setup.exe` ou application autonome `-windows-x64.exe` |
 | macOS | `.dmg` pour puce Apple (`arm64`) ou processeur Intel (`x64`) |
 | Linux x64 | `.deb` ou `.AppImage` |
 
-Les versions pour Windows ne sont pas signées. Celles pour macOS portent une signature ad hoc et ne sont pas notariées par Apple. Le système d’exploitation peut bloquer leur lancement. Vérifiez le fichier téléchargé à l’aide de la somme de contrôle indiquée dans `SHA256SUMS`.
+Les versions pour Windows ne sont pas signées. L’application autonome nécessite WebView2 et utilise par défaut votre espace de travail habituel. Les versions pour macOS portent une signature ad hoc et ne sont pas notariées par Apple. Votre système d’exploitation peut bloquer le lancement de ces versions. Comparez l’empreinte SHA-256 du fichier à celle indiquée dans `SHA256SUMS`.
 
 ### Lancer Plotema à partir des sources
 
-Installez la version stable de Rust, Node.js 24 LTS (24.7 ou version ultérieure), npm, tar et les [prérequis de Tauri 2](https://v2.tauri.app/start/prerequisites/) pour votre plateforme. Exécutez les commandes suivantes à la racine du dépôt.
+<details>
+<summary>Compiler et lancer l’éditeur de bureau</summary>
+
+Installez la version stable de Rust avec rustup, puis Node.js 24 LTS (24.7 ou version ultérieure), npm, tar et les [prérequis de Tauri 2](https://v2.tauri.app/start/prerequisites/). Exécutez les commandes suivantes à la racine du dépôt.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -73,8 +121,10 @@ npm run desktop
 
 Consultez la section [Développement de l’application de bureau](../../docs/guide.md#desktop-development) pour les options de compilation et la section [Architecture et vérifications](../../docs/guide.md#architecture-and-checks) pour les tests.
 
-## Aidez-nous à améliorer Plotema
+</details>
 
-Si vous rencontrez un problème, [signalez-le sur GitHub](https://github.com/tomasmarekk/plotema/issues). Précisez votre système d’exploitation, la version de Plotema, les étapes suivies et le résultat attendu. Un court exemple tiré de *The Last Signal* aidera les autres à reproduire le problème sans que vous ayez à partager votre manuscrit.
+### Aidez-nous à améliorer Plotema
 
-Plotema est distribué sous la licence [GNU Affero General Public License v3.0](../../LICENSE).
+[Signalez un problème](https://github.com/tomasmarekk/plotema/issues) en précisant votre système d’exploitation, la version de Plotema, les étapes suivies, le résultat attendu et ce qui s’est produit. Un exemple tiré de *The Last Signal* vous évite de partager votre manuscrit.
+
+Plotema est distribué sous la licence [GNU Affero General Public License, version 3 uniquement](../../LICENSE) (`AGPL-3.0-only`).

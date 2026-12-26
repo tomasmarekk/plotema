@@ -680,6 +680,8 @@ test("compact light layout preserves text through a failed request, retry and sp
     "Add paragraph",
     "Write together",
     "Direct connections",
+    "Use in reactive dialogue",
+    "Tag passage",
     "Search project",
     "Move up",
     "Move down",

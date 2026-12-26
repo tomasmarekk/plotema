@@ -5,13 +5,73 @@ use crate::{
     model::{Kind as BlockKind, Project, Status, check_locale},
     timing,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
 const CAP: usize = 5_000;
 const TOKENS: usize = 250_000;
+
+#[derive(Serialize)]
+pub(crate) struct PlaceholderCheck {
+    #[serde(skip)]
+    tokens: usize,
+    checked: usize,
+    pub truncated: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct PlaceholderIssue<'a> {
+    code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    count: Option<i32>,
+    others: usize,
+}
+
+impl PlaceholderCheck {
+    pub fn new() -> Self {
+        Self {
+            tokens: TOKENS,
+            checked: 0,
+            truncated: false,
+        }
+    }
+
+    // Keep only the first distinct discrepancy, in the same order as Full.
+    pub fn issue<'a>(&mut self, source: &'a str, target: &'a str) -> Option<PlaceholderIssue<'a>> {
+        let mut first: Option<PlaceholderIssue<'a>> = None;
+        let Some(reordered) =
+            placeholders::compare(source, target, &mut self.tokens, |code, token, count| {
+                if let Some(issue) = &mut first {
+                    issue.others += 1;
+                } else {
+                    first = Some(PlaceholderIssue {
+                        code,
+                        token: Some(token),
+                        count: Some(count),
+                        others: 0,
+                    });
+                }
+            })
+        else {
+            self.truncated = true;
+            return None;
+        };
+        self.checked += 1;
+        if reordered {
+            return Some(PlaceholderIssue {
+                code: "placeholderOrder",
+                token: None,
+                count: None,
+                others: 0,
+            });
+        }
+        first
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -18,11 +18,11 @@ static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-pub(super) fn compare(
-    source: &str,
-    translated: &str,
+pub(super) fn compare<'a>(
+    source: &'a str,
+    translated: &'a str,
     budget: &mut usize,
-    mut mismatch: impl FnMut(&'static str, &str, i32),
+    mut mismatch: impl FnMut(&'static str, &'a str, i32),
 ) -> Option<bool> {
     let mut counts = BTreeMap::new();
     let mut source_order = Vec::new();

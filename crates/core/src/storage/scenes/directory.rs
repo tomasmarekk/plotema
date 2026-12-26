@@ -840,9 +840,7 @@ impl Store {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
         if let Some(filter) = &req.line_filter {
-            if reviewer
-                && (filter.term_id.is_some() || filter.term_issue_only || filter.glossary_issues)
-            {
+            if reviewer && filter.checks_translation() {
                 return Err(crate::Error::Forbidden);
             }
             if !req.text || req.locate.is_some() {
@@ -892,6 +890,11 @@ impl Store {
         let mut matches = 0;
         let mut term_source = None;
         let mut glossary_check = None;
+        let mut placeholder_check = req
+            .line_filter
+            .as_ref()
+            .is_some_and(|f| f.placeholder_issues)
+            .then(crate::localization::PlaceholderCheck::new);
         if let Some(filter) = &req.line_filter
             && filter.glossary_issues
             && let Some(locale) = &filter.locale
@@ -905,7 +908,7 @@ impl Store {
                         &req,
                         revision,
                         None,
-                        Some(&mut check),
+                        Some(text::Check::Glossary(&mut check)),
                     )?;
                     glossary_check = Some(json!(check));
                     Ok(page)
@@ -933,7 +936,7 @@ impl Store {
                 &req,
                 revision,
                 term.as_ref(),
-                None,
+                placeholder_check.as_mut().map(text::Check::Placeholders),
             )?;
             term_source = term.map(|t| t.source);
         } else if query.is_empty() && req.status.is_none() {
@@ -1002,6 +1005,9 @@ impl Store {
         }
         if let Some(check) = glossary_check {
             result["glossaryCheck"] = check;
+        }
+        if let Some(check) = placeholder_check {
+            result["placeholderCheck"] = json!(check);
         }
         Ok(result)
     }

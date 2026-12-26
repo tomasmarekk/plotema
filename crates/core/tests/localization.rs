@@ -55,8 +55,7 @@ fn issues(rows: &Value, id: &str) -> Vec<Value> {
         .collect()
 }
 
-#[test]
-fn argument_identity_multiplicity_and_sequential_format_order() {
+fn argument_project() -> Value {
     let mut p = project();
     p["scenes"][0]["blocks"] = json!([
         unit(
@@ -78,7 +77,12 @@ fn argument_identity_multiplicity_and_sequential_format_order() {
             "%s%d {{name}} {2} ${amount} $1"
         )
     ]);
-    let result = check(&p, json!({}));
+    p
+}
+
+#[test]
+fn argument_identity_multiplicity_and_sequential_format_order() {
+    let result = check(&argument_project(), json!({}));
     assert_eq!(result["checked"], 6);
     assert_eq!(result["truncated"], false);
     assert_eq!(
@@ -926,21 +930,7 @@ fn paged_glossary_issues_stop_before_incomplete_units_and_allow_a_narrower_retry
     }
 }
 
-#[test]
-fn paged_glossary_issues_require_a_language_and_current_editor_access_outside_dialogue() {
-    let mut db = Store::open(":memory:").unwrap();
-    db.call("createPagedScript", json!({"project":glossary_project()}))
-        .unwrap();
-    let request = glossary_issues_page();
-    for filter in [
-        json!({"glossaryIssues":true}),
-        json!({"locale":"pt-BR","glossaryIssues":true,"termId":"ink"}),
-        json!({"locale":"pt-BR","glossaryIssues":true,"termIssueOnly":true}),
-    ] {
-        let mut bad = request.clone();
-        bad["lineFilter"] = filter;
-        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
-    }
+fn assert_editor_issue_access(mut db: Store, request: Value) {
     let dialogue =
         json!({"id":"p","revision":1,"omitted":false,"lineFilter":request["lineFilter"]});
     assert_eq!(
@@ -972,6 +962,146 @@ fn paged_glossary_issues_require_a_language_and_current_editor_access_outside_di
             "forbidden"
         );
     }
+}
+
+#[test]
+fn paged_glossary_issues_require_a_language_and_current_editor_access_outside_dialogue() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":glossary_project()}))
+        .unwrap();
+    let request = glossary_issues_page();
+    for filter in [
+        json!({"glossaryIssues":true}),
+        json!({"locale":"pt-BR","glossaryIssues":true,"termId":"ink"}),
+        json!({"locale":"pt-BR","glossaryIssues":true,"termIssueOnly":true}),
+    ] {
+        let mut bad = request.clone();
+        bad["lineFilter"] = filter;
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    assert_editor_issue_access(db, request);
+}
+
+fn placeholder_issues_page() -> Value {
+    json!({"id":"p","revision":1,"text":true,"lineFilter":{"locale":"Pt-Br","placeholderIssues":true}})
+}
+
+#[test]
+fn paged_placeholder_issues_group_full_diagnostics_in_order_and_preserve_literal_tokens() {
+    let mut p = argument_project();
+    let extra = "{E\u{301}té}";
+    p["scenes"][0]["choices"] = json!([choice(
+        "leave",
+        "{Été} {z}",
+        &format!("Abrir {extra} {extra}")
+    )]);
+    let full = check(&p, json!({}));
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["blocks"] = json!([unit("omitted", "%d", "None")]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = placeholder_issues_page();
+    let page = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(
+        page["placeholderCheck"],
+        json!({"checked":6,"truncated":false})
+    );
+    assert!(page.get("glossaryCheck").is_none());
+    assert_eq!(page["matches"], 3);
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, id) in rows.iter().zip(["data", "order", "leave"]) {
+        let line = &row["line"];
+        assert_eq!(line["id"], id);
+        let warnings = issues(&full, id);
+        let mut first = warnings[0].clone();
+        let details = first.as_object_mut().unwrap();
+        details.remove("kind");
+        details.remove("id");
+        first["others"] = json!(warnings.len() - 1);
+        assert_eq!(line["placeholderIssue"], first);
+    }
+    assert_eq!(
+        rows[2]["line"]["placeholderIssue"],
+        json!({
+            "code":"extraPlaceholder","token":extra,"count":2,"others":2
+        })
+    );
+    request["lineFilter"]["choicesOnly"] = json!(true);
+    let choice = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(choice["placeholderCheck"]["checked"], 1);
+    assert_eq!(choice["rows"][0]["line"]["id"], "leave");
+    request["lineFilter"]["placeholderIssues"] = json!(false);
+    let ordinary = db.call("scriptPage", request).unwrap();
+    assert!(ordinary.get("placeholderCheck").is_none());
+    assert!(
+        ordinary["rows"][0]["line"]
+            .get("placeholderIssue")
+            .is_none()
+    );
+}
+
+#[test]
+fn paged_placeholder_issues_stop_at_the_shared_full_budget_and_retry_by_query() {
+    let mut p = project();
+    // Escaped percents count toward the budget without producing diagnostics.
+    // Four pairs of 31,250 tokens exactly fill it on the fourth translation.
+    let literal = "%%".repeat(31_250);
+    p["scenes"][0]["blocks"] = json!([
+        unit("first", &format!("{}%s", "%%".repeat(31_249)), &literal),
+        unit("second", &literal, &literal),
+        unit("third", &literal, &literal),
+        unit("fourth", &literal, &literal),
+        unit("retry", "Retry", "$1"),
+        unit("tail", "{name}", "None")
+    ]);
+    let full = check(&p, json!({}));
+    assert_eq!(full["checked"], 4);
+    assert_eq!(full["truncated"], true);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = placeholder_issues_page();
+    let page = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(
+        page["placeholderCheck"],
+        json!({"checked":4,"truncated":true})
+    );
+    assert_eq!(page["matches"], 1);
+    assert_eq!(page["rows"][0]["line"]["id"], "first");
+    request["query"] = json!("Retry");
+    let retry = db.call("scriptPage", request).unwrap();
+    assert_eq!(
+        retry["placeholderCheck"],
+        json!({"checked":1,"truncated":false})
+    );
+    assert_eq!(retry["rows"][0]["line"]["id"], "retry");
+    assert_eq!(
+        retry["rows"][0]["line"]["placeholderIssue"],
+        json!({
+            "code":"extraPlaceholder","token":"$1","count":1,"others":0
+        })
+    );
+}
+
+#[test]
+fn paged_placeholder_issues_require_editor_access_and_exclude_glossary_filters() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = glossary_project();
+    p["scenes"][0]["blocks"][0]["text"] = json!("Ink %d");
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let request = placeholder_issues_page();
+    for filter in [
+        json!({"placeholderIssues":true}),
+        json!({"locale":"pt-BR","placeholderIssues":true,"termId":"ink"}),
+        json!({"locale":"pt-BR","placeholderIssues":true,"termIssueOnly":true}),
+        json!({"locale":"pt-BR","placeholderIssues":true,"glossaryIssues":true}),
+    ] {
+        let mut bad = request.clone();
+        bad["lineFilter"] = filter;
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    assert_editor_issue_access(db, request);
 }
 
 #[test]

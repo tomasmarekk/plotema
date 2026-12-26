@@ -78,10 +78,34 @@ pub(super) struct Filter {
     pub(super) term_issue_only: bool,
     #[serde(default)]
     pub(super) glossary_issues: bool,
+    #[serde(default)]
+    pub(super) placeholder_issues: bool,
+}
+
+pub(super) enum Check<'a, 'p> {
+    Glossary(&'a mut crate::localization::GlossaryCheck<'p>),
+    Placeholders(&'a mut crate::localization::PlaceholderCheck),
 }
 
 impl Filter {
+    pub(super) fn checks_translation(&self) -> bool {
+        self.term_id.is_some()
+            || self.term_issue_only
+            || self.glossary_issues
+            || self.placeholder_issues
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
+        if self.placeholder_issues
+            && (self.locale.is_none()
+                || self.term_id.is_some()
+                || self.term_issue_only
+                || self.glossary_issues)
+        {
+            return Err(Invalid(
+                "Placeholder issues require a language and no glossary filter",
+            ));
+        }
         if self.glossary_issues
             && (self.locale.is_none() || self.term_id.is_some() || self.term_issue_only)
         {
@@ -596,7 +620,7 @@ impl TextIndex {
         req: &PageRequest,
         revision: i64,
         term: Option<&crate::localization::SourceTerm>,
-        mut glossary: Option<&mut crate::localization::GlossaryCheck<'_>>,
+        mut check: Option<Check<'_, '_>>,
     ) -> Result<(usize, Vec<Value>)> {
         let locale = req
             .line_filter
@@ -683,20 +707,29 @@ impl TextIndex {
                 if at.is_none() && translated.is_none() {
                     continue;
                 }
-                let issue = if let Some(check) = glossary.as_deref_mut() {
+                let mut term_issue = None;
+                let mut placeholder_issue = None;
+                if let Some(check) = &mut check {
                     let Some(t) = target else {
                         continue;
                     };
-                    let Some(issue) = check.issue(text, &t.text) else {
-                        if check.truncated {
-                            break 'scenes;
+                    let truncated = match check {
+                        Check::Glossary(g) => {
+                            term_issue = g.issue(text, &t.text);
+                            g.truncated
                         }
-                        continue;
+                        Check::Placeholders(p) => {
+                            placeholder_issue = p.issue(text, &t.text);
+                            p.truncated
+                        }
                     };
-                    Some(issue)
-                } else {
-                    None
-                };
+                    if truncated {
+                        break 'scenes;
+                    }
+                    if term_issue.is_none() && placeholder_issue.is_none() {
+                        continue;
+                    }
+                }
                 let hit = if let Some(term) = term {
                     let translation = target.map(|t| (t.text.as_ref(), t.folded.as_ref()));
                     let Some(range) = term.first(text, folded, translation) else {
@@ -733,8 +766,11 @@ impl TextIndex {
                             excerpt(text, at, needle.len())
                         };
                     row["line"] = json!({"id":id, "index":index, "excerpt":snippet});
-                    if let Some(issue) = issue {
+                    if let Some(issue) = term_issue {
                         row["line"]["termIssue"] = json!(issue);
+                    }
+                    if let Some(issue) = placeholder_issue {
+                        row["line"]["placeholderIssue"] = json!(issue);
                     }
                     if let Some(t) = target {
                         row["line"]["translation"] = json!({"status": t.status, "excerpt":query_excerpt(&t.text, translated, needle.len())});

@@ -151,8 +151,7 @@ impl Store {
                 ids.len() > 20_000 || offset != 0 || ids_only || csv.is_some() || resume.is_some()
             })
             || line_filter.choices_only
-            || line_filter.term_id.is_some()
-            || line_filter.glossary_issues
+            || line_filter.checks_translation()
             || line_filter.kind.is_some_and(|k| k != Kind::Dialogue)
             || (csv.is_none() && !offset.is_multiple_of(PAGE))
         {

@@ -77,6 +77,7 @@ import { LineFields, EditLineValues } from "./LineFields.tsx"
 import { lineValueLabel, valueOfField } from "./lineFields"
 import { Language, failure, languages, useT, useGridLabels } from "./i18n"
 import { sceneLabel, type Block, type Project, type Status, type Voice } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import { Field, Icon, Menu, PageJump, Popup, StatusIcon, SelectionMark } from "./ui"
 import { AlternateButton, AlternateContext } from "./AlternateLinks"
 import { dialoguePageSize as pageSize } from "./dialogueHandoff"
@@ -118,6 +119,7 @@ interface ProductionProps {
   responses: (lineIds: string[]) => void
   toggleWorkload: (visible: boolean) => void
   session?: RefObject<SheetSession | undefined>
+  unsentEdits?: UnsentEdits
   lineHistory: (id: string, locale?: string) => void
   record: (ids: string[], locale: string, speaker: string) => void
   translations: () => void
@@ -139,11 +141,15 @@ function CellEditor({
   id,
   text,
   label,
+  unsentEdits,
+  draft,
   finish,
 }: {
   id: string
   text: string
   label: string
+  unsentEdits?: UnsentEdits
+  draft: (value: string) => string
   finish: (value: string, step?: number) => void
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -157,6 +163,17 @@ function CellEditor({
     window.addEventListener("blur", blur)
     return () => window.removeEventListener("blur", blur)
   }, [])
+  useLayoutEffect(() => {
+    if (!unsentEdits) return
+    // Access can change while this uncontrolled field still owns the edit.
+    const node = ref.current!
+    const read = () => closed.current || node.value === text ? "" : draft(node.value)
+    const previous = unsentEdits.current
+    unsentEdits.current = read
+    return () => {
+      if (unsentEdits.current === read) unsentEdits.current = previous
+    }
+  }, [unsentEdits, text, draft])
   function commit(value: string, step?: number) {
     if (closed.current) return
     closed.current = true
@@ -218,6 +235,7 @@ function DialogueTable({
   pasteRows,
   responses,
   session,
+  unsentEdits,
   lineHistory,
   record,
   translations,
@@ -614,6 +632,11 @@ function DialogueTable({
               id={id}
               label={l("editHint") + " · " + id}
               text={text}
+              unsentEdits={unsentEdits}
+              draft={(value) => JSON.stringify({
+                id: project.id, revision: project.revision, sceneId: row.scene.id, lineId: id,
+                locale: locale || undefined, text: value,
+              }, null, 2)}
               finish={(value, step) => finish(row, value, step)}
             />
           )

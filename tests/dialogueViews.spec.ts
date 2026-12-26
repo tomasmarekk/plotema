@@ -657,6 +657,77 @@ test("editing a checked line out of the results does not widen the CSV to the re
   expect(csv.split("\r\n").filter(Boolean)).toHaveLength(2)
 })
 
+for (const mode of ["source", "cleared translation", "translation and project", "unchanged"] as const) {
+  test("recover the active Full dialogue cell on access loss · " + mode, async ({ page, browser, signIn }) => {
+    const owner = await browser.newPage()
+    try {
+      await signIn(owner, "admin")
+      const project = productionScript()
+      project.scenes.length = 2
+      project.scenes[1].blocks[0].meta!.translations = { fr: { text: "Bonjour.", status: "final" } }
+      const saved = await call(owner, "save", { project }, "admin")
+      const { id, revision } = saved
+      const grant = async (allow: boolean) => {
+        const { version } = await call<{ version: number }>(owner, "projectAccess", { id }, "admin")
+        await call(owner, "updateProjectAccess", {
+          id, version, owner: users.admin.username,
+          members: allow ? [{ username: users.editor.username, access: "editor" }] : [],
+        }, "admin")
+      }
+      await grant(true)
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const grid = await enter(page)
+      const row = (n: number) => grid.locator("[data-line-id=cue" + n + "]")
+      const prior = "Earlier change awaiting save."
+      if (mode === "translation and project") {
+        await page.route("**/api/call", (route) =>
+          ["save", "saveScenes"].includes(route.request().postDataJSON().action) ? route.abort() : route.continue(),
+        )
+        await row(1).press("F2")
+        await row(1).getByRole("textbox").fill(prior)
+        await row(1).getByRole("textbox").press("Control+s")
+        await expect(button(page, "Try again")).toBeVisible()
+      }
+      const translated = mode === "cleared translation" || mode === "translation and project"
+      if (translated) {
+        await button(grid, "Translation · Source").click()
+        await page.getByRole("menuitem", { name: "Français", exact: true }).click()
+      }
+      await row(2).press("F2")
+      const input = row(2).getByRole("textbox")
+      const start = translated ? "Bonjour." : saved.scenes[1].blocks[0].text
+      await expect(input).toHaveValue(start)
+      const text = mode === "cleared translation" ? "" : "Wait…\nÉcoute 🌊"
+      await input.fill(text)
+      if (mode === "unchanged") await input.fill(start)
+      // Changing window focus would commit the cell before the access poll.
+      await expect(input).toBeFocused()
+      await grant(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(grid).toHaveCount(0)
+      const recover = button(page, "Download draft")
+      const download = async () => {
+        const file = page.waitForEvent("download")
+        await recover.click()
+        return JSON.parse(await readFile(await (await file).path(), "utf8"))
+      }
+      if (mode !== "unchanged") {
+        await expect(recover).toBeVisible()
+        expect(await download()).toEqual({
+          id, revision, sceneId: "landing2", lineId: "cue2", ...(translated ? { locale: "fr" } : {}), text,
+        })
+        if (mode === "translation and project")
+          expect((await download()).scenes[0].blocks[0].text).toBe(prior)
+      }
+      await expect(recover).toHaveCount(0)
+      expect(await call(owner, "get", { id }, "admin")).toEqual(saved)
+    } finally {
+      await owner.close()
+    }
+  })
+}
+
 test("block invalid final translations in Full dialogue for a line and a cross-page selection", async ({
   page, signIn,
 }) => {

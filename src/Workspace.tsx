@@ -280,12 +280,19 @@ type Dialog =
     }
   | { kind: "choice"; value?: Choice; target?: string }
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
+export type AccessDrafts = {
+  recovery?: Project
+  edits?: string
+  comments?: string
+  wording?: string
+}
+
 type Props = {
   managed?: {
     access: Access
     user: TeamUser
     openPaged: (entry: Summary & { access?: Access }) => void
-    onAccess: (next: Access | null, local?: Project, comments?: string, wording?: string) => void
+    onAccess: (next: Access | null, drafts: AccessDrafts) => void
   }
   expanded: (entry: ScriptEntry) => void
   initial: Project
@@ -510,6 +517,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const [reading, read] = useState<string[] | null>()
   const [issue, fail] = useState<unknown>()
   const unsentMerge = useRef(new Map<string, string>())
+  const unsentEdits = useRef<import("./sceneDraft").UnsentEdits["current"]>(undefined)
   const [busy, block] = useState(false)
   const [width, setWidth] = useState(innerWidth)
   const [height, setHeight] = useState(innerHeight)
@@ -1353,7 +1361,12 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     if (next !== "owner" && dialog === "projectAccess") close()
     const wording =
       dialog === "merge" ? [...unsentMerge.current.values()].filter(Boolean).join("\n\n") : undefined
-    managed.onAccess(next, state === "saved" ? undefined : project, unsentText(reviews, t), wording)
+    managed.onAccess(next, {
+      recovery: state === "saved" ? undefined : project,
+      edits: unsentEdits.current?.(),
+      comments: unsentText(reviews, t),
+      wording,
+    })
   }
   const reviews = useReviews({
     project,
@@ -1472,6 +1485,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const castSheet = useRef<import("./castSheetModel").CastView | undefined>(undefined)
   const grid = (compact: boolean) => (
     <Production
+      unsentEdits={managed && unsentEdits}
       session={compact ? undefined : sheet}
       flush={flush}
       workload={!compact && dialog === "wlTitle"}

@@ -2015,6 +2015,8 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 3. Editors can write, export and restore revisions. Reviewers can navigate the script, propose wording, comment and reply. Review access includes the entire current project, including internal fields, plus discussions and their original quotes. Share only with people who can see that material.
 4. To withdraw access, remove the person and save. An open editor or reader returns to the project list when it detects the loss of access. Writers can download their unsent comments, edited proposal text and replies as plain text. An editor with unconfirmed script changes can also download a local JSON draft without media.
 
+If access changes while you are typing in a **Full** dialogue table, **Download draft** saves the unfinished cell with its project, revision, scene and line IDs. A translation also includes the language. Empty text records a cleared cell. If you also have unsaved project changes, a second download keeps the project separately.
+
 ## Reviewing a revised script
 
 When someone returns a new draft, open the existing project. Choose **File → Compare draft** in the Full editor or **Compare draft** next to **History** in Paged script. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.

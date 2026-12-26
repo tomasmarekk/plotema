@@ -31,7 +31,7 @@ import { ProjectAccessDialog } from "./ProjectAccessDialog"
 import { Reviewer } from "./Reviewer"
 import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
 import { Icon, Menu, Popup } from "./ui"
-import { Workspace } from "./Workspace"
+import { Workspace, type AccessDrafts } from "./Workspace"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SavedReference } from "./referenceModel"
@@ -42,14 +42,10 @@ type Props = { user: TeamUser; settings: Omit<ComponentProps<typeof Settings>, "
 type Destination = Opened & { palette?: PaletteShortcut; visit?: WritingVisit }
 type Preview = Entry & ScriptEntry & { writing?: Rejoined }
 type View = Destination & { instance: number; sceneId?: string; origin?: import("./WritingInbox").ReviewOrigin }
-type Board = {
+type Board = AccessDrafts & {
   paged?: Preview
   view?: View
   notice?: Key
-  recovery?: Project
-  edits?: string
-  comments?: string
-  wording?: string
 }
 
 export function ManagedStudio({ user, settings }: Props) {
@@ -114,12 +110,14 @@ export function ManagedStudio({ user, settings }: Props) {
         ) : (
           (recovery || edits) && (
             <Popup
+              key={edits ? "edits" : "project"}
               title={t("accessChanged")}
               button={t("accessDownload")}
-              close={() => set({ notice })}
+              close={() => set({ notice, recovery: edits ? recovery : undefined })}
               submit={async () => {
-                await download(recovery?.title ?? t("pgWrite"), "json", edits ?? JSON.stringify(recovery))
-                set({ notice })
+                if (edits) await download(t("pgWrite"), "json", edits)
+                else if (recovery) await download(recovery.title, "json", JSON.stringify(recovery))
+                set({ notice, recovery: edits ? recovery : undefined })
               }}
             >
               <p>{t("accessRecover")}</p>
@@ -129,7 +127,7 @@ export function ManagedStudio({ user, settings }: Props) {
       </>
     )
   const { project, access, instance } = view
-  function check(next: Access | null, local?: Project, notes?: string, custom?: string) {
+  function check(next: Access | null, drafts: AccessDrafts) {
     set((previous) => {
       const current = previous.view
       if (current?.instance !== instance || current.access === next) return previous
@@ -137,9 +135,7 @@ export function ManagedStudio({ user, settings }: Props) {
         return { view: { ...current, access: next } }
       return {
         notice: next ? "accessChanged" : "forbidden",
-        recovery: local,
-        comments: notes,
-        wording: custom,
+        ...drafts,
       }
     })
   }
@@ -151,7 +147,7 @@ export function ManagedStudio({ user, settings }: Props) {
         settings={settings}
         managed={{
           initial: project,
-          onAccess: (next, notes) => check(next, undefined, notes),
+          onAccess: (next, comments) => check(next, { comments }),
           home: () => set({}),
         }}
       />

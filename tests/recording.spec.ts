@@ -1,6 +1,8 @@
 import { expect, type Page } from "@playwright/test"
 import { readFile } from "node:fs/promises"
-import { test, button } from "./accountServer"
+import { makeBlock, makeProject } from "../src/model"
+import type { Draft, Session } from "../src/recordingModel"
+import { test, button, users } from "./accountServer"
 
 test.use({ managed: true, trace: "off", video: "off" })
 const tab = (page: Page, name: string) =>
@@ -150,3 +152,139 @@ test("issue performer sides, log multiple takes, preserve a fixed revision and p
   await expect(desk.locator(".rec-read")).toHaveCount(2)
   await expect(desk.locator(".rec-read").first()).toContainText("Are you there?")
 })
+
+for (const mode of ["Full", "Paged"]) {
+  for (const stage of ["plan", "take log"]) {
+    test("recover unsaved recording work after access loss · " + mode + " " + stage, async ({
+      page, browser, signIn,
+    }) => {
+      test.setTimeout(50000)
+      const owner = await browser.newPage()
+      try {
+        await signIn(owner, "admin")
+        const origin = new URL(owner.url()).origin
+        async function call(action: string, payload: object) {
+          const response = await owner.request.post(origin + "/api/call", {
+            headers: { Origin: origin },
+            data: { username: users.admin.username, action, payload },
+          })
+          expect(response.status(), action).toBe(200)
+          return response.json()
+        }
+        const project = makeProject("Opening night", "Lobby")
+        project.characters = [{ id: "janet", name: "Janet", description: "", color: "#5282ff" }]
+        const scene = project.scenes[0]
+        scene.blocks = ["Hello.", "Good evening.", "Good night."].map((s) => makeBlock("dialogue", s, "janet"))
+        const { id, revision } = await call(mode === "Full" ? "save" : "createPagedScript", { project })
+        async function grant(allow: boolean) {
+          const { version } = await call("projectAccess", { id })
+          await call("updateProjectAccess", {
+            id, version, owner: users.admin.username,
+            members: allow ? [{ username: users.editor.username, access: "editor" }] : [],
+          })
+        }
+        await grant(true)
+        await page.bringToFront()
+        await signIn(page, "editor")
+        await button(page, project.title).click()
+        const desk = page.locator(".recording-workspace")
+        const btn = (name: string) => button(desk, name)
+        const field = (name: string) => desk.getByLabel(name, { exact: true })
+        if (mode === "Full") {
+          await tab(page, "Recording").click()
+          await btn("Prepare recording · Janet · 3 Lines").click()
+          await btn("Add matching lines").click()
+        } else {
+          await button(page, "Recording").click()
+          await btn("Prepare recording · 3").click()
+        }
+        await field("Internal session name").fill("Private production name")
+        await field("Public title").fill("Radio night")
+        await field("Public role").fill("Presenter")
+        await btn("Read 1").click()
+        await field("Direction").fill("Previous direction")
+        await field("Listener").fill("Confidential listener")
+        await btn("Save draft").click()
+        await expect(desk.locator(".rec-header")).toContainText("Saved")
+        const simultaneous = mode === "Full" && stage === "plan"
+        const dialogue = "Still editing this line."
+        let expected: object
+        let read: () => Promise<unknown>
+        if (stage === "plan") {
+          const [{ draftId }] = await call("recordingDraftList", { id })
+          read = () => call("recordingDraftGet", { id, draftId })
+          const saved = await read() as Draft
+          const [a, b, c] = saved.plan.reads
+          await field("Direction").fill("")
+          await btn("Add variant").click()
+          await field("Variant").fill("Whisper")
+          await btn("Read 4").click()
+          const direction = "  Hold for applause.\n"
+          await field("Direction").fill(direction)
+          expected = {
+            id, revision, draftId, version: saved.summary.version, speaker: "janet", locale: "",
+            order: [a.readId, expect.any(String), b.readId, c.readId],
+            reads: [
+              { readId: a.readId, lineId: a.lineId, direction: "" },
+              { readId: expect.any(String), lineId: a.lineId, copiedFrom: a.readId, variant: "Whisper", direction: "" },
+              { readId: c.readId, lineId: c.lineId, direction },
+            ],
+          }
+          if (simultaneous) {
+            await tab(page, "Dialogue").click()
+            const row = page.locator('.production-grid [data-line-id="' + a.lineId + '"]')
+            await row.press("F2")
+            await row.getByRole("textbox").fill(dialogue)
+          }
+        } else {
+          await btn("Preview sides").click()
+          await desk.getByText("I have checked the content for this recipient.").click()
+          await btn("Issue session").click()
+          const rows = desk.locator(".take-option")
+          await expect(rows).toHaveCount(3)
+          await field("Take notes").fill("Private saved note")
+          await btn("Log take").click()
+          await expect(btn("Select take 1")).toBeVisible()
+          const [{ sessionId }] = await call("recordingList", { id })
+          read = () => call("recordingGet", { id, sessionId })
+          const session = await read() as Session
+          const [a, b, c] = session.plan.reads
+          await field("As recorded").fill("A new reading")
+          await rows.nth(1).click()
+          await field("Take notes").fill("  Keep this.\n")
+          await rows.nth(2).click()
+          await field("Pickup reason").fill("Signal noise")
+          expected = {
+            id, sessionId, version: session.summary.version,
+            takes: [
+              { readId: a.readId, actual: "A new reading" },
+              { readId: b.readId, note: "  Keep this.\n" },
+              { readId: c.readId, reason: "Signal noise" },
+            ],
+          }
+        }
+        const before = await read()
+        await grant(false)
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+        const recover = button(page, "Download draft")
+        await expect(recover).toBeVisible({ timeout: 14000 })
+        await expect(desk).toHaveCount(0)
+        const download = async () => {
+          const file = page.waitForEvent("download")
+          await recover.click()
+          return JSON.parse(await readFile(await (await file).path(), "utf8"))
+        }
+        if (simultaneous) expect(await download()).toEqual({
+          id, revision, sceneId: scene.id, lineId: scene.blocks[0].id, text: dialogue,
+        })
+        const result = await download()
+        expect(result).toEqual(expected)
+        if (stage === "plan") expect(result.reads[1].readId).toBe(result.order[1])
+        await expect(recover).toHaveCount(0)
+        expect(await read()).toEqual(before)
+      } finally {
+        await owner.close()
+      }
+    })
+  }
+}

@@ -2174,6 +2174,7 @@ export default function ScriptBrowser({
           {studio && canBranch && page && (handoff || !row || current || !!issue) && (
             <Suspense>
               <ScriptRecording
+                unsentEdits={unsentEdits}
                 position={recordingLocation}
                 dialogue={handoff}
                 history={dialogueHistory}

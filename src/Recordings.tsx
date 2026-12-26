@@ -48,6 +48,7 @@ import { Windowed } from "./Windowed"
 import { SessionBuilder, type PlanPlace } from "./SessionBuilder"
 import { missingSpeaker } from "./sessionRecovery"
 import type { ApplyAudio } from "./wav"
+import type { UnsentEdits } from "./sceneDraft"
 import { TakeDesk, type TakePlace } from "./TakeDesk"
 import { VoiceUpdates, type ApplyRecording } from "./VoiceUpdates"
 import "./recording.css"
@@ -82,6 +83,7 @@ type Props = {
   go: (sceneId: string, blockId: string) => void
   seed?: RecordingSeed
   onDirty: (value: boolean) => void
+  unsentEdits?: UnsentEdits
 }
 type Pending =
   | { kind: "drop"; next: () => void }
@@ -89,6 +91,45 @@ type Pending =
   | { kind: "log" }
   | { kind: "voice"; snapshot: Session }
 type Contents = { sessions: SessionSummary[]; drafts: DraftSummary[] }
+type PlanBase = { draft?: Draft; sessionId?: string; copies?: Map<string, string> }
+
+// Keep the order of the writer's selection, but not inherited directions,
+// public briefs, speaker profiles, dialogue or issued session contents.
+function planChanges(id: string, revision: number, draft: Draft, base: PlanBase) {
+  const { summary, speaker, plan } = draft
+  const before = base.draft
+  const prior = new Map(before?.plan.reads.map((r) => [r.readId, r]))
+  const { reads } = plan
+  const orderChanged = !summary.version || reads.length !== prior.size ||
+    reads.some((r, i) => r.readId !== before?.plan.reads[i].readId)
+  const changed = (text: string, saved = "") => text !== saved ? text : undefined
+  return {
+    id, revision, draftId: summary.draftId, version: summary.version, fromSession: base.sessionId,
+    speaker, locale: plan.locale,
+    name: changed(summary.name, before?.summary.name),
+    alias: changed(plan.alias, before?.plan.alias),
+    role: changed(plan.role, before?.plan.role),
+    brief: changed(plan.brief, before?.plan.brief),
+    picture: changed(plan.picture, before?.plan.picture),
+    fps: plan.fps !== (before?.plan.fps ?? 24) ? plan.fps : undefined,
+    order: orderChanged ? reads.map((r) => r.readId) : undefined,
+    reads: reads.flatMap(({ readId, lineId, ...read }) => {
+      const copiedFrom = base.copies?.get(readId)
+      const old = prior.get(copiedFrom ?? readId)
+      const changes = {
+        cueId: changed(read.cueId, old?.cueId),
+        direction: changed(read.direction, old?.direction),
+        listener: changed(read.listener, old?.listener),
+        variant: changed(read.variant, old?.variant),
+        sync: changed(read.sync, old?.sync ?? "free"),
+        inTime: changed(read.inTime, old?.inTime),
+        outTime: changed(read.outTime, old?.outTime),
+      }
+      if (summary.version && !copiedFrom && old && Object.values(changes).every((v) => v === undefined)) return []
+      return [{ readId, lineId, copiedFrom, ...changes }]
+    }),
+  }
+}
 
 // Keep unsaved work mounted, but skip rebuilding the dialogue index on every
 // manuscript keystroke while the recording workspace is out of view.
@@ -106,6 +147,7 @@ function RecordingRoom({
   seed,
   visible,
   onDirty,
+  unsentEdits,
 }: Props) {
   const t = useT()
   const { id } = project
@@ -120,6 +162,7 @@ function RecordingRoom({
   const index = useMemo(() => recordingIndex(project), [project])
   const [library, list] = useState<Contents>()
   const [draft, setDraft] = useState<Draft | undefined>(() => (seed ? seedDraft(index, seed) : undefined))
+  const original = useRef<PlanBase>({})
   const [session, load] = useState<Session>()
   const [preview, show] = useState<{ packet: Packet; sessionId: string }>()
   const [limited, limit] = useState<string[] | undefined>(seed?.ids.length ? seed.ids : undefined)
@@ -139,6 +182,15 @@ function RecordingRoom({
   const previewing = !!(preview && draft)
   const activeSession = session?.summary.sessionId
   useLayoutEffect(() => onDirty(dirty), [dirty, onDirty])
+  useLayoutEffect(() => {
+    if (!unsentEdits || !draft || !dirty) return
+    const base = original.current
+    const recover = () => JSON.stringify(planChanges(id, project.revision, draft, base), null, 2)
+    unsentEdits.current = recover
+    return () => {
+      if (unsentEdits.current === recover) unsentEdits.current = undefined
+    }
+  }, [unsentEdits, id, project.revision, draft, dirty])
   useEffect(() => {
     if (!dirty) return
     const prevent = (e: BeforeUnloadEvent) => {
@@ -192,6 +244,7 @@ function RecordingRoom({
       const value = await call<Draft>("recordingDraftGet", { id, draftId: item.draftId })
       await paged?.prepare(value)
       if (!resuming) reset()
+      original.current = { draft: value }
       setDraft(value)
     } else {
       await flush()
@@ -240,6 +293,7 @@ function RecordingRoom({
     ack(false)
     limit(undefined)
     load(undefined)
+    original.current = {}
     setDraft(undefined)
   }
   function leave(next: () => void) {
@@ -255,15 +309,20 @@ function RecordingRoom({
       paged.leave.current = null
     }
   })
-  function edit(value: Draft) {
+  function edit(value: Draft, copy?: { from: string; to: string }) {
+    if (copy && unsentEdits && original.current.draft) {
+      const copies = original.current.copies ??= new Map()
+      copies.set(copy.to, copies.get(copy.from) ?? copy.from)
+    }
     warn(undefined)
     ack(false)
     show(undefined)
     mark(true)
     setDraft(value)
   }
-  function start(next: Draft) {
+  function start(next: Draft, sessionId?: string) {
     reset()
+    if (sessionId) original.current = { draft: next, sessionId }
     setDraft(next)
     mark(next.plan.reads.length > 0)
   }
@@ -282,6 +341,7 @@ function RecordingRoom({
       speaker,
       plan,
     })
+    original.current = { draft: updated }
     setDraft(updated)
     mark(false)
     ack(true)
@@ -344,7 +404,7 @@ function RecordingRoom({
   function reopen(changes: boolean) {
     if (!session) return
     const speaker = session.speaker
-    leave(() => start(fromSession(session, speaker, changes)))
+    leave(() => start(fromSession(session, speaker, changes), session.summary.sessionId))
   }
   async function reviewVoice() {
     if (!activeSession || dirty) return
@@ -566,6 +626,7 @@ function RecordingRoom({
       {session && (
         <div className="rec-frame" hidden={!!preview} inert={busy}>
           <TakeDesk
+            unsentEdits={unsentEdits}
             key={session.summary.sessionId}
             id={id}
             index={index}

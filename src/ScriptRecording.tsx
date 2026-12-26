@@ -5,6 +5,7 @@ import { call, revisionCommitter, type Failure } from "./api"
 import { historyAt, recordEdit, type DialogueHistory } from "./dialogueHistory"
 import type { SavedRevision } from "./ScriptRewrite"
 import type { SceneContent } from "./draftJournal"
+import type { UnsentEdits } from "./sceneDraft"
 import { failure, useGridLabels, useT } from "./i18n"
 import type { Voice } from "./model"
 import { Chapter } from "./ReadingChapter"
@@ -21,6 +22,7 @@ export type DialogueRecording = { source: RecordingSource; seed: RecordingSeed }
 
 type Props = {
   dialogue?: DialogueRecording
+  unsentEdits?: UnsentEdits
   position: React.RefObject<RecordingPlace | undefined>
   id: string
   revision: number
@@ -44,7 +46,9 @@ type Filters = {
 }
 type Place = { sceneId: string; lineId: string; position: number }
 
-export default function ScriptRecording({ position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, history, saved, close }: Props) {
+export default function ScriptRecording({
+  position, dialogue, id, revision: initialRevision, current, speaker, voice, locale, history, saved, close, unsentEdits,
+}: Props) {
   const [saveRecording] = useState(revisionCommitter)
   const t = useT()
   const leave = useRef<(() => void) | null>(null)
@@ -150,6 +154,7 @@ export default function ScriptRecording({ position, dialogue, id, revision: init
       <Modal.Container placement="center" size="full">
         <Modal.Dialog aria-label={t("recordings")} className="pg-studio">
           <Recordings
+            unsentEdits={unsentEdits}
             position={position}
             seed={dialogue?.seed}
             project={project}

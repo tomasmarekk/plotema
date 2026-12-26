@@ -2027,6 +2027,8 @@ In **Dialogue pass**, the draft contains only the lines you revised, including a
 
 For **Line alternates**, the download identifies the target line and includes only the fields you changed. A note-only edit leaves out the original dialogue. A copied alternate points to the source alternate and version in `copiedFrom`.
 
+In **Recording**, keep the download for your unfinished session plan or take log. It identifies the draft or session and each affected read. It can contain private directions, performance notes and pickup reasons you typed. Store it privately. Once access returns, compare it with the current session and reapply the changes by hand. If you also had an open dialogue cell in Full, save each download in turn.
+
 ## Reviewing a revised script
 
 When someone returns a new draft, open the existing project. Choose **File → Compare draft** in the Full editor or **Compare draft** next to **History** in Paged script. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.

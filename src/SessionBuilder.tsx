@@ -54,7 +54,7 @@ type Props = {
   limited?: string[]
   initial?: PlanPlace
   remember: (place: PlanPlace | undefined) => void
-  change: (d: Draft) => void
+  change: (d: Draft, copy?: { from: string; to: string }) => void
   locate: (lineId: string) => void
   issues: Map<string, Key>
 }
@@ -405,7 +405,7 @@ export function SessionBuilder({
   function variant() {
     const next = addVariant(reads, i)
     if (next === reads) return
-    patch({ reads: next })
+    change({ ...draft, plan: { ...plan, reads: next } }, { from: reads[i].readId, to: next[i + 1].readId })
     focus(next[i + 1].readId)
     show("recDetails")
     reveal("details")

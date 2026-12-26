@@ -28,6 +28,7 @@ import {
 import { call, download, type Failure } from "./api"
 import { failure, Language, useT, type Key } from "./i18n"
 import { number, uid, type Asset } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import {
   recordingTrack, wording, type ChangeReason, type Log, type RecordingIndex,
   type RecordingSource, type Row, type Session, type Sync,
@@ -56,6 +57,7 @@ interface Props {
   locate: (lineId: string) => void
   refresh: () => Promise<void>
   onDirty?: (dirty: boolean) => void
+  unsentEdits?: UnsentEdits
   initial?: TakePlace
   remember: (place: TakePlace) => void
 }
@@ -303,6 +305,7 @@ function Desk({
   locate,
   refresh,
   onDirty,
+  unsentEdits,
   visible,
   project,
   link,
@@ -399,6 +402,21 @@ function Desk({
   useLayoutEffect(() => {
     onDirty?.(saving)
   }, [onDirty, saving])
+  const { sessionId, version } = session.summary
+  useLayoutEffect(() => {
+    if (!unsentEdits || !drafts.size) return
+    // Export only unfinished entries, never the issued script or saved take log.
+    const recover = () => JSON.stringify({
+      id, sessionId, version,
+      takes: Array.from(drafts, ([readId, { actual, note, reason, retry }]) => ({
+        readId, actual: actual || undefined, note: note || undefined, reason, takeId: retry?.takeId,
+      })),
+    }, null, 2)
+    unsentEdits.current = recover
+    return () => {
+      if (unsentEdits.current === recover) unsentEdits.current = undefined
+    }
+  }, [unsentEdits, id, sessionId, version, drafts])
   useLayoutEffect(() => {
     mounted.current = true
     return () => {

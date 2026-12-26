@@ -120,7 +120,7 @@ export function ManagedStudio({ user, settings }: Props) {
   const counter = useRef(0)
   const [{ view, paged, notice, recovery, edits, comments, wording }, set] = useState<Board>({})
   useEffect(() => {
-    if (!recovery && !edits && !comments && !wording) return
+    if (!recovery && !edits?.length && !comments && !wording) return
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
@@ -131,6 +131,8 @@ export function ManagedStudio({ user, settings }: Props) {
   function enter(next: Destination, sceneId?: string, origin?: View["origin"]) {
     set({ view: { ...next, sceneId, origin, instance: ++counter.current } })
   }
+  const draft = edits?.[0]
+  const nextDraft = () => set({ notice, recovery, edits: edits?.slice(1) })
   if (!view)
     return (
       <>
@@ -146,7 +148,7 @@ export function ManagedStudio({ user, settings }: Props) {
             set((previous) => ({
               notice: "accessChanged",
               comments: comments || previous.comments,
-              edits: edits || previous.edits,
+              edits: edits ? [{ title: t("pgWrite"), data: edits }] : previous.edits,
             }))
           }
         />
@@ -174,14 +176,14 @@ export function ManagedStudio({ user, settings }: Props) {
           >
             <p>{t("accessNotesHint")}</p>
           </RecoveryPrompt>
-        ) : edits ? (
+        ) : draft ? (
           <RecoveryPrompt
-            key="edits"
+            key={edits?.length}
             button={t("accessDownload")}
-            leave={() => set({ notice, recovery })}
+            leave={nextDraft}
             submit={async () => {
-              await download(t("pgWrite"), "json", edits)
-              set({ notice, recovery })
+              await download(draft.title, "json", draft.data)
+              nextDraft()
             }}
           >
             <p>{t("accessRecover")}</p>

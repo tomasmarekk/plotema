@@ -282,7 +282,7 @@ type Dialog =
   | { kind: "character"; attach?: boolean; blockId?: string; initialName?: string }
 export type AccessDrafts = {
   recovery?: { draft: Project; base: Project; sceneId: string }
-  edits?: string
+  edits?: { title: string; data: string }[]
   comments?: string
   wording?: string
 }
@@ -521,6 +521,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   const [issue, fail] = useState<unknown>()
   const unsentMerge = useRef(new Map<string, string>())
   const unsentEdits = useRef<import("./sceneDraft").UnsentEdits["current"]>(undefined)
+  const recordingEdits = useRef<import("./sceneDraft").UnsentEdits["current"]>(undefined)
   const [busy, block] = useState(false)
   const [width, setWidth] = useState(innerWidth)
   const [height, setHeight] = useState(innerHeight)
@@ -1364,9 +1365,16 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     if (next !== "owner" && dialog === "projectAccess") close()
     const wording =
       dialog === "merge" ? [...unsentMerge.current.values()].filter(Boolean).join("\n\n") : undefined
+    // A session can stay open behind another tool. Keep its draft separate
+    // from the active editor so one download never replaces the other.
+    const edits = []
+    const active = unsentEdits.current?.()
+    const studio = recordingEdits.current?.()
+    if (active) edits.push({ title: t("pgWrite"), data: active })
+    if (studio) edits.push({ title: t("recordings"), data: studio })
     managed.onAccess(next, {
       recovery: state === "saved" ? undefined : { draft: project, base: persisted, sceneId: scene.id },
-      edits: unsentEdits.current?.(),
+      edits,
       comments: unsentText(reviews, t),
       wording,
     })
@@ -2104,6 +2112,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                     <Suspense fallback={page === "recordings" ? <Spinner /> : null}>
                       <Recordings
                         key={rec.serial}
+                        unsentEdits={managed && recordingEdits}
                         visible={page === "recordings"}
                         apply={applyRecording}
                         applyAudio={applyAudio}

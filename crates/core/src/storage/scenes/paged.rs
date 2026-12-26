@@ -1,6 +1,7 @@
 //! Paged storage keeps exactly one scene per digest. A script may contain
 //! millions of translated lines. Only retain the source script for
 //! cross-scene and story bible rules after checking translations.
+mod import;
 mod scan;
 mod transfer;
 use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
@@ -14,6 +15,7 @@ use crate::{
     },
     storage::{Commit, decode},
 };
+pub use import::PagedImport;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -414,37 +416,61 @@ impl Store {
     /// Import a versioned JSON Lines script as a new project. Operator access
     /// is local only. Existing projects and managed workspaces are protected.
     pub fn import_paged(&mut self, mut input: impl BufRead) -> Result<String> {
-        let (mut project, scene_count) = read_header(&mut input)?;
+        let (project, scene_count) = read_header(&mut input)?;
         let tx = self.begin("save")?;
         self.require_unmanaged()?;
+        let id = self.write_paged_import(project, scene_count, input, Caller::Desktop)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    fn check_import_target(&self, project: &Project, caller: Caller<'_>) -> Result<()> {
         if self.load_head(&project.id, 0, Commit::Save)?.is_some() {
             return Err(Conflict);
         }
-        self.require_media(&project, Caller::Desktop)?;
+        match self.require_media(project, caller) {
+            Err(Invalid(_)) if !matches!(caller, Caller::Desktop) => {
+                Err(crate::Error::MissingAsset)
+            }
+            result => result,
+        }
+    }
+
+    // Both entry points own an immediate transaction. Keep the whole revision,
+    // its author, grants and directory private until the last record passes.
+    fn write_paged_import(
+        &self,
+        mut project: Project,
+        scene_count: usize,
+        mut input: impl BufRead,
+        caller: Caller<'_>,
+    ) -> Result<String> {
+        let tx = &self.0;
+        self.check_import_target(&project, caller)?;
         self.advance(&mut project)?;
         let metadata = project.encoded()?;
         let mut checked = Checked::new(project, metadata.len())?;
         let id = checked.project.id.clone();
         let mut body = start_manifest(&metadata, scene_count)?;
-        create_table(&tx)?;
+        create_table(tx)?;
         self.publish_head(&checked.project, Commit::Save)?;
         // Anchor the foreign keys for the per-scene history. The placeholder
         // cannot become visible outside this transaction.
-        self.record_revision(&checked.project, None, Commit::Save, Caller::Desktop, &[])?;
+        self.record_revision(&checked.project, None, Commit::Save, caller, &[])?;
         {
             let mut query = tx.prepare_cached(LOOKUP)?;
             let mut insert = tx.prepare_cached(INSERT)?;
             read_scenes(&mut input, &mut checked, scene_count, |scene, data| {
                 let key = Sha256::digest(data).into();
-                line_history::record_added_scene(&tx, &id, scene)?;
+                line_history::record_added_scene(tx, &id, scene)?;
                 put_group(&mut query, &mut insert, &id, &key, data)?;
                 body.extend_from_slice(&key);
                 Ok(())
             })?;
         }
         body.extend_from_slice(&metadata);
-        let blob = encode_manifest(&tx, &id, &body, true)?;
-        directory::publish(&tx, &checked.project, &blob, &vec![1; scene_count])?;
+        let blob = encode_manifest(tx, &id, &body, true)?;
+        directory::publish(tx, &checked.project, &blob, &vec![1; scene_count])?;
         if tx.execute(
             "UPDATE revisions SET document=?2 WHERE id=?1 AND revision=1 AND length(document)=0",
             params![id, blob],
@@ -452,7 +478,6 @@ impl Store {
         {
             return Err(Corrupt);
         }
-        tx.commit()?;
         Ok(id)
     }
 

@@ -164,7 +164,7 @@ struct Update {
     members: Vec<Member>,
 }
 
-fn validate_directory(actor: &Account, accounts: &[Account]) -> Result<()> {
+pub(super) fn validate_directory(actor: &Account, accounts: &[Account]) -> Result<()> {
     let mut names = HashSet::new();
     if !accounts.contains(actor) || !accounts.iter().any(|a| a.role == Role::Admin) {
         return Err(Forbidden);

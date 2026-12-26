@@ -288,6 +288,7 @@
 !crates/core/src/storage/scenes/directory/workload.rs
 !crates/core/src/storage/scenes/directory/world.rs
 !crates/core/src/storage/scenes/paged.rs
+!crates/core/src/storage/scenes/paged/import.rs
 !crates/core/src/storage/scenes/paged/scan.rs
 !crates/core/src/storage/scenes/paged/transfer.rs
 !crates/core/src/storage/scenes/parts.rs

@@ -10,7 +10,13 @@ A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. 
 
 Editors can request `scriptTransfer` with `{"id":"harbor","revision":7,"offset":0}` for either storage format. The response includes `id`, `revision`, zero-based scene `offset`, total scene `count`, the next offset `next` and UTF-8 `text`. The first part starts with the same Plotema JSONL header as the desktop exporter. Each part includes up to 256 complete scenes. It ends after reaching 2 MiB of scene records or the final scene. The metadata header and the last record can take a part over 2 MiB.
 
-Append each part verbatim, including its final newline. Request the returned `next` offset with the same ID and revision until `next` equals `count`. Publish the file only after the last part. Each call checks current project access and revision. Discard all parts on cancellation, lost access or conflict. Import the file into a workspace that already contains any referenced media and has no project using that ID. A transfer starts an independent history.
+Append each part verbatim, including its final newline. Request the returned `next` offset with the same ID and revision until `next` equals `count`. Publish the file only after the last part. Each call checks current project access and revision. Discard all parts on cancellation, lost access or conflict. Import the file into a workspace where you have access to all referenced media. Desktop and command-line imports require an unused project ID. A transfer starts an independent history.
+
+### Hosted JSONL import
+
+The [server upload endpoint](../../docs/hosting.md#large-script-transfer) passes a private file to `PagedImport::read`. It validates the complete script, including translations, and generates a new project ID. It releases the scene list before returning. The server retains the opaque import for that session. The source project ID never selects an existing project.
+
+Call `Store::preview_paged_import(user, directory, &import)` with the authenticated account for named sessions and the current account directory for managed access. The result includes `id`, `title`, `scenes`, `lines` (paragraphs), `choices` and `assets`. On confirmation, `Store::apply_paged_import(user, directory, &mut import, active)` rechecks access, required media, the destination ID and the uploaded bytes inside the write transaction. The final callback supplies a live session guard held through commit or returns `None` to roll back. Success returns the same `id` that was previewed. Reviewers cannot use either operation.
 
 ### Paged translation queues
 

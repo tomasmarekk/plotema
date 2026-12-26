@@ -82,6 +82,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use storage::Commit;
 pub use storage::Store;
+pub use storage::scenes::paged::PagedImport;
 pub use story_tests::{audit_story_tests, run_paged_story_tests, run_story_tests};
 
 struct Budget(usize);

@@ -6544,3 +6544,271 @@ fn hosted_transfer_checks_membership_and_current_revision_for_each_page() {
         Err(Error::Conflict)
     ));
 }
+
+mod hosted_import {
+    use super::*;
+    use plotema_core::PagedImport;
+    use std::{
+        fs::File,
+        io::{Seek, Write},
+    };
+
+    fn file(rows: &[Value]) -> File {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(stream(rows).get_ref()).unwrap();
+        file
+    }
+
+    fn users() -> [Account; 3] {
+        [
+            ("ada", Role::Admin),
+            ("lee", Role::Editor),
+            ("kim", Role::Reviewer),
+        ]
+        .map(|(name, role)| Account {
+            username: name.into(),
+            display_name: name.into(),
+            role,
+        })
+    }
+
+    #[test]
+    fn a_hidden_id_never_selects_the_source_and_the_copy_is_private() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let mut db = Store::open(&path).unwrap();
+        db.import_paged(stream(&story())).unwrap();
+        db.call("saveParagraph", edit()).unwrap();
+        db.enable_project_access().unwrap();
+        let users = users();
+        let author = Some(&users[1]);
+        let accounts = Some(users.as_slice());
+        let mut rows = long_script(260);
+        rows[0]["project"]["title"] = json!("Přívoz");
+        let mut upload = PagedImport::read(file(&rows)).unwrap();
+        let preview = db.preview_paged_import(author, accounts, &upload).unwrap();
+        let id = preview["id"].as_str().unwrap();
+        assert_ne!(id, "harbor");
+        assert_eq!(
+            preview,
+            json!({
+                "id":id,"title":"Přívoz","scenes":260,"lines":260,"choices":1,"assets":0
+            })
+        );
+        // A second connection sees the new project only once the session guard
+        // can be released. Dropping the guard before commit would race logout.
+        struct Session<'a> {
+            peer: Store,
+            users: &'a [Account],
+            id: &'a str,
+        }
+        impl Drop for Session<'_> {
+            fn drop(&mut self) {
+                let list = self
+                    .peer
+                    .managed_call(&self.users[1], self.users, "list", json!({}))
+                    .unwrap();
+                assert_eq!(list[0]["id"], self.id);
+            }
+        }
+        let mut peer = Store::open(&path).unwrap();
+        let saved = db
+            .apply_paged_import(author, accounts, &mut upload, || {
+                assert_eq!(
+                    peer.managed_call(&users[1], &users, "list", json!({}))
+                        .unwrap(),
+                    json!([])
+                );
+                Some(Session {
+                    peer,
+                    users: &users,
+                    id,
+                })
+            })
+            .unwrap();
+        assert_eq!(saved, json!({"id":id}));
+        assert!(matches!(
+            db.apply_paged_import(author, accounts, &mut upload, || Some(())),
+            Err(Error::Conflict)
+        ));
+        drop(db);
+        let mut db = Store::open(&path).unwrap();
+        let mut call = |who: usize, cmd: &str, data: Value| {
+            db.managed_call(&users[who], &users, cmd, data).unwrap()
+        };
+        let acl = call(1, "projectAccess", saved.clone());
+        assert_eq!(acl["owner"], "lee");
+        assert_eq!(acl["members"], json!([]));
+        assert_eq!(call(2, "list", json!({})), json!([]));
+        let history = call(1, "history", saved);
+        assert_eq!(history.as_array().unwrap().len(), 1);
+        assert_eq!(history[0]["author"]["username"], "lee");
+        assert_eq!(call(0, "history", json!({"id":"harbor"}))[0]["revision"], 2);
+        rows[0]["project"]["id"] = json!(id);
+        let mut actual = Vec::new();
+        for offset in [0, 256] {
+            let page = call(
+                1,
+                "scriptTransfer",
+                json!({"id":id,"revision":1,"offset":offset}),
+            );
+            actual.extend(
+                page["text"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .map(|line| serde_json::from_str::<Value>(line).unwrap()),
+            );
+        }
+        assert_eq!(actual, rows);
+    }
+
+    #[test]
+    fn checks_the_last_record_and_binds_the_original_bytes_before_commit() {
+        let mut rows = story();
+        rows[2]["blocks"][0]["id"] = json!("one");
+        assert!(matches!(
+            PagedImport::read(file(&rows)),
+            Err(Error::Invalid(_))
+        ));
+        let mut extra = file(&story());
+        extra.write_all(b"\n{}").unwrap();
+        assert!(matches!(PagedImport::read(extra), Err(Error::Invalid(_))));
+
+        let mut db = Store::open(":memory:").unwrap();
+        let mut original = file(&story());
+        let mut upload = PagedImport::read(original.try_clone().unwrap()).unwrap();
+        let preview = db.preview_paged_import(None, None, &upload).unwrap();
+        let mut changed = story();
+        changed[2]["blocks"][0]["text"] = json!("A storm begins!");
+        original.rewind().unwrap();
+        original.write_all(stream(&changed).get_ref()).unwrap();
+        assert!(matches!(
+            db.apply_paged_import(None, None, &mut upload, || Some(())),
+            Err(Error::Conflict)
+        ));
+        original.rewind().unwrap();
+        original.write_all(stream(&story()).get_ref()).unwrap();
+        assert!(matches!(
+            db.apply_paged_import(None, None, &mut upload, || None::<()>),
+            Err(Error::Forbidden)
+        ));
+        assert_eq!(db.call("list", json!({})).unwrap(), json!([]));
+        let saved = db
+            .apply_paged_import(None, None, &mut upload, || Some(()))
+            .unwrap();
+        assert_eq!(saved["id"], preview["id"]);
+        assert_eq!(
+            db.call("history", saved).unwrap()[0]["author"]["kind"],
+            "shared"
+        );
+    }
+
+    #[test]
+    fn mode_and_account_must_still_match_at_apply() {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut upload = PagedImport::read(file(&story())).unwrap();
+        let mut users = users();
+        let editor = users[1].clone();
+        db.preview_paged_import(Some(&editor), None, &upload)
+            .unwrap();
+        let mut denied = |db: &mut Store, user: Option<&Account>, directory: Option<&[Account]>| {
+            assert!(matches!(
+                db.preview_paged_import(user, directory, &upload),
+                Err(Error::Forbidden)
+            ));
+            assert!(matches!(
+                db.apply_paged_import(user, directory, &mut upload, || Some(())),
+                Err(Error::Forbidden)
+            ));
+        };
+        denied(&mut db, Some(&users[2]), None);
+        denied(&mut db, Some(&editor), Some(&users));
+        db.enable_project_access().unwrap();
+        denied(&mut db, None, None);
+        denied(&mut db, Some(&editor), None);
+        denied(&mut db, None, Some(&users));
+        users[1].role = Role::Reviewer;
+        denied(&mut db, Some(&editor), Some(&users));
+        denied(&mut db, Some(&users[1]), Some(&users));
+        assert_eq!(
+            db.managed_call(&users[0], &users, "list", json!({}))
+                .unwrap(),
+            json!([])
+        );
+        let mut own = PagedImport::read(file(&story())).unwrap();
+        db.preview_paged_import(Some(&users[0]), Some(&users), &own)
+            .unwrap();
+        db.apply_paged_import(Some(&users[0]), Some(&users), &mut own, || Some(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn rechecks_live_media_grants_and_records_only_committed_links() {
+        let mut db = Store::open(":memory:").unwrap();
+        db.enable_project_access().unwrap();
+        let users = users();
+        let author = Some(&users[1]);
+        let accounts = Some(users.as_slice());
+        let data = json!({"mime":"text/plain","base64":"V2FpdA=="});
+        let mut asset = db
+            .managed_call(&users[0], &users, "putAsset", data.clone())
+            .unwrap();
+        let key = json!({"hash":asset["hash"]});
+        asset["id"] = json!("plan");
+        asset["name"] = json!("plan.txt");
+        asset["description"] = json!("");
+        let mut rows = story();
+        rows[0]["project"]["assets"] = json!([asset]);
+        let mut project = rows[0]["project"].clone();
+        project["scenes"] = json!(rows[1..]);
+        db.managed_call(&users[0], &users, "save", json!({"project":project}))
+            .unwrap();
+        let mut upload = PagedImport::read(file(&rows)).unwrap();
+        rows[0]["project"]["assets"][0]["hash"] = json!("0".repeat(64));
+        let mut missing = PagedImport::read(file(&rows)).unwrap();
+        for candidate in [&mut missing, &mut upload] {
+            assert!(matches!(
+                db.preview_paged_import(author, accounts, candidate),
+                Err(Error::MissingAsset)
+            ));
+            assert!(matches!(
+                db.apply_paged_import(author, accounts, candidate, || Some(())),
+                Err(Error::MissingAsset)
+            ));
+        }
+        let share = |db: &mut Store, version: i64, members: Value| {
+            db.managed_call(
+                &users[0],
+                &users,
+                "updateProjectAccess",
+                json!({"id":"harbor","owner":"ada","version":version,"members":members}),
+            )
+            .unwrap();
+        };
+        let grant = json!([{"username":"lee","access":"editor"}]);
+        share(&mut db, 1, grant.clone());
+        assert_eq!(
+            db.preview_paged_import(author, accounts, &upload).unwrap()["assets"],
+            1
+        );
+        share(&mut db, 2, json!([]));
+        assert!(matches!(
+            db.apply_paged_import(author, accounts, &mut upload, || Some(())),
+            Err(Error::MissingAsset)
+        ));
+        assert_eq!(
+            db.managed_call(&users[1], &users, "list", json!({}))
+                .unwrap(),
+            json!([])
+        );
+        share(&mut db, 3, grant);
+        db.apply_paged_import(author, accounts, &mut upload, || Some(()))
+            .unwrap();
+        share(&mut db, 4, json!([]));
+        assert_eq!(
+            db.managed_call(&users[1], &users, "getAsset", key).unwrap(),
+            data
+        );
+    }
+}

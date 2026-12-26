@@ -2021,7 +2021,7 @@ If access changes while you are typing in a **Full** dialogue table, **Download 
 
 In **Glossary**, closing an edited term asks whether to discard your changes. If you lose editing access, **Download draft** keeps the term, including unfinished alternatives and usage notes, even while you are confirming its removal.
 
-If you lose editing access in **Insert script** or **Paste rows**, use **Download draft** to keep your input. The file includes corrections already accepted in the script preview or the column mapping and row selection in the spreadsheet preview. Opening a preview does not save to the project.
+If you lose editing access in **Insert script** or **Paste rows**, use **Download draft** to keep your input. The file includes corrections already accepted in the script preview or the column mapping and row selection in the spreadsheet preview. A correction or speaker match you are still editing appears separately in `pending` until you confirm it or cancel the dialog. Opening a preview does not save to the project.
 
 In **Dialogue pass**, the draft contains only the lines you revised, including any you cleared. It stays available during **Review edits**.
 

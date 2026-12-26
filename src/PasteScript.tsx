@@ -8,7 +8,7 @@ import { number, type Project } from "./model"
 import { Emphasized } from "./Emphasized"
 import type { UnsentEdits } from "./sceneDraft"
 import { useLargePaste } from "./useLargePaste"
-import { MatchSpeaker, MatchList, CorrectParagraph, type EditTarget } from "./PasteCast"
+import { MatchSpeaker, MatchList, CorrectParagraph, type EditTarget, type PendingEdit } from "./PasteCast"
 import { PlacementPanel, ScriptPreview } from "./PastePreview"
 import {
   assignCue,
@@ -61,6 +61,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
   const pasteInput = useLargePaste(writeSource, sourceLimit, () => warn({ code: "psEncoding" }))
   const [match, editMatch] = useState<Speaker>()
   const [target, edit] = useState<EditTarget>()
+  const pending = useRef<PendingEdit>(undefined)
   const [leave, confirm] = useState<() => void>()
   const locked = useRef(false)
   const file = useRef<HTMLInputElement>(null)
@@ -85,6 +86,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
     // manuscript, character dossiers or the original target paragraph.
     const save = () => JSON.stringify({
       id, revision, sceneId, blockId, source, keepCueExtensions,
+      pending: pending.current,
       adjustments: data && fresh ? {
         edits: data.request.edits, cast: data.request.cast, position: data.request.position,
         mode: data.request.mode, stripNumbers: data.request.stripNumbers,
@@ -377,6 +379,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
           </footer>
           {match && data && (
             <MatchSpeaker
+              pending={pending}
               speaker={match}
               project={project}
               close={() => editMatch(undefined)}
@@ -385,6 +388,7 @@ export function PasteScript({ project, sceneId, blockId, close, done, apply, gua
           )}
           {target && data && (
             <CorrectParagraph
+              pending={pending}
               target={target}
               project={project}
               speakers={data.preview.cast}

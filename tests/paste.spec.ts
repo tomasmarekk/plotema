@@ -55,6 +55,18 @@ async function insert(page: Page, p: Project) {
   return saved
 }
 
+async function revokeAndDownload(page: Page, admin: Page, id: string) {
+  const { version } = await call<{ version: number }>(admin, "projectAccess", { id }, "admin")
+  await call(admin, "updateProjectAccess", { id, version, owner: users.admin.username, members: [] }, "admin")
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+  await expect(editor(page)).toHaveCount(0)
+  const recover = button(page, "Download draft")
+  await expect(recover).toBeVisible()
+  const file = page.waitForEvent("download")
+  await recover.click()
+  return JSON.parse(await readFile(await (await file).path(), "utf8"))
+}
+
 for (const preview of [false, true]) {
   test("recover a Full paste on access loss · script " + (preview ? "correction" : "input"), async ({
     page, browser, signIn,
@@ -77,15 +89,7 @@ for (const preview of [false, true]) {
         await button(correction, "Save").click()
         await expect(row).toContainText(corrected)
       } else await field(page).fill(text)
-      const { version } = await call<{ version: number }>(admin, "projectAccess", { id }, "admin")
-      await call(admin, "updateProjectAccess", { id, version, owner: users.admin.username, members: [] }, "admin")
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
-      await expect(editor(page)).toHaveCount(0)
-      const recover = button(page, "Download draft")
-      await expect(recover).toBeVisible()
-      const file = page.waitForEvent("download")
-      await recover.click()
-      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({
+      expect(await revokeAndDownload(page, admin, id)).toEqual({
         id, revision, sceneId: saved.scenes[0].id, blockId: saved.scenes[0].blocks[2].id,
         source: { text, format: "auto" }, keepCueExtensions: false,
         ...(preview ? { adjustments: {
@@ -328,6 +332,66 @@ async function grow(page: Page) {
 
 const focusedText = (page: Page) =>
   page.evaluate(() => (document.activeElement as HTMLTextAreaElement)?.value)
+
+for (const mode of ["correction", "speaker", "cancelled"] as const) {
+  test("interrupted insert preserves pending preview edits · " + mode, async ({ page, signIn, browser }) => {
+    const admin = await browser.newPage()
+    try {
+      await signIn(admin, "admin")
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const paged = mode === "speaker"
+      const { saved, line } = paged ? await grow(page) : { saved: await enter(page), line: undefined }
+      if (line) await line.press("Control+Alt+v")
+      const id = saved.id
+      const revision = saved.revision + (paged ? 1 : 0)
+      const sceneId = saved.scenes[0].id
+      const read = () => paged
+        ? call(admin, "scriptScene", { id, revision, sceneId, position: 0 }, "admin")
+        : call(admin, "get", { id }, "admin")
+      const before = await read()
+      const text = "The last light turns blue.\nKeeper: Sound the bell."
+      const accepted = "The last light turns red."
+      const pending = "  Příliš žluťoučký kůň 🌊  "
+      await check(page, text)
+      const row = editor(page).locator(".ps-para").first()
+      const correction = page.getByRole("dialog", { name: /^Correct paragraph/ })
+      const input = correction.getByRole("textbox", { name: "Text", exact: true })
+      await row.click()
+      await input.fill(accepted)
+      await button(correction, "Save").click()
+      await expect(row).toContainText(accepted)
+      if (mode === "speaker") {
+        await editor(page).locator(".ps-binder").first().click()
+        await select(page, match(page), "Create character")
+        await match(page).getByRole("textbox", { name: /^Name/ }).fill(pending)
+      } else {
+        await row.click()
+        await input.fill(pending)
+        if (mode === "cancelled") {
+          await input.press("Escape")
+          await expect(correction).toHaveCount(0)
+        }
+      }
+      const draft = await revokeAndDownload(page, admin, id)
+      expect(draft.source).toEqual({ text, format: "auto" })
+      expect(draft.adjustments.edits).toEqual([{ scene: 0, block: 0, kind: "action", text: accepted }])
+      if (mode === "cancelled") expect(draft).not.toHaveProperty("pending")
+      else if (paged) expect(draft.pending).toEqual({
+        speaker: { cue: draft.adjustments.cast[0].cue, mode: "new", name: pending },
+      })
+      else expect(draft.pending).toEqual({
+        correction: { scene: 0, block: 0, kind: "action", text: pending },
+      })
+      expect(JSON.stringify(draft)).not.toContain(saved.scenes[0].blocks[2].text)
+      expect(await read()).toEqual(before)
+      const list = await call<{ id: string; revision: number }[]>(admin, "list", {}, "admin")
+      expect(list.find((item) => item.id === id)?.revision).toBe(revision)
+    } finally {
+      await admin.close()
+    }
+  })
+}
 
 test("paged insert saves current writing, corrects the fragment and retries a lost response only once", async ({
   page, signIn, browserName,

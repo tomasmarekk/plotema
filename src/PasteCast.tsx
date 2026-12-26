@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react"
+import { useLayoutEffect, useState, useMemo, type RefObject } from "react"
 import { Button, TextField, Input, Label, TextArea } from "@heroui/react"
 import { ArrowRight, ChevronRight, UserRoundPlus, TriangleAlert, Undo2, Users, Check } from "lucide-react"
 import { failure, useT } from "./i18n"
@@ -88,12 +88,27 @@ function People({
   )
 }
 
+export type PendingEdit = { speaker: Assignment & { cue: number } } | { correction: Correction }
+
+// An open correction is separate from the last successful preview. Only
+// include the local fields while their dialog still owns the change.
+function usePending(ref: RefObject<PendingEdit | undefined>, edit?: PendingEdit) {
+  useLayoutEffect(() => {
+    ref.current = edit
+    return () => {
+      if (ref.current === edit) ref.current = undefined
+    }
+  }, [ref, edit])
+}
+
 export function MatchSpeaker({
   speaker,
   project,
+  pending,
   save,
   close,
 }: {
+  pending: RefObject<PendingEdit | undefined>
   speaker: Speaker
   project: Project
   save: (assignment: Assignment) => Promise<void>
@@ -101,11 +116,17 @@ export function MatchSpeaker({
 }) {
   const t = useT(),
     { selected } = speaker
-  const [mode, set] = useState<Assignment["mode"]>(
-    selected?.mode ?? (project.characters.length ? "existing" : "new"),
-  )
-  const [target, choose] = useState(selected?.mode === "existing" ? selected.characterId : "")
-  const [name, rename] = useState(selected?.mode === "new" ? selected.name : speaker.name)
+  const initialMode = selected?.mode ?? (project.characters.length ? "existing" : "new")
+  const initialTarget = selected?.mode === "existing" ? selected.characterId : ""
+  const initialName = selected?.mode === "new" ? selected.name : speaker.name
+  const [mode, set] = useState<Assignment["mode"]>(initialMode)
+  const [target, choose] = useState(initialTarget)
+  const [name, rename] = useState(initialName)
+  const assignment: Assignment = mode === "existing" ? { mode, characterId: target }
+    : mode === "new" ? { mode, name } : { mode }
+  const changed = mode !== initialMode || (mode === "existing" && target !== initialTarget) ||
+    (mode === "new" && name !== initialName)
+  usePending(pending, changed ? { speaker: { ...assignment, cue: speaker.cue } } : undefined)
   const invalid = mode === "existing" ? !target : mode === "new" && !validTitle(name)
   const options: Record<string, string> = {}
   if (project.characters.length) options.existing = t("psExisting")
@@ -118,15 +139,7 @@ export function MatchSpeaker({
       button={t("save")}
       disabled={invalid}
       wide
-      submit={() =>
-        save(
-          mode === "existing"
-            ? { mode, characterId: target }
-            : mode === "new"
-              ? { mode, name: name.trim() }
-              : { mode },
-        )
-      }
+      submit={() => save(assignment.mode === "new" ? { ...assignment, name: name.trim() } : assignment)}
     >
       <p className="ps-lead" dir="auto">
         <strong>{speaker.name}</strong> · {t("psParagraphs")} · {speaker.count}
@@ -250,9 +263,11 @@ export function CorrectParagraph({
   target,
   project,
   speakers,
+  pending,
   save,
   close,
 }: {
+  pending: RefObject<PendingEdit | undefined>
   target: EditTarget
   project: Project
   speakers: Speaker[]
@@ -284,19 +299,19 @@ export function CorrectParagraph({
   map.none = t("psNone")
   const assign = Object.hasOwn(map, mode) ? mode : "none"
   const invalid = byteLength(text) > 65536 || (cue && assign === "person" && !person)
-  function submit() {
-    const edit: Correction = { scene, block, kind, text }
-    if (cue && assign === "cue" && speaker) edit.cue = speaker.cue
-    else if (cue && assign === "person") edit.characterId = person
-    return save(edit)
-  }
+  const correction: Correction = { scene, block, kind, text }
+  if (cue && assign === "cue" && speaker) correction.cue = speaker.cue
+  else if (cue && assign === "person") correction.characterId = person
+  const changed = text !== line.text || kind !== line.kind ||
+    correction.cue !== (line.cue ?? undefined) || correction.characterId !== (line.characterId ?? undefined)
+  usePending(pending, changed ? { correction } : undefined)
   return (
     <Popup
       title={t("psCorrect") + " · " + number(block)}
       close={restoring ? undefined : close}
       wide
       button={t("save")}
-      submit={submit}
+      submit={() => save(correction)}
       disabled={invalid || restoring}
     >
       <Picker

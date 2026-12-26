@@ -211,6 +211,55 @@ pub(crate) fn replace(
     replace_many(marks, &[(start, end, insert_len)])
 }
 
+/// Consume exactly the requested UTF-16 length, rejecting a split surrogate
+/// pair or an offset past the end without allocating another copy of the text.
+fn take<'a>(chars: &mut std::str::Chars<'a>, mut units: usize) -> Result<&'a str> {
+    let rest = chars.as_str();
+    while units > 0 {
+        let ch = chars
+            .next()
+            .ok_or(Invalid("Text edit exceeds its paragraph"))?;
+        units = units
+            .checked_sub(ch.len_utf16())
+            .ok_or(Invalid("Text edit splits a Unicode character"))?;
+    }
+    Ok(&rest[..rest.len() - chars.as_str().len()])
+}
+
+/// Verify the client's edit boundaries against both versions. Only the
+/// original paragraph supplies styles, including for replacement text.
+pub(crate) fn remap_edits(
+    marks: &[Emphasis],
+    before: &str,
+    after: &str,
+    edits: &[(usize, usize, usize)],
+) -> Result<Vec<Emphasis>> {
+    let invalid = Invalid("Expected distinct text edits on a changed, formatted paragraph");
+    if marks.is_empty() || edits.is_empty() || before == after {
+        return Err(invalid);
+    }
+    let (mut old, mut new) = (before.chars(), after.chars());
+    let mut at = 0;
+    let mut inserted = false;
+    for &(start, end, len) in edits {
+        if start < at || end < start || (inserted && start == at && start == end) {
+            return Err(invalid);
+        }
+        let gap = start - at;
+        if take(&mut old, gap)? != take(&mut new, gap)?
+            || take(&mut old, end - start)? == take(&mut new, len)?
+        {
+            return Err(invalid);
+        }
+        at = end;
+        inserted = start == end;
+    }
+    if old.as_str() != new.as_str() {
+        return Err(invalid);
+    }
+    Ok(replace_many(marks, edits))
+}
+
 pub(crate) fn remap(marks: &[Emphasis], before: &str, after: &str) -> Vec<Emphasis> {
     if marks.is_empty() || before == after {
         return marks.to_vec();

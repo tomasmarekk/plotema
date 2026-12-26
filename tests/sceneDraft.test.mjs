@@ -1,4 +1,5 @@
 import { test } from "node:test"
+import { reword } from "../src/emphasis.ts"
 import { localChanges, restoreWriting } from "../src/interruptedWriting.ts"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
@@ -59,6 +60,151 @@ test("scene requests preserve order, declare removed identities and never ship p
   assert.equal(payload.reconcile, true)
   assert.equal(sameDraft(base, draft), false)
   assert.equal(sameDraft(base, structuredClone(base)), true)
+})
+
+test("describe separate wording edits around unchanged emphasis without sending styles", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A red light"
+  original.emphasis = [{ start: 2, end: 5, bold: true }]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  row.text = "🌊 A red light."
+  row.emphasis = [{ start: 5, end: 8, bold: true }]
+  const request = (before, after) => JSON.parse(JSON.stringify(scenePayload("p", 0, 1, before, after))).blocks[2]
+  const wire = request(base, draft)
+  assert.deepEqual(wire.textEdits, [[0, 0, 3], [11, 11, 1]])
+  assert.equal(wire.emphasis, undefined)
+  assert.deepEqual(request(draft, base).textEdits, [[0, 3, 0], [14, 15, 0]])
+  assert.equal(request(base, base).textEdits, undefined)
+  row.text = "🌊 A red light"
+  assert.equal(request(base, draft).textEdits, undefined)
+
+  // A concurrent metadata change keeps the local edit boundaries and the newer production record.
+  row.text += "."
+  const latest = structuredClone(base)
+  latest.blocks[2].meta = { status: "review" }
+  const { merged, conflicts } = compareDraft(base, draft, latest)
+  assert.deepEqual(conflicts, [])
+  assert.deepEqual(merged.blocks[2], { ...row, meta: { status: "review" } })
+  assert.deepEqual(request(latest, merged).textEdits, wire.textEdits)
+})
+
+test("keeping local wording through a conflict retains matching styles and respects a remote style change", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A red light"
+  original.emphasis = [{ start: 2, end: 5, bold: true }]
+  const mine = structuredClone(base)
+  const draft = mine.blocks[2]
+  draft.text = "🌊 A red light."
+  draft.emphasis = [{ start: 5, end: 8, bold: true }]
+  const latest = structuredClone(base)
+  latest.blocks[2].text += "!"
+  latest.blocks[2].meta = { status: "review" }
+  const current = compareDraft(base, mine, latest)
+  assert.equal(current.conflicts.length, 1)
+  assert.deepEqual(current.merged, latest)
+  const keep = () => compareDraft(base, mine, latest, new Set([0])).merged
+  assert.deepEqual(keep().blocks[2], { ...draft, meta: { status: "review" } })
+  assert.deepEqual(scenePayload("p", 0, 3, latest, keep()).blocks[2].textEdits, [[0, 0, 3], [11, 12, 1]])
+  delete latest.blocks[2].emphasis
+  assert.equal(keep().blocks[2].emphasis, undefined)
+})
+
+test("a replacement that repeats a later styled word leaves the intervening marks intact", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "Go now. Wait now."
+  original.emphasis = [
+    { start: 0, end: 2, bold: true },
+    { start: 3, end: 6, italic: true },
+    { start: 8, end: 12, bold: true },
+  ]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["Wait now. Wait now.", "Wait now. Wait now!"])
+    Object.assign(row, reword(row, text))
+  const request = scenePayload("p", 0, 1, base, draft)
+  assert.deepEqual(request.blocks[2].textEdits, [[0, 2, 4], [16, 17, 1]])
+})
+
+test("retain a rewritten word and a separate punctuation edit in the same paragraph", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A red light"
+  original.emphasis = [{ start: 2, end: 5, bold: true }]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["A RED light", "The RED light", "The RED light."])
+    Object.assign(row, reword(row, text))
+  assert.deepEqual(row.emphasis, [{ start: 4, end: 7, bold: true }])
+  const request = scenePayload("p", 0, 1, base, draft)
+  assert.deepEqual(request.blocks[2].textEdits, [[0, 1, 3], [2, 5, 3], [11, 11, 1]])
+})
+
+test("removing the last emphasis leaves no stray formatting on retyped letters", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A red light"
+  original.emphasis = [{ start: 2, end: 5, bold: true }]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["A d light", "A rlight"]) Object.assign(row, reword(row, text))
+  assert.equal(row.emphasis, undefined)
+  assert.deepEqual(scenePayload("p", 0, 1, base, draft).blocks[2].textEdits, [[2, 2, 6], [2, 11, 0]])
+  delete row.emphasis
+  assert.equal(scenePayload("p", 0, 1, base, draft).blocks[2].textEdits, undefined)
+})
+
+test("deleting one styled word must not move its style onto a matching letter", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "X red red."
+  original.emphasis = [{ start: 2, end: 5, bold: true }, { start: 6, end: 9, bold: true }]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["X red d.", "X red r"]) Object.assign(row, reword(row, text))
+  assert.deepEqual(row.emphasis, [{ start: 2, end: 5, bold: true }])
+  const request = scenePayload("p", 0, 1, base, draft)
+  assert.deepEqual(request.blocks[2].textEdits, [[6, 6, 1], [6, 10, 0]])
+})
+
+test("keep plain insertions and shared styling separate at boundaries between different marks", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "Hello!"
+  original.emphasis = [
+    { start: 0, end: 3, bold: true, italic: true },
+    { start: 3, end: 6, bold: true, underline: true },
+  ]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["🌊 Hello!", "🌊 Hero!"]) Object.assign(row, reword(row, text))
+  assert.deepEqual(row.emphasis, [
+    { start: 3, end: 5, bold: true, italic: true },
+    { start: 5, end: 6, bold: true },
+    { start: 6, end: 8, bold: true, underline: true },
+  ])
+  const request = scenePayload("p", 0, 1, base, draft)
+  assert.deepEqual(request.blocks[2].textEdits, [[0, 0, 3], [0, 3, 2], [3, 3, 1], [3, 6, 2]])
+})
+
+test("preserve distinct runs in repeated words even when another styled word was deleted", () => {
+  const base = scene()
+  const before = base.blocks[2]
+  before.text = "Cut red or red"
+  before.emphasis = [
+    { start: 0, end: 3, underline: true },
+    { start: 4, end: 7, bold: true },
+    { start: 11, end: 14, italic: true },
+  ]
+  const draft = structuredClone(base)
+  draft.blocks[2].text = "red and red!"
+  draft.blocks[2].emphasis = [{ start: 0, end: 3, bold: true }, { start: 8, end: 11, italic: true }]
+  const wire = scenePayload("p", 0, 1, base, draft).blocks[2]
+  assert.deepEqual(wire.textEdits, [[0, 4, 0], [8, 10, 3], [14, 14, 1]])
+  assert.equal(wire.emphasis, undefined)
 })
 
 test("a changed direction reopens its recorded dialogue and counts only final translations", () => {

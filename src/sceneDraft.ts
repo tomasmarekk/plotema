@@ -1,5 +1,5 @@
 import type { Block, Choice, Scene, Variable } from "./model.ts"
-import { reword } from "./emphasis.ts"
+import { bits, editSpan, reword, sameEmphasis } from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
@@ -38,19 +38,70 @@ export function choiceReviews(choice: Choice, original?: Choice) {
   ).length
 }
 
+// Include the plain text between marks. At a boundary between two
+// different styles, typed text inherits only their common flags.
+function runs(block: Block, boundaries = false) {
+  const result: { start: number; end: number; style: number }[] = []
+  let at = 0, left = 0
+  for (const mark of block.emphasis ?? []) {
+    const right = bits(mark)
+    const common = left & right
+    if (at < mark.start) result.push({ start: at, end: mark.start, style: 0 })
+    else if (boundaries && (!at || (common !== left && common !== right)))
+      result.push({ start: at, end: at, style: common })
+    result.push({ start: mark.start, end: mark.end, style: right })
+    at = mark.end
+    left = right
+  }
+  if (at < block.text.length || boundaries) result.push({ start: at, end: block.text.length, style: 0 })
+  return result
+}
+
+// A single prefix/suffix comparison can turn separate changes into one
+// replacement and swallow a styled word between them. Match runs in
+// order. Only send text offsets, so the server can check all unchanged
+// text and derive the formatting from the original paragraph.
+function separateEdits(before: Block, after: Block) {
+  if (!before.emphasis?.length || !Object.hasOwn(after, "emphasis") || before.text === after.text) return
+  if (sameEmphasis(reword(before, after.text).emphasis, after.emphasis)) return
+
+  const prior = runs(before, true)
+  const edits: [number, number, number][] = []
+  let from = 0, index = 0
+  for (const run of runs(after)) {
+    while (index < prior.length && prior[index].style !== run.style) index++
+    if (index === prior.length) return
+    const old = prior[index++]
+    if (old.start > from) edits.push([from, old.start, 0])
+    from = old.end
+    const source = before.text.slice(old.start, old.end)
+    const value = after.text.slice(run.start, run.end)
+    if (source === value) continue
+    if (run.style) edits.push([old.start, old.end, value.length])
+    else {
+      const span = editSpan(source, value)
+      edits.push([old.start + span.start, old.start + span.end, span.length])
+    }
+  }
+  if (from < before.text.length) edits.push([from, before.text.length, 0])
+  return edits
+}
+
 export function scenePayload(
   id: string, position: number, revision: number, base: Scene, draft: Scene, sources?: ParagraphSources,
 ) {
-  const original = new Set(base.blocks.map((b) => b.id))
-  const blocks = draft.blocks.map(({ id, text, kind, speaker, emphasis, cueExtension }) => ({
-    id,
-    text,
-    kind,
-    speaker,
-    ...(original.delete(id)
-      ? { insert: undefined }
-      : { insert: true, ...(sources?.has(id) ? { restore: sources.get(id) } : insertedFormat({ emphasis, cueExtension })) }),
-  }))
+  const original = new Map(base.blocks.map((b) => [b.id, b]))
+  const blocks = draft.blocks.map((block) => {
+    const { id, text, kind, speaker } = block
+    const prior = original.get(id)
+    original.delete(id)
+    return {
+      id, text, kind, speaker,
+      ...(prior
+        ? { insert: undefined, textEdits: separateEdits(prior, block) }
+        : { insert: true, ...(sources?.has(id) ? { restore: sources.get(id) } : insertedFormat(block)) }),
+    }
+  })
   const { title, heading, synopsis, notes } = draft
   return {
     id,
@@ -63,7 +114,7 @@ export function scenePayload(
     synopsis,
     notes,
     blocks,
-    removed: [...original],
+    removed: [...original.keys()],
     choiceLabels: changedLabels(base, draft),
   }
 }
@@ -197,7 +248,18 @@ export function compareDraft(base: Scene, mine: Scene, latest: Scene, keep = new
     if (equal(draft, prior) || equal(draft, saved)) return saved
     if (!equal(saved, prior) && theirs({ key: "line", index, before: prior, mine: draft, latest: saved }))
       return saved
-    return { ...saved, kind: draft.kind, speaker: draft.speaker, ...reword(saved, draft.text) }
+    // Keep individual local edits if the other writer only changed
+    // metadata or wording around the same formatted passages.
+    const intact = prior.emphasis?.length && prior.emphasis.length === saved.emphasis?.length &&
+      prior.emphasis.every((run, i) => {
+        const current = saved.emphasis![i]
+        return bits(run) === bits(current) &&
+          prior.text.slice(run.start, run.end) === saved.text.slice(current.start, current.end)
+      })
+    const wording = intact
+      ? { text: draft.text, emphasis: draft.emphasis }
+      : reword(saved, draft.text)
+    return { ...saved, kind: draft.kind, speaker: draft.speaker, ...wording }
   })
   // A colleague can reorder, insert or remove choices. Never transfer text
   // by ordinal or recreate a missing route from a stale draft.

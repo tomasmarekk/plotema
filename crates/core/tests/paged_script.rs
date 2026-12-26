@@ -1002,6 +1002,137 @@ fn confirmed_cut_and_undo_preserve_placements_and_respect_later_edits() {
 }
 
 #[test]
+fn scene_text_edits_keep_server_styles_between_changes_in_utf16_coordinates() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let line = &mut rows[1]["blocks"][0];
+    line["text"] = json!("A🚢B");
+    line["emphasis"] = json!([{"start":1,"end":3,"bold":true,"italic":true}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let mut change = draft();
+    change["blocks"][0]["text"] = json!("🎤A🚢B!");
+    change["blocks"][0]["textEdits"] = json!([[0, 0, 2], [4, 4, 1]]);
+    let saved = store.call("saveScriptScene", change.clone()).unwrap();
+    let block = &saved["scene"]["blocks"][0];
+    assert_eq!(
+        block["emphasis"],
+        json!([{"start":3,"end":5,"bold":true,"italic":true}])
+    );
+    assert_eq!(block["meta"]["voice"], "pickup");
+    assert_eq!(block["meta"]["translations"]["it"]["status"], "review");
+    assert!(block.get("textEdits").is_none());
+    assert_eq!(&export(&store)[1]["blocks"][0], block);
+
+    // Inserting before a replacement at the same offset is unambiguous.
+    change["revision"] = json!(2);
+    change["blocks"][0]["text"] = json!("A new boatB");
+    change["blocks"][0]["textEdits"] = json!([[0, 2, 0], [3, 3, 5], [3, 5, 4], [6, 7, 0]]);
+    let saved = store.call("saveScriptScene", change.clone()).unwrap();
+    assert_eq!(
+        saved["scene"]["blocks"][0]["emphasis"],
+        json!([{"start":6,"end":10,"bold":true,"italic":true}])
+    );
+
+    // Older clients still send just the new text.
+    change["revision"] = json!(3);
+    change["blocks"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("textEdits");
+    change["blocks"][0]["text"] = json!("A new boatB.");
+    let legacy = store.call("saveScriptScene", change).unwrap();
+    assert_eq!(
+        legacy["scene"]["blocks"][0]["emphasis"],
+        saved["scene"]["blocks"][0]["emphasis"]
+    );
+}
+
+#[test]
+fn scene_text_edits_reject_invalid_maps_without_publishing_a_revision() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let line = &mut rows[1]["blocks"][0];
+    line["text"] = json!("A🚢B");
+    line["emphasis"] = json!([{"start":1,"end":3,"bold":true}]);
+    store.import_paged(stream(&rows)).unwrap();
+    let mut change = draft();
+    for (text, edits) in [
+        ("A🚢B!", Value::Null),
+        ("A🚢B!", json!([])),
+        ("A🚢B!", json!([[4, 4]])),
+        ("A🚢B!", json!([[0, 0, 0], [4, 4, 1]])),
+        ("A🚢B!", json!([[0, 1, 1], [4, 4, 1]])),
+        ("A🚢B", json!([[0, 0, 1], [0, 1, 0]])),
+        ("A🚢B!!", json!([[4, 4, 1], [4, 4, 1]])),
+        ("A🚢B!", json!([[5, 5, 1]])),
+        ("A🚢B!", json!([[4, 3, 1]])),
+        ("AB", json!([[1, 3, 0], [1, 3, 0]])),
+        ("Ab", json!([[3, 4, 1], [1, 3, 0]])),
+        ("A🚀B", json!([[2, 3, 1]])),
+        ("A🚀B", json!([[1, 3, 1], [3, 3, 1]])),
+        ("A🚢B!", json!([[4, 4, u64::MAX]])),
+        ("A🚢B!", json!([[1, u64::MAX, 1]])),
+        ("X🚢B!", json!([[4, 4, 1]])),
+        ("!A🚀B!", json!([[0, 0, 1], [4, 4, 1]])),
+        ("!A🚢X", json!([[0, 0, 1]])),
+    ] {
+        change["blocks"][0]["text"] = json!(text);
+        change["blocks"][0]["textEdits"] = edits;
+        assert_eq!(
+            store
+                .call("saveScriptScene", change.clone())
+                .unwrap_err()
+                .code(),
+            "invalid",
+            "{change}"
+        );
+    }
+    change["blocks"][0]["text"] = json!("A🚢B!");
+    change["blocks"][0]["emphasis"] = json!([{"start":0,"end":1,"underline":true}]);
+    change["blocks"][0]["textEdits"] = json!([[4, 4, 1]]);
+    assert!(store.call("saveScriptScene", change).is_err());
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    assert_eq!(export(&store), rows);
+}
+
+#[test]
+fn scene_text_edits_require_an_existing_formatted_paragraph() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    rows[1]["blocks"].as_array_mut().unwrap().push(json!({
+        "id":"tail","kind":"action","speaker":"","text":"End",
+        "emphasis":[{"start":0,"end":3,"bold":true}]
+    }));
+    store.import_paged(stream(&rows)).unwrap();
+    let mut cut = draft();
+    cut["removed"] = json!(["tail"]);
+    let mut plain = cut.clone();
+    plain["blocks"][0]["text"] = json!("Wait here.!");
+    plain["blocks"][0]["textEdits"] = json!([[10, 10, 1]]);
+    assert!(store.call("saveScriptScene", plain).is_err());
+    store.call("saveScriptScene", cut).unwrap();
+    let mut insert = draft();
+    insert["revision"] = json!(2);
+    insert["blocks"].as_array_mut().unwrap().push(json!({
+        "id":"fresh","insert":true,"kind":"action","speaker":"","text":"End!","textEdits":[[3,3,1]]
+    }));
+    assert!(store.call("saveScriptScene", insert.clone()).is_err());
+    insert["blocks"][1]["id"] = json!("tail");
+    insert["blocks"][1]["restore"] = json!({"revision":1,"position":0});
+    assert!(store.call("saveScriptScene", insert.clone()).is_err());
+    insert["blocks"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("textEdits");
+    let restored = store.call("saveScriptScene", insert).unwrap();
+    assert_eq!(restored["revision"], 3);
+    assert_eq!(
+        restored["scene"]["blocks"][1]["emphasis"],
+        rows[1]["blocks"][1]["emphasis"]
+    );
+}
+
+#[test]
 fn inserted_dialogue_retains_author_formatting_but_cannot_supply_production_fields() {
     let mut store = Store::open(":memory:").unwrap();
     let mut rows = story();

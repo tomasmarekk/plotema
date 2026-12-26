@@ -82,9 +82,18 @@ struct Paragraph {
     kind: Kind,
     speaker: String,
     text: String,
+    #[serde(default, deserialize_with = "present")]
+    text_edits: Option<Vec<(usize, usize, usize)>>,
     #[serde(default)]
     emphasis: Vec<emphasis::Emphasis>,
     cue_extension: Option<String>,
+}
+
+// Only absence selects the legacy remap. A supplied null is not an edit list.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
 }
 
 // Restore production fields only from a prior immutable scene of this
@@ -218,6 +227,7 @@ fn rewrite(
         kind,
         speaker,
         text,
+        text_edits,
         emphasis,
         cue_extension,
     } in edits
@@ -225,6 +235,9 @@ fn rewrite(
         valid_id(&id)?;
         if insert && originals.contains_key(id.as_str()) {
             return Err(Invalid("Expected a new paragraph ID"));
+        }
+        if insert && text_edits.is_some() {
+            return Err(Invalid("Text edits require an existing paragraph"));
         }
         // Only a new paragraph owns its initial formatting. Existing and
         // restored cues keep their server-side marks and delivery notation.
@@ -281,11 +294,13 @@ fn rewrite(
             ));
         }
         let changed = block.text != text || recast || changed_direction;
+        if let Some(edits) = text_edits {
+            block.emphasis = emphasis::remap_edits(&block.emphasis, &block.text, &text, &edits)?;
+        } else if block.text != text {
+            block.emphasis = emphasis::remap(&block.emphasis, &block.text, &text);
+        }
         if changed {
-            if block.text != text {
-                block.emphasis = emphasis::remap(&block.emphasis, &block.text, &text);
-                block.text = text;
-            }
+            block.text = text;
             block.kind = kind;
             block.speaker = speaker;
             invalidate_words(&mut block, scene.status);

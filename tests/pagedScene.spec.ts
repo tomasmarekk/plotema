@@ -85,6 +85,64 @@ async function api(page: Page, action: string, payload: unknown) {
 const location = { id: "salt", position: 0, sceneId: "quay" }
 const read = (page: Page, revision: number) => api(page, "scriptScene", { ...location, revision })
 
+test.describe("inline emphasis in a paged scene", () => {
+  const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+  const original = {
+    ...quay.blocks[0], text: "A red light", emphasis: [{ start: 2, end: 5, bold: true }],
+  }
+  quay.blocks[0] = original
+  test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("keep an emphasized word between two edits in one save, undo, redo and reopen", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    const line = dialog.locator("#scene-write-start")
+    const styled = dialog.locator(".emphasis-text span")
+    const prefix = "🌊 "
+    const changed = {
+      ...original, text: prefix + original.text + ".", emphasis: [{ start: 5, end: 8, bold: true }],
+    }
+    async function saveAndCheck(revision: number, expected: typeof original) {
+      await expect(line).toHaveValue(expected.text)
+      await expect(styled).toHaveText("red")
+      await line.press("Control+s")
+      await expect(dialog.getByText("Revision " + revision, { exact: true })).toBeVisible()
+      expect((await read(page, revision)).scene.blocks[0]).toEqual(expected)
+      await expect(styled).toHaveText("red")
+    }
+
+    await line.press("Home")
+    await page.keyboard.insertText(prefix)
+    await expect(line).toHaveValue(prefix + original.text)
+    // Visit another paragraph to separate undo steps without a timing dependency.
+    await dialog.locator("#scene-write-radio").focus()
+    await line.press("End")
+    await page.keyboard.insertText(".")
+    await saveAndCheck(2, changed)
+    await line.press("Control+z")
+    await expect(line).toHaveValue(prefix + original.text)
+    await line.press("Control+z")
+    await saveAndCheck(3, original)
+    await line.press("Control+y")
+    await expect(line).toHaveValue(prefix + original.text)
+    await line.press("Control+y")
+    await saveAndCheck(4, changed)
+
+    await page.reload()
+    await button(page, "Salt Line").click()
+    const first = page.locator(".read-chapter .read-block p").first()
+    await expect(first).toHaveText(changed.text)
+    await expect(first.locator("span")).toHaveText("red")
+    await expect(first.locator("span")).toHaveCSS("font-weight", "700")
+    await button(page, "Edit scene").click()
+    await expect(line).toHaveValue(changed.text)
+    await expect(styled).toHaveText("red")
+  })
+})
+
 test("write, recast by alias, reorder and reopen a paged scene", async ({ page, signIn }) => {
   await signIn(page, "admin")
   await open(page)

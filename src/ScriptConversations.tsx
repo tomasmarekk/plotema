@@ -23,7 +23,7 @@ type Props = {
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
   denied: () => void
-  close: (reload: boolean, scene?: string) => void
+  close: (reload: boolean, scene?: string, block?: string) => void
   map: (start: string, revision: number) => void
 }
 type Selection = { content: SceneContent; position: number; choice?: Choice }
@@ -57,8 +57,8 @@ export default function ScriptConversations({
   const scene = project?.scenes.find((s) => s.id === focus) ?? project?.scenes[0]
   const stale = (error as Failure)?.code === "conflict"
   const changed = version !== revision || (project && project.revision !== revision) || stale
-  const leave = (target?: string) => {
-    if (!lock.current) close(!!changed, target)
+  const leave = (target?: string, block?: string) => {
+    if (!lock.current) close(!!changed, target, block)
   }
   function failed(e: unknown) {
     if ((e as Failure)?.code === "forbidden") denied()
@@ -312,7 +312,7 @@ export default function ScriptConversations({
                   initialRoute={{ start: scene.id, path, initial: [], initialValues: {} }}
                   close={() => play(undefined)}
                   denied={denied}
-                  locate={(target) => leave(target)}
+                  locate={(target, _, block) => leave(target, block)}
                 />
               )}
             </Suspense>

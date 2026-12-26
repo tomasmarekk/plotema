@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import {
   ArrowLeft,
@@ -18,7 +18,9 @@ import {
   MapPin,
   ArrowUpLeft,
 } from "lucide-react"
-import { call } from "./api"
+import type { Failure } from "./api"
+import { useStoryPage } from "./useStoryPage"
+import { usePathCatalog } from "./usePathCatalog"
 import { failure, useT, type Translate } from "./i18n"
 import { number, sceneLabel, type Project } from "./model"
 import type { PathReport, ScriptPath } from "./scriptPathModel"
@@ -31,7 +33,7 @@ import {
   type Row,
   type Group,
 } from "./pathComparison"
-import { customStart, testIndex, type TestIndex } from "./storyTests"
+import { customStart, testIndex, versionOf, type StoryTest, type TestIndex } from "./storyTests"
 import { stopLabel } from "./ScriptPath"
 import { Icon } from "./ui"
 import { WorldSearch } from "./WorldLinks"
@@ -44,6 +46,7 @@ type Side = 0 | 1
 type Props = {
   project: Project
   paths: Paths
+  paged?: { tests: [StoryTest, StoryTest]; denied: () => void; refresh: () => void }
   names?: [string, string]
   startAt?: Positions
   rule?: string
@@ -51,13 +54,19 @@ type Props = {
   play: (side: Side, at: number) => void
   write: (side: Side, at: number, block?: string) => void
 }
-type Result = {
-  project: Project
-  path: ScriptPath
-  at: number
-  report?: PathReport & { menu: Arrival | null; continuity?: VisitState }
-  error?: unknown
+type Report = Omit<PathReport, "menu"> & { menu: Arrival | null; continuity?: VisitState }
+type SavedProps = Pick<Props, "close" | "play" | "write"> & NonNullable<Props["paged"]> & {
+  id: string
+  revision: number
 }
+
+export function ScriptComparePaths({ id, revision, tests, close, denied, refresh, ...actions }: SavedProps) {
+  const { project, status } = usePathCatalog(id, revision, "comparison", denied, close, refresh)
+  return project ? (
+    <ComparePaths project={project} paths={tests} paged={{ tests, denied, refresh }} close={close} {...actions} />
+  ) : status
+}
+
 const sides = [0, 1] as const
 const letters = ["A", "B"]
 const replace = (at: Positions, side: Side, n: number): Positions => (side === 0 ? [n, at[1]] : [at[0], n])
@@ -65,39 +74,23 @@ function hasContinuity(p: Project) {
   return !!(p.characterArcs?.length || p.facts?.length || p.relationships?.length || p.worldTracks?.length)
 }
 
-function useArrival(project: Project, path: ScriptPath, at: number) {
-  const [result, set] = useState<Result>()
-  const [key, retry] = useState(0)
-  useEffect(() => {
-    let stale = false
-    const frame = { project, path, at }
-    call<Result["report"]>("scriptPath", {
-      project,
-      route: path.route,
-      scenes: path.scenes,
-      visit: at,
-      details: true,
-      continuity: hasContinuity(project),
-    })
-      .then((report) => {
-        if (!stale) set({ ...frame, report })
-      })
-      .catch((error) => {
-        if (!stale) set({ ...frame, error })
-      })
-    return () => {
-      stale = true
-    }
-  }, [project, path, at, key])
-  const fresh = result?.project === project && result.path === path && result.at === at ? result : undefined
-  return {
-    report: fresh?.report,
-    error: fresh?.error,
-    retry: () => {
-      set(undefined)
-      retry((n) => n + 1)
-    },
-  }
+function useArrival(project: Project, path: ScriptPath, at: number, side: Side, tests?: [StoryTest, StoryTest]) {
+  const request = useMemo(
+    () =>
+      tests
+        ? { id: project.id, revision: project.revision, tests: tests.map(versionOf), side, visit: at }
+        : {
+            project,
+            route: path.route,
+            scenes: path.scenes,
+            visit: at,
+            details: true,
+            continuity: hasContinuity(project),
+          },
+    [project, path, at, side, tests],
+  )
+  const { data, error, reload } = useStoryPage<Report>(request, tests ? "scriptComparePaths" : "scriptPath")
+  return { report: data, error, retry: reload }
 }
 type MapProps = {
   index: TestIndex
@@ -389,7 +382,7 @@ function Differences({
   )
 }
 
-export default function ComparePaths({ project, paths, names, startAt, rule, play, write, close }: Props) {
+export default function ComparePaths({ project, paths, paged, names, startAt, rule, play, write, close }: Props) {
   const t = useT()
   const [only, toggle] = useState(true)
   const [review, showReview] = useState(!!startAt)
@@ -405,9 +398,16 @@ export default function ComparePaths({ project, paths, names, startAt, rule, pla
     if (!at.every((n, i) => next[i] === n)) move((prev) => [...prev.slice(-99), next])
   }
   const index = useMemo(() => testIndex(project, t("continue")), [project, t])
-  const left = useArrival(project, a, at[0]),
-    right = useArrival(project, b, at[1])
+  const left = useArrival(project, a, at[0], 0, paged?.tests),
+    right = useArrival(project, b, at[1], 1, paged?.tests)
   const checks = [left, right]
+  const failed = (code: string) => !!paged && checks.some((s) => (s.error as Failure)?.code === code)
+  const denied = failed("forbidden")
+  const reject = useEffectEvent(() => paged?.denied())
+  useEffect(() => {
+    if (denied) reject()
+  }, [denied])
+  const stale = failed("conflict")
   const x = left.report,
     y = right.report
   const rows = useMemo(
@@ -463,10 +463,10 @@ export default function ComparePaths({ project, paths, names, startAt, rule, pla
                           {name}
                         </strong>
                         {customStart(path) && <MapPin aria-label={t("qaManual")} />}
-                        <Icon label={who + t("rpPlay")} disabled={!reachable} run={() => play(i, pos)}>
+                        <Icon label={who + t("rpPlay")} disabled={!reachable || stale} run={() => play(i, pos)}>
                           <Play />
                         </Icon>
-                        <Icon label={who + t("rpEdit")} disabled={!scene} run={() => write(i, pos)}>
+                        <Icon label={who + t("rpEdit")} disabled={!scene || stale || (!!paged && !report)} run={() => write(i, pos)}>
                           <Pencil />
                         </Icon>
                       </div>
@@ -494,7 +494,7 @@ export default function ComparePaths({ project, paths, names, startAt, rule, pla
                         <ArrowDownRight />
                         {choiceName(path, pos, index, t)}
                       </p>
-                      {state.error ? (
+                      {state.error && !stale ? (
                         <div className="pd-alert" role="alert">
                           {failure(t, state.error)}
                           <Button variant="secondary" size="sm" onPress={state.retry}>
@@ -541,7 +541,14 @@ export default function ComparePaths({ project, paths, names, startAt, rule, pla
                   </Button>
                 </div>
               )}
-              {rows ? (
+              {stale && paged ? (
+                <div className="pd-alert" role="alert">
+                  {t("qsStale")}
+                  <Button variant="secondary" size="sm" onPress={paged.refresh}>
+                    {t("qaAll")}
+                  </Button>
+                </div>
+              ) : rows ? (
                 review && x?.continuity && y?.continuity ? (
                   <PathContinuity
                     {...{ project, index, scope, choose, search, update, write, at }}

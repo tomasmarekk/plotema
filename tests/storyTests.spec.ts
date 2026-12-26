@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import type { StoryTest } from "../src/storyTests"
 import { example } from "../src/example"
-import type { Project } from "../src/model"
+import { makeChoice, type Project } from "../src/model"
 import { button, test, users } from "./accountServer"
 
 test.use({
@@ -440,20 +440,25 @@ async function compareTests(page: Page) {
 }
 async function twoJourneys(page: Page) {
   const p = await enter(page, example())
+  await saveJourneys(page, p)
+  return p
+}
+async function saveJourneys(page: Page, p: Project, loop?: string) {
   const s = p.scenes
-  await record(page, p, "Radio", [
+  const radio = await record(page, p, "Radio", [
     s[0].choices[0].id,
     s[1].choices[0].id,
+    ...(loop ? [loop] : []),
     s[3].choices[0].id,
     s[4].choices[0].id,
   ])
-  await record(page, p, "Ledger", [
+  const ledger = await record(page, p, "Ledger", [
     s[0].choices[1].id,
     s[2].choices[0].id,
     s[3].choices[1].id,
     s[5].choices[1].id,
   ])
-  return p
+  return [radio, ledger]
 }
 
 test("compare an object's custody and open the failing line on the route that skipped the pickup", async ({
@@ -639,6 +644,136 @@ test("compare paths without showing a stale result after a locked choice", async
   await button(form, "A · Play to here").click()
   await expect(page.locator(".player h1")).toHaveText("Footsteps Below")
   await expect(button(page.locator(".player"), "Ask Eli about the light")).toHaveCount(0)
+})
+
+test.describe("paged saved path comparison", () => {
+  async function compare(page: Page, brokenLoop = false) {
+    const project = example()
+    const stairs = project.scenes[3]
+    const loop = brokenLoop ? makeChoice(stairs.id, "Listen again") : undefined
+    if (loop) stairs.choices.push(loop)
+    const { id, revision } = await invoke(page, "createPagedScript", { project })
+    const story = { ...project, id, revision }
+    const tests = await saveJourneys(page, story, loop?.id)
+    if (brokenLoop) {
+      // The repeat is still playable. Only the next decision needs more trust.
+      const watch = story.scenes[0]
+      const { id: choiceId, ...fields } = watch.choices[0]
+      fields.logic!.effects[0].value = 1
+      const saved = await invoke(page, "saveScriptChoice", {
+        id,
+        revision,
+        position: 0,
+        sceneId: watch.id,
+        change: { kind: "update", id: choiceId, index: 0, fields },
+      })
+      story.revision = saved.revision
+    }
+    await button(page, "Refresh projects").click()
+    await button(page, story.title).click()
+    await button(page, "Play from here").click()
+    await button(page.locator(".script-playback"), "Story tests").click()
+    const form = await compareTests(page)
+    return { form, story, tests }
+  }
+
+  test("finds the split, compares the reunion and opens the line that revealed the fare", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { form, story } = await compare(page)
+    const headings = form.locator(".pd-side h2")
+    await button(form, "First split").click()
+    await expect(headings).toHaveText(["The Night Watch", "The Night Watch"])
+    await expect(form.locator(".pd-side > p")).toHaveText(["Answer the call", "Check the logbook"])
+    await button(form, "Footsteps Below").click()
+    await expect(headings).toHaveText(["Footsteps Below", "Footsteps Below"])
+    const trust = form.locator(".pd-results .pd-row").filter({ has: page.getByText("Trust", { exact: true }) })
+    await expect(trust.locator(".pd-value span:last-child")).toHaveText(["2", "0"])
+    await expect(button(trust, "A · Trust · Last change · 01 · Answer the call")).toBeEnabled()
+    await button(form, "Continuity").click()
+    const knowledge = form
+      .locator(".pd-continuity .pd-row")
+      .filter({ hasText: "The caller remembers the bus fare" })
+    await expect(knowledge.locator(".pd-before")).toHaveText(["Knows", "Unaware"])
+    await shot(page, "paged-continuity")
+    await knowledge.locator(".pd-source").click()
+    await expect(headings).toHaveText(["A Familiar Voice", "Footsteps Below"])
+    await expect(knowledge.locator(".pd-effect")).toContainText("Line 2")
+    await button(form, "Go back").click()
+    await knowledge.locator(".pd-edit").click()
+    await expect(page.locator(".script-playback")).toHaveCount(0)
+    await expect(page.locator(".pg-scroll [data-current-line]")).toContainText(story.scenes[1].blocks[1].text)
+  })
+
+  test("a change to B invalidates both sides even when only A moves", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const { form, story, tests } = await compare(page)
+    await expect(button(form, "A · Play to here")).toBeEnabled()
+    const { testId, version } = tests[1]
+    await invoke(page, "storyTestUpdate", {
+      ...reference(story),
+      testId,
+      version,
+      name: "Revised ledger",
+      notes: "",
+      recapture: false,
+    })
+    await button(form, "A · Scene visits").click()
+    await button(form, "A · 02 · A Familiar Voice").click()
+    await expect(form.getByRole("alert")).toContainText("project or its tests changed")
+    await expect(form.locator(".pd-row")).toHaveCount(0)
+    await expect(button(form, "B · Play to here")).toBeDisabled()
+    await button(form, "Run all").click()
+    await expect(form).toHaveCount(0)
+    const suite = page.locator(".script-tests")
+    await expect(suite.getByRole("checkbox", { name: "Select test · Revised ledger" })).not.toBeChecked()
+    await expect(button(suite, "Compare paths")).toHaveCount(0)
+    await expect(suite).toContainText("Revised ledger")
+  })
+
+  test("plays the second arrival on the loop but blocks the unreachable ending", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const calls: string[] = []
+    const checks: object[] = []
+    page.on("request", (req) => {
+      if (!req.url().endsWith("/api/call")) return
+      const { action, payload } = req.postDataJSON()
+      calls.push(action)
+      if (action === "scriptComparePaths") checks.push(payload)
+    })
+    const { form, story, tests } = await compare(page, true)
+    await expect(form.getByRole("alert")).toContainText("Choice locked")
+    await button(form, "Last visits").click()
+    await expect(form).toContainText("Outside the playable path")
+    await expect(button(form, "A · Play to here")).toBeDisabled()
+    await expect(button(form, "B · Play to here")).toBeEnabled()
+    await expect(form.locator(".pd-row")).toHaveCount(0)
+    await button(form, "A · Scene visits").click()
+    await button(form, "A · 04 · Footsteps Below").click()
+    await expect(form.locator(".pd-side .pd-controls")).toHaveText(["Visit 4 / 6", "Visit 5 / 5"])
+    await button(form, "A · Play to here").click()
+    const play = page.locator(".script-playback")
+    await expect(play.locator(".play-trace .trace-step > span")).toHaveText([
+      "The Night Watch",
+      "A Familiar Voice",
+      "Footsteps Below",
+      "Footsteps Below",
+    ])
+    await expect(play.locator(".play-trace .trace-step").last()).toContainText("Listen again")
+    expect(checks).toContainEqual({
+      ...reference(story),
+      tests: tests.map(({ testId, version }) => ({ testId, version })),
+      side: 0,
+      visit: 3,
+    })
+    const forbidden = ["scriptPath", "get", "save", "compactScript", "storyTestSave"]
+    expect(calls.filter((action) => forbidden.includes(action))).toEqual([])
+  })
 })
 
 async function importExample(page: Page) {

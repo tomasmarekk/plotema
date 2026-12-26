@@ -2390,14 +2390,14 @@ export default function ScriptBrowser({
                   if (version !== page.revision) refreshDialogueReader()
                   showMap({ start, revision: version })
                 }}
-                close={(reload, scene) => {
+                close={(reload, scene, focus) => {
                   showConversations(false)
                   if (scene) {
                     depart()
                     list(false)
                     setThreadMode(false)
                     revision.current = undefined
-                    visit({ ...start, locate: scene, fallbackToStart: true })
+                    visit({ ...start, locate: scene, focus, fallbackToStart: true })
                   } else if (reload) refreshDialogueReader()
                 }}
               />
@@ -2432,14 +2432,14 @@ export default function ScriptBrowser({
                   onAccess?.(null)
                 }}
                 saved={(receipt) => updated?.(receipt.revision - 1, receipt)}
-                close={(reload, scene) => {
+                close={(reload, scene, focus) => {
                   showCards(undefined)
                   if (scene) {
                     depart()
                     list(false)
                     setThreadMode(false)
                     revision.current = undefined
-                    visit({ ...start, locate: scene })
+                    visit({ ...start, locate: scene, focus })
                   } else if (reload) {
                     committed.current = undefined
                     revision.current = undefined
@@ -2700,14 +2700,14 @@ export default function ScriptBrowser({
                 initialRoute={playing === true ? undefined : playing}
                 reader={reader && reader.revision === current.revision ? reader : undefined}
                 close={() => play(false)}
-                locate={(target, latest) => {
+                locate={(target, latest, focus) => {
                   play(false)
                   list(false)
                   if (latest) {
                     revision.current = undefined
                     remember(emptySteps)
                     visit({ ...start, locate: target })
-                  } else if (target !== current.scene.id) follow(target)
+                  } else if (focus || target !== current.scene.id) follow(target, focus)
                 }}
                 denied={() => {
                   play(false)

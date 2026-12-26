@@ -397,6 +397,7 @@ export default function ScriptPlayback({ id, projectTitle, revision, start, init
                     close={() => testing(false)}
                     denied={denied}
                     latest={() => locate(scene?.id ?? start, true)}
+                    locate={(target, block) => locate(target, false, block)}
                     restore={(route) => {
                       testing(false)
                       play(route)

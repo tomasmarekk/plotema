@@ -120,7 +120,18 @@
   min-width: 0;
   width: 100%;
 }
-.st-workspace nav > button {
+.st-case {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.st-check {
+  flex: 0 0 22px;
+  display: grid;
+  place-items: center;
+}
+.st-case > button {
   width: 100%;
   border-radius: 9px;
   justify-content: flex-start;
@@ -129,7 +140,7 @@
   gap: 9px;
   font-size: 13px;
 }
-.st-workspace nav > button svg {
+.st-case > button svg {
   flex: none;
 }
 .st-workspace .pagination {

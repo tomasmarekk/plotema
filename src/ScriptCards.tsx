@@ -26,7 +26,7 @@ type Props = {
   unsentEdits?: UnsentEdits
   saved: (receipt: SavedRevision) => void
   denied: () => void
-  close: (refresh: boolean, scene?: string) => void
+  close: (refresh: boolean, scene?: string, block?: string) => void
 }
 type Frame = { project: Project; focus: string }
 

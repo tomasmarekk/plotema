@@ -46,7 +46,13 @@ export function compareContinuity(p: Project, pair: Pair<Snapshot>, t: Translate
   const people = new Map(p.characters.map((c) => [c.id, c.name]))
   const entries = new Map(p.world?.entries.map((e) => [e.id, e.name]))
   const lines = new Map<string, number>()
-  for (const s of p.scenes) s.blocks.forEach((b, i) => lines.set(b.id, i + 1))
+  // Paged comparisons carry only anchors. A block's position in this sparse
+  // list isn't its paragraph number in the manuscript.
+  for (const s of p.scenes)
+    s.blocks.forEach((b, i) => {
+      const index = p.paged && "lineIndex" in b && typeof b.lineIndex === "number" ? b.lineIndex : i
+      lines.set(b.id, index + 1)
+    })
   const line = (block?: string) =>
     block && lines.has(block) ? t("line") + " " + lines.get(block) : undefined
   function add(

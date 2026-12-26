@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState } from "react"
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Button, Modal, SearchField, Spinner } from "@heroui/react"
 import {
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   CircleDashed,
   Download,
   FlaskConical,
+  GitCompareArrows,
   ListChecks,
   ListFilter,
   Pencil,
@@ -39,10 +40,12 @@ import {
   type TestRoute,
   type ScriptTestLabels,
 } from "./storyTests"
-import { Icon, Popup } from "./ui"
+import { Icon, Popup, SelectionMark, useReturnFocus } from "./ui"
 import { Windowed } from "./Windowed"
 import { CheckpointList } from "./CheckpointList"
 import "./script-tests.css"
+
+const ScriptComparePaths = lazy(() => import("./ComparePaths").then((m) => ({ default: m.ScriptComparePaths })))
 
 type Report = Run & { script: ScriptTestLabels }
 type Props = {
@@ -55,6 +58,7 @@ type Props = {
   denied: () => void
   latest: () => void
   restore: (route: TestRoute) => void
+  locate: (scene: string, block?: string) => void
 }
 
 export default function ScriptTests({
@@ -67,6 +71,7 @@ export default function ScriptTests({
   denied,
   latest,
   restore,
+  locate,
 }: Props) {
   const t = useT()
   const [generation, refresh] = useState(0)
@@ -76,13 +81,16 @@ export default function ScriptTests({
   const [query, search] = useState("")
   const [failed, filter] = useState(false)
   const [action, ask] = useState<Selection | "export" | "import" | "capture">()
+  const [picked, pick] = useState<StoryTest[]>([])
+  const [comparison, compare] = useState<{ tests: [StoryTest, StoryTest]; trigger: Element }>()
+  useReturnFocus(comparison)
   const reject = useEffectEvent(denied)
   const leave = useEffectEvent(close)
 
   useEffect(() => {
     // Deleting the selected row also removes the element that opened the
     // confirmation. Escape must still return to the player after that.
-    if (action) return
+    if (action || comparison) return
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing) return
       if (event.target instanceof HTMLInputElement && event.target.value) return
@@ -92,7 +100,7 @@ export default function ScriptTests({
     }
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
-  }, [action])
+  }, [action, comparison])
 
   useEffect(() => {
     let active = true
@@ -126,6 +134,8 @@ export default function ScriptTests({
   }, [id, revision, generation])
 
   const reload = () => {
+    compare(undefined)
+    pick([])
     present(undefined)
     fail(undefined)
     refresh((n) => n + 1)
@@ -155,9 +165,9 @@ export default function ScriptTests({
   return (
     <Modal.Backdrop
       isOpen
-      isKeyboardDismissDisabled={!!action}
+      isKeyboardDismissDisabled={!!action || !!comparison}
       onOpenChange={(open) => {
-        if (!open && !action) close()
+        if (!open && !action && !comparison) close()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="script-tests-container">
@@ -271,6 +281,19 @@ export default function ScriptTests({
                       <SearchField.ClearButton aria-label={t("clear")} />
                     </SearchField.Group>
                   </SearchField>
+                  {picked.length === 2 ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="pd-compare"
+                      onPress={({ target }) => compare({ tests: [picked[0], picked[1]], trigger: target })}
+                    >
+                      <GitCompareArrows size={15} />
+                      {t("relCompare")}
+                    </Button>
+                  ) : picked.length === 1 ? (
+                    <small role="status">{t("pdPick")}</small>
+                  ) : null}
                   <Windowed
                     items={matching}
                     label={t("storyTests")}
@@ -281,22 +304,34 @@ export default function ScriptTests({
                       const result = results.get(test.testId)
                       const Mark = !result ? CircleDashed : result.passed ? CheckCircle2 : XCircle
                       return (
-                        <Button
-                          key={test.testId}
-                          size="sm"
-                          variant={test === current ? "secondary" : "ghost"}
-                          aria-pressed={test === current}
-                          onPress={() => select(test.testId)}
-                        >
-                          <Mark
-                            size={15}
-                            className={!result ? "" : result.passed ? "st-good" : "st-bad"}
-                            aria-label={t(!result ? "qaIdle" : result.passed ? "qaPassed" : "qaFailed")}
-                          />
-                          <span className="ellipsis" dir="auto">
-                            {test.name}
-                          </span>
-                        </Button>
+                        <div key={test.testId} className="st-case">
+                          {tests.length > 1 && (
+                            <span className="st-check">
+                              {(picked.length < 2 || picked.includes(test)) && (
+                                <SelectionMark
+                                  label={t("qaPick") + " · " + test.name}
+                                  checked={picked.includes(test)}
+                                  set={(on) => pick(on ? [...picked, test] : picked.filter((item) => item !== test))}
+                                />
+                              )}
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            variant={test === current ? "secondary" : "ghost"}
+                            aria-pressed={test === current}
+                            onPress={() => select(test.testId)}
+                          >
+                            <Mark
+                              size={15}
+                              className={!result ? "" : result.passed ? "st-good" : "st-bad"}
+                              aria-label={t(!result ? "qaIdle" : result.passed ? "qaPassed" : "qaFailed")}
+                            />
+                            <span className="ellipsis" dir="auto">
+                              {test.name}
+                            </span>
+                          </Button>
+                        </div>
                       )
                     }}
                   </Windowed>
@@ -316,6 +351,18 @@ export default function ScriptTests({
             )}
             {!!report && <small>{t("qaCoverageHint")}</small>}
           </Modal.Body>
+          {comparison && (
+            <Suspense fallback={<Spinner size="sm" aria-label={t("loading")} />}>
+              <ScriptComparePaths
+                {...{ id, revision, denied }}
+                tests={comparison.tests}
+                close={() => compare(undefined)}
+                refresh={reload}
+                play={(side, at) => restore(routeTo(comparison.tests[side], at).route)}
+                write={(side, at, block) => locate(comparison.tests[side].scenes[at], block)}
+              />
+            </Suspense>
+          )}
           {action === "capture" ? (
             <ScriptCapture
               {...{ id, revision, definitions, route, denied, latest }}

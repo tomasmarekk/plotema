@@ -37,7 +37,7 @@ type Props = {
   map: (group: string, start: string, revision: number) => void
   saved: (receipt: SavedRevision) => void
   denied: () => void
-  close: (reload: boolean, scene?: string) => void
+  close: (reload: boolean, scene?: string, block?: string) => void
   unsentEdits?: UnsentEdits
 }
 
@@ -120,7 +120,7 @@ export default function ScriptStructure(props: Props) {
             start={playing}
             close={() => play(undefined)}
             denied={denied}
-            locate={(id) => close(true, id)}
+            locate={(id, _, block) => close(true, id, block)}
           />
         )}
         {profile && (

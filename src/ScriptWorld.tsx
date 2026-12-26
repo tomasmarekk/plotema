@@ -786,9 +786,9 @@ function Editor({
                         <ScriptPlayback id={id} projectTitle={title} revision={draft.revision} start=""
                           objective={{ project: draft, stageId: route.stageId, path: route.path }}
                           close={() => replay(undefined)}
-                          locate={(scene, latest) => {
+                          locate={(scene, latest, block) => {
                             if (latest) fail({ code: "conflict" })
-                            go(scene)
+                            go(scene, block)
                           }}
                           denied={denied}
                         />
@@ -863,9 +863,9 @@ function Editor({
                           start={draft.startSceneId ?? draft.scenes[0].id}
                           witness={{ ...route, project: draft, knowledge }}
                           close={() => replay(undefined)}
-                          locate={(scene, latest) => {
+                          locate={(scene, latest, block) => {
                             if (latest) fail({ code: "conflict" })
-                            go(scene)
+                            go(scene, block)
                           }}
                           denied={denied}
                         />

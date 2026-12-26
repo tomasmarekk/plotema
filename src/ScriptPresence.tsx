@@ -241,9 +241,9 @@ export default function ScriptPresence({ book, selected, current, saved, visit, 
                 initialRoute={run.route}
                 close={() => play(undefined)}
                 denied={() => close(true)}
-                locate={(target, latest) => {
+                locate={(target, latest, block) => {
                   if (latest) close(true)
-                  else go(target)
+                  else go(target, block)
                 }}
               />
             </Suspense>

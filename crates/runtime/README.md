@@ -56,6 +56,8 @@ Load the immutable `Story` once. Each `story.start()` creates a player with its 
 
 Read `player.scene().lines` in order. Schedule each line at its scene-relative `start_ms` for `duration_ms`. Lines can overlap, share a start time or follow a gap left by filtered directions. Resolve character IDs with `story.character(id)`. An empty speaker is allowed. Optional `audio` gives a lowercase SHA-256 hash, MIME type and offset in milliseconds into the clip. Resolve audio in the host's own asset store. The package carries references only. Verify the file's digest and MIME type before playback.
 
+Changing the locale changes the displayed text. The audio reference and its offset always refer to the original recording. To use separately delivered dubs, select the take in your host by line ID and language. Use the timing of the selected take for playback.
+
 Read all choices from `player.scene().choices`, or use `player.available()` for the currently enabled IDs in author order. Send the selected stable ID to `player.choose(id)`. A missing, disabled or out-of-scene choice returns an error and leaves state unchanged. After a successful choice, render the new scene even if the route loops to the same ID.
 
 - `playing` means at least one choice is available.

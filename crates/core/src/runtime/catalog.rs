@@ -66,6 +66,8 @@ struct Coverage {
     #[serde(rename = "final")]
     approved: usize,
     fallback: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dubbed: Option<usize>,
 }
 
 impl Report {
@@ -153,6 +155,7 @@ impl<'a> Catalog<'a> {
             }
             report.coverage.push(Coverage {
                 locale,
+                dubbed: options.audio.then_some(0),
                 ..Coverage::default()
             });
         }
@@ -173,6 +176,15 @@ impl<'a> Catalog<'a> {
             return policy == AudioPolicy::Linked;
         }
         coverage.total += 1;
+        // Dubs are handed off separately. The source audio policy alone
+        // controls the package, its fingerprint and blocking diagnostics.
+        for row in &mut self.report.coverage {
+            if let Some(count) = &mut row.dubbed
+                && crate::packet::recorded_dub(block, &row.locale).is_some()
+            {
+                *count += 1;
+            }
+        }
         let linked = block.timing.as_ref().is_some_and(|t| t.audio_id.is_some());
         let state = block.meta.as_ref().and_then(|m| m.voice);
         let issue = match (state, linked) {

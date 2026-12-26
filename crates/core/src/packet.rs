@@ -5,7 +5,7 @@ use crate::{
     Result,
     emphasis::{Emphasis, runs},
     interchange::{check_size, csv_cell},
-    model::{Block, Kind, MAX_BYTES, MAX_ID_BYTES, Project, Status, check_locale},
+    model::{Block, Kind, MAX_BYTES, MAX_ID_BYTES, Project, Status, Voice, check_locale},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -242,6 +242,17 @@ fn check_timing(read: &Read, fps: u32) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+// A linked file may be retained after a rewrite or a pickup request.
+// Rehearsal and delivery count only takes for final, speakable words.
+pub(crate) fn recorded_dub<'a>(block: &'a Block, locale: &str) -> Option<&'a str> {
+    if locale.is_empty() || block.recording_voice(locale) != Some(Voice::Recorded) {
+        return None;
+    }
+    let audio = block.recording_audio(locale)?;
+    let text = words(block, locale).ok()?;
+    (!crate::timing::blank(text)).then_some(audio)
 }
 
 pub(crate) fn words<'a>(block: &'a Block, locale: &str) -> Result<&'a str> {

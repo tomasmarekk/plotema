@@ -3,7 +3,7 @@
 use crate::{
     Error::Invalid,
     Result,
-    model::{Kind, MAX_SCENES, Project, Scene, Voice},
+    model::{Kind, MAX_SCENES, Project, Scene},
     packet, timing,
 };
 use serde::{Deserialize, Serialize};
@@ -76,15 +76,9 @@ fn page<'a>(scene: &'a Scene, options: &Options, locale: Option<&str>) -> Page<'
             Kind::Transition => options.transitions,
         };
         if included && !timing::blank(cue.text) {
-            // Drafts can be rehearsed as text. Use a dub only for the final
-            // wording, never a fallback line or a take awaiting a pickup.
             let dub_audio_id = locale
-                .filter(|tag| {
-                    !cue.missing
-                        && block.recording_voice(tag) == Some(Voice::Recorded)
-                        && packet::words(block, tag).ok() == Some(cue.text)
-                })
-                .and_then(|tag| block.recording_audio(tag));
+                .filter(|_| !cue.missing)
+                .and_then(|tag| packet::recorded_dub(block, tag));
             cues.push(Part {
                 block: Some(i),
                 text: cue.text,

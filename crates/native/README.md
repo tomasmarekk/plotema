@@ -37,7 +37,7 @@ All fields are optional. A `flags` array accepts entries such as `{"id":"ready",
 
 The `frame` contains `projectId`, `revision`, `fingerprint`, `title`, `sceneId`, `sceneTitle`, `status` and `locale`. It also includes these arrays.
 
-- `lines` have an ID, kind, localized text, fallback bit, speaker and listener IDs, start and duration in milliseconds, and optional audio with hash, MIME type and offset. Resolve media against a trusted game asset catalog.
+- `lines` have an ID, kind, localized text, fallback bit, speaker and listener IDs, start and duration in milliseconds, and optional audio with hash, MIME type and offset. Changing the locale leaves the original audio reference and offset unchanged. Resolve media against a trusted game asset catalog. Use the line ID and locale to select a separately delivered dub.
 - `characters` gives IDs and names of the speakers and listeners in this scene.
 - `choices` gives every ID in author order, its target scene, localized text, fallback bit and enabled state. Submit the ID only.
 - `variables` gives each declared ID, display name, kind, current integer value, numeric bounds and enum options where applicable.

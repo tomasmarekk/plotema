@@ -1036,6 +1036,80 @@ fn script_export(db: &mut Store, revision: i64, opts: &Value) -> Value {
 }
 
 #[test]
+fn dubbed_coverage_counts_final_spoken_lines_in_scope_without_shipping_their_audio() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut clip = call(
+        &mut db,
+        "putAsset",
+        json!({"mime":"audio/wav","base64":"UklGRjAwMDBXQVZFAQ=="}),
+    );
+    clip["id"] = json!("private-dub");
+    clip["name"] = json!("Booth.wav");
+    clip["description"] = json!("");
+    let mut p = project();
+    p["assets"] = json!([clip]);
+    let meta = &mut p["scenes"][1]["blocks"][1]["meta"];
+    for locale in ["it", "es", "de"] {
+        meta["translations"][locale] = json!({"text":"Ready","status":"final"});
+    }
+    let recorded = json!({"voice":"recorded","audioId":"private-dub"});
+    meta["voiceTracks"] = json!({
+        "pt-br":recorded,"fr":recorded,"pt":recorded,
+        "it":{"voice":"pickup","audioId":"private-dub"},
+        "es":{"voice":"recorded"},"de":{"audioId":"private-dub"}
+    });
+    p["scenes"][0]["blocks"][0]["meta"] = json!({
+        "translations":{"pt-BR":{"text":"Fora","status":"final"},"fr":{"text":"Dehors","status":"final"}},
+        "voiceTracks":{"pt-br":recorded,"fr":recorded}
+    });
+    let mut p = call(&mut db, "save", json!({"project":p}));
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    p["revision"] = json!(2);
+    let mut compare = |opts: &Value| {
+        let full = build(&p, opts);
+        let paged = script_export(&mut db, 2, opts);
+        assert_eq!(paged["report"], full["report"]);
+        assert_eq!(paged["content"], full["content"]);
+        full
+    };
+    let mut opts = options();
+    opts["locales"] = json!(["pt-BR", "FR", "pt", "it", "es", "de"]);
+    // A draft may ship as text but cannot qualify its performance.
+    opts["requireFinal"] = json!(false);
+    let silent = compare(&opts);
+    for row in silent["report"]["coverage"].as_array().unwrap() {
+        assert!(row.get("dubbed").is_none());
+    }
+    opts["audio"] = json!(true);
+    let branch = compare(&opts);
+    opts["reachableOnly"] = json!(false);
+    let with = compare(&opts);
+    for (report, extra) in [(&branch["report"], 0), (&with["report"], 1)] {
+        assert_eq!(report["voice"]["total"], 1 + extra);
+        assert_eq!(report["voice"]["pickup"], 1);
+        let coverage = report["coverage"].as_array().unwrap();
+        assert_eq!(coverage.len(), 6);
+        for (row, count) in coverage.iter().zip([1 + extra, extra, 0, 0, 0, 0]) {
+            assert_eq!(row["dubbed"], count, "{}", row["locale"]);
+        }
+    }
+    for (scene, block) in [(0, 0), (1, 1)] {
+        let meta = &mut p["scenes"][scene]["blocks"][block]["meta"];
+        meta.as_object_mut().unwrap().remove("voiceTracks");
+    }
+    let without = build(&p, &opts);
+    assert_eq!(with["content"], without["content"]);
+    assert_eq!(with["report"]["sha256"], without["report"]["sha256"]);
+    assert_eq!(with["report"]["voice"], without["report"]["voice"]);
+    assert_eq!(with["report"]["audio"], 0);
+    let content = with["content"].as_str().unwrap();
+    let hash = clip["hash"].as_str().unwrap();
+    for hidden in ["voiceTracks", "private-dub", "Booth.wav", hash] {
+        assert!(!content.contains(hidden));
+    }
+}
+
+#[test]
 fn paged_build_and_simulation_match_the_same_full_revision_in_every_scope() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = call(&mut db, "save", json!({"project":with_objectives()}));

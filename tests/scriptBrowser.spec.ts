@@ -647,31 +647,39 @@ test.describe("paragraph filters", () => {
     await page.getByRole("button", { name: /^Tide Table/ }).click()
     await expect(page.locator(".read-chapter")).toContainText("channel 1?")
     const bar = page.locator(".pg-head")
-    const edit = bar.getByRole("button").last()
+    const edit = button(bar, "Szene bearbeiten")
+    const commands = bar.locator(".pg-actions button")
+    const count = await commands.count()
+    expect(count).toBeGreaterThanOrEqual(31)
     await edit.focus()
     for (const width of [1280, 1024, 640, 390, 320, 1440]) {
       await page.setViewportSize({ width, height: 780 })
       await expect
         .poll(() =>
-          bar.evaluate((el) => {
+          bar.evaluate((el, count) => {
             const area = el.getBoundingClientRect()
+            const title = el.querySelector("strong")!
+            const row = el.querySelector<HTMLElement>(".pg-actions")!
+            const scrolls = row.scrollWidth > row.clientWidth && getComputedStyle(row).overflowX === "auto"
             const controls = Array.from(el.querySelectorAll("button")).filter((b) => b.offsetWidth)
             return (
+              el.scrollWidth <= el.clientWidth &&
+              (innerWidth < 1280 || !scrolls) &&
               controls.length >= 8 &&
-              el.querySelector("strong")!.clientWidth >= Math.min(108, el.querySelector("strong")!.scrollWidth) &&
+              controls.filter((b) => row.contains(b)).length === count &&
+              title.clientWidth >= Math.min(108, title.scrollWidth) &&
               controls.every((b) => {
                 const box = b.getBoundingClientRect()
                 return (
                   box.width >= 26 &&
-                  box.left >= area.left &&
-                  box.right <= area.right &&
+                  ((scrolls && row.contains(b)) || (box.left >= area.left && box.right <= area.right)) &&
                   box.top >= area.top &&
                   box.bottom <= area.bottom &&
                   b.scrollWidth <= b.clientWidth + 1
                 )
               })
             )
-          }),
+          }, count),
         )
         .toBe(true)
       await expect(edit).toBeFocused()
@@ -680,6 +688,31 @@ test.describe("paragraph filters", () => {
         await expect.poll(() => tools.evaluate((bar) => bar.scrollWidth - bar.clientWidth)).toBeLessThanOrEqual(1)
         await capture(page, "toolbar-" + width)
       }
+    }
+
+    // Reach each command via Tab and check that neither scroll arrow covers the focused button.
+    await page.setViewportSize({ width: 320, height: 780 })
+    await button(bar, "Suchen und ersetzen").focus()
+    for (let i = 0; i < count; i++) {
+      await page.keyboard.press("Tab")
+      const command = commands.nth(i)
+      await expect(command).toBeFocused()
+      await expect
+        .poll(() =>
+          command.evaluate((b) => {
+            const box = b.getBoundingClientRect()
+            return [box.left + 2, box.right - 2].every((x) =>
+              b.contains(document.elementFromPoint(x, box.top + box.height / 2)),
+            )
+          }),
+        )
+        .toBe(true)
+    }
+    const last = button(bar, "Drehbuchreihenfolge")
+    for (const width of [1440, 1024, 640, 390, 320, 1280]) {
+      await page.setViewportSize({ width, height: 780 })
+      await expect(last).toBeFocused()
+      await expect(last).toBeInViewport({ ratio: 1 })
     }
   })
 

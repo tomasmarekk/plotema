@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { makeBlock, makeChoice, makeProject, makeScene, type Asset, type Project, type Scene } from "../src/model"
 import { releaseDefaults, type Build } from "../src/deliveryModel"
+import type { Check } from "../src/localization"
 import type { Arrival } from "../src/pathComparison"
 import type { Rehearsal } from "../src/responseDeskModel"
 import type { ReviewList } from "../src/reviewModel"
@@ -150,6 +151,100 @@ test("deliver the same reachable story and a playable update across in-place gro
   expect(returned.id).toBe(id)
   const after = await invoke<Build>(page, "runtimeBuild", { project: returned, options, emit: true })
   expect(JSON.parse(after.content!)).toEqual({ ...pkg, revision: 4 })
+})
+
+test("repair a final translation across script growth and return with only its dub marked for pickup", async ({
+  page, signIn,
+}) => {
+  test.setTimeout(90000)
+  await signIn(page, "editor")
+  const draft = sample()
+  const clip = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  draft.assets = [{ ...clip, id: "dub", name: "PRIVATE studio.wav", description: "" }]
+  const reply = draft.scenes[1].blocks[0]
+  reply.text = source
+  reply.meta = {
+    voice: "recorded",
+    translations: {
+      fr: { text: "Le train entre en gare.", status: "final" },
+      it: { text: "Il treno arriva.", status: "final" },
+    },
+    voiceTracks: {
+      fr: { voice: "recorded", audioId: "dub" },
+      it: { voice: "recorded", audioId: "dub" },
+    },
+  }
+  const project = await invoke(page, "save", { project: draft })
+  const { id } = project
+  const [partner, last] = project.scenes
+  const approved = partner.blocks[1].meta!.translations!.fr
+  const check = async (project: Project) => {
+    const report = await invoke<Check>(page, "localizationCheck", { project, locale: "fr" })
+    expect(report.truncated).toBe(false)
+    return report.issues.filter((issue) => issue.code === "inconsistent").map((issue) => issue.id)
+  }
+  expect(await check(project)).toEqual([partner.blocks[1].id, reply.id])
+  const notes = growCastProject(project)
+  project.scenes.push(...project.scenes.splice(1, 1))
+  project.outline!.push(...project.outline!.splice(1, 1))
+  await invoke(page, "expandScript", { id, revision: 1, project })
+  const calls: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) calls.push(r.postDataJSON().action)
+  })
+  await button(page, "Refresh projects").click()
+  await button(page, title).click()
+  await page.getByRole("tab", { name: "Script text" }).click()
+  const directory = page.locator(".pg-directory")
+  await button(directory, "Paragraph filters").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByRole("button", { name: /Quality checks/ }).click()
+  await page.getByRole("option", { name: "Inconsistent final translations", exact: true }).click()
+  await button(filters, "Show results").click()
+  const rows = directory.getByRole("option")
+  await expect(rows).toHaveCount(2)
+  await rows.filter({ hasText: last.title }).click()
+  await button(page.locator(".pg-right"), "Compare translations").click()
+  const compare = page.getByRole("dialog", { name: "Compare translations", exact: true })
+  await expect(compare).toContainText(approved.text)
+  await button(compare, "Use as draft").click()
+  const edit = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  const status = button(edit, "Translation status · " + reply.id)
+  await expect(status).toContainText("Draft")
+  await status.click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  await button(edit, "Save changes · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 3")
+  await expect(directory).toContainText("All checked final translations are consistent.")
+  expect(calls.filter((s) => ["get", "save", "openProject", "scriptTransfer"].includes(s))).toEqual([])
+
+  const options = { ...releaseDefaults, locales: ["fr"] }
+  const paged = await invoke<Build>(page, "scriptRuntimeBuild", { id, revision: 3, options, emit: true })
+  const pkg = JSON.parse(paged.content!)
+  expect(pkg.translations.fr).toEqual({
+    [partner.blocks[1].id]: approved.text,
+    [partner.choices[0].id]: target,
+    [reply.id]: approved.text,
+  })
+  const expected = structuredClone(last)
+  expected.blocks[0].meta!.translations!.fr = approved
+  expected.blocks[0].meta!.voiceTracks!.fr.voice = "pickup"
+  const saved = await invoke<{ scene: Scene }>(page, "scriptScene", {
+    id, revision: 3, sceneId: last.id, position: project.scenes.length - 1,
+  })
+  expect(saved.scene).toEqual(expected)
+  await invoke(page, "saveScriptCards", { id, revision: 3, notes })
+  await invoke(page, "compactScript", { id, revision: 4 })
+  const reopened = await invoke(page, "get", { id })
+  expect(reopened.revision).toBe(5)
+  expect(reopened.scenes[0]).toEqual(partner)
+  expect(reopened.scenes.at(-1)).toEqual(expected)
+  expect(reopened.assets).toEqual(project.assets)
+  expect(await check(reopened)).toEqual([])
+  const full = await invoke<Build>(page, "runtimeBuild", { project: reopened, options, emit: true })
+  expect(JSON.parse(full.content!)).toEqual({ ...pkg, revision: 5 })
 })
 
 test("edit the last page of a full glossary from a delivery issue beyond the first page of scenes", async ({

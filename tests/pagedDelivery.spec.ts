@@ -4,6 +4,11 @@ import { pathToFileURL } from "node:url"
 import { expect, type Page, type Locator } from "@playwright/test"
 import { makeBlock, makeChoice, makeProject, makeScene, type Project, type Scene } from "../src/model"
 import { releaseDefaults, type Build } from "../src/deliveryModel"
+import type { Arrival } from "../src/pathComparison"
+import type { Rehearsal } from "../src/responseDeskModel"
+import type { ReviewList } from "../src/reviewModel"
+import { versionOf, type Run, type StoryTest } from "../src/storyTests"
+import { blankEntry } from "../src/worldModel"
 import { button, test, users } from "./accountServer"
 import { growCastProject } from "./castGrowth"
 
@@ -461,20 +466,7 @@ test("deliver an offline reader and turn returned feedback into an unsent discus
     await reader.goto(pathToFileURL(file).href)
     await button(reader, question).click()
     await expect(reader.locator("article")).toContainText(response)
-    await button(reader, "Feedback").click()
-    await button(reader, "Add comment · Line 1").click()
-    const form = reader.getByRole("dialog")
-    await form.getByRole("textbox").fill(body)
-    await button(form, "Save").click()
-    const result = await download(reader, reader.getByLabel("Save route", { exact: true }))
-    await button(modal, "Run test").click()
-    await modal
-      .locator(".dl-debug input[type=file]")
-      .setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: result })
-    const note = modal.locator(".dl-feedback-item")
-    await expect(note).toContainText(body)
-    await button(note, "Replay visit").click()
-    await expect(modal.locator(".dl-transcript [data-note]")).toContainText(response)
+    const note = await replayFeedback(modal, await feedback(reader, 1, body), body)
     const posts: string[] = []
     page.on("request", (r) => {
       if (r.url().endsWith("/api/call")) posts.push(r.postDataJSON().action)
@@ -486,6 +478,189 @@ test("deliver an offline reader and turn returned feedback into an unsent discus
     )
     await expect(draft).toContainText(response)
     expect(posts).not.toContain("reviewCreate")
+  } finally {
+    await offline.close()
+  }
+})
+
+function nightMail() {
+  const project = sample()
+  const [start, end] = project.scenes
+  const office = makeScene("Post office")
+  const platform = makeScene("Platform")
+  const letter = makeBlock("dialogue", "The ferry now leaves from the west pier.", "keeper")
+  const wait = makeBlock("dialogue", "No word from the harbour.", "keeper")
+  office.blocks = [letter]
+  platform.blocks = [wait]
+  const read = makeChoice(office.id, "Open the letter")
+  read.logic = { mode: "all", tests: [], effects: [{ variable: "opened", op: "set", value: 1 }] }
+  start.choices = [read, makeChoice(platform.id, "Leave the letter sealed")]
+  const leave = makeChoice(end.id, "Take the west road")
+  leave.logic = { mode: "all", tests: [{ variable: "opened", op: "eq", value: 1 }], effects: [] }
+  office.choices = [leave]
+  platform.choices = [makeChoice(end.id, "Take the station road")]
+  end.blocks.unshift(makeBlock("dialogue", "The pier is empty.", "keeper"))
+  const unused = Array.from({ length: 37 }, (_, i) => makeScene("PRIVATE siding " + i))
+  project.scenes = [start, office, platform, ...unused, end]
+  project.outline = project.scenes.map(({ id }) => ({ type: "scene", id }))
+  project.variables = [{ id: "opened", name: "Read the letter", kind: "switch", description: "", initial: 0 }]
+  project.facts = [{
+    id: "pier", title: "Departure moved west", initial: [], notes: "PRIVATE reveal",
+    events: [{ id: "learn", blockId: letter.id, kind: "learn", characterId: "keeper" }],
+  }]
+  project.world = {
+    templates: [{ id: "prop", name: "Props", fields: [], color: "#467799" }],
+    entries: [blankEntry("letter", "prop", "Letter")],
+  }
+  project.worldTracks = [{
+    id: "seal", entryId: "letter", title: "Seal", notes: "", initial: "intact",
+    states: [{ id: "intact", label: "Intact" }, { id: "broken", label: "Broken" }],
+    events: [{ id: "open", blockId: letter.id, next: "broken", note: "PRIVATE prop note" }],
+  }]
+  project.objectives = [{
+    id: "mail", title: "Read the notice", notes: "", published: true,
+    stages: [
+      { id: "found", title: "Read", text: "West pier confirmed.", notes: "", mode: "all", requires: [],
+        trigger: { kind: "scene", target: office.id }, outcome: "completed" },
+      { id: "missed", title: "Unopened", text: "Letter left behind.", notes: "", mode: "all", requires: [],
+        trigger: { kind: "scene", target: platform.id }, outcome: "failed" },
+    ],
+  }]
+  project.responses = [{
+    id: "report", key: "Station.Report", description: "PRIVATE event", policy: "ordered", cooldownMs: 0,
+    variants: [
+      { id: "informed", lineIds: [letter.id], priority: 1, cooldownMs: 0, once: false, logic: leave.logic },
+      { id: "waiting", lineIds: [wait.id], priority: 0, cooldownMs: 0, once: false },
+    ],
+  }]
+  return { project, start, office, platform, end }
+}
+
+test("repair a locked route, compare two arrivals and trace offline feedback to the shared ending", async ({
+  page, browser, signIn,
+}, info) => {
+  test.setTimeout(60000)
+  await signIn(page, "editor")
+  const { project, start, office, platform, end } = nightMail()
+  const { id } = await invoke(page, "createPagedScript", { project })
+  const routes = [office, platform].map((scene, i) => [start.choices[i], scene.choices[0]])
+  const saved = await Promise.all(routes.map((choices) =>
+    invoke<StoryTest>(page, "storyTestSave", {
+      id, revision: 1, name: choices[0].label, notes: "",
+      route: { start: "", initial: [], initialValues: {}, path: choices.map((c) => c.id) },
+    }),
+  ))
+  const tests = saved.map(versionOf)
+  const run = async (revision: number) => (await invoke<Run>(page, "storyTestRun", { id, revision, tests })).results
+  const { id: choiceId, ...fields } = office.choices[0]
+  const requireOpened = (revision: number, value: number) => invoke(page, "saveScriptChoice", {
+    id, revision, position: 1, sceneId: office.id,
+    change: { kind: "update", id: choiceId, index: 0, fields: {
+      ...fields, logic: { ...fields.logic, tests: [{ variable: "opened", op: "eq", value }] },
+    } },
+  })
+  const baseline = await run(1)
+  expect(baseline.map((r) => [r.passed, r.sceneId])).toEqual([[true, end.id], [true, end.id]])
+  await requireOpened(1, 0)
+  const broken = await run(2)
+  expect(broken[0]).toMatchObject({ passed: false, first: { code: "locked", at: 1, key: choiceId } })
+  expect(broken[1]).toEqual(baseline[1])
+
+  const play = page.locator(".script-playback")
+  const suite = page.locator(".script-tests")
+  async function openTests() {
+    await button(page, "Play from here").click()
+    await button(play, "Story tests").click()
+  }
+  await button(page, "Refresh projects").click()
+  await button(page, title).click()
+  await openTests()
+  await suite.locator(".st-case").filter({ hasText: saved[0].name }).getByRole("button").click()
+  await expect(suite.locator(".st-diff")).toContainText("Choice locked")
+  await expect(suite.locator(".st-diff")).toContainText(office.choices[0].label)
+  await expect(button(suite, "Accept new result")).toHaveCount(0)
+  await requireOpened(2, 1)
+  expect(await run(3)).toEqual(baseline)
+  await button(suite, "Run all").click()
+  await button(suite, "Load latest").click()
+  await expect(play).toHaveCount(0)
+
+  // The host passes the actual arrival state to the separate response bank.
+  for (const [side, variant] of ["informed", "waiting"].entries()) {
+    const { menu } = await invoke<{ menu: Arrival }>(page, "scriptComparePaths", {
+      id, revision: 3, tests, side, visit: 2,
+    })
+    const result = await invoke<Rehearsal>(page, "responseRehearse", {
+      id, revision: 3, eventId: "report", seed: 1, steps: [{ atMs: 0, values: menu.values }],
+    })
+    expect(result.before.opened).toBe(side ? 0 : 1)
+    expect(result.decision.selected).toBe(variant)
+  }
+
+  await openTests()
+  await expect(suite.locator(".st-case .st-good")).toHaveCount(2)
+  for (const { name } of saved) {
+    await suite.getByRole("checkbox", { name: "Select test · " + name }).press("Space")
+  }
+  await button(suite, "Compare paths").click()
+  const comparison = page.getByRole("dialog", { name: "Compare paths", exact: true })
+  await button(comparison, "Last visits").click()
+  await expect(comparison.locator(".pd-side h2")).toHaveText([end.title, end.title])
+  const journal = comparison.getByRole("region", { name: "Journal" })
+  await expect(journal.locator(".pd-value span:last-child")).toHaveText([
+    "Completed", "Not reached", "Not reached", "Failed",
+  ])
+  await button(comparison, "Continuity").click()
+  const difference = (name: string) =>
+    comparison.locator(".pd-continuity .pd-row").filter({ hasText: name }).locator(".pd-before")
+  await expect(difference("Departure moved west")).toHaveText(["Knows", "Unaware"])
+  await expect(difference("Seal")).toHaveText(["Broken", "Intact"])
+  await button(comparison, "Close").click()
+  await button(suite, "Close").click()
+  await button(play, "Back").click()
+  await button(page.locator(".pg-head"), "Delivery").click()
+  const delivery = page.getByRole("dialog", { name: "Delivery", exact: true })
+  const release = await download(page, button(delivery, "Download JSON"))
+  expect(JSON.parse(release.toString()).revision).toBe(3)
+  expect(release.toString()).not.toContain("PRIVATE")
+  const html = await download(page, button(delivery, "Download HTML"))
+  const file = info.outputPath("mail.html")
+  await writeFile(file, html)
+  const offline = await browser.newContext({ offline: true })
+  const body = "How did Lee know which pier to visit without opening the letter?"
+  try {
+    const reader = await offline.newPage()
+    await reader.goto(pathToFileURL(file).href)
+    for (const [side, choices] of routes.entries()) {
+      if (side) await button(reader, "Restart test").click()
+      await button(reader, choices[0].label).click()
+      await expect(reader.locator("article .script p")).toHaveText([office, platform][side].blocks[0].text)
+      await button(reader, choices[1].label).click()
+      await expect(reader.locator("article .script p")).toHaveText(end.blocks.map((b) => b.text))
+      await expect(reader.locator("footer")).toContainText("Revision 3")
+      await button(reader, "Journal").click()
+      const journal = reader.locator("aside section")
+      await expect(journal.locator("small")).toHaveText(side ? "Failed" : "Completed")
+      await expect(journal.locator("p")).toHaveText(project.objectives![0].stages[side].text)
+      await button(reader, "Journal").click()
+    }
+    const result = await feedback(reader, 2, body)
+    const lineId = end.blocks[1].id
+    expect(JSON.parse(result.toString()).notes).toMatchObject([
+      { kind: "line", body, path: saved[1].route.path, target: lineId },
+    ])
+    const note = await replayFeedback(delivery, result, body)
+    await expect(delivery.locator(".dl-debug > section").first()).toContainText(platform.title)
+    await expect(delivery.locator(".dl-transcript [data-note] time")).toHaveAttribute("title", lineId)
+    await button(note, "Draft comment").click()
+    const draft = page.getByRole("dialog").last()
+    expect(await draft.getByLabel("Comment", { exact: true }).inputValue()).toContain(body)
+    await button(draft, "Add comment").click()
+    await expect(page.locator(".review-panel")).toContainText(body)
+    const review = await invoke<ReviewList>(page, "reviewList", { id, sceneId: end.id })
+    expect(review).toMatchObject({ revision: 3, threads: [{
+      anchor: { revision: 3, sceneId: end.id, position: 40, kind: "block", targetId: lineId, text: response },
+    }] })
   } finally {
     await offline.close()
   }

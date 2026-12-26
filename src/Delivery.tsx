@@ -15,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  TriangleAlert,
   Upload,
 } from "lucide-react"
 import { call, download } from "./api"
@@ -575,6 +576,12 @@ export function Delivery({
                     {t("rdTitle")}
                   </h3>
                   <p>{t("rdPrivacy")}</p>
+                  {!options.directions && report.lines === 0 && (
+                    <p className="dl-row" role="status">
+                      <TriangleAlert className="dl-warn" />
+                      {t("rtNoParagraphs")}
+                    </p>
+                  )}
                 </div>
                 <Button
                   size="sm"

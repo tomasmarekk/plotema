@@ -2367,7 +2367,7 @@ The build checks the source dialogue's recording status and clip link. Manual st
 
 ### Sending an offline playtest
 
-To ask a reader to try a branch, open **File → Delivery → Build**. Pick the entry scene, language and scope. Include **action and directions** if the reader needs visual context. Resolve blocking issues, then choose **Download HTML**. Keep the file alongside your build settings and the matching project revision.
+To ask a reader to try a branch, open **File → Delivery → Build**. Pick the entry scene, language and scope. Turn on **Include action and directions** if the reader needs visual context. Prose imported from Twee can be entirely in action paragraphs. If the build warns that it contains no script paragraphs, review the directions for private material before including them. Resolve blocking issues, then choose **Download HTML**. Open the downloaded file and try each branch before sharing it. Keep the file alongside your build settings and the matching project revision.
 
 - Send the HTML file to the reader. It runs locally in a modern browser with JavaScript and WebAssembly enabled. No account, installation or network access is needed. Download the file before opening it if a mail or chat preview disables scripts.
 - Click a choice or use **1** through **9**. **Back** restores the previous decision and its effects. The journal shows updates from published objectives. Choose **Language** to read a translation. Any missing translation that the build allowed falls back to the source and carries a label.

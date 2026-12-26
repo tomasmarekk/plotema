@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { pathToFileURL } from "node:url"
 import { button, test, users } from "./accountServer"
 import type { Project, Summary } from "../src/model"
 
@@ -70,6 +71,52 @@ test("Twee sample preserves branches and device layout, merging names without ch
   )
   expect(points.map(([id]: [string]) => id).sort()).toEqual(p.scenes.map((s) => s.id).sort())
 })
+
+for (const mode of ["Full", "Paged"]) {
+  test("warn before exporting a prose-only Twee story without its paragraphs · " + mode, async ({
+    page, browser, signIn,
+  }, info) => {
+    await signIn(page, "editor")
+    const opening = "Na molu svítí stará lucerna."
+    const ending = "Pod schody je schovaný klíč."
+    await paste(page, `:: Start\n${opening}\n[[Jít dál->Stairs]]\n\n:: Stairs\n${ending}`)
+    await button(desk(page), "Review import").click()
+    const project = await finish(page)
+    if (mode === "Paged") {
+      await read(page, "expandScript", { id: project.id, revision: project.revision, project })
+      await page.reload()
+      await button(page.getByRole("grid"), project.title).click()
+      await button(page.locator(".pg-head"), "Delivery").click()
+    } else await page.getByRole("tab", { name: "Delivery", exact: true }).click()
+    const build = page.locator(".dl-workspace")
+    const warning = build.getByText("This export contains no script paragraphs.", { exact: false })
+    await expect(warning).toBeVisible()
+    await expect(warning).toContainText("Include action and directions")
+    const offline = await browser.newContext({ offline: true, viewport: { width: 390, height: 780 } })
+    try {
+      const reader = await offline.newPage()
+      for (const include of [false, true]) {
+        if (include) {
+          await build.getByTitle("Include action and directions").click()
+          await expect(build.locator(".dl-hash code")).toBeVisible()
+          await expect(warning).toHaveCount(0)
+        }
+        const file = info.outputPath(include ? "prose.html" : "choices.html")
+        const download = page.waitForEvent("download")
+        await button(build, "Download HTML").click()
+        await (await download).saveAs(file)
+        await reader.goto(pathToFileURL(file).href)
+        await expect(reader.locator("h1")).toHaveText("Start")
+        await expect(reader.getByText(opening, { exact: true })).toHaveCount(include ? 1 : 0)
+        await reader.getByText("Jít dál", { exact: true }).click()
+        await expect(reader.locator("h1")).toHaveText("Stairs")
+        await expect(reader.getByText(ending, { exact: true })).toHaveCount(include ? 1 : 0)
+      }
+    } finally {
+      await offline.close()
+    }
+  })
+}
 
 test("Twine repairs repeated targets once and recomputes them after editing a scripted passage", async ({
   page,

@@ -21516,6 +21516,17 @@
       "ja": "警告",
       "ko": "경고"
     },
+    "rtNoParagraphs": {
+      "en": "This export contains no script paragraphs. To include narration, review the directions and turn on “Include action and directions”.",
+      "cs": "Export neobsahuje žádné odstavce scénáře. Chcete-li zahrnout vyprávění, zkontrolujte scénické poznámky a zapněte „Zahrnout akce a scénické poznámky“.",
+      "de": "Dieser Export enthält keine Drehbuchabsätze. Für Erzähltext prüfen Sie die Regieanweisungen und aktivieren Sie „Handlung und Regieanweisungen einschließen“.",
+      "es": "La exportación no contiene párrafos del guion. Para incluir la narración, revisa las acotaciones y activa «Incluir acción y acotaciones».",
+      "fr": "Cet export ne contient aucun paragraphe du scénario. Pour inclure la narration, vérifiez les indications de jeu et activez « Inclure les actions et les indications de jeu ».",
+      "pt-BR": "Esta exportação não contém parágrafos do roteiro. Para incluir a narração, revise as indicações de cena e ative “Incluir ações e indicações de cena”.",
+      "zh-CN": "本次导出不含任何剧本段落。如需包含叙述文字，请先检查舞台指示，再启用“包含动作和舞台指示”。",
+      "ja": "この書き出しには脚本の段落が含まれていません。地の文を含めるには、演出指示を確認してから「ト書きと演出指示を含める」をオンにしてください。",
+      "ko": "내보낼 파일에 대본 문단이 없습니다. 서술문을 포함하려면 연출 지시를 검토한 뒤 ‘동작과 연출 지시 포함’을 켜세요."
+    },
     "rtNoSpeech": {
       "en": "This scene has no exported lines.",
       "cs": "Z této scény nebyl exportován žádný řádek.",

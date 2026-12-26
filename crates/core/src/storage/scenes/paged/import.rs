@@ -1,6 +1,6 @@
 //! A hosted upload is a private copy. Its source ID never selects a workspace
 //! project. The server owns the file and binds the preview to a live session.
-use super::{Checked, TOTAL, read_header, read_scenes};
+use super::{Checked, TOTAL, media, read_scenes, transfer_header};
 use crate::{
     Account, Caller,
     Error::{Conflict, Forbidden, Invalid},
@@ -23,6 +23,7 @@ pub struct PagedImport {
     scenes: usize,
     lines: usize,
     choices: usize,
+    media: Option<media::Summary>,
 }
 
 // Hash exactly the bytes fed to the parser in both passes. A changed or
@@ -70,8 +71,11 @@ impl PagedImport {
 
     /// Check every record and cross-scene reference outside the workspace lock.
     pub fn read(mut file: File) -> Result<Self> {
-        let ((mut checked, choices), digest) = inspect(&mut file, |input| {
-            let (mut project, count) = read_header(input)?;
+        let ((mut checked, choices, media), digest) = inspect(&mut file, |input| {
+            let (mut project, count, bundled) = transfer_header(input)?;
+            let media = bundled
+                .then(|| media::read(input, &project, None))
+                .transpose()?;
             project.id = Uuid::new_v4().to_string();
             let size = project.encoded()?.len();
             let mut checked = Checked::new(project, size)?;
@@ -80,7 +84,7 @@ impl PagedImport {
                 choices += scene.choices.len();
                 Ok(())
             })?;
-            Ok((checked, choices))
+            Ok((checked, choices, media))
         })?;
         let scenes = checked.project.scenes.len();
         checked.project.scenes = Vec::new();
@@ -91,6 +95,7 @@ impl PagedImport {
             scenes,
             lines: checked.lines - choices,
             choices,
+            media,
         })
     }
 }
@@ -126,13 +131,24 @@ impl Store {
     ) -> Result<Value> {
         let tx = self.begin("get")?;
         let caller = self.import_caller(user, directory)?;
-        self.check_import_target(&import.project, caller)?;
+        if import.media.is_none() {
+            self.check_import_target(&import.project, caller)?;
+        } else if self
+            .load_head(&import.project.id, 0, crate::storage::Commit::Save)?
+            .is_some()
+        {
+            return Err(Conflict);
+        }
         tx.commit()?;
-        Ok(json!({
+        let mut preview = json!({
             "id": import.project.id, "title": import.project.title,
             "scenes": import.scenes, "lines": import.lines, "choices": import.choices,
             "assets": import.project.assets.as_ref().map_or(0, Vec::len),
-        }))
+        });
+        if let Some(summary) = &import.media {
+            preview["media"] = json!(summary);
+        }
+        Ok(preview)
     }
 
     /// Recheck workspace mode, actor and media in the same transaction as the
@@ -147,7 +163,13 @@ impl Store {
         let tx = self.begin("save")?;
         let caller = self.import_caller(user, directory)?;
         let (id, digest) = inspect(&mut import.file, |input| {
-            let (mut project, count) = read_header(input)?;
+            let (mut project, count, bundled) = transfer_header(input)?;
+            if bundled != import.media.is_some() {
+                return Err(Conflict);
+            }
+            if bundled {
+                media::read(input, &project, Some((self, caller)))?;
+            }
             project.id.clone_from(&import.project.id);
             self.write_paged_import(project, count, input, caller)
         })?;

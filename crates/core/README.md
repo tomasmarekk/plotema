@@ -1,6 +1,6 @@
 # Plotema core
 
-The Tauri application and the self-hosted server use the same Rust commands. Desktop workspaces use `Store::call(action, payload)`. Shared-password and workspace-wide account servers use `Store::workspace_call(account, action, payload)` with the authenticated account or `None` for a shared password. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. For projects with media, use the `.plotema` bundle in the application to transfer the referenced files alongside Plotema JSON.
+The Tauri application and the self-hosted server use the same Rust commands. Desktop workspaces use `Store::call(action, payload)`. Shared-password and workspace-wide account servers use `Store::workspace_call(account, action, payload)` with the authenticated account or `None` for a shared password. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. To transfer media with a project, use a `.plotema` bundle for a regular project or a JSONL export with **Include media files** for either storage format.
 
 ## Paged scripts
 
@@ -10,13 +10,15 @@ A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. 
 
 Editors can request `scriptTransfer` with `{"id":"harbor","revision":7,"offset":0}` for either storage format. The response includes `id`, `revision`, zero-based scene `offset`, total scene `count`, the next offset `next` and UTF-8 `text`. The first part starts with the same Plotema JSONL header as the desktop exporter. Each part includes up to 256 complete scenes. It ends after reaching 2 MiB of scene records or the final scene. The metadata header and the last record can take a part over 2 MiB.
 
-Append each part verbatim, including its final newline. Request the returned `next` offset with the same ID and revision until `next` equals `count`. Publish the file only after the last part. Each call checks current project access and revision. Discard all parts on cancellation, lost access or conflict. Import the file into a workspace where you have access to all referenced media. Desktop and command-line imports require an unused project ID. A transfer starts an independent history.
+Append each part verbatim, including its final newline. Request the returned `next` offset with the same ID and revision until `next` equals `count`. Publish the file only after the last part. Each call checks current project access and revision. Discard all parts on cancellation, lost access or conflict. With the default format, you need access to all referenced media in the destination workspace. Desktop and command-line imports require an unused project ID. A transfer starts an independent history.
+
+For a portable copy, first request `{"id":"harbor","revision":7,"summary":true}`. The response contains `id`, `revision`, the catalog entry count `assets`, the distinct file count `files` and their combined raw size `bytes`. Include `"includeMedia":true` on **every** download request. In this mode, `offset`, `next` and `count` count file and scene records together, excluding the header. Each file part contains up to 256 whole files targeting 2 MiB. A larger file gets its own part. Scenes begin in a separate part when there are files. The combined result matches `Store::export_paged_with_media`.
 
 ### Hosted JSONL import
 
 The [server upload endpoint](../../docs/hosting.md#large-script-transfer) passes a private file to `PagedImport::read`. It validates the complete script, including translations, and generates a new project ID. It releases the scene list before returning. The server retains the opaque import for that session. The source project ID never selects an existing project.
 
-Call `Store::preview_paged_import(user, directory, &import)` with the authenticated account for named sessions and the current account directory for managed access. The result includes `id`, `title`, `scenes`, `lines` (paragraphs), `choices` and `assets`. On confirmation, `Store::apply_paged_import(user, directory, &mut import, active)` rechecks access, required media, the destination ID and the uploaded bytes inside the write transaction. The final callback supplies a live session guard held through commit or returns `None` to roll back. Success returns the same `id` that was previewed. Reviewers cannot use either operation.
+Call `Store::preview_paged_import(user, directory, &import)` with the authenticated account for named sessions and the current account directory for managed access. The result includes `id`, `title`, `scenes`, `lines` (paragraphs), `choices` and `assets`. A portable copy also reports `media` with `files` and `bytes`. Preview verifies the included files without storing them. On confirmation, `Store::apply_paged_import(user, directory, &mut import, active)` rechecks access, required media, the destination ID and the uploaded bytes inside the write transaction. The final callback supplies a live session guard held through commit or returns `None` to roll back. Success returns the same `id` that was previewed. Reviewers cannot use either operation.
 
 ### Paged translation queues
 
@@ -206,7 +208,7 @@ For paged scripts with at least 128 scenes, the store can copy up to 64 MiB of c
 
 The write transaction rechecks permissions, revision, manifest, local and external changes, and the scene directory before reusing a result. Direct local changes to reviews, membership and individual story tests preserve preparation and text search. Every request still checks the caller's current access. Trigger side effects and commits from other connections still invalidate preparation. With no matching preparation or verified revision, the save performs the full check. The script size limits are unchanged.
 
-Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The workspace must already contain every referenced media file. A full workspace backup also carries history, permissions and media.
+Use `plotema-script` for local transfer. The tool runs on the database host and refuses managed workspaces. To start a managed production, import before enabling project permissions. The default transfer requires all referenced media in the destination workspace. With a portable transfer, import stores the files and project together in a single transaction. A full workspace backup also carries history, permissions and media.
 
 ```sh
 cargo build --release --locked -p plotema-core --bin plotema-script
@@ -214,7 +216,7 @@ plotema-script export ferry --database source.sqlite3 --output ferry.jsonl
 plotema-script import ferry.jsonl --database destination.sqlite3
 ```
 
-A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional final newline and no extra records. The first record contains the project with an empty scene list and zeroed revision and timestamp. Each subsequent record is a complete scene, including its choices and translations. The count is required to detect a truncated transfer. The following file illustrates a choice that points forward.
+A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional final newline and no extra records. The first record contains the project with an empty scene list and zeroed revision and timestamp. In the default format, each subsequent record is a complete scene, including its choices and translations. The count is required to detect a truncated transfer. The following file illustrates a choice that points forward.
 
 ```jsonl
 {"format":"plotema-script/1","sceneCount":2,"project":{"id":"ferry","title":"Night ferry","revision":0,"updatedAt":0,"scenes":[],"characters":[]}}
@@ -222,13 +224,15 @@ A UTF-8 file has one JSON object per line. Use LF or CRLF, with an optional fina
 {"id":"deck","title":"On deck","heading":"","synopsis":"","notes":"","status":"draft","blocks":[],"choices":[]}
 ```
 
+For a portable transfer, use the header format `plotema-script-media/1`. Between the header and the scenes, write one compact JSON record containing `hash`, `mime` and standard padded `base64` for each distinct SHA-256 hash in `project.assets`, in order of first appearance. Keep each file record within its base64 length plus 256 bytes. Include unused catalog entries and retain their individual IDs, names and descriptions. The reader checks order, content, length, type and digest. Limits are 6 MiB per file and 128 MiB of distinct raw files. The header's `sceneCount` still counts scenes alone. The importer detects the format from the header.
+
 Import creates revision 1 in one transaction. Project IDs must be new. A duplicate identity, broken reference, missing scene or failed media check cancels the entire import. Export preserves the active content and stable IDs. It refuses existing destinations. The compact project may occupy up to 1 GiB with 20,000 scenes, 400,000 blocks and choices combined, 32 MiB of project metadata and 4 MiB per scene. Scene records excluding paragraph and choice translations have a combined budget of 128 MiB. Keep each input scene line within 4 MiB, including whitespace. The first edit may scan all records to validate the base. A paged project requires a version of Plotema that understands this storage format. Keep a backup before migrating a workspace.
 
 Each revision has its own checksummed root. Version 3 shares immutable pages of scene digests and keeps the cast and production records together. A save with at least 256 KiB of compact project metadata writes a version 4 manifest. It splits the JSON on either side of the scene list into separate pages of up to 64 KiB. Page boundaries depend on the content so a longer description can reuse unchanged pages at different offsets. SHA-256 binds each revision to its ordered pages within the same project.
 
 When browsing a version 4 project, the store keeps one verified directory in memory and decodes the project header on demand. A change to the database or the current revision can require another read. The 32 MiB allowance covers the combined metadata. Individual browser commands to `/api/call` still have a 16 MiB request limit.
 
-Small saves still use version 3. Versions 2 and 3 remain readable and their original revisions stay intact. Upgrade every installation that opens the same database directly, including backup and restore tools, before saving large projects. The JSON Lines interchange format remains `plotema-script/1`.
+Small saves still use version 3. Versions 2 and 3 remain readable and their original revisions stay intact. Upgrade every installation that opens the same database directly, including backup and restore tools, before saving large projects. The default JSON Lines interchange format remains `plotema-script/1`.
 
 ## Command contract
 
@@ -1716,7 +1720,7 @@ The report's `coverage` contains distinct IDs in project order. The `scenes` arr
 
 For a regular project, set `continuity: true` on `storyTestRun` or call `audit_story_tests(project, suite)` in Rust. For a paged export, use `run_paged_story_tests(input, suite, continuity)` with a buffered JSON Lines reader and a reader for the UTF-8 test suite. In `plotema-test`, pass `--continuity` after the suite filename for either format. The additional `continuity` field is independent of the saved baselines. The original `results`, `coverage` and CLI totals retain their existing meanings.
 
-The paged runner accepts the `plotema-script/1` header followed by the declared number of scene records. It checks every scene and translation before publishing a report and retains source data for cross-scene rules. It does not open a workspace or resolve external media. The report uses revision 0 because the exported script omits workspace history. Associate the report with the exact exported file in build records.
+The paged runner accepts either JSONL format and verifies any included files before reading the declared number of scenes. It checks every scene and translation before publishing a report and retains source data for cross-scene rules. It does not open a workspace or resolve external media. The report uses revision 0 because the exported script omits workspace history. Associate the report with the exact exported file in build records.
 
 - Each case starts with the project's initial character levels, knowledge and world states. Checks use the state immediately before the event. A failed handoff of information leaves the recipient's knowledge unchanged. An explicit object state change still takes effect after a failed check. Only points with an expected level, knowledge assertions, disclosures and world events with an expected state register checks.
 - `through[i]` is the zero-based last matching visit for `results[i]`, or −1 if the starting scene could not be verified. The first missing, blocked or redirected transition ends this reading. A changed flag alone allows further checks while the same scenes remain playable. `complete` means every recorded visit was verified. It does not imply every rule was reached.
@@ -1742,7 +1746,7 @@ See [graph tests](src/graph/regression/tests.rs) and [command and CLI tests](tes
 
 The read-only commands `runtimeBuild` and `runtimePlay` take a project snapshot and a complete options object. The [command-line compiler](src/bin/plotema-build.rs) uses the same compiler offline.
 
-The offline functions `plotema_core::build_paged_runtime` and `plotema_core::build_paged_responses` take a `BufRead` stream, an optional positive source revision, JSON options and a boolean `emit`. They validate a complete `plotema-script/1` transfer and resolve the selected content from its original records. Up to 4 MiB of scene records stay in the in-memory spool before it spills to a temporary file. The validated source graph is held separately. A transfer has revision zero unless its original number is supplied. Use the digest from the saved editor build to confirm identity. See the [compiler tests](tests/build_cli.rs).
+The offline functions `plotema_core::build_paged_runtime` and `plotema_core::build_paged_responses` take a `BufRead` stream, an optional positive source revision, JSON options and a boolean `emit`. They validate either JSONL format, including any bundled files, and resolve the selected content from its original records. Up to 4 MiB of scene records stay in the in-memory spool before it spills to a temporary file. The validated source graph is held separately. A transfer has revision zero unless its original number is supplied. Use the digest from the saved editor build to confirm identity. See the [compiler tests](tests/build_cli.rs).
 
 For saved projects use `scriptRuntimeBuild` and `scriptRuntimePlay`. Replace `project` with `id` and the current `revision`. Both require editor access. A stale revision returns `conflict`. The workspace verifies the paged manuscript, resolves the branch and reads source scenes with their original translations for the selected scope. The report can return `excerpts` for line findings, each at most 420 characters. They stay outside the package. Localized playback adds `choiceLabels` for the path and prior-choice requirements.
 

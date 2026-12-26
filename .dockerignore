@@ -289,6 +289,7 @@
 !crates/core/src/storage/scenes/directory/world.rs
 !crates/core/src/storage/scenes/paged.rs
 !crates/core/src/storage/scenes/paged/import.rs
+!crates/core/src/storage/scenes/paged/media.rs
 !crates/core/src/storage/scenes/paged/scan.rs
 !crates/core/src/storage/scenes/paged/transfer.rs
 !crates/core/src/storage/scenes/parts.rs
@@ -387,6 +388,7 @@
 !crates/core/tests/scene_insert.rs
 !crates/core/tests/scene_reviews.rs
 !crates/core/tests/screenplay.rs
+!crates/core/tests/script_media_transfer.rs
 !crates/core/tests/script_range.rs
 !crates/core/tests/search.rs
 !crates/core/tests/search_fields.rs

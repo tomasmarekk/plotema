@@ -2,6 +2,7 @@
 //! millions of translated lines. Only retain the source script for
 //! cross-scene and story bible rules after checking translations.
 mod import;
+mod media;
 mod scan;
 mod transfer;
 use super::{INSERT, LOOKUP, Manifest, create_table, directory, encode_manifest, put_group};
@@ -321,12 +322,21 @@ pub(super) fn start_manifest(metadata: &[u8], count: usize) -> Result<Vec<u8>> {
 }
 
 fn read_header(input: &mut impl BufRead) -> Result<(Project, usize)> {
+    let (project, count, bundled) = transfer_header(input)?;
+    if bundled {
+        // Standalone builds use the asset references but still verify every file.
+        media::read(input, &project, None)?;
+    }
+    Ok((project, count))
+}
+
+fn transfer_header(input: &mut impl BufRead) -> Result<(Project, usize, bool)> {
     let Header {
         format,
         scene_count,
         project,
     } = record(input, METADATA + 1024)?;
-    if format != FORMAT
+    if !matches!(format.as_str(), FORMAT | media::FORMAT)
         || !(1..=PAGED_SCENES).contains(&scene_count)
         || project.revision != 0
         || project.updated_at != 0
@@ -335,7 +345,7 @@ fn read_header(input: &mut impl BufRead) -> Result<(Project, usize)> {
         return Err(Invalid("Invalid paged script header"));
     }
     valid_id(&project.id)?;
-    Ok((project, scene_count))
+    Ok((project, scene_count, format == media::FORMAT))
 }
 
 // The offline runner and workspace importer must reject the same malformed
@@ -416,9 +426,12 @@ impl Store {
     /// Import a versioned JSON Lines script as a new project. Operator access
     /// is local only. Existing projects and managed workspaces are protected.
     pub fn import_paged(&mut self, mut input: impl BufRead) -> Result<String> {
-        let (project, scene_count) = read_header(&mut input)?;
+        let (project, scene_count, bundled) = transfer_header(&mut input)?;
         let tx = self.begin("save")?;
         self.require_unmanaged()?;
+        if bundled {
+            media::read(&mut input, &project, Some((self, Caller::Desktop)))?;
+        }
         let id = self.write_paged_import(project, scene_count, input, Caller::Desktop)?;
         tx.commit()?;
         Ok(id)
@@ -487,7 +500,27 @@ impl Store {
         &self,
         id: &str,
         expected: Option<i64>,
+        output: impl Write,
+    ) -> Result<usize> {
+        self.write_paged_export(id, expected, output, false)
+    }
+
+    /// Include each unique file from this revision once, before the scenes.
+    pub fn export_paged_with_media(
+        &self,
+        id: &str,
+        expected: Option<i64>,
+        output: impl Write,
+    ) -> Result<usize> {
+        self.write_paged_export(id, expected, output, true)
+    }
+
+    fn write_paged_export(
+        &self,
+        id: &str,
+        expected: Option<i64>,
         mut output: impl Write,
+        bundled: bool,
     ) -> Result<usize> {
         valid_id(id)?;
         let tx = self.begin("get")?;
@@ -518,7 +551,19 @@ impl Store {
         };
         self.require_media(&project, Caller::Desktop)?;
         let scenes = std::mem::take(&mut project.scenes);
-        row(&transfer::header(project, count, paged)?)?;
+        if bundled {
+            let files = media::files(&project)?;
+            if files.iter().map(|file| file.bytes as u64).sum::<u64>() > media::LIMIT as u64 {
+                return Err(Invalid("Bundled media exceeds 128 MiB"));
+            }
+            let files: Vec<_> = files.into_iter().cloned().collect();
+            row(&transfer::header_with_media(project, count, paged)?)?;
+            for file in files {
+                row(&media::encode(self, &file)?)?
+            }
+        } else {
+            row(&transfer::header(project, count, paged)?)?;
+        }
         if paged {
             verify(&tx, id, revision, &blob, row)?;
         } else {

@@ -6743,6 +6743,137 @@ mod hosted_import {
             .unwrap();
     }
 
+    fn bundle() -> Vec<Value> {
+        let mut source = Store::open(":memory:").unwrap();
+        let data = json!({"mime":"text/plain","base64":"V2FpdA=="});
+        let mut asset = source.call("putAsset", data.clone()).unwrap();
+        asset["id"] = json!("plan");
+        asset["name"] = json!("plan.txt");
+        asset["description"] = json!("");
+        let mut alternate = asset.clone();
+        alternate["id"] = json!("translation");
+        alternate["name"] = json!("Překlad");
+        let mut rows = story();
+        rows[0]["format"] = json!("plotema-script-media/1");
+        rows[0]["project"]["assets"] = json!([asset, alternate]);
+        let mut record = data;
+        record["hash"] = asset["hash"].clone();
+        rows.insert(1, record);
+        rows
+    }
+
+    #[test]
+    fn supplied_files_and_grants_appear_only_with_the_confirmed_copy() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let mut db = Store::open(&path).unwrap();
+        db.enable_project_access().unwrap();
+        let users = users();
+        let author = Some(&users[1]);
+        let accounts = Some(users.as_slice());
+        let rows = bundle();
+        let mut import = PagedImport::read(file(&rows)).unwrap();
+        let preview = db.preview_paged_import(author, accounts, &import).unwrap();
+        assert_eq!(preview["assets"], 2);
+        assert_eq!(preview["media"], json!({"files":1,"bytes":4}));
+        let conn = Connection::open(&path).unwrap();
+        let count = |table: &str| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        let empty = || {
+            for table in [
+                "media",
+                "projects",
+                "revisions",
+                "media_uploads",
+                "project_media",
+            ] {
+                assert_eq!(count(table), 0, "{table}");
+            }
+        };
+        empty();
+        assert!(matches!(
+            db.apply_paged_import(author, accounts, &mut import, || None::<()>),
+            Err(Error::Forbidden)
+        ));
+        empty();
+        assert!(matches!(
+            db.apply_paged_import(Some(&users[2]), accounts, &mut import, || Some(())),
+            Err(Error::Forbidden)
+        ));
+        empty();
+        let result = db
+            .apply_paged_import(author, accounts, &mut import, || Some(()))
+            .unwrap();
+        assert_eq!(result["id"], preview["id"]);
+        for table in [
+            "media",
+            "projects",
+            "revisions",
+            "media_uploads",
+            "project_media",
+        ] {
+            assert_eq!(count(table), 1, "{table}");
+        }
+        drop(db);
+        let mut db = Store::open(&path).unwrap();
+        let key = json!({"hash":rows[1]["hash"]});
+        let fetched = db
+            .managed_call(&users[1], &users, "getAsset", key.clone())
+            .unwrap();
+        assert_eq!(fetched["base64"], rows[1]["base64"]);
+        assert!(db.managed_call(&users[2], &users, "getAsset", key).is_err());
+    }
+
+    #[test]
+    fn a_bad_file_or_last_scene_never_leaves_media_behind() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("workspace.db");
+        let mut db = Store::open(&path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let empty = || {
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM media", [], |r| r.get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        };
+        let rows = bundle();
+        for change in 0..9 {
+            let mut bad = rows.clone();
+            match change {
+                0 => bad[1]["base64"] = json!("V2FpdQ=="),
+                1 => bad[1]["hash"] = json!("a".repeat(64)),
+                2 => bad[1]["mime"] = json!("image/png"),
+                3 => bad[0]["project"]["assets"][1]["bytes"] = json!(5),
+                4 => {
+                    bad.remove(1);
+                }
+                5 => bad.insert(2, rows[1].clone()),
+                6 => bad.last_mut().unwrap()["id"] = bad[2]["id"].clone(),
+                7 => bad[1]["base64"] = json!("bad!data"),
+                _ => bad[1]["private"] = json!("unlisted"),
+            }
+            assert!(PagedImport::read(file(&bad)).is_err(), "preview {change}");
+            assert!(db.import_paged(stream(&bad)).is_err(), "import {change}");
+            empty();
+        }
+        // An existing row with the same hash and length is not enough.
+        conn.execute(
+            "INSERT INTO media(hash,mime,data) VALUES (?1,'text/plain',?2)",
+            rusqlite::params![rows[1]["hash"].as_str().unwrap(), b"oops"],
+        )
+        .unwrap();
+        assert!(matches!(
+            db.import_paged(stream(&rows)),
+            Err(Error::CorruptMedia)
+        ));
+        assert_eq!(db.call("list", json!({})).unwrap(), json!([]));
+    }
+
     #[test]
     fn rechecks_live_media_grants_and_records_only_committed_links() {
         let mut db = Store::open(":memory:").unwrap();

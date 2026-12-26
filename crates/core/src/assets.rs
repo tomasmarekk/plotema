@@ -196,11 +196,30 @@ impl Store {
             return Err(Invalid("Media signature does not match the declared type"));
         }
         let hash = hash_of(data);
-        self.0.execute(
+        self.insert_file(&hash, mime, data)?;
+        Ok(hash)
+    }
+
+    fn insert_file(&self, hash: &str, mime: &str, data: &[u8]) -> Result<bool> {
+        Ok(self.0.execute(
             "INSERT INTO media(hash, mime, data) VALUES (?1, ?2, ?3) ON CONFLICT(hash) DO NOTHING",
             params![hash, mime, data],
-        )?;
-        Ok(hash)
+        )? == 1)
+    }
+
+    // The transfer already verified the file against the catalog. A duplicate
+    // key must also match the stored bytes, even after on-disk corruption.
+    pub(super) fn import_media(&self, asset: &Asset, data: &[u8]) -> Result<()> {
+        if !self.insert_file(&asset.hash, &asset.mime, data)?
+            && !self.0.query_row(
+                "SELECT mime = ?2 AND data = ?3 FROM media WHERE hash = ?1",
+                params![asset.hash, asset.mime, data],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::CorruptMedia);
+        }
+        Ok(())
     }
 
     pub(super) fn get_asset(&self, download: Download) -> Result<Value> {
@@ -231,7 +250,7 @@ impl Store {
     }
 }
 
-fn verify_bytes(hash: &str, mime: &str, data: &[u8]) -> Result<()> {
+pub(super) fn verify_bytes(hash: &str, mime: &str, data: &[u8]) -> Result<()> {
     if data.len() > MAX_FILE || !signature(mime, data) || hash_of(data) != hash {
         return Err(Error::CorruptMedia);
     }

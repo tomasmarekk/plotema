@@ -8,6 +8,7 @@ use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
 use crate::{
     Error::{Corrupt, Invalid},
     Result, Store,
+    localization::TranslationLimits,
     model::{
         Kind, MAX_LINES, PAGED_LINES, Project, SceneData, Status, TranslationData, Voice,
         check_locale, valid_id,
@@ -19,6 +20,7 @@ use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
+    num::NonZeroU32,
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -80,11 +82,24 @@ pub(super) struct Filter {
     pub(super) glossary_issues: bool,
     #[serde(default)]
     pub(super) placeholder_issues: bool,
+    #[serde(default, deserialize_with = "translation_limits")]
+    pub(super) translation_limits: Option<TranslationLimits>,
+}
+
+// An explicit null or positional array must not silently broaden the search.
+fn translation_limits<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<TranslationLimits>, D::Error> {
+    let fields = serde_json::Map::deserialize(d)?;
+    serde_json::from_value(Value::Object(fields))
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 pub(super) enum Check<'a, 'p> {
     Glossary(&'a mut crate::localization::GlossaryCheck<'p>),
     Placeholders(&'a mut crate::localization::PlaceholderCheck),
+    Limits(&'a TranslationLimits, &'a mut usize),
 }
 
 impl Filter {
@@ -93,9 +108,23 @@ impl Filter {
             || self.term_issue_only
             || self.glossary_issues
             || self.placeholder_issues
+            || self.translation_limits.is_some()
     }
 
     pub(super) fn validate(&self) -> Result<()> {
+        if let Some(limits) = &self.translation_limits {
+            if self.locale.is_none()
+                || self.term_id.is_some()
+                || self.term_issue_only
+                || self.glossary_issues
+                || self.placeholder_issues
+            {
+                return Err(Invalid(
+                    "Translation limits require a language and no other quality filter",
+                ));
+            }
+            limits.validate(true)?;
+        }
         if self.placeholder_issues
             && (self.locale.is_none()
                 || self.term_id.is_some()
@@ -224,11 +253,15 @@ struct Target {
     text: Box<str>,
     folded: Box<str>,
     status: Status,
+    // The source cue is validated at 100 ms to one hour. Cache only its
+    // duration in the same immutable group as the selected translation.
+    duration_ms: Option<NonZeroU32>,
 }
 
 fn target<K: AsRef<str>, T: AsRef<str>>(
     translations: Option<&BTreeMap<K, TranslationData<T>>>,
     locale: Option<&str>,
+    duration_ms: Option<i64>,
 ) -> Option<Box<Target>> {
     let locale = locale?;
     let (_, translation) = translations?
@@ -243,6 +276,7 @@ fn target<K: AsRef<str>, T: AsRef<str>>(
         folded: fold(&text.nfc().collect::<String>()).into_boxed_str(),
         text: text.into(),
         status: translation.status,
+        duration_ms: duration_ms.and_then(|ms| NonZeroU32::new(ms as u32)),
     }))
 }
 
@@ -311,7 +345,7 @@ impl Passage {
                         id: choice.id.as_str().into(),
                         folded: Box::default(),
                         text: choice.label.as_str().into(),
-                        target: target(choice.translations.as_ref(), locale),
+                        target: target(choice.translations.as_ref(), locale, None),
                     })
                     .collect()
             } else {
@@ -339,6 +373,7 @@ impl Passage {
                     target: target(
                         b.meta.as_ref().and_then(|m| m.translations.as_ref()),
                         locale,
+                        b.timing.as_ref().and_then(|t| t.duration_ms),
                     ),
                 })
                 .collect(),
@@ -709,6 +744,7 @@ impl TextIndex {
                 }
                 let mut term_issue = None;
                 let mut placeholder_issue = None;
+                let mut limit_issues = None;
                 if let Some(check) = &mut check {
                     let Some(t) = target else {
                         continue;
@@ -722,11 +758,27 @@ impl TextIndex {
                             placeholder_issue = p.issue(text, &t.text);
                             p.truncated
                         }
+                        Check::Limits(limits, checked) => {
+                            let Some(issues) = limits.evaluate(
+                                &t.text,
+                                block.is_some_and(|b| b.kind == Kind::Dialogue),
+                                block.is_none(),
+                                t.duration_ms.map(|ms| i64::from(ms.get())),
+                            ) else {
+                                continue;
+                            };
+                            **checked += 1;
+                            if issues.iter().any(Option::is_some) {
+                                limit_issues = Some(issues);
+                            }
+                            false
+                        }
                     };
                     if truncated {
                         break 'scenes;
                     }
-                    if term_issue.is_none() && placeholder_issue.is_none() {
+                    if term_issue.is_none() && placeholder_issue.is_none() && limit_issues.is_none()
+                    {
                         continue;
                     }
                 }
@@ -771,6 +823,15 @@ impl TextIndex {
                     }
                     if let Some(issue) = placeholder_issue {
                         row["line"]["placeholderIssue"] = json!(issue);
+                    }
+                    if let Some(issues) = limit_issues {
+                        row["line"]["limitIssues"] = Value::Array(
+                            issues
+                                .into_iter()
+                                .flatten()
+                                .map(|issue| json!(issue))
+                                .collect(),
+                        );
                     }
                     if let Some(t) = target {
                         row["line"]["translation"] = json!({"status": t.status, "excerpt":query_excerpt(&t.text, translated, needle.len())});

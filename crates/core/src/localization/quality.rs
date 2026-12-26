@@ -84,6 +84,78 @@ pub(super) struct Request {
     max_reading_speed: Option<usize>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TranslationLimits {
+    max_dialogue: Option<usize>,
+    max_choice: Option<usize>,
+    max_reading_speed: Option<usize>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "code", rename_all = "lowercase")]
+pub(crate) enum LimitIssue {
+    Length { actual: usize, limit: usize },
+    Speed { actual: f64, limit: usize },
+}
+
+impl TranslationLimits {
+    pub fn validate(&self, required: bool) -> Result<()> {
+        if (required
+            && self.max_dialogue.is_none()
+            && self.max_choice.is_none()
+            && self.max_reading_speed.is_none())
+            || [self.max_dialogue, self.max_choice]
+                .into_iter()
+                .flatten()
+                .any(|n| !(1..=65_536).contains(&n))
+            || self
+                .max_reading_speed
+                .is_some_and(|n| !(1..=100).contains(&n))
+        {
+            return Err(Invalid("Invalid localization check limits"));
+        }
+        Ok(())
+    }
+
+    // None means no configured rule applied. Keep both possible violations
+    // on the stack until the caller decides whether to display this unit.
+    pub fn evaluate(
+        &self,
+        target: &str,
+        dialogue: bool,
+        choice: bool,
+        duration_ms: Option<i64>,
+    ) -> Option<[Option<LimitIssue>; 2]> {
+        let max = if dialogue {
+            self.max_dialogue
+        } else if choice {
+            self.max_choice
+        } else {
+            None
+        };
+        let speed = duration_ms.filter(|_| dialogue).zip(self.max_reading_speed);
+        if max.is_none() && speed.is_none() {
+            return None;
+        }
+        let length = target.graphemes(true).count();
+        let long = max
+            .filter(|&limit| length > limit)
+            .map(|limit| LimitIssue::Length {
+                actual: length,
+                limit,
+            });
+        let fast = speed
+            .filter(|&(ms, limit)| length * 1000 > limit * ms as usize)
+            .map(|(ms, limit)| LimitIssue::Speed {
+                // Round upwards to prevent apparent equality at the threshold.
+                actual: (length as f64 * 100_000.0 / ms as f64).ceil() / 100.0,
+                limit,
+            });
+        Some([long, fast])
+    }
+}
+
 #[derive(Default)]
 struct Results {
     issues: Vec<Value>,
@@ -93,13 +165,17 @@ struct Results {
 
 impl Results {
     fn issue(&mut self, unit: &Unit<'_>, code: &str, mut details: Value) {
+        details["code"] = json!(code);
+        self.push_issue(unit, details);
+    }
+
+    fn push_issue(&mut self, unit: &Unit<'_>, mut details: Value) {
         if self.issues.len() == CAP {
             self.truncated = true;
             return;
         }
         details["kind"] = json!(unit.kind);
         details["id"] = json!(unit.id);
-        details["code"] = json!(code);
         self.issues.push(details);
     }
 
@@ -136,30 +212,16 @@ impl Results {
         Some(())
     }
 
-    fn limits(&mut self, unit: &Unit<'_>, target: &str, request: &Request) {
-        let dialogue = unit.block.filter(|b| b.kind == BlockKind::Dialogue);
-        let max = if dialogue.is_some() {
-            request.max_dialogue
-        } else if unit.kind == Kind::Choice {
-            request.max_choice
-        } else {
-            None
-        };
-        let duration = dialogue.and_then(|b| b.timing.as_ref()?.duration_ms);
-        let speed = duration.zip(request.max_reading_speed);
-        if max.is_none() && speed.is_none() {
-            return;
-        }
-        let length = target.graphemes(true).count();
-        if let Some(limit) = max.filter(|&limit| length > limit) {
-            self.issue(unit, "length", json!({"actual":length, "limit":limit}));
-        }
-        if let Some((ms, limit)) = speed
-            && length * 1000 > limit * ms as usize
-        {
-            // Round upwards to prevent apparent equality at the threshold.
-            let actual = (length as f64 * 100_000.0 / ms as f64).ceil() / 100.0;
-            self.issue(unit, "speed", json!({"actual":actual, "limit":limit}));
+    fn limits(&mut self, unit: &Unit<'_>, target: &str, limits: &TranslationLimits) {
+        if let Some(issues) = limits.evaluate(
+            target,
+            unit.block.is_some_and(|b| b.kind == BlockKind::Dialogue),
+            unit.kind == Kind::Choice,
+            unit.block.and_then(|b| b.timing.as_ref()?.duration_ms),
+        ) {
+            for issue in issues.into_iter().flatten() {
+                self.push_issue(unit, json!(issue));
+            }
         }
     }
 }
@@ -228,16 +290,12 @@ pub(super) fn check(request: Request) -> Result<Value> {
     let locale = &request.locale;
     project.validate()?;
     check_locale(locale)?;
-    if [request.max_dialogue, request.max_choice]
-        .into_iter()
-        .flatten()
-        .any(|n| !(1..=65_536).contains(&n))
-        || request
-            .max_reading_speed
-            .is_some_and(|n| !(1..=100).contains(&n))
-    {
-        return Err(Invalid("Invalid localization check limits"));
-    }
+    let limits = TranslationLimits {
+        max_dialogue: request.max_dialogue,
+        max_choice: request.max_choice,
+        max_reading_speed: request.max_reading_speed,
+    };
+    limits.validate(false)?;
     let mut list = units(project);
     let approved = approved(&list, locale);
     select(&mut list, request.units.as_deref())?;
@@ -260,7 +318,7 @@ pub(super) fn check(request: Request) -> Result<Value> {
             break;
         }
         if let Some(t) = target {
-            results.limits(unit, &t.text, &request);
+            results.limits(unit, &t.text, &limits);
             if matches!(t.status, Status::Final)
                 && let Some(group) = approved.get(&unit.context())
                 && let Some(different) = group.different

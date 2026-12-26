@@ -16,7 +16,7 @@ use crate::{
     parse, timing,
 };
 pub(crate) use glossary::{GlossaryCheck, SourceTerm, Term};
-pub(crate) use quality::PlaceholderCheck;
+pub(crate) use quality::{PlaceholderCheck, TranslationLimits};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};

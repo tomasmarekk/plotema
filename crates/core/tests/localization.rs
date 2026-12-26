@@ -95,8 +95,7 @@ fn argument_identity_multiplicity_and_sequential_format_order() {
     );
 }
 
-#[test]
-fn limits_count_graphemes_and_only_use_authored_spoken_durations() {
+fn limits_project() -> Value {
     let mut p = project();
     let text = "a\u{301}👩‍🚀日本";
     let mut timed = unit("timed", "abc", text);
@@ -106,6 +105,12 @@ fn limits_count_graphemes_and_only_use_authored_spoken_durations() {
     action["timing"] = json!({"durationMs":100});
     p["scenes"][0]["blocks"] = json!([timed, action, unit("untimed", "spoken", text)]);
     p["scenes"][0]["choices"] = json!([choice("choice", "Run", text), choice("empty", " ", text)]);
+    p
+}
+
+#[test]
+fn limits_count_graphemes_and_only_use_authored_spoken_durations() {
+    let p = limits_project();
     let result = check(
         &p,
         json!({"maxDialogue":3,"maxChoice":2,"maxReadingSpeed":3}),
@@ -1099,6 +1104,143 @@ fn paged_placeholder_issues_require_editor_access_and_exclude_glossary_filters()
     ] {
         let mut bad = request.clone();
         bad["lineFilter"] = filter;
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    assert_editor_issue_access(db, request);
+}
+
+fn translation_limits_page(limits: Value) -> Value {
+    json!({"id":"p","revision":1,"text":true,"lineFilter":{"locale":"Pt-Br","translationLimits":limits}})
+}
+
+#[test]
+fn paged_translation_limits_match_full_graphemes_rounding_and_issue_order() {
+    let mut p = limits_project();
+    let limits = json!({"maxDialogue":3,"maxChoice":2,"maxReadingSpeed":3});
+    let full = check(&p, limits.clone());
+    let mut blank = unit("blank", "Skip", "     ");
+    blank["timing"] = json!({"durationMs":100});
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().push(blank);
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["blocks"] = json!([unit("omitted", "Run", "Too long")]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = translation_limits_page(limits);
+    let page = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(page["limitCheck"], json!({"checked":3}));
+    assert_eq!(page["matches"], 3);
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (row, id) in rows.iter().zip(["timed", "untimed", "choice"]) {
+        let line = &row["line"];
+        assert_eq!(line["id"], id);
+        let mut expected = issues(&full, id);
+        for issue in &mut expected {
+            let fields = issue.as_object_mut().unwrap();
+            fields.remove("kind");
+            fields.remove("id");
+        }
+        assert_eq!(line["limitIssues"], json!(expected));
+    }
+    assert_eq!(rows[2]["line"]["choice"], true);
+    request["query"] = json!("Run");
+    let filtered = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(filtered["limitCheck"]["checked"], 1);
+    assert_eq!(filtered["rows"][0]["line"]["id"], "choice");
+    request["lineFilter"]["translation"] = json!("unfinished");
+    assert_eq!(
+        db.call("scriptPage", request).unwrap()["limitCheck"]["checked"],
+        0
+    );
+
+    let threshold = translation_limits_page(json!({"maxDialogue":4,"maxChoice":4}));
+    let page = db.call("scriptPage", threshold).unwrap();
+    assert_eq!(page["limitCheck"]["checked"], 3);
+    assert_eq!(page["matches"], 0);
+}
+
+#[test]
+fn paged_translation_limits_speed_only_refreshes_after_a_timing_edit() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":limits_project()}))
+        .unwrap();
+    let mut request = translation_limits_page(json!({"maxReadingSpeed":2}));
+    let first = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(first["limitCheck"]["checked"], 1);
+    assert_eq!(first["matches"], 1);
+    assert_eq!(
+        first["rows"][0]["line"]["limitIssues"],
+        json!([
+            {"code":"speed","actual":3.34,"limit":2}
+        ])
+    );
+    let edit = json!({"id":"p","revision":1,"position":0,"sceneId":"s",
+        "changes":[{"lineId":"timed","timing":{"durationMs":2000}}]});
+    let saved = db.call("saveScriptTiming", edit).unwrap();
+    assert_eq!(
+        db.call("scriptPage", request.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    request["revision"] = saved["revision"].clone();
+    let equal = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(equal["limitCheck"]["checked"], 1);
+    assert_eq!(equal["matches"], 0);
+    for (revision, from, expected) in [(2, 1, &first), (3, 2, &equal)] {
+        let restored = db
+            .call(
+                "restoreScriptRevision",
+                json!({"id":"p","revision":revision,"fromRevision":from}),
+            )
+            .unwrap();
+        request["revision"] = restored["revision"].clone();
+        let refreshed = db.call("scriptPage", request.clone()).unwrap();
+        assert_eq!(refreshed["rows"], expected["rows"]);
+        assert_eq!(refreshed["limitCheck"], expected["limitCheck"]);
+    }
+    request["lineFilter"] = json!({"locale":"pt-BR"});
+    let ordinary = db.call("scriptPage", request).unwrap();
+    assert!(ordinary.get("limitCheck").is_none());
+    assert!(ordinary["rows"][0]["line"].get("limitIssues").is_none());
+}
+
+#[test]
+fn paged_translation_limits_validate_ranges_combinations_and_editor_access() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":glossary_project()}))
+        .unwrap();
+    for limits in [
+        Value::Null,
+        json!([1, 2, 3]),
+        json!({}),
+        json!({"maxDialogue":1,"extra":2}),
+        json!({"maxDialogue":0}),
+        json!({"maxDialogue":65537}),
+        json!({"maxChoice":0}),
+        json!({"maxChoice":65537}),
+        json!({"maxChoice":1.5}),
+        json!({"maxReadingSpeed":0}),
+        json!({"maxReadingSpeed":101}),
+    ] {
+        assert_eq!(
+            db.call("scriptPage", translation_limits_page(limits))
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    let request =
+        translation_limits_page(json!({"maxDialogue":1,"maxChoice":65536,"maxReadingSpeed":100}));
+    for filter in [
+        json!({}),
+        json!({"locale":"pt-BR","termId":"ink"}),
+        json!({"locale":"pt-BR","termId":"ink","termIssueOnly":true}),
+        json!({"locale":"pt-BR","glossaryIssues":true}),
+        json!({"locale":"pt-BR","placeholderIssues":true}),
+    ] {
+        let mut bad = request.clone();
+        bad["lineFilter"] = filter;
+        bad["lineFilter"]["translationLimits"] = request["lineFilter"]["translationLimits"].clone();
         assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
     }
     assert_editor_issue_access(db, request);

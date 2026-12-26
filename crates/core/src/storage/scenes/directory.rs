@@ -890,6 +890,11 @@ impl Store {
         let mut matches = 0;
         let mut term_source = None;
         let mut glossary_check = None;
+        let limits = req
+            .line_filter
+            .as_ref()
+            .and_then(|f| f.translation_limits.as_ref());
+        let mut limit_checked = 0;
         let mut placeholder_check = req
             .line_filter
             .as_ref()
@@ -930,13 +935,17 @@ impl Store {
             } else {
                 None
             };
+            let check = placeholder_check
+                .as_mut()
+                .map(text::Check::Placeholders)
+                .or(limits.map(|limits| text::Check::Limits(limits, &mut limit_checked)));
             (matches, rows) = self.1.text.borrow_mut().search(
                 self,
                 &directory,
                 &req,
                 revision,
                 term.as_ref(),
-                placeholder_check.as_mut().map(text::Check::Placeholders),
+                check,
             )?;
             term_source = term.map(|t| t.source);
         } else if query.is_empty() && req.status.is_none() {
@@ -1008,6 +1017,9 @@ impl Store {
         }
         if let Some(check) = placeholder_check {
             result["placeholderCheck"] = json!(check);
+        }
+        if limits.is_some() {
+            result["limitCheck"] = json!({"checked":limit_checked});
         }
         Ok(result)
     }

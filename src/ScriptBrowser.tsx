@@ -27,6 +27,7 @@ import {
   FolderOpen,
   FolderTree,
   Globe2,
+  GitCompareArrows,
   GitMerge,
   MapPin,
   File,
@@ -65,6 +66,7 @@ import {
 } from "lucide-react"
 import { call, desktop, download, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
 import { failure, useT } from "./i18n"
+import { ScriptTranslationComparison, type TranslationLocation } from "./ScriptTranslationComparison"
 import { LimitMeasure } from "./TranslationLimits"
 import { placeholderProblem, type LimitIssue } from "./localization"
 import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
@@ -133,6 +135,7 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
     termIssue?: { source: string; target: string; count: number }
     placeholderIssue?: PlaceholderIssue
     limitIssues?: LimitIssue[]
+    inconsistentWith?: TranslationLocation & { excerpt: Excerpt }
     excerpt: Excerpt
   }
 }
@@ -150,6 +153,7 @@ type Page = {
   glossaryCheck?: TranslationCheck & { terms: number }
   placeholderCheck?: TranslationCheck
   limitCheck?: TranslationCheck
+  consistencyCheck?: TranslationCheck
   revision: number
   title: string
   total: number
@@ -174,6 +178,7 @@ type Props = {
 }
 
 function emptyResultLabel(page?: Page) {
+  if (page?.consistencyCheck) return page.consistencyCheck.checked ? "locConsistent" : "locNoFinals"
   if (page?.limitCheck) return page.limitCheck.checked ? "locNoLimitIssues" : "locNoApplicableLimits"
   const check = page?.glossaryCheck ?? page?.placeholderCheck
   if (!check) return "noResults"
@@ -335,6 +340,8 @@ export default function ScriptBrowser({
   const [taking, record] = useState(false)
   const [timing, timeScene] = useState<boolean | { panel: string }>(false)
   const [translating, translate] = useState(false)
+  const [comparison, compareFinals] = useState<{ trigger: Element | null }>()
+  useReturnFocus(comparison)
   const [lastLocale, rememberLocale] = useState<string>()
   const language = place.lineFilter?.locale
   const [steps, remember] = useState<Steps>(initialVisit?.navigation ?? emptySteps)
@@ -971,7 +978,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
-    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
+    !!studio || !!timing || translating || !!comparison || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -1054,7 +1061,7 @@ export default function ScriptBrowser({
   const missingTerm = place.lineFilter?.termId && problem?.code === "invalid" && problem.message === "Unknown glossary term"
   const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
-  const translationCheck = page?.glossaryCheck ?? page?.placeholderCheck ?? page?.limitCheck
+  const translationCheck = page?.glossaryCheck ?? page?.placeholderCheck ?? page?.limitCheck ?? page?.consistencyCheck
   const emptyResults = t(emptyResultLabel(page))
   const range =
     page && page.rows.length
@@ -1712,6 +1719,12 @@ export default function ScriptBrowser({
                                 {r.line?.limitIssues?.map((issue) => (
                                   <LimitWarning key={issue.code} issue={issue} />
                                 ))}
+                                {r.line?.inconsistentWith && (
+                                  <small className="pg-translation-issue" title={t("locInconsistent")}>
+                                    <GitCompareArrows size={13} aria-label={t("locInconsistent")} />
+                                    <span className="ellipsis"><Snippet value={r.line.inconsistentWith.excerpt} /></span>
+                                  </small>
+                                )}
                                 {r.line?.termIssue && (
                                   <small className="pg-translation-issue pg-term-issue" title={t("locRequired") + " · " +
                                     r.line.termIssue.source + " → " + r.line.termIssue.target}>
@@ -1812,6 +1825,20 @@ export default function ScriptBrowser({
                     <ChevronRight />
                   </Icon>
                 </div>
+                {!readOnly && current && language && row?.line?.inconsistentWith && (
+                  <div className="pg-take-bar row">
+                    <span className="ellipsis">{t("locInconsistent")}</span>
+                    <span className="spacer" />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={busy}
+                      onPress={({ target }) => compareFinals({ trigger: target })}
+                    >
+                      <GitCompareArrows size={15} /> {t("locCompareTranslations")}
+                    </Button>
+                  </div>
+                )}
                 {dialogue && current && (
                   <div className="pg-take-bar row">
                     <strong className="ellipsis">{current.speakers[dialogue.speaker] || t("psNone")}</strong>
@@ -2198,6 +2225,39 @@ export default function ScriptBrowser({
                 }}
               />
             </Suspense>
+          )}
+          {comparison && !readOnly && current && language && row?.line?.inconsistentWith && (
+            <ScriptTranslationComparison
+              id={id}
+              current={current}
+              locale={language}
+              position={row.position}
+              lineId={row.line.id}
+              other={row.line.inconsistentWith}
+              close={() => compareFinals(undefined)}
+              denied={() => {
+                compareFinals(undefined)
+                onAccess?.(null)
+              }}
+              latest={() => {
+                compareFinals(undefined)
+                reload()
+              }}
+              edit={() => {
+                compareFinals(undefined)
+                translate(true)
+              }}
+              follow={({ sceneId, lineId }) => {
+                compareFinals(undefined)
+                depart()
+                list(false)
+                visit({
+                  text: true, query: "", offset: 0,
+                  lineFilter: { locale: language, inconsistentFinals: true },
+                  expected: { sceneId, lineId },
+                })
+              }}
+            />
           )}
           {translating && !readOnly && current && row && (
             <Suspense>

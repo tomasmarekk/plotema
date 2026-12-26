@@ -57,6 +57,131 @@ async function glossaryShot(page: Page, name: string) {
   await page.screenshot({ path: "target/glossary-" + name + ".png", animations: "disabled" })
 }
 
+test("compare inconsistent final translations across pages and resolve the only differing choice", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Night crossings", "Port of arrival")
+  const port = project.scenes[0]
+  const source = "Board the ferry and wait for the pilot to signal before leaving the lower deck."
+  const tail = " et attendre le signal du pilote avant de quitter le pont inférieur."
+  const usual = "Monter sur le ferry" + tail
+  const different = "Embarquer à bord du traversier" + tail
+  const crossings = Array.from({ length: 41 }, (_, i) => {
+    const scene = makeScene(i === 40 ? "Last departure" : "Crossing " + (i + 1))
+    const choice = makeChoice(port.id, source)
+    choice.translations = { fr: { text: i === 40 ? different : usual, status: "final" } }
+    scene.choices = [choice]
+    return scene
+  })
+  const last = crossings[40]
+  last.status = "review"
+  const outlier = last.choices[0]
+  project.scenes = [...crossings, port]
+  const { id } = await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  const actions: string[] = []
+  page.on("request", (r) => {
+    if (r.url().endsWith("/api/call")) actions.push(r.postDataJSON().action)
+  })
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Script text" }).click()
+  const directory = page.locator(".pg-directory")
+  await button(directory, "Paragraph filters").click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByRole("button", { name: /Quality checks/ }).click()
+  await glossaryShot(page, "finals-filter-after")
+  await page.getByRole("option", { name: "Inconsistent final translations", exact: true }).click()
+  const status = filters.getByRole("button", { name: /Translation status/ })
+  await expect(status).toBeDisabled()
+  await expect(status).toContainText("Final")
+  const consistencyPage = (offset: number) => page.waitForResponse((r) => {
+    if (!r.url().endsWith("/api/call")) return false
+    const { action, payload } = r.request().postDataJSON()
+    return action === "scriptPage" && payload.offset === offset && payload.lineFilter?.inconsistentFinals
+  })
+  const response = consistencyPage(0)
+  await button(filters, "Show results").click()
+  const result = await response
+  expect(result.request().postDataJSON().payload).toMatchObject({
+    text: true, lineFilter: { locale: "fr", inconsistentFinals: true },
+  })
+  expect(result.request().postDataJSON().payload.lineFilter).not.toHaveProperty("translation")
+  const report = await result.json()
+  expect(report.consistencyCheck).toEqual({ checked: 41 })
+  expect(report.matches).toBe(41)
+  expect(report.rows[0].line.inconsistentWith).toMatchObject({
+    sceneId: last.id, position: 40, lineId: outlier.id, excerpt: expect.anything(),
+  })
+  const rows = directory.getByRole("option")
+  const summary = directory.locator(".pg-translation-check")
+  const issues = rows.locator(".pg-translation-issue")
+  await expect(summary).toContainText("Translations checked · 41")
+  await expect(issues).toHaveCount(40)
+  await expect(issues.first()).toContainText("Embarquer à bord du traversier")
+  await expect(issues.last()).toContainText("Embarquer à bord du traversier")
+  await glossaryShot(page, "inconsistent-finals")
+
+  // Both filters hide every comparison partner, but the outlier still needs review.
+  const query = directory.getByRole("searchbox")
+  await query.fill("traversier")
+  await expect(rows).toHaveCount(1)
+  await expect(issues).toContainText("Monter sur le ferry")
+  await query.fill("")
+  await expect(rows).toHaveCount(40)
+  await button(directory, "Status · All").click()
+  await page.getByRole("menuitem", { name: "In review", exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(issues).toContainText("Monter sur le ferry")
+  await button(directory, "Status · In review").click()
+  await page.getByRole("menuitem", { name: "All", exact: true }).click()
+  await expect(rows).toHaveCount(40)
+  const next = consistencyPage(40)
+  await button(directory, "Next page of scenes").click()
+  const partner = (await (await next).json()).rows[0].line.inconsistentWith
+  const other = crossings[partner.position]
+  expect(partner).toMatchObject({ sceneId: other.id, lineId: other.choices[0].id })
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText(last.title)
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText(source)
+  await button(page.locator(".pg-right"), "Compare translations").click()
+  const compare = page.getByRole("dialog", { name: "Compare translations", exact: true })
+  for (const text of [last.title, other.title, source, different, usual]) {
+    await expect(compare).toContainText(text)
+  }
+  await expect(compare.locator("mark").filter({ hasText: "traversier" })).toHaveCount(1)
+  await glossaryShot(page, "compare-translations")
+  await page.keyboard.press("Escape")
+  await expect(compare).toHaveCount(0)
+  await button(page.locator(".pg-right"), "Compare translations").click()
+  await button(compare, "Translate scene").click()
+  const edit = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  const entry = edit.getByLabel("Translation · " + outlier.id, { exact: true })
+  await expect(entry).toHaveValue(different)
+  await entry.fill(usual)
+  await button(edit, "Translation status · " + outlier.id).click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  await button(edit, "Save changes · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  await expect(summary).toContainText("Translations checked · 41")
+  await expect(rows).toHaveCount(0)
+  const message = "All checked final translations are consistent."
+  await expect(directory.getByRole("status").filter({ hasText: message })).toBeVisible()
+  await expect(page.locator(".pg-right").getByText(message, { exact: true })).toBeVisible()
+  await query.fill("unmatched")
+  await expect(summary).toContainText("Translations checked · 0")
+  await expect(directory).toContainText("No final translations match these filters.")
+  const saved = await request<{ scene: typeof last }>(page, "scriptScene", {
+    id, revision: 2, position: 40, sceneId: last.id,
+  })
+  expect(saved.scene.choices[0].translations?.fr).toEqual({ text: usual, status: "final" })
+  const wholeProject = ["get", "openProject", "save", "expandScript", "scriptTransfer"]
+  expect(actions.filter((action) => wholeProject.includes(action))).toEqual([])
+})
+
 test("check translation length and reading speed across pages and shorten a choice to the limit", async ({
   page, signIn,
 }) => {

@@ -825,6 +825,7 @@
 !src/ScriptThreads.tsx
 !src/ScriptTiming.tsx
 !src/ScriptTransfer.tsx
+!src/ScriptTranslationComparison.tsx
 !src/ScriptTranslationMemory.tsx
 !src/ScriptTranslations.tsx
 !src/ScriptReviews.tsx

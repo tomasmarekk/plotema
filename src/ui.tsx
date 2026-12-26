@@ -198,15 +198,18 @@ export function Picker({
   value,
   options,
   change,
+  disabled,
 }: {
   label: string
   value: string
+  disabled?: boolean
   options: Record<string, string>
   change: (v: string) => void
 }) {
   return (
     <Select
       fullWidth
+      isDisabled={disabled}
       value={value}
       onChange={(v) => {
         if (v !== null) change(String(v))

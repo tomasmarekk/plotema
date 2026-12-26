@@ -284,6 +284,7 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.pg-versions mark,
 .pg-excerpt mark {
   padding: 0 1px;
   border-radius: 2px;
@@ -702,6 +703,33 @@
 .pg-take-copy div {
   max-height: 25vh;
   overflow: auto;
+}
+.pg-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+.pg-versions section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pg-versions section > div {
+  width: 100%;
+  max-height: 30vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: 16px/1.5 var(--script);
+}
+.pg-versions button {
+  margin-top: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
 }
 .pg-take-copy em {
   font: 13px/1.4 var(--font-sans);

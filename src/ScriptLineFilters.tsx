@@ -21,6 +21,7 @@ export type LineFilter = {
   glossaryIssues?: boolean
   placeholderIssues?: boolean
   translationLimits?: Limits
+  inconsistentFinals?: boolean
   choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
@@ -49,6 +50,7 @@ export function useLineLabel(filter?: LineFilter, termSource?: string) {
     filter.glossaryIssues && t("locGlossaryIssues"),
     filter.placeholderIssues && t("pdVariables"),
     filter.translationLimits && t("locReadingLimits"),
+    filter.inconsistentFinals && t("locInconsistentFinals"),
     termSource,
     filter.translation && t(progressKey(filter.translation)),
     scope,
@@ -62,16 +64,18 @@ export function progressKey(value: Progress) {
   return value === "unfinished" ? "axOpen" : value === "missing" ? "locMissing" : value
 }
 
-export function ProgressPicker({ value, change, translatedOnly }: {
+export function ProgressPicker({ value, change, translatedOnly, finalOnly }: {
   value?: Progress
   change: (v?: Progress) => void
   translatedOnly?: boolean
+  finalOnly?: boolean
 }) {
   const t = useT()
   return (
     <Picker
       label={t("pgTargetState")}
-      value={value ?? "all"}
+      value={finalOnly ? "final" : value ?? "all"}
+      disabled={finalOnly}
       options={{
         all: t("all"),
         unfinished: t("axOpen"),
@@ -237,6 +241,7 @@ export function ScriptLineFilters({
   const limits = useTranslationLimits(initial?.translationLimits)
   const [quality, setQuality] = useState(
     initial?.translationLimits ? "limits"
+      : initial?.inconsistentFinals ? "inconsistent"
       : initial?.glossaryIssues ? "terms"
       : initial?.placeholderIssues ? "placeholders"
       : "off",
@@ -246,6 +251,7 @@ export function ScriptLineFilters({
   const termIssueOnly = !!termId && issuesOnly
   const canCheck = !!language && !termId && !!source && !dialogueOnly
   const checkingLimits = canCheck && quality === "limits"
+  const checkingFinals = canCheck && quality === "inconsistent"
   const translatedOnly = termIssueOnly || (canCheck && quality !== "off")
   const translation = translatedOnly && progress === "missing" ? undefined : progress
   const invalid = !!language && !validRuntimeLocale(language)
@@ -273,7 +279,8 @@ export function ScriptLineFilters({
           glossaryIssues: (canCheck && quality === "terms") || undefined,
           placeholderIssues: (canCheck && quality === "placeholders") || undefined,
           translationLimits: checkingLimits ? limits.values : undefined,
-          translation: language ? translation : undefined,
+          inconsistentFinals: checkingFinals || undefined,
+          translation: language && !checkingFinals ? translation : undefined,
         })
       }
       leading={
@@ -311,7 +318,7 @@ export function ScriptLineFilters({
         </div>
       )}
       {language && (
-        <ProgressPicker value={translation} change={setProgress} translatedOnly={translatedOnly} />
+        <ProgressPicker value={translation} change={setProgress} translatedOnly={translatedOnly} finalOnly={checkingFinals} />
       )}
       {canCheck && (
         <Picker
@@ -320,6 +327,7 @@ export function ScriptLineFilters({
           options={{
             off: t("offValue"),
             limits: t("locReadingLimits"),
+            inconsistent: t("locInconsistentFinals"),
             terms: t("locGlossaryIssues"),
             placeholders: t("pdVariables"),
           }}
@@ -327,6 +335,7 @@ export function ScriptLineFilters({
         />
       )}
       {checkingLimits && <TranslationLimitFields draft={limits} required />}
+      {checkingFinals && <small>{t("locInconsistent")}</small>}
       {!dialogueOnly && (
         <Picker
           label={t("findType")}

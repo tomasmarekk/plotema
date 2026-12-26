@@ -35948,6 +35948,61 @@
       "ja": "すべての用語をチェック",
       "ko": "모든 용어 검사"
     },
+    "locInconsistentFinals": {
+      "en": "Inconsistent final translations",
+      "cs": "Rozdílné finální překlady",
+      "de": "Abweichende finale Übersetzungen",
+      "es": "Traducciones finales incoherentes",
+      "fr": "Traductions finales divergentes",
+      "pt-BR": "Traduções finais divergentes",
+      "zh-CN": "不一致的最终译文",
+      "ja": "確定訳の不一致",
+      "ko": "최종 번역 불일치"
+    },
+    "locConsistent": {
+      "en": "All checked final translations are consistent.",
+      "cs": "Všechny zkontrolované finální překlady jsou jednotné.",
+      "de": "Alle geprüften finalen Übersetzungen sind einheitlich.",
+      "es": "Todas las traducciones finales revisadas son coherentes.",
+      "fr": "Toutes les traductions finales vérifiées sont cohérentes.",
+      "pt-BR": "Todas as traduções finais verificadas são consistentes.",
+      "zh-CN": "已检查的最终译文均一致。",
+      "ja": "確認した確定訳に不一致はありません。",
+      "ko": "검사한 최종 번역이 모두 일치합니다."
+    },
+    "locNoFinals": {
+      "en": "No final translations match these filters.",
+      "cs": "Filtrům neodpovídá žádný finální překlad.",
+      "de": "Keine finalen Übersetzungen entsprechen diesen Filtern.",
+      "es": "Ninguna traducción final coincide con estos filtros.",
+      "fr": "Aucune traduction finale ne correspond à ces filtres.",
+      "pt-BR": "Nenhuma tradução final corresponde a estes filtros.",
+      "zh-CN": "没有符合这些筛选条件的最终译文。",
+      "ja": "条件に一致する確定訳はありません。",
+      "ko": "필터에 맞는 최종 번역이 없습니다."
+    },
+    "locCompareTranslations": {
+      "en": "Compare translations",
+      "cs": "Porovnat překlady",
+      "de": "Übersetzungen vergleichen",
+      "es": "Comparar traducciones",
+      "fr": "Comparer les traductions",
+      "pt-BR": "Comparar traduções",
+      "zh-CN": "比较译文",
+      "ja": "翻訳を比較",
+      "ko": "번역 비교"
+    },
+    "locShowOther": {
+      "en": "Show other translation",
+      "cs": "Zobrazit druhý překlad",
+      "de": "Andere Übersetzung anzeigen",
+      "es": "Mostrar la otra traducción",
+      "fr": "Afficher l’autre traduction",
+      "pt-BR": "Mostrar a outra tradução",
+      "zh-CN": "显示另一条译文",
+      "ja": "もう一方の翻訳を表示",
+      "ko": "다른 번역 보기"
+    },
     "locReadingLimits": {
       "en": "Length and reading speed",
       "cs": "Délka a rychlost čtení",

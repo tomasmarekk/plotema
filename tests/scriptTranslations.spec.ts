@@ -295,6 +295,219 @@ test.describe("reading limits", () => {
   })
 })
 
+test.describe("inconsistent final translations", () => {
+  const [header, first, last] = work().split("\n").map((line) => JSON.parse(line))
+  const prefix = "Aspetta {name}. " + "segnalelontano".repeat(12) + " nel caffe\u0300 sul molo, "
+  const original = prefix + "al tramonto."
+  const other = prefix + "all'alba."
+  const updated = prefix + "a mezzogiorno."
+  const wait = first.blocks[1]
+  wait.meta.translations.it.text = original
+  const reply = structuredClone(wait)
+  reply.id = "reply"
+  reply.meta.translations.it.text = other
+  last.blocks.push(reply)
+  test.use({ pagedScript: [header, first, last].map((row) => JSON.stringify(row)).join("\n") })
+
+  test("compare long final translations by keyboard, return to a narrow search and reload a stale comparison", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+    await page.reload()
+    await page.getByRole("button", { name: /^Night Watch/ }).click()
+    await page.setViewportSize({ width: 320, height: 720 })
+    const toggle = page.locator(".pg-toggle")
+    await expect(toggle).toBeEnabled()
+    await toggle.press("Enter")
+    await page.getByRole("tab", { name: "Text scénáře" }).press("Enter")
+    const directory = page.locator(".pg-directory")
+    const filters = page.getByRole("dialog", { name: "Filtry odstavců", exact: true })
+    await button(directory, "Filtry odstavců").press("Enter")
+    const locale = filters.getByRole("combobox", { name: "Cílový jazyk" })
+    await locale.fill("it")
+    await locale.press("Tab")
+    const quality = filters.getByRole("button", { name: /Kontrola kvality/ })
+    await quality.press("Enter")
+    await page.keyboard.press("ArrowDown")
+    await page.keyboard.press("ArrowDown")
+    await page.keyboard.press("Enter")
+    await expect(quality).toContainText("Rozdílné finální překlady")
+    const status = filters.getByRole("button", { name: /Stav překladu/ })
+    await expect(status).toBeDisabled()
+    await expect(status).toContainText("Hotovo")
+    await button(filters, "Zobrazit výsledky").press("Enter")
+
+    const summary = directory.locator(".pg-translation-check")
+    const query = directory.getByRole("searchbox")
+    const hit = directory.getByRole("option")
+    await expect(summary).toContainText("Zkontrolované překlady · 2")
+    await query.fill("tramonto")
+    await expect(summary).toContainText("Zkontrolované překlady · 1")
+    await expect(hit).toHaveCount(1)
+    await expect(hit.locator("mark")).toHaveText("tramonto")
+    await expect(hit.locator(".pg-translation-issue")).toContainText("Aspetta {name}.")
+    expect(await directory.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/inconsistent-search-cs.png", animations: "disabled" })
+    await hit.press("Enter")
+    const launch = button(page.locator(".pg-right"), "Porovnat překlady")
+    const compare = page.getByRole("dialog", { name: "Porovnat překlady", exact: true })
+    const jump = button(compare, "Zobrazit druhý překlad")
+    await launch.press("Enter")
+    const versions = compare.locator(".pg-versions section > div")
+    await expect(versions).toHaveText([original, other])
+    const difference = versions.first().locator("mark").first()
+    await expect(difference).toBeInViewport({ ratio: 0.99 })
+    await expect(versions.first().locator("mark").last()).toContainText("tramonto")
+    await expect(versions.last().locator("mark").last()).toContainText("alba")
+    await versions.first().press("Control+Home")
+    await expect(versions.first()).toBeFocused()
+    await expect.poll(() => versions.first().evaluate((el) => el.scrollTop)).toBe(0)
+    await versions.first().press("Control+End")
+    await expect(difference).toBeInViewport({ ratio: 0.99 })
+    expect(await compare.evaluate((el) =>
+      [el, ...el.querySelectorAll(".modal__body, .pg-versions, .pg-versions section, .pg-versions section > div")]
+        .every((node) => node.scrollWidth <= node.clientWidth + 1),
+    )).toBe(true)
+    if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+      await page.screenshot({ path: "target/inconsistent-compare-cs.png", animations: "disabled" })
+    await page.keyboard.press("Escape")
+    await expect(compare).toHaveCount(0)
+    await expect(launch).toBeFocused()
+    await page.keyboard.press("Enter")
+    await jump.press("Enter")
+    await expect(compare).toHaveCount(0)
+    const active = page.locator(".read-block[data-current-line]")
+    await expect(page.locator(".read-chapter")).toHaveAttribute("aria-label", last.title)
+    await expect(active).toContainText(wait.text)
+    await toggle.press("Enter")
+    await expect(query).toHaveValue("")
+    await toggle.press("Enter")
+    await page.locator(".pg-scroll").press("Control+[")
+    await expect(page.locator(".read-chapter")).toHaveAttribute("aria-label", first.title)
+    await expect(active).toContainText(wait.text)
+    await toggle.press("Enter")
+    await expect(query).toHaveValue("tramonto")
+    await expect(summary).toContainText("Zkontrolované překlady · 1")
+    await expect(hit).toHaveAttribute("aria-selected", "true")
+    await toggle.press("Enter")
+
+    // Change the other scene after the reader pinned its page but before it fetches the pair.
+    let raced = false
+    await page.route("**/api/call", async (route) => {
+      const body = route.request().postDataJSON()
+      if (!raced && body.action === "scriptScene" && body.payload.sceneId === last.id) {
+        raced = true
+        const payload = {
+          id: body.payload.id, revision: body.payload.revision, position: body.payload.position,
+          sceneId: last.id, locale: "it",
+          changes: [{ lineId: reply.id, source: wait.text, text: updated, status: "final" }],
+        }
+        const save = await route.fetch({ postData: { ...body, action: "saveScriptTranslations", payload } })
+        expect(save.ok()).toBe(true)
+      }
+      await route.continue()
+    })
+    const stale = page.waitForResponse((response) => {
+      if (!response.url().endsWith("/api/call")) return false
+      const { action, payload } = response.request().postDataJSON()
+      return action === "scriptScene" && payload.sceneId === last.id
+    })
+    await launch.press("Enter")
+    expect((await stale).status()).toBe(409)
+    await expect(compare.getByRole("alert")).toBeVisible()
+    for (const text of [original, other]) await expect(compare).not.toContainText(text)
+    await button(compare, "Načíst nejnovější").press("Enter")
+    await expect(compare).toHaveCount(0)
+    await expect(launch).toBeEnabled()
+    await launch.press("Enter")
+    await expect(versions).toHaveText([original, updated])
+  })
+
+  test.describe("managed comparison", () => {
+    test.use({ managed: true })
+
+    test("deny comparison after an editor becomes a reviewer at the same revision", async ({
+      page, browser, signIn,
+    }) => {
+      const owner = await browser.newPage()
+      try {
+        await signIn(owner, "admin")
+        const { origin } = new URL(owner.url())
+        const { id, title } = header.project
+        const admin = async (action: string, payload: object) => {
+          const response = await owner.request.post(origin + "/api/call", {
+            headers: { Origin: origin },
+            data: { action, payload, username: users.admin.username },
+          })
+          expect(response.status(), action).toBe(200)
+          return response.json()
+        }
+        const grant = async (access: "editor" | "reviewer") => {
+          const { version } = await admin("projectAccess", { id })
+          await admin("updateProjectAccess", {
+            id, version, owner: users.admin.username, members: [{ username: users.editor.username, access }],
+          })
+        }
+        await grant("editor")
+        await page.bringToFront()
+        await signIn(page, "editor")
+        const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+        const quality = filters.getByRole("button", { name: /Quality checks/ })
+        const launch = button(reader(page), "Compare translations")
+        const openFilters = async () => {
+          await reader(page).getByRole("tab", { name: "Script text" }).click()
+          await button(reader(page), "Paragraph filters").click()
+          await language(page).fill("it")
+          await page.getByRole("option", { name: "it", exact: true }).click()
+        }
+        await button(page, title).click()
+        await expect(reader(page).locator(".read-chapter")).toContainText(wait.text)
+        await openFilters()
+        await quality.click()
+        await page.getByRole("option", { name: "Inconsistent final translations", exact: true }).click()
+        await button(filters, "Show results").click()
+        await expect(launch).toBeEnabled()
+
+        const saves: string[] = []
+        let downgraded = false
+        await page.route("**/api/call", async (route) => {
+          const { action, payload } = route.request().postDataJSON()
+          if (action.startsWith("save")) saves.push(action)
+          if (!downgraded && action === "scriptScene" && payload.sceneId === last.id) {
+            downgraded = true
+            await grant("reviewer")
+          }
+          await route.continue()
+        })
+        const denied = page.waitForResponse((response) => {
+          if (!response.url().endsWith("/api/call")) return false
+          const { action, payload } = response.request().postDataJSON()
+          return action === "scriptScene" && payload.sceneId === last.id
+        })
+        await launch.click()
+        const response = await denied
+        expect(response.status()).toBe(403)
+        expect(response.request().postDataJSON().payload).toMatchObject({ id, revision: 1, editorOnly: true })
+        await expect(page.getByRole("dialog", { name: "Compare translations" })).toHaveCount(0)
+        await expect(reader(page)).toHaveCount(0)
+        await expect(page.locator('.p-access [data-access="reviewer"]')).toBeVisible()
+        await expect(page.locator("td.p-revision")).toHaveText("1")
+        await button(page, title).click()
+        await expect(reader(page).locator(".read-chapter")).toContainText(wait.text)
+        await expect(launch).toHaveCount(0)
+        await expect(button(reader(page), "Translate scene")).toHaveCount(0)
+        await openFilters()
+        await expect(quality).toHaveCount(0)
+        expect(saves).toEqual([])
+      } finally {
+        await owner.close()
+      }
+    })
+  })
+})
+
 test.describe("placeholder checks", () => {
   const longToken = "{" + "destination".repeat(11) + "}"
   function pending() {

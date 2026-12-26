@@ -825,6 +825,106 @@ fn saved_reading_copy_matches_the_clean_full_script_at_the_same_position() {
 }
 
 #[test]
+fn active_numbered_headings_cannot_be_mistaken_for_omitted_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["heading"] = json!("  oMiTtEd  ");
+    p["scenes"][0]["productionNumber"] = json!("02");
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for format in ["fountain", "fdx"] {
+        let request = json!({"project":p,"format":format});
+        let err = db.call("export", request).unwrap_err();
+        assert_eq!(err.code(), "spOmittedHeading");
+        let err = db
+            .call("scriptReadingCopy", reading_request(0, 1, format))
+            .unwrap_err();
+        assert_eq!(err.code(), "spOmittedHeading");
+        // A bad heading outside the selected range cannot block the rest.
+        let other = db
+            .call("scriptReadingCopy", reading_request(1, 2, format))
+            .unwrap();
+        assert!(other.as_str().unwrap().contains("EXT. BRIDGE"));
+
+        let mut fallback = project();
+        fallback["scenes"][0]["heading"] = json!("");
+        fallback["scenes"][0]["title"] = json!("Omitted");
+        let auto = json!({"project":fallback,"format":format,"firstSceneNumber":1});
+        assert_eq!(
+            db.call("export", auto).unwrap_err().code(),
+            "spOmittedHeading"
+        );
+        let plain = export(&mut db, &fallback, format);
+        let copy = import(&mut db, &plain, format);
+        assert_eq!(copy["scenes"][0]["blocks"][0]["text"], "Wake.");
+        assert_ne!(copy["scenes"][0]["omitted"], true);
+
+        let mut renamed = p.clone();
+        renamed["scenes"][0]["heading"] = json!("INT. OMITTED");
+        let output = export(&mut db, &renamed, format);
+        let copy = import(&mut db, &output, format);
+        assert_eq!(copy["scenes"][0]["productionNumber"], "02");
+        assert_eq!(copy["scenes"][0]["blocks"][0]["text"], "Wake.");
+    }
+}
+
+#[test]
+fn legacy_fountain_numbers_only_reserve_omitted_when_read_as_numbers() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["heading"] = json!("Omitted #02# ");
+    let request = json!({"project":p,"format":"fountain"});
+    assert_eq!(
+        db.call("export", request).unwrap_err().code(),
+        "spOmittedHeading"
+    );
+    let fdx = export(&mut db, &p, "fdx");
+    assert_eq!(
+        import(&mut db, &fdx, "fdx")["scenes"][0]["blocks"][0]["text"],
+        "Wake."
+    );
+    p["scenes"][0]["productionNumber"] = json!("7B");
+    for format in ["fountain", "fdx"] {
+        let request = json!({"project":p,"format":format});
+        assert_eq!(
+            db.call("export", request).unwrap_err().code(),
+            "spOmittedHeading"
+        );
+    }
+}
+
+#[test]
+fn fountain_keeps_the_next_scene_separate_after_an_omission() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][0]["productionNumber"] = json!("01");
+    p["scenes"][0]["omitted"] = json!(true);
+    p["scenes"][1]["productionNumber"] = json!("02");
+    for heading in [".INT. DVŮR", "...Za soumraku"] {
+        p["scenes"][1]["heading"] = json!(heading);
+        let text = export(&mut db, &p, "fountain");
+        let copy = import(&mut db, &text, "fountain");
+        assert_eq!(copy["scenes"][0]["omitted"], true);
+        assert_eq!(copy["scenes"][0]["blocks"], json!([]));
+        assert_eq!(copy["scenes"][1]["heading"], heading);
+        assert_eq!(copy["scenes"][1]["productionNumber"], "02");
+        assert_eq!(copy["scenes"][1]["blocks"][0]["text"], "CUT TO:");
+    }
+    // Fountain removes these markers before deciding which scenes to omit.
+    for heading in ["Omi[[note]]tted", "Omitted /*comment*/"] {
+        p["scenes"][1]["heading"] = json!(heading);
+        let request = json!({"project":p,"format":"fountain"});
+        assert_eq!(
+            db.call("export", request).unwrap_err().code(),
+            "spHeadingMarkup"
+        );
+        let text = export(&mut db, &p, "fdx");
+        let copy = import(&mut db, &text, "fdx");
+        assert_eq!(copy["scenes"][1]["heading"], heading);
+        assert_eq!(copy["scenes"][1]["blocks"][0]["text"], "CUT TO:");
+    }
+}
+
+#[test]
 fn reading_copy_fails_closed_and_withholds_omitted_scene_text() {
     let mut p = project();
     p["scenes"][0]["productionNumber"] = json!("42B");

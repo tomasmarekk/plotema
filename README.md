@@ -1356,6 +1356,8 @@ In **The Last Signal**, turn off **Action**, open **Voices** and select the micr
 
 In the Full editor or the paged reader, choose **File → Screenplay setup**. Give a scene a production number such as `010A`. **Fill gaps** keeps existing numbers and assigns the rest. The editor marks assigned numbers with `#` so they remain distinct from row positions as scenes move. **Renumber all** changes labels across the entire script, including rows hidden by a search. Review the changes, then save them together. A scene marked **Omitted** keeps its number and original text in the project. Its screenplay heading becomes `OMITTED` and its contents stay out of the screenplay. Playback, discussion, recording, CSV and project backups still use the original scene.
 
+When importing Fountain or FDX, Plotema skips the contents of scenes with the numbered heading `OMITTED`. If an active scene would export with that heading, rename it before exporting. Check the scene title if the heading is blank. This also applies to automatically numbered reading copies. In Fountain, move notes starting with `[[` and comments starting with `/*` out of the heading or use FDX to keep those characters.
+
 Use **Start on new page** on a scene or **Insert page break** in a paragraph's actions. Automatic breaks can change after edits. Page numbers are calculated for the current selection and paper size each time.
 
 The **Title page** tab holds credits, authors, source, draft date, contact and notes. Anyone with project access can read these fields. The contact is excluded by default from PDF, Fountain and FDX output in the editor. Choose **Include contact details** for an individual export. Project backups include every field.

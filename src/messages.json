@@ -17215,6 +17215,28 @@
       "ja": "脚本の出力から除外されます。元のシーンはプロジェクトに残ります。",
       "ko": "대본 출력에서 제외됩니다. 원본은 프로젝트에 남습니다."
     },
+    "spHeadingMarkup": {
+      "en": "Remove [[ and /* from the scene heading or title. Fountain reads them as notes or comments. You can also export to FDX.",
+      "cs": "Odstraňte z nadpisu nebo názvu scény značky [[ a /*. Fountain je čte jako začátek poznámky nebo komentáře. Můžete také použít export do FDX.",
+      "de": "Entfernen Sie [[ und /* aus der Szenenüberschrift oder dem Titel. Fountain liest sie als Anfang einer Notiz oder eines Kommentars. Alternativ können Sie als FDX exportieren.",
+      "es": "Quita [[ y /* del encabezado o del título de la escena. Fountain los interpreta como el inicio de una nota o un comentario. También puedes exportar a FDX.",
+      "fr": "Retirez [[ et /* de l’en-tête ou du titre de la scène. Fountain les interprète comme le début d’une note ou d’un commentaire. Vous pouvez aussi exporter au format FDX.",
+      "pt-BR": "Remova [[ e /* do cabeçalho ou do título da cena. O Fountain interpreta esses sinais como início de nota ou comentário. Você também pode exportar em FDX.",
+      "zh-CN": "请移除场景标头或标题中的 [[ 和 /*。Fountain 会将其视为笔记或注释的起始标记。也可以导出为 FDX。",
+      "ja": "シーンの見出しまたはタイトルから [[ と /* を削除してください。Fountain はこれらをメモやコメントの開始記号として扱います。FDX 形式でも書き出せます。",
+      "ko": "장면 머리글이나 제목에서 [[ 및 /* 기호를 삭제하세요. Fountain에서는 이 기호를 메모나 주석의 시작으로 해석합니다. FDX로 내보낼 수도 있습니다."
+    },
+    "spOmittedHeading": {
+      "en": "Rename the scene heading or title. A numbered OMITTED heading hides the scene on import.",
+      "cs": "Změňte nadpis nebo název scény. Číslovanou scénu s nadpisem OMITTED import vynechá.",
+      "de": "Ändern Sie die Szenenüberschrift oder den Titel. Beim Import wird eine nummerierte Szene mit der Überschrift OMITTED ausgelassen.",
+      "es": "Cambia el encabezado o el título de la escena. Al importar se omiten las escenas numeradas con el encabezado OMITTED.",
+      "fr": "Modifiez l’en-tête ou le titre de la scène. L’importation ignore les scènes numérotées dont l’en-tête est OMITTED.",
+      "pt-BR": "Altere o cabeçalho ou o título da cena. A importação ignora cenas numeradas com o cabeçalho OMITTED.",
+      "zh-CN": "请修改场景标头或标题。导入时会跳过标头为 OMITTED 的编号场景。",
+      "ja": "シーンの見出しまたはタイトルを変更してください。見出しが OMITTED の番号付きシーンは読み込み時に省略されます。",
+      "ko": "장면 머리글이나 제목을 변경하세요. 번호가 있고 머리글이 OMITTED인 장면은 가져올 때 제외됩니다."
+    },
     "spGlyphs": {
       "en": "Some characters are unavailable in the embedded PDF fonts. Use Print with a compatible local font.",
       "cs": "Některé znaky ve vložených písmech PDF chybějí. Použijte tisk s vhodným místním písmem.",

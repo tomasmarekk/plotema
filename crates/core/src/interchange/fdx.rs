@@ -564,7 +564,7 @@ pub(super) fn write<S: std::borrow::Borrow<Scene>>(
             continue;
         }
         out.push_str("<Paragraph Type=\"Scene Heading\"");
-        let label = number(scene, first_scene_number, i);
+        let (h, label) = export_heading(scene, first_scene_number, i)?;
         if let Some(label) = &label {
             write!(out, " Number=\"{label}\"").unwrap();
         }
@@ -604,12 +604,7 @@ pub(super) fn write<S: std::borrow::Borrow<Scene>>(
                 }
             }
         }
-        writeln!(
-            out,
-            "<Text>{}</Text></Paragraph>",
-            escape(heading(scene, label.is_some()))
-        )
-        .unwrap();
+        writeln!(out, "<Text>{}</Text></Paragraph>", escape(h)).unwrap();
         check_size(&out)?;
         write_body(&mut out, scene, names)?;
     }

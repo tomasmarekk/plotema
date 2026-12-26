@@ -625,7 +625,8 @@ fn response(result: Result<Value, plotema_core::Error>) -> Response {
                 "conflict" | "bookmarkConflict" | "alternateConflict" | "sceneReserved"
                 | "reservationChanged" => StatusCode::CONFLICT,
                 "not_found" => StatusCode::NOT_FOUND,
-                "invalid" | "spGlyphs" | "spTooLarge" | "alternateLimit" => StatusCode::BAD_REQUEST,
+                "invalid" | "spGlyphs" | "spTooLarge" | "spHeadingMarkup" | "spOmittedHeading"
+                | "alternateLimit" => StatusCode::BAD_REQUEST,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             };
             error(status, err.code(), &err.to_string())

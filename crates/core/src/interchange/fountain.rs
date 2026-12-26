@@ -96,7 +96,7 @@ fn paragraph(lines: &[&str], script: &mut Script, after_section: bool) -> Result
     let numbered = numbered_heading(heading);
     let is_heading = forced.is_some()
         || natural_heading(line)
-        || numbered.is_some_and(|(h, _)| h.eq_ignore_ascii_case("OMITTED"));
+        || numbered.is_some_and(|(h, _)| omission_marker(h));
     // A section can start with prose instead of a slug line. Keep that prose
     // inside its section without making an empty scene for the section itself.
     if after_section && !is_heading && !script.pasting && !script.omitted() {
@@ -395,9 +395,22 @@ pub(super) fn write<S: std::borrow::Borrow<Scene>>(
         if scene.page_break_before {
             out.push_str("\n===\n");
         }
-        let label = number(scene, first_scene_number, i);
-        let h = heading(scene, label.is_some());
-        let prefix = if natural_heading(h) { "" } else { "." };
+        let (h, label) = export_heading(scene, first_scene_number, i)?;
+        // Comments and notes disappear before the reader recognizes headings.
+        planning_text(h).map_err(|_| crate::Error::FountainHeadingMarkup)?;
+        if label.is_none()
+            && numbered_heading(h.trim()).is_some_and(|(name, _)| omission_marker(name))
+        {
+            return Err(crate::Error::OmittedHeading);
+        }
+        // Two adjacent dots start prose, even immediately after an omission.
+        let prefix = if h.starts_with('.') {
+            ". "
+        } else if natural_heading(h) {
+            ""
+        } else {
+            "."
+        };
         if let Some(label) = label {
             writeln!(out, "\n{prefix}{} #{label}#", h.trim_end()).unwrap();
         } else {

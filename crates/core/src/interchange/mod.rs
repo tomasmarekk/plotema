@@ -381,8 +381,7 @@ impl Script {
         omitted: bool,
     ) -> Result<()> {
         self.has_heading = true;
-        let omitted =
-            omitted || (number.is_some() && heading.trim().eq_ignore_ascii_case("OMITTED"));
+        let omitted = omitted || (number.is_some() && omission_marker(heading));
         self.heading(if omitted { "OMITTED" } else { heading })?;
         let scene = self.scene()?;
         scene.production_number = number.map(String::from);
@@ -618,11 +617,26 @@ fn choice_note(
     Some(note)
 }
 
-fn number(scene: &Scene, first: Option<usize>, index: usize) -> Option<String> {
-    scene
+fn omission_marker(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("OMITTED")
+}
+
+// Both readers skip the entire body of a numbered OMITTED scene. Check the
+// actual heading after title fallback and replacement of old Fountain numbers.
+fn export_heading(
+    scene: &Scene,
+    first: Option<usize>,
+    index: usize,
+) -> Result<(&str, Option<String>)> {
+    let label = scene
         .production_number
         .clone()
-        .or_else(|| first.map(|n| format!("{:02}", n + index)))
+        .or_else(|| first.map(|n| format!("{:02}", n + index)));
+    let value = heading(scene, label.is_some());
+    if !scene.omitted && label.is_some() && omission_marker(value) {
+        return Err(crate::Error::OmittedHeading);
+    }
+    Ok((value, label))
 }
 
 const CSV_HEADER: &str = "line_id,scene_id,scene,type,speaker_id,speaker,direction,text,target_id,condition,effect,section,listener_id,listener,assignee,tags,status,voice";

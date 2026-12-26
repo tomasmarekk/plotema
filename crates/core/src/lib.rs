@@ -140,6 +140,12 @@ pub enum Error {
     Corrupt,
     #[error("Stored media failed integrity verification")]
     CorruptMedia,
+    #[error(
+        "Rename the scene heading or title. A numbered OMITTED heading hides the scene on import."
+    )]
+    OmittedHeading,
+    #[error("Remove [[ and /* from the scene heading or title, or export to FDX.")]
+    FountainHeadingMarkup,
     #[error("The print fonts cannot render every character in this screenplay")]
     PdfGlyphs,
     #[error("The screenplay exceeds the PDF size limit")]
@@ -151,6 +157,8 @@ impl Error {
         match self {
             Self::Invalid(_) => "invalid",
             Self::Forbidden => "forbidden",
+            Self::OmittedHeading => "spOmittedHeading",
+            Self::FountainHeadingMarkup => "spHeadingMarkup",
             Self::PdfGlyphs => "spGlyphs",
             Self::PdfSize => "spTooLarge",
             Self::NotFound | Self::MissingAsset => "not_found",

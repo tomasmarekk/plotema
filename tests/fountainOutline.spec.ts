@@ -362,6 +362,63 @@ async function uploadFdx(page: Page, text: string) {
   return dialog
 }
 
+test("an active numbered scene cannot be exported as OMITTED in Fountain or FDX", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const dialog = await uploadFdx(page, scriptDraft)
+  await button(dialog, "Import").click()
+  const heading = page.locator(".script-pane .manuscript .slug")
+  await expect(heading).toHaveValue("INT. TICKET OFFICE - NIGHT")
+  const [project] = await read<Summary[]>(page, "list")
+  const scene = async () => (await read<Project>(page, "get", { id: project.id })).scenes[0]
+  const original = await scene()
+  expect(original.productionNumber).toBe("14A")
+  expect(original.omitted).toBeFalsy()
+  const line = page.locator("#b-" + original.blocks[2].id)
+  await expect(line).toHaveValue("Then we wait.")
+  await heading.fill("Omitted")
+  await heading.press("Control+s")
+  await expect.poll(async () => (await scene()).heading).toBe("Omitted")
+
+  const formats = [
+    ["Fountain (.fountain)", "#14A#"],
+    ["Final Draft (.fdx)", 'Number="14A"'],
+  ]
+  async function openExport(name: string) {
+    await button(page, "File").click()
+    await page.getByRole("menuitem", { name: "Export", exact: true }).click()
+    await dialog.getByRole("button", { name: /File format/ }).click()
+    await page.getByRole("option", { name, exact: true }).click()
+  }
+  const downloads: string[] = []
+  page.on("download", (file) => downloads.push(file.suggestedFilename()))
+  for (const [format] of formats) {
+    await openExport(format)
+    await button(dialog, "Export").click()
+    const warning = dialog.getByRole("alert")
+    await expect(warning).toBeVisible()
+    await expect(warning).toHaveText(/^Rename the scene heading or title.*OMITTED/)
+    await button(dialog, "Cancel").click()
+    await expect(heading).toHaveValue("Omitted")
+    await expect(line).toHaveValue("Then we wait.")
+    expect(await scene()).toEqual({ ...original, heading: "Omitted" })
+  }
+  expect(downloads).toHaveLength(0)
+
+  await heading.fill("INT. OFFICE - DAWN")
+  for (const [format, number] of formats) {
+    await openExport(format)
+    const event = page.waitForEvent("download")
+    await button(dialog, "Export").click()
+    const text = await readFile(await (await event).path(), "utf8")
+    expect(text).toContain(number)
+    expect(text).toContain("INT. OFFICE - DAWN")
+    expect(text).toContain("Then we wait.")
+  }
+})
+
 test("review FDX losses on direct import and keep only chosen text in the corresponding scene notes", async ({
   page,
   signIn,

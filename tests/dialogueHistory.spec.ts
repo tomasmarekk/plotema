@@ -94,6 +94,14 @@ test("undo and redo one cross-page batch after growth even if its restore reply 
   await expect(state(46, "Final")).toBeVisible()
   await expect(undo).toBeFocused()
   await expect(redo).toBeDisabled()
+  await row(46).press("F2")
+  await expect(row(46).getByRole("textbox")).toBeFocused()
+  await page.keyboard.press("Shift+Tab")
+  await expect(row(45).getByRole("textbox")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(row(45)).toBeFocused()
+  await expect(pick(46)).toBeChecked()
+  await revision(5)
   for (const rev of [3, 4, 5]) {
     const {
       scenes: [scene],
@@ -115,6 +123,13 @@ test("undo and redo one cross-page batch after growth even if its restore reply 
   await undo.click()
   await revision(6)
   await expect(state(46, "In review")).toBeVisible()
+  await expect(redo).toBeFocused()
+  await row(45).press("F2")
+  await expect(row(45).getByRole("textbox")).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(row(45)).toBeFocused()
+  await expect(row(45)).toBeInViewport()
+  await revision(6)
 })
 
 test("text inputs own their undo and an intervening save cannot be restored over", async ({

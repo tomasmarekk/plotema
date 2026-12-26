@@ -146,6 +146,9 @@ export default function ScriptDialogue({
   const [selected, select] = useState(() => saved?.selected ?? new Set<string>())
   const [unavailable, setUnavailable] = useState<string[]>(saved?.unavailable ?? [])
   const [anchor, setAnchor] = useState(saved?.anchor)
+  // History takes focus only on arrival. A later edit creates a new anchor,
+  // even when cancelling on the same row.
+  const focusRow = !timeline.focus || anchor !== saved?.anchor
   const [validation, validate] = useState<Validation | undefined>(() =>
     saved && saved.revision !== revision && (anchor || saved.scope.offset || selected.size)
       ? {
@@ -1025,7 +1028,7 @@ export default function ScriptDialogue({
                           key={row.id}
                           id={row.id}
                           textValue={row.text || row.id}
-                          ref={returning && !editing && !timeline.focus ? returnToLine : undefined}
+                          ref={returning && !editing && focusRow ? returnToLine : undefined}
                           data-line-id={row.id}
                           data-checked={selected.has(row.id)}
                           data-returned={returning}

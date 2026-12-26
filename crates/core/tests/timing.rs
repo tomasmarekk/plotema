@@ -1087,6 +1087,107 @@ fn paged_rehearsal() -> Value {
 }
 
 #[test]
+fn rehearsal_shares_only_the_recorded_track_for_the_final_words_in_both_editors() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut dub = audio(&mut db, "dub", 2);
+    dub["description"] = json!("Private booth");
+    p["assets"] = json!([audio(&mut db, "src", 1), dub, audio(&mut db, "alt", 3)]);
+    let line = &mut p["scenes"][0]["blocks"][1];
+    line["timing"] = json!({"audioId":"src","offsetMs":700,"durationMs":350});
+    line["meta"]["translations"]["pt-BR"]["status"] = json!("final");
+    line["meta"]["translations"]["pt"] = json!({"text":"Abre","status":"final"});
+    line["meta"]["voiceTracks"] = json!({
+        "pt-br":{"voice":"recorded","audioId":"dub"},
+        "pt":{"voice":"recorded","audioId":"alt"}
+    });
+    let second = &mut p["scenes"][0]["blocks"][2]["meta"];
+    second["translations"]["PT-br"]["status"] = json!("final");
+    second["voiceTracks"] = json!({"pt-br":{"voice":"pickup","audioId":"alt"}});
+    let saved = save(&mut db, &p);
+    let mut req = rehearsal(&saved, json!(["s", "s"]));
+    req["locale"] = json!("PT-br");
+    let full = call(&mut db, "tableRead", req.clone());
+    let cues = &full["pages"][0]["cues"];
+    assert_eq!(
+        cues[0],
+        json!({"block":1, "ms":350, "text":"Abrir", "missing":false, "dubAudioId":"dub"})
+    );
+    assert!(cues[1].get("dubAudioId").is_none());
+    assert_eq!(full["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(full["durationMs"], 1500);
+    for locale in ["", "pt", "pt-PT"] {
+        let mut other = req.clone();
+        other["locale"] = json!(locale);
+        if locale == "pt" {
+            other["project"]["scenes"][0]["blocks"][1]["meta"]["translations"] = json!({});
+        }
+        let plan = call(&mut db, "tableRead", other);
+        let first = &plan["pages"][0]["cues"][0];
+        assert_eq!(first["missing"], !locale.is_empty());
+        assert!(first.get("dubAudioId").is_none());
+    }
+    for (field, value) in [
+        (
+            "translations",
+            json!({"pt-BR":{"text":"Abrir","status":"review"}}),
+        ),
+        (
+            "translations",
+            json!({"pt-BR":{"text":"  ","status":"final"}}),
+        ),
+        ("voiceTracks", json!({"pt-br":{"audioId":"dub"}})),
+        ("voiceTracks", json!({"pt-br":{"voice":"recorded"}})),
+        (
+            "voiceTracks",
+            json!({"pt-br":{"voice":"pickup","audioId":"dub"}}),
+        ),
+    ] {
+        let mut inactive = req.clone();
+        inactive["project"]["scenes"][0]["blocks"][1]["meta"][field] = value;
+        let plan = call(&mut db, "tableRead", inactive);
+        assert!(plan["pages"][0]["cues"][0].get("dubAudioId").is_none());
+    }
+
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"p","revision":1,"project":saved}),
+    );
+    let mut q = paged_rehearsal();
+    let book = call(&mut db, "scriptTableRead", q.clone());
+    assert_eq!(
+        book["rows"][0]["cues"],
+        json!([
+            {"block":1,"role":"a","recorded":true,"dubbed":true},{"block":2}
+        ])
+    );
+    assert_eq!(book["assets"], json!([]));
+    assert!(!book.to_string().contains("Abrir"));
+    assert!(!book.to_string().contains("dubAudioId"));
+    q["sceneId"] = json!("s");
+    let mut detail = call(&mut db, "scriptTableRead", q.clone());
+    assert_eq!(detail["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(detail["assets"][0]["id"], "dub");
+    assert_eq!(detail["assets"][0]["hash"], dub["hash"]);
+    assert!(!detail.to_string().contains("Private"));
+    assert!(!detail.to_string().contains("voiceTracks"));
+    for cue in detail["cues"].as_array_mut().unwrap() {
+        assert!(cue["line"].get("timing").is_none());
+        cue.as_object_mut().unwrap().remove("line");
+    }
+    assert_eq!(detail["cues"], *cues);
+    q["options"]["locale"] = json!("");
+    let src = call(&mut db, "scriptTableRead", q);
+    assert_eq!(src["assets"].as_array().unwrap().len(), 1);
+    assert_eq!(src["assets"][0]["id"], "src");
+    assert_eq!(src["cues"][0]["line"]["timing"]["offsetMs"], 700);
+    assert!(!src.to_string().contains("dubAudioId"));
+    let restored = call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    assert_eq!(restored["scenes"], saved["scenes"]);
+}
+
+#[test]
 fn paged_rehearsal_indexes_only_marks_and_resolves_current_text_and_source_audio() {
     let mut db = Store::open(":memory:").unwrap();
     let mut p = project();

@@ -1902,6 +1902,8 @@ Use `tableRead` with a working document and ordered scene IDs for a Full rehears
 2. To perform a scene, set `offset` to its original position, pass its exact `sceneId` and reuse the revision and options. The response includes spoken cue text, duration, fallback flags and source paragraph IDs. Headings have a null paragraph index. A translated performance omits source audio, including for fallback lines.
 3. Rebuild the index when the options change. A stale revision or mismatched scene returns a conflict. Each call checks editor access. Preparing or navigating a rehearsal leaves saved history unchanged.
 
+In either storage mode, a translated dialogue cue carries `dubAudioId` only when the exact language has a nonblank final translation, a `recorded` voice track and a linked audio asset. Language tags match without regard to ASCII case. Play the entire file from the beginning. Keep the cue's `ms` for the duration estimate and silent timing. In the paged index, `recorded` reports a source link and `dubbed` reports an eligible dub for the selected language. Only the scene detail includes the dub ID and its media descriptor. Missing translations, drafts and pickups never substitute the source clip.
+
 ## Actor sides
 
 Owners and editors can use the same commands in either storage mode. Pass the active project `id` on every call. Read the source at the current saved `revision`. An intervening save returns a conflict.

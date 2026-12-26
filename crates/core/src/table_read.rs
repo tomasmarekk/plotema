@@ -3,8 +3,8 @@
 use crate::{
     Error::Invalid,
     Result,
-    model::{Kind, MAX_SCENES, Project, Scene},
-    timing,
+    model::{Kind, MAX_SCENES, Project, Scene, Voice},
+    packet, timing,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -40,6 +40,8 @@ struct Part<'a> {
     text: &'a str,
     ms: i64,
     missing: bool,
+    #[serde(rename = "dubAudioId", skip_serializing_if = "Option::is_none")]
+    dub_audio_id: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -62,21 +64,33 @@ fn page<'a>(scene: &'a Scene, options: &Options, locale: Option<&str>) -> Page<'
             text,
             ms: timing::estimate(text),
             missing: false,
+            dub_audio_id: None,
         });
     }
     for (i, cue) in timing::timeline(scene, locale).cues.into_iter().enumerate() {
-        let included = match scene.blocks[i].kind {
+        let block = &scene.blocks[i];
+        let included = match block.kind {
             Kind::Action => options.action,
             Kind::Dialogue => true,
             Kind::Parenthetical => options.directions,
             Kind::Transition => options.transitions,
         };
         if included && !timing::blank(cue.text) {
+            // Drafts can be rehearsed as text. Use a dub only for the final
+            // wording, never a fallback line or a take awaiting a pickup.
+            let dub_audio_id = locale
+                .filter(|tag| {
+                    !cue.missing
+                        && block.recording_voice(tag) == Some(Voice::Recorded)
+                        && packet::words(block, tag).ok() == Some(cue.text)
+                })
+                .and_then(|tag| block.recording_audio(tag));
             cues.push(Part {
                 block: Some(i),
                 text: cue.text,
                 ms: cue.end_ms - cue.start_ms,
                 missing: cue.missing,
+                dub_audio_id,
             });
         }
     }
@@ -177,7 +191,9 @@ fn perform(scene: &Scene, selected: &Page<'_>, source: bool, project: &Project) 
                 if cue.text == b.text && !b.emphasis.is_empty() {
                     line["emphasis"] = json!(b.emphasis);
                 }
-                if source
+                if let Some(audio) = cue.dub_audio_id {
+                    files.insert(audio.to_owned());
+                } else if source
                     && let Some(timing) = b.timing.as_ref()
                     && let Some(audio) = timing.audio_id.as_ref()
                 {
@@ -249,6 +265,9 @@ pub(crate) fn saved(
                     }
                     if b.timing.as_ref().is_some_and(|t| t.audio_id.is_some()) {
                         mark["recorded"] = json!(true);
+                    }
+                    if cue.dub_audio_id.is_some() {
+                        mark["dubbed"] = json!(true);
                     }
                 }
                 mark

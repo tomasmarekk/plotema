@@ -197,6 +197,7 @@ export const Inspector = memo(function Inspector({
   project,
   row,
   audioLanguage,
+  denied,
   playing,
   limit,
   setLimit,
@@ -208,6 +209,7 @@ export const Inspector = memo(function Inspector({
   project: Project
   row: Row
   audioLanguage: string
+  denied?: () => void
   playing: boolean
   limit: number
   setLimit: (n: number) => void
@@ -286,6 +288,8 @@ export const Inspector = memo(function Inspector({
         <TimingAudio
           key={JSON.stringify([block.id, audioLanguage])}
           paged={paged}
+          language={audioLanguage}
+          denied={denied}
           pickAudio={pickAudio}
           project={project}
           block={block}

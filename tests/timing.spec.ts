@@ -214,6 +214,135 @@ test("full timing and storyboard choose dubbed audio independently of subtitles"
   expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
 })
 
+test("full timing retries a dub check and fits only the shared cue duration", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const asset = async (id: string, base64: string) => ({
+    ...(await invoke<Asset>(page, "putAsset", { base64, mime: "audio/wav" })),
+    id,
+    name: id + ".wav",
+    description: "",
+  })
+  const project = example()
+  // The source is two seconds long. Only the French take should measure three seconds.
+  const source = Buffer.from(wave(), "base64")
+  source.writeUInt32LE(12000, 24)
+  source.writeUInt32LE(24000, 28)
+  const dub = await asset("French", wave())
+  project.assets = [await asset("Source", source.toString("base64")), dub]
+  const line = project.scenes[0].blocks[2]
+  line.timing = { gapMs: 120, durationMs: 4600, audioId: "Source", offsetMs: 750 }
+  line.meta = {
+    voice: "recorded",
+    translations: { fr: { text: "Vous nous voyez ?", status: "final" } },
+    voiceTracks: { fr: { voice: "recorded", audioId: dub.id } },
+  }
+  const saved = await enter(page, project)
+  const read = () => invoke(page, "get", { id: saved.id })
+  const inspector = page.locator(".tc-inspector")
+  const duration = inspector.getByRole("textbox", { name: "Duration (ms)", exact: true })
+  const offset = inspector.getByRole("textbox", { name: "Start offset (ms)" })
+  const menu = page.locator(".tc-head").getByRole("button", { name: /^Audio language/ })
+  const fit = button(inspector, "Fit cue to dub 00:03.000")
+  let attempts = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "getAsset" && payload.hash === dub.hash && payload.waveform && ++attempts === 1)
+      return route.fulfill({ status: 503, json: { code: "storage" } })
+    await route.continue()
+  })
+  await menu.click()
+  await page.getByRole("menuitem", { name: "fr", exact: true }).click()
+  await button(page, "Cue 3 · Eli Ward").click()
+  await expect(duration).toHaveValue("4600")
+  await button(inspector, "Check dub").click()
+  await expect(inspector.getByRole("alert")).toContainText("Media unavailable")
+  await expect(offset).toHaveCount(0)
+  await expect(fit).toHaveCount(0)
+  await button(inspector, "Try again").press("Enter")
+  await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+  await expect(inspector.locator(".tim-audio-controls time")).toHaveText("00:00.000 / 00:03.000")
+  await expect(inspector.locator(".tim-audio-trim")).toHaveCount(0)
+  await expect(inspector).toContainText("Silence after dub")
+  await expect(inspector).toContainText("00:01.600")
+  await expect(fit).toBeEnabled()
+  expect(attempts).toBe(2)
+  expect(await read()).toEqual(saved)
+  await fit.scrollIntoViewIfNeeded()
+  await expect(inspector.getByText("Silence after dub")).toBeInViewport()
+  await expect(fit).toBeInViewport()
+  await shot(page, "check-dub")
+  await fit.click()
+  await expect(duration).toHaveValue("3000")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  const updated = await read()
+  await expect(inspector).toContainText("The take fits the cue exactly.")
+  expect(attempts).toBe(2)
+  expect(updated.revision).toBe(saved.revision + 1)
+  const expected = structuredClone(saved.scenes)
+  expected[0].blocks[2].timing!.durationMs = 3000
+  expect(updated.scenes).toEqual(expected)
+
+  await button(inspector, "Original audio").click()
+  await expect(menu).toHaveAccessibleName(/^Audio language · fr/)
+  await expect(inspector.getByRole("combobox")).toHaveValue("Source.wav")
+  await expect(offset).toHaveValue("750")
+  await expect(button(inspector, "Fit to audio 00:01.250")).toBeEnabled()
+  await page.reload()
+  await button(page, project.title).click()
+  await timing(page).click()
+  await button(page, "Cue 3 · Eli Ward").click()
+  await expect(duration).toHaveValue("3000")
+  await expect(offset).toHaveValue("750")
+  expect(await read()).toEqual(updated)
+})
+
+test("Czech inspector plays the whole dub past the cue and cancels without changing the script", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "dub", name: "Dabing.wav", description: "" }]
+  const line = project.scenes[0].blocks[2]
+  line.timing = { durationMs: 1250 }
+  line.meta = {
+    translations: { "fr-CA": { status: "final", text: "Vous nous voyez ?" } },
+    voiceTracks: { "fr-ca": { voice: "recorded", audioId: "dub" } },
+  }
+  const saved = await invoke(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await page.evaluate(() => {
+    window.Audio = class extends Audio {
+      constructor() {
+        super()
+        this.muted = true
+      }
+    }
+  })
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Časování", exact: true }).click()
+  await button(page, "Úsek 3 · Eli Ward").click()
+  await button(page, "Jazyk zvuku · Původní zvuk").press("Enter")
+  await page.getByRole("menuitem", { name: "fr-CA", exact: true }).press("Enter")
+  await page.setViewportSize({ width: 360, height: 812 })
+  await page.getByRole("radio", { name: "Vlastnosti", exact: true }).click()
+  const inspector = page.locator(".tc-inspector")
+  const check = button(inspector, "Zkontrolovat dabing")
+  await check.press("Enter")
+  await expect(inspector).toContainText("Na konci úseku se ořízne")
+  await expect(inspector).toContainText("00:01.750")
+  const fit = button(inspector, "Přizpůsobit dabingu 00:03.000")
+  await fit.focus()
+  await fit.scrollIntoViewIfNeeded()
+  await expect(fit).toBeFocused()
+  await shot(page, "check-dub-small")
+  await button(inspector, "Přehrát zvukový klip").press("Enter")
+  await expect(inspector.locator(".tim-audio-controls time")).toHaveText("00:03.000 / 00:03.000")
+  await button(inspector, "Původní zvuk").press("Enter")
+  await expect(check).toBeFocused()
+  await expect(inspector.locator(".tim-audio-wave")).toHaveCount(0)
+  expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
+})
+
 test("full timing skips dubbed dialogue in an omitted scene and restores it on return", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = example()

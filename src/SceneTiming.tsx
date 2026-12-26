@@ -110,12 +110,25 @@ function useDubs({ project, scene, library }: Props, dubLocale: string) {
   const { id, revision } = project
   const sceneId = scene.id
   const position = library?.position
+  // Trimming a cue replaces its block in Full. Keep the existing waveform
+  // and playhead when the lines, translations and takes have not changed.
+  const blocks = !library && dubLocale && !scene.omitted ? scene.blocks : undefined
+  const [previous, remember] = useState(blocks)
+  const dialogue = useMemo(() => {
+    if (!blocks || !previous || blocks.length !== previous.length) return blocks
+    return blocks.every((b, i) => {
+      const a = previous[i]
+      return a === b || (a.id === b.id && a.kind === b.kind && a.speaker === b.speaker &&
+        a.text === b.text && a.meta === b.meta)
+    }) ? previous : blocks
+  }, [blocks, previous])
+  useEffect(() => remember(dialogue), [dialogue])
   const request = useMemo(() => {
     if (!dubLocale || scene.omitted) return
     return position === undefined
       ? { action: "sceneTiming", payload: { project: timingSource(project, [scene], dubLocale, "dubs"), sceneId, dubLocale } }
       : { action: "scriptTiming", payload: { id, revision, position, sceneId, dubLocale } }
-  }, [id, sceneId, scene.omitted, position, dubLocale, attempt, library ? revision : scene.blocks,
+  }, [id, sceneId, scene.omitted, position, dubLocale, attempt, library ? revision : dialogue,
     library ? null : project.assets, library ? null : project.characters])
   const [result, receive] = useState<{
     request: typeof request
@@ -713,6 +726,7 @@ function Playback({
           project={project}
           row={current}
           audioLanguage={dub.dubLocale}
+          denied={library?.denied}
           playing={playing || suspended}
           edit={editCurrent}
           pickAudio={pickAudio ?? browseLocal}

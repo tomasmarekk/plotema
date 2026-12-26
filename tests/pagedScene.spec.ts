@@ -6582,16 +6582,107 @@ test.describe("paged timing audio language", () => {
     await button(modal, "Previous scene").click()
     await expect(line).toBeVisible()
     await choose("fr")
+    await line.click()
+    const inspector = modal.locator(".tc-inspector")
+    const duration = inspector.getByRole("textbox", { name: "Duration (ms)", exact: true })
+    const offset = inspector.getByRole("textbox", { name: "Start offset (ms)", exact: true })
+    const fit = button(inspector, "Fit cue to dub 00:03.000")
+    await expect(duration).toHaveValue("2200")
+    const waveform = page.waitForRequest((req) => {
+      if (!req.url().endsWith("/api/call")) return false
+      const { action, payload } = req.postDataJSON()
+      return action === "getAsset" && payload.waveform && payload.hash === dub.hash
+    })
+    await button(inspector, "Check dub").click()
+    await waveform
+    await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+    await expect(offset).toHaveCount(0)
+    await expect(inspector.getByRole("button", { name: /^Fit to audio/ })).toHaveCount(0)
+    await expect(inspector).toContainText("Cut off at cue end")
+    await expect(inspector).toContainText("00:00.800")
+    await expect(button(modal, "Save")).toBeDisabled()
+    await fit.click()
+    await expect(duration).toHaveValue("3000")
+    await expect(inspector).not.toContainText("Cut off at cue end")
+    await button(modal, "Undo").click()
+    await expect(duration).toHaveValue("2200")
+    await expect(button(modal, "Save")).toBeDisabled()
+    await button(modal, "Redo").click()
+    await expect(duration).toHaveValue("3000")
+    await button(inspector, "Original audio").click()
+    await expect(offset).toHaveValue("1300")
+    await expect(button(inspector, "Fit to audio 00:01.700")).toBeEnabled()
     await button(modal, "Cue 1 · Action").click()
-    const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
     await duration.fill("4150")
     await duration.press("Tab")
+    await line.click()
     await button(modal, "Save").click()
     await expect(modal).toHaveCount(0)
+    await expect(page.locator(".pg-head")).toContainText("Revision 2")
+    const updated = (await read(page, 2)).scene
+    expect(updated.blocks[1].timing).toEqual({ audioId: source.id, offsetMs: 1300, durationMs: 3000 })
+    expect(updated.blocks[1].meta.voiceTracks.fr).toEqual({ audioId: dub.id, voice: "recorded" })
     before.scene.blocks[0].timing = { durationMs: 4150 }
-    expect((await read(page, 2)).scene).toEqual(before.scene)
+    before.scene.blocks[1].timing.durationMs = 3000
+    expect(updated).toEqual(before.scene)
+    await button(page, "Scene timing").click()
+    await expect(line).toHaveAttribute("aria-current", "true")
+    await expect(duration).toHaveValue("3000")
+    await expect(offset).toHaveValue("1300")
+    await choose("fr")
+    await button(inspector, "Check dub").click()
+    await expect(offset).toHaveCount(0)
+    await expect(inspector.locator(".tim-audio-wave path").last()).toHaveAttribute("d", /.{256}/)
+    await expect(inspector).not.toContainText("Cut off at cue end")
+    await expect(button(modal, "Save")).toBeDisabled()
+    await button(modal, "Close").click()
     expect(requests.filter((a) => ["get", "save", "compactScript", "copyScript", "scriptMediaPage"].includes(a))).toEqual([])
   })
+
+  for (const stage of ["selection", "waveform"]) {
+    test("losing access during dub " + stage + " preserves only the pending timing change", async ({
+      page, browser, signIn,
+    }) => {
+      await signIn(page, "admin")
+      const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+      const sound = await api(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+      const dub = { ...sound, id: "german", name: "Dub.wav", description: "" }
+      quay.blocks[1].meta.voiceTracks = { de: { voice: "recorded", audioId: dub.id } }
+      await api(page, "createPagedScript", { project: { ...header.project, scenes: [quay, deck], assets: [dub] } })
+      await grant(page, "editor")
+      const before = await read(page, 1)
+      const peer = await browser.newPage()
+      try {
+        await signIn(peer, "editor")
+        const { modal } = await timeRadio(peer)
+        await button(modal, "Audio language · Original audio").click()
+        const select = peer.getByRole("menuitem", { name: "de", exact: true })
+        const check = button(modal, "Check dub")
+        if (stage === "waveform") {
+          await select.click()
+          await expect(check).toBeVisible()
+        }
+        await grant(page, "editor", false)
+        const result = (action: string) => peer.waitForResponse((response) =>
+          response.url().endsWith("/api/call") && response.request().postDataJSON().action === action)
+        const denied = result(stage === "waveform" ? "scriptAssets" : "scriptTiming")
+        const masked = stage === "waveform" && result("getAsset")
+        await (stage === "waveform" ? check : select).click()
+        if (masked) expect((await masked).status()).toBe(404)
+        expect((await denied).status()).toBe(403)
+        await expect(modal).toHaveCount(0)
+        const draft = peer.waitForEvent("download")
+        await button(peer, "Download draft").click()
+        expect(JSON.parse(await readFile(await (await draft).path(), "utf8"))).toEqual({
+          ...location, revision: 1, reconcile: true,
+          changes: [{ lineId: "radio", timing: { durationMs: 4150 } }],
+        })
+        expect((await read(page, 1)).scene).toEqual(before.scene)
+      } finally {
+        await peer.close()
+      }
+    })
+  }
 })
 
 test.describe("paged timing navigation", () => {

@@ -43,6 +43,8 @@ type Props = {
   playing?: boolean
   pickAudio: (block: Block) => void
   paged: boolean
+  denied?: () => void
+  language: string
 }
 
 // PCM measurements come from the verified file. For other encodings
@@ -59,7 +61,7 @@ function peaks(bars: Float32Array) {
 export function Audition({ hash, playing, target, access, onRetry }: {
   hash: string
   playing?: boolean
-  target?: Pick<Props, "block" | "cue" | "edit">
+  target?: Pick<Props, "block" | "cue" | "edit"> & { dub?: boolean }
   access?: Pick<Project, "id" | "revision"> & { denied: () => void }
   onRetry?: () => void
 }) {
@@ -73,8 +75,8 @@ export function Audition({ hash, playing, target, access, onRetry }: {
   const [path, draw] = useState<string>()
   const [position, setPosition] = useState(0)
   const [listening, listen] = useState(false)
-  const offset = target?.block.timing?.offsetMs ?? 0
-  const span = target ? target.cue.endMs - target.cue.startMs : 0
+  const offset = target?.dub ? 0 : target?.block.timing?.offsetMs ?? 0
+  const span = target ? target.block.timing?.durationMs ?? target.cue.endMs - target.cue.startMs : 0
   const scope = useRef(access)
   useLayoutEffect(() => { scope.current = access }, [access])
   const fit = remainingAudio(duration, offset)
@@ -305,62 +307,105 @@ export function Audition({ hash, playing, target, access, onRetry }: {
       ) : (
         <Spinner size="sm" aria-label={t("loading")} />
       )}
-      {target && (
-        <>
-          <div className="tim-audio-trim">
-            <NumberField
-              fullWidth
-              minValue={0}
-              maxValue={3600000}
-              step={1}
-              formatOptions={{ useGrouping: false }}
-              value={offset}
-              onChange={trim}
-              isInvalid={duration > 0 && offset >= duration}
-            >
-              <Label>{t("tmOffset")}</Label>
-              <NumberField.Group>
-                <NumberField.DecrementButton />
-                <NumberField.Input />
-                <NumberField.IncrementButton />
-              </NumberField.Group>
-            </NumberField>
-            <Button
-              size="sm"
-              variant="tertiary"
-              isDisabled={loadError || position === offset || position > 3600000 || position >= duration}
-              onPress={() => trim(position)}
-            >
-              {t("tmSetIn")}
-            </Button>
-          </div>
-          <Button
-            className="tim-audio-fit"
-            size="sm"
-            variant="secondary"
-            isDisabled={!fit || loadError || target.block.timing?.durationMs === fit}
-            onPress={() => {
-              if (fit) target.edit({ durationMs: fit })
-            }}
+      {target && !target.dub && (
+        <div className="tim-audio-trim">
+          <NumberField
+            fullWidth
+            minValue={0}
+            maxValue={3600000}
+            step={1}
+            formatOptions={{ useGrouping: false }}
+            value={offset}
+            onChange={trim}
+            isInvalid={duration > 0 && offset >= duration}
           >
-            {t("tmFitAudio")}{" "}
-            {fit && <time>{formatClock(fit)}</time>}
+            <Label>{t("tmOffset")}</Label>
+            <NumberField.Group>
+              <NumberField.DecrementButton />
+              <NumberField.Input />
+              <NumberField.IncrementButton />
+            </NumberField.Group>
+          </NumberField>
+          <Button
+            size="sm"
+            variant="tertiary"
+            isDisabled={loadError || position === offset || position > 3600000 || position >= duration}
+            onPress={() => trim(position)}
+          >
+            {t("tmSetIn")}
           </Button>
-        </>
+        </div>
+      )}
+      {target?.dub && !loadError && duration > 0 && (
+        <div className="tim-dub-difference" role="status">
+          {duration === span ? t("tmDubMatched") : (
+            <div className={duration > span ? "row tc-warn" : "row"}>
+              <span>{t(duration > span ? "tmDubCut" : "tmDubSilence")}</span>
+              <time>{formatClock(Math.abs(duration - span))}</time>
+            </div>
+          )}
+          <small>{t("tmDubShared")}</small>
+        </div>
+      )}
+      {target && (!target.dub || (!loadError && duration > 0)) && (
+        <Button
+          className="tim-audio-fit"
+          size="sm"
+          variant="secondary"
+          isDisabled={!fit || loadError || target.block.timing?.durationMs === fit}
+          onPress={() => {
+            if (fit) target.edit({ durationMs: fit })
+          }}
+        >
+          {t(target.dub ? "tmFitDub" : "tmFitAudio")}{" "}
+          {fit && <time>{formatClock(fit)}</time>}
+        </Button>
       )}
       {problem && <small role="alert">{problem}</small>}
     </>
   )
 }
 
-export function TimingAudio({ project, block, cue, edit, playing, pickAudio, paged }: Props) {
+export function TimingAudio(props: Props) {
+  const t = useT()
+  const { project, block, cue, edit, playing, denied, language } = props
+  const toggle = useRef<HTMLButtonElement>(null)
+  const [checking, check] = useState(false)
+  const dub = checking && cue.dubHash
+  return (
+    <section className="tim-audio" aria-label={t("audio")}>
+      {cue.dubHash !== undefined && (
+        <div className="tim-dub-heading row">
+          <strong className="ellipsis">{dub ? language : t("tmOriginalAudio")}</strong>
+          {cue.dubHash && (
+            <Button ref={toggle} size="sm" variant="tertiary" onPress={() => check(!checking)}>
+              <Headphones size={14} />
+              {t(dub ? "tmOriginalAudio" : "tmCheckDub")}
+            </Button>
+          )}
+        </div>
+      )}
+      {dub ? (
+        <Audition
+          key={dub}
+          hash={dub}
+          target={{ block, cue, edit, dub: true }}
+          playing={playing}
+          access={denied ? { id: project.id, revision: project.revision, denied } : undefined}
+          onRetry={() => toggle.current?.focus()}
+        />
+      ) : <SourceClip {...props} />}
+    </section>
+  )
+}
+
+function SourceClip({ project, block, cue, edit, playing, pickAudio, paged }: Props) {
   const t = useT()
   const options = useMemo(() => audioChoices(project.assets), [project.assets])
   const id = block.timing?.audioId
   const selected = id ? options.find((a) => a.id === id) : undefined
   return (
-    <section className="tim-audio" aria-label={t("audio")}>
-      {cue.dubHash !== undefined && <strong>{t("tmOriginalAudio")}</strong>}
+    <>
       <div className="tim-audio-select">
         {paged ? (
           <Button
@@ -433,6 +478,6 @@ export function TimingAudio({ project, block, cue, edit, playing, pickAudio, pag
       ) : id ? (
         <small role="alert">{t("mediaMissing")}</small>
       ) : null}
-    </section>
+    </>
   )
 }

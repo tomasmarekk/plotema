@@ -2181,7 +2181,9 @@ Open **Timing** or choose **Scene timing** in a paragraph's menu. Each script pa
 
 If the script has translations, use **Audio language** in **Timing** or **Storyboard** to listen to a dub with any subtitle language. The count beside the language shows how many spoken lines in this scene have a recorded take for a final translation. For example, **fr 1/3** plays one French take and leaves two lines silent. Sound effects keep their original offsets. Switching audio pauses at the current position. The selection stays active when you move to another scene, even when it has no matching takes. Omitted scenes skip dubbed dialogue.
 
-Each dub starts at the beginning of its cue and stops at the cue boundary. Use **Table read** to hear a longer take in full. **Original audio** switches back to the source recordings. The clip picker and start offset always edit the source. Changing the listening language leaves the script, cue lengths and subtitle exports untouched.
+Each dub starts at the beginning of its cue and stops at the cue boundary. Changing the listening language leaves the script, cue lengths and subtitle exports untouched. The clip picker and start offset always edit the source.
+
+To check a single line, select it in **Timing** and choose **Check dub** in the inspector. Play the entire take, scrub its waveform and check how much of the end would be cut off or how much silence follows it. **Fit cue to dub** changes the shared cue duration for all languages and shifts later cues. Both audio links and the source offset stay in place. Choose **Original audio** in the inspector to return to the source clip controls. Use the **Audio language** menu to switch the whole scene back to the original recordings.
 
 In a paged script, **Save** commits the current scene’s cue and storyboard changes together. If the connection drops, Plotema checks that particular save. If the check also fails, use **Check save** when the connection returns. **Copy changes** keeps a copy of the pending edits. If the save never arrived, the draft stays open for another attempt.
 

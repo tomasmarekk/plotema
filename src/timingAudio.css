@@ -79,7 +79,26 @@
   font: 500 12px/1.35 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
+.tim-dub-heading,
+.tim-dub-difference .row {
+  justify-content: space-between;
+  gap: 8px;
+}
+.tim-dub-heading button {
+  flex: none;
+}
+.tim-dub-difference {
+  display: grid;
+  gap: 4px;
+}
+.tim-dub-difference small {
+  color: var(--secondary-text);
+}
 .tim-audio .tim-audio-fit {
+  min-height: 32px;
+  height: auto;
+  padding-block: 6px;
+  white-space: normal;
   width: 100%;
   justify-content: space-between;
 }

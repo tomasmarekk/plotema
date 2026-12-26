@@ -21637,6 +21637,17 @@
       "ja": "検索結果を承認",
       "ko": "검색 결과 승인"
     },
+    "paEditSelection": {
+      "en": "Saving a translation closes this preview and clears the selection without approving it.",
+      "cs": "Uložením překladu se náhled zavře a výběr se zruší bez schválení.",
+      "de": "Beim Speichern einer Übersetzung wird die Vorschau geschlossen und die Auswahl ohne Freigabe aufgehoben.",
+      "es": "Al guardar una traducción se cierra la vista previa y se borra la selección sin aprobarla.",
+      "fr": "Enregistrer une traduction ferme cet aperçu et efface la sélection sans la valider.",
+      "pt-BR": "Salvar uma tradução fecha a prévia e limpa a seleção sem aprová-la.",
+      "zh-CN": "保存译文将关闭此预览并清除选择，不会批准所选译文。",
+      "ja": "翻訳を保存すると、このプレビューが閉じ、承認せずに選択が解除されます。",
+      "ko": "번역을 저장하면 미리보기가 닫히고 승인 없이 선택이 해제됩니다."
+    },
     "paSelected": {
       "en": "Mark only the selected translations as final. Other results keep their current status.",
       "cs": "Označit jako hotové jen vybrané překlady. Ostatní výsledky si ponechají současný stav.",

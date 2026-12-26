@@ -347,6 +347,58 @@ async function approvals(page: Page, project: Project) {
   return { id, delivery, dialog, rows, preview, saved }
 }
 
+test("retry a failed approval repair on a narrow screen and refuse to edit a stale scene", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[1]
+  const line = platform(2, "Ancien quai")
+  scene.blocks = [line]
+  project.scenes.push({ ...makeScene("Closed"), omitted: true, productionNumber: "3", blocks: [platform(3, " ")] })
+  project.outline!.push({ type: "scene", id: project.scenes[2].id })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ theme: "light" })))
+  await page.reload()
+  const { id, dialog, rows, delivery } = await approvals(page, project)
+  await page.setViewportSize({ width: 360, height: 740 })
+  const broken = rows.filter({ hasText: line.text })
+  await expect(broken).toContainText("Placeholder mismatch")
+  await expect(rows.filter({ hasText: "Platform 3" })).toContainText("Omitted")
+  await expect(rows.filter({ hasText: "Platform 3" }).getByRole("button")).toHaveCount(0)
+  const edit = button(broken, "Translate scene · " + scene.title)
+  if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+    await page.screenshot({ path: "target/approval-narrow.png", animations: "disabled" })
+  const actions: string[] = []
+  let offline = true
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    actions.push(action)
+    if (action === "scriptScene" && payload.sceneId === scene.id) {
+      expect(payload).toMatchObject({ id, revision: 1, position: 1 })
+      if (offline) return route.abort("failed")
+    }
+    await route.continue()
+  })
+  await expect(edit).toBeInViewport()
+  await edit.click()
+  await expect(dialog.getByRole("alert")).toBeVisible()
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  offline = false
+  await edit.click()
+  const translation = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  await expect(translation.getByLabel("Translation · " + line.id, { exact: true })).toHaveValue("Ancien quai")
+  await button(translation, "Cancel").click()
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  await invoke(page, "saveScriptCards", {
+    id, revision: 1, notes: [{ id: scene.id, before: scene.notes, after: "Edited elsewhere" }],
+  })
+  await edit.click()
+  await expect(delivery.getByText("A newer revision is available.")).toBeVisible()
+  await button(delivery, "Load latest").click()
+  await expect(delivery).toHaveCount(0)
+  await expect(translation).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  expect(actions.filter((s) => ["get", "openProject", "saveScriptTranslations", "applyScriptApproval"].includes(s))).toEqual([])
+})
+
 test("paged approval keeps a line and a choice selected across pages and retries one lost reply", async ({
   page,
   signIn,
@@ -749,4 +801,78 @@ test("repair a locked route, compare two arrivals and trace offline feedback to 
   } finally {
     await offline.close()
   }
+})
+
+test("paged approval returns to the selected page on cancel and repairs a choice without approving other rows", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = approvalProject()
+  const first = project.scenes[0]
+  const choice = first.choices[0]
+  choice.label = "Wait for {train} until dawn"
+  choice.translations!.de = { text: "Bis zum Morgen auf {train} warten", status: "review" }
+  const missing = makeBlock("dialogue", "When is {train} due?", "keeper")
+  project.scenes[1].blocks.push(missing)
+  const { delivery, dialog, rows, saved } = await approvals(page, project)
+  const search = dialog.getByRole("textbox", { name: "Find text, scene, speaker or ID" })
+  await search.fill("{train}")
+  await expect(dialog).toContainText("1–40 / 42")
+  const selected = rows.first().getByRole("checkbox")
+  await selected.press("Space")
+  await expect(selected).toBeChecked()
+  const next = button(dialog, "Next page")
+  await next.press("Enter")
+  const broken = rows.filter({ hasText: choice.label })
+  const absent = rows.filter({ hasText: missing.text })
+  await expect(broken).toContainText("Placeholder mismatch")
+  await expect(broken.getByRole("checkbox")).toHaveCount(0)
+  await expect(absent).toContainText("Missing translation")
+  const repair = button(broken, "Translate scene · " + first.title)
+  const edit = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  const active = edit.locator('.pg-loc-unit[data-highlight="true"]')
+  const field = active.getByLabel("Translation · " + choice.id, { exact: true })
+  await expect(dialog).toContainText("clears the selection without approving it")
+  await repair.focus()
+  if (process.env.PLOTEMA_GLOSSARY_SHOTS)
+    await page.screenshot({ path: "target/approval-repair.png", animations: "disabled" })
+  await repair.press("Enter")
+  await expect(edit.getByRole("combobox", { name: "Target language" })).toHaveValue("fr")
+  await expect(edit.locator("footer")).toContainText("41–41 / 41")
+  await expect(field).toHaveValue(target)
+  await button(edit, "Cancel").click()
+  await expect(repair).toBeFocused()
+  await expect(search).toHaveValue("{train}")
+  await expect(dialog).toContainText("41–42 / 42")
+  await expect(button(dialog, "Mark final")).toContainText("Mark final · 1")
+
+  const add = button(absent, "Translate scene · " + project.scenes[1].title)
+  await add.press("Enter")
+  await expect(edit.locator("header")).toContainText(project.scenes[1].title)
+  await expect(active.getByLabel("Translation · " + missing.id, { exact: true })).toHaveValue("")
+  await button(edit, "Cancel").press("Enter")
+  await expect(add).toBeFocused()
+  await button(dialog, "Previous page").press("Enter")
+  await expect(selected).toBeChecked()
+  await next.press("Enter")
+  await repair.press("Enter")
+  await expect(field).toHaveValue(target)
+  const fixed = "Attendre {train} jusqu’à l’aube"
+  await field.fill(fixed)
+  await button(edit, "Save changes · 1").click()
+  await expect(edit).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(delivery.getByText("Revision 2", { exact: true })).toBeVisible()
+  await button(delivery, "Approve results").click()
+  await expect(rows).toHaveCount(40)
+  await expect(selected).not.toBeChecked()
+  await next.click()
+  await expect(broken).toContainText(fixed)
+  await expect(broken.getByRole("checkbox")).toBeEnabled()
+  await expect(repair).toHaveCount(0)
+  await expect(add).toBeVisible()
+  const scene = await saved(0)
+  expect(scene.choices[0].translations).toEqual({ ...choice.translations, fr: { text: fixed, status: "draft" } })
+  expect(scene.blocks.map((b) => b.meta?.translations)).toEqual(first.blocks.map((b) => b.meta?.translations))
+  expect((await saved(1)).blocks.at(-1)?.meta?.translations).toBeUndefined()
 })

@@ -23,7 +23,13 @@ const ScriptTranslations = lazy(() => import("./ScriptTranslations"))
 export type Discussion = { target: ReviewTarget; body: string }
 type Row = CardPage["rows"][number] & { locales: string[] }
 type Catalog = Omit<CardPage, "rows"> & { locales?: string[]; rows: Row[] }
-type Selected = { current: SceneContent; position: number; initial?: string; focus?: string }
+type Selected = {
+  current: SceneContent
+  position: number
+  initial?: string
+  focus?: string
+  trigger: Element | null
+}
 type Props = {
   id: string
   title: string
@@ -69,6 +75,7 @@ export default function ScriptDelivery(props: Props) {
   const [translation, translate] = useState<Selected>()
   const [approval, approve] = useState<{ locale: string; trigger: Element }>()
   useReturnFocus(approval)
+  useReturnFocus(translation)
   const changed = useRef(false)
   const stale = (error as Failure)?.code === "conflict"
   const project = catalog?.project
@@ -78,7 +85,10 @@ export default function ScriptDelivery(props: Props) {
   function failed(e: unknown) {
     const code = (e as Failure)?.code
     if (code === "forbidden") denied()
-    else if (code === "conflict") warn(e)
+    else if (code === "conflict") {
+      approve(undefined)
+      warn(e)
+    }
   }
   useEffect(() => {
     const request = new AbortController()
@@ -133,6 +143,12 @@ export default function ScriptDelivery(props: Props) {
     } finally {
       wait(false)
     }
+  }
+  function editTranslation(locale: string, focus: string, sceneId: string) {
+    const trigger = document.activeElement
+    void select(sceneId, (current, position) =>
+      translate({ current, position, initial: locale || undefined, focus: focus || undefined, trigger }),
+    )
   }
   function reload() {
     warn(undefined)
@@ -196,16 +212,7 @@ export default function ScriptDelivery(props: Props) {
                         project.scenes.find((s) => s.id === scene)?.choices.some((c) => c.id === line),
                     )
                   }
-                  translate={(locale, focus, scene) =>
-                    void select(scene || current, (data, position) =>
-                      translate({
-                        current: data,
-                        position,
-                        initial: locale || undefined,
-                        focus: focus || undefined,
-                      }),
-                    )
-                  }
+                  translate={(locale, focus, scene) => editTranslation(locale, focus, scene || current)}
                   draft={(target, body) =>
                     void select(target.sceneId, (content, position) =>
                       props.review(content, position, { target, body }),
@@ -227,13 +234,20 @@ export default function ScriptDelivery(props: Props) {
                   id={id}
                   revision={version}
                   initial={approval.locale}
+                  edit={editTranslation}
+                  loading={busy}
+                  editing={!!translation}
+                  editError={error}
                   locales={catalog.locales}
                   saved={saved}
                   failed={(error) => {
                     approve(undefined)
                     failed(error)
                   }}
-                  close={() => approve(undefined)}
+                  close={() => {
+                    warn(undefined)
+                    approve(undefined)
+                  }}
                 />
               </Suspense>
             )}

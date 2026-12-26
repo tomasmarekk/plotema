@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
-import { CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Languages, TriangleAlert } from "lucide-react"
+import { CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Languages, Pencil, TriangleAlert } from "lucide-react"
 import { commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { uid, type Block, type Status } from "./model"
@@ -23,6 +23,7 @@ type Preview = Record<Reason, number> & {
   rows: {
     id: string
     kind: Block["kind"] | "choice"
+    sceneId: string
     title: string
     speaker: string
     source: string
@@ -31,11 +32,19 @@ type Preview = Record<Reason, number> & {
     reason: Reason | null
   }[]
 }
+function needsTranslation(row: Preview["rows"][number]) {
+  return row.reason === "missing" || row.reason === "placeholders"
+}
+
 type Props = {
   id: string
   revision: number
   initial: string
   locales: string[]
+  edit: (locale: string, lineId: string, sceneId: string) => void
+  loading: boolean
+  editing: boolean
+  editError?: unknown
   saved: (next: SavedRevision) => void
   failed: (error: unknown) => void
   close: () => void
@@ -46,7 +55,9 @@ type Batch = {
   requestId: string
 }
 
-export default function ScriptApproval({ id, revision, initial, locales, saved, failed, close }: Props) {
+export default function ScriptApproval({
+  id, revision, initial, locales, edit, loading, editing, editError, saved, failed, close,
+}: Props) {
   const t = useT()
   const [locale, choose] = useState(initial)
   const [filter, setFilter] = useState(empty)
@@ -113,20 +124,27 @@ export default function ScriptApproval({ id, revision, initial, locales, saved, 
   }
   const action = t(selected.size ? "locApprove" : "rsApprove")
   const count = selected.size || data?.eligible || 0
+  const blocked = !!batch || loading || editing
   return (
-    <Modal.Backdrop isOpen isKeyboardDismissDisabled={!!batch} onOpenChange={(v) => !v && !batch && close()}>
+    <Modal.Backdrop
+      isOpen
+      isDismissable={!blocked}
+      isKeyboardDismissDisabled={blocked}
+      onOpenChange={(v) => !v && !blocked && close()}
+    >
       <Modal.Container size="lg" placement="center" scroll="inside" className="pa-shell">
         <Modal.Dialog aria-label={t("rsApprove")} className="pa-dialog">
-          <Modal.CloseTrigger aria-label={t("close")} />
+          <Modal.CloseTrigger aria-label={t("close")} isDisabled={blocked} />
           <Modal.Header>
             <CheckCheck size={17} />
             <Modal.Heading>{t("rsApprove")}</Modal.Heading>
+            {loading && <Spinner size="sm" aria-label={t("loading")} />}
             <small>
               {t("revision")} {revision}
             </small>
           </Modal.Header>
           <Modal.Body>
-            <div ref={workspace} tabIndex={-1} className="rs-workspace">
+            <div ref={workspace} tabIndex={-1} className="rs-workspace" inert={loading}>
               <div className="rs-row rs-tools">
                 <div className="rs-row rs-language">
                   <Menu
@@ -169,7 +187,11 @@ export default function ScriptApproval({ id, revision, initial, locales, saved, 
                       {t("rsPending")} · {data.eligible}
                     </span>
                     <Exceptions data={data} />
+                    {!!selected.size && data.rows.some(needsTranslation) && (
+                      <span>{t("paEditSelection")}</span>
+                    )}
                   </div>
+                  {!!editError && <div role="alert" className="pa-summary">{failure(t, editError)}</div>}
                   <section
                     key={offset}
                     ref={list}
@@ -194,8 +216,10 @@ export default function ScriptApproval({ id, revision, initial, locales, saved, 
                                   pick(next)
                                 }}
                               />
-                            ) : row.reason === "placeholders" ? (
-                              <TriangleAlert />
+                            ) : needsTranslation(row) ? (
+                              <Icon label={t("pgTranslate") + " · " + row.title} run={() => edit(locale, row.id, row.sceneId)}>
+                                <Pencil size={14} />
+                              </Icon>
                             ) : null}
                           </div>
                           <div>
@@ -212,6 +236,7 @@ export default function ScriptApproval({ id, revision, initial, locales, saved, 
                           </div>
                           <div className="pa-status">
                             {row.status !== "missing" && <StatusIcon status={row.status} />}
+                            {row.reason === "placeholders" && <TriangleAlert size={14} />}
                             {t(
                               row.reason
                                 ? reasons[row.reason]
@@ -228,7 +253,7 @@ export default function ScriptApproval({ id, revision, initial, locales, saved, 
               )}
             </div>
           </Modal.Body>
-          <Modal.Footer>
+          <Modal.Footer inert={loading}>
             {data && data.total > pageSize && (
               <div className="row">
                 <Icon label={t("pgLocPrev")} disabled={!offset} run={() => move(offset - pageSize)}>

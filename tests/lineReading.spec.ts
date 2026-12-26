@@ -82,20 +82,21 @@ function makeStory() {
   return p
 }
 
+async function call(page: Page, action: string, payload: object): Promise<Project> {
+  const origin = new URL(page.url()).origin
+  const response = await page.request.post(origin + "/api/call", {
+    headers: { Origin: origin },
+    data: { username: users.editor.username, action, payload },
+  })
+  expect(response.status(), action).toBe(200)
+  return response.json()
+}
+
 async function start(page: Page, choices: string[], testRoute = false) {
   const story = makeStory()
-  async function call(action: string, payload: object): Promise<Project> {
-    const origin = new URL(page.url()).origin
-    const response = await page.request.post(origin + "/api/call", {
-      headers: { Origin: origin },
-      data: { username: users.editor.username, action, payload },
-    })
-    expect(response.status(), action).toBe(200)
-    return response.json()
-  }
-  const saved = await call("save", { project: story })
+  const saved = await call(page, "save", { project: story })
   if (testRoute)
-    await call("storyTestSave", {
+    await call(page, "storyTestSave", {
       id: saved.id,
       revision: saved.revision,
       name: "A different start",
@@ -117,7 +118,7 @@ async function start(page: Page, choices: string[], testRoute = false) {
   }
   await expect(bar(page).locator(".flow-index")).toHaveText(choices.length + 1 + " / " + (choices.length + 1))
   await page.locator("#b-question").click()
-  return async () => expect(await call("get", { id: saved.id })).toEqual(saved)
+  return async () => expect(await call(page, "get", { id: saved.id })).toEqual(saved)
 }
 async function inspect(page: Page, knowledge = true) {
   await button(script(page), knowledge ? "Knowledge at this line" : "World at this line").click()
@@ -332,4 +333,120 @@ test("playback compares the active visit without exposing draft editing actions"
     await button(sheet, "Close").click()
   }
   await unchanged()
+})
+
+test.describe("paged line reading", () => {
+  const name = "Wait until morning"
+  const note = "Finn reads the note."
+  const next = "Next visit to this scene"
+
+  async function enter(page: Page, action: string, redirect = false) {
+    const project = makeStory()
+    const { id, revision } = await call(page, "createPagedScript", { project })
+    await call(page, "storyTestSave", {
+      id,
+      revision,
+      name,
+      notes: "",
+      route: { start: "", initial: [], initialValues: {}, path: ["stay", "wait", "wait"] },
+    })
+    if (redirect) {
+      const shelter = project.scenes[2]
+      const { id: choiceId, ...fields } = shelter.choices[0]
+      await call(page, "saveScriptChoice", {
+        id,
+        revision,
+        sceneId: shelter.id,
+        position: 2,
+        change: {
+          kind: "update",
+          id: choiceId,
+          index: 0,
+          fields: { ...fields, target: project.scenes[0].id },
+        },
+      })
+    }
+    await button(page, "Refresh projects").click()
+    await button(page, project.title).click()
+    await page
+      .locator(".pg-list")
+      .getByRole("option", { name: /Shelter/ })
+      .click()
+    const chapter = page.locator(".read-chapter")
+    await expect(chapter).toContainText(line)
+    await button(chapter, "Edit paragraph · 1").click()
+    await button(page.locator(".pg-rewrite"), action).click()
+    return pickRoute(page)
+  }
+
+  async function pickRoute(page: Page) {
+    const sheet = dialog(page)
+    await sheet.getByRole("button", { name: /Story tests/ }).click()
+    await page.getByRole("option", { name, exact: true }).click()
+    await expect(button(sheet, "Current path")).toHaveAttribute("aria-pressed", "true")
+    return sheet
+  }
+
+  async function followNote(page: Page, area: Locator) {
+    const source = area.locator('[data-reading="path"] button.lr-origin')
+    await expect(source).toHaveAccessibleName(/^Show in script · /)
+    await expect(source).toContainText("Visit 2")
+    await expect(source).toContainText(note)
+    await source.click()
+    await expect(page.locator(".pg-scroll [data-current-line]")).toContainText(note)
+  }
+
+  test("recomputes Finn's knowledge after an edit and undo, then follows the earlier visit", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const sheet = await enter(page, "Inspect knowledge")
+    await button(sheet, person).click()
+    const row = sheet.locator(".kn-record").filter({ hasText: fact })
+    const pair = row.locator('[data-reading="path"] .kn-pair > div')
+    const unknown = ["Before this lineNot known", "After this lineNot known"]
+    await expect(pair).toHaveText(unknown)
+    await button(sheet, "Compare").click()
+    await expect(row.locator('[data-reading="outline"] .lr-origin')).toContainText("We missed the last boat.")
+    await button(row, "Add event here · " + fact).click()
+    await button(dialog(page), "Save").click()
+    await expect(pair).toHaveText(["Before this lineNot known", "After this lineKnown"])
+    await button(sheet, "Close").click()
+    const header = page.locator(".script-world header").first()
+    await button(header, "Undo").click()
+    await button(header, "Inspect knowledge").click()
+    await pickRoute(page)
+    await button(sheet, person).click()
+    await expect(pair).toHaveText(unknown)
+    await button(sheet, next).click()
+    await expect(pair).toHaveText(["Before this lineKnown", "After this lineKnown"])
+    await followNote(page, row)
+  })
+
+  test("distinguishes the folded notice from its state on the second visit", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const sheet = await enter(page, "Inspect world")
+    await button(sheet, "Compare").click()
+    await expect(sheet.locator(".wct-compare strong")).toHaveText(["Folded", "Folded", "Opened", "Opened"])
+    await expect(sheet.locator('[data-reading="outline"] .lr-origin')).toContainText(
+      "We missed the last boat.",
+    )
+    await button(sheet, next).click()
+    await expect(sheet.locator('[data-reading="path"] .wct-compare strong')).toHaveText(["Opened", "Opened"])
+    await followNote(page, sheet)
+    await button(page.locator(".read-chapter"), "Edit paragraph · 2").click()
+    await button(page.locator(".pg-rewrite"), "Inspect world").click()
+    await expect(sheet.locator(".lr-visit strong")).toHaveText("Visit 2 / 4")
+    await expect(sheet.locator('[data-reading="path"] .wct-compare strong')).toHaveText(["Folded", "Opened"])
+  })
+
+  test("keeps only the verified Shelter visit after redirecting the loop", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const sheet = await enter(page, "Inspect world", true)
+    const warning = sheet.getByRole("alert").filter({ hasText: "Verified visits only" })
+    await expect(warning).toContainText("2 / 4")
+    await expect(sheet.locator(".wct-compare strong")).toHaveText(["Folded", "Folded"])
+    await expect(button(sheet, next)).toHaveCount(0)
+  })
 })

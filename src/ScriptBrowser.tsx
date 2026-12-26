@@ -322,6 +322,7 @@ export default function ScriptBrowser({
   const [conversations, showConversations] = useState(false)
   const [cards, showCards] = useState<"structure" | "cards">()
   const companion = useRef<{ scene: string; revision: number } | undefined>(undefined)
+  const [savedVisit, readAt] = useState<import("./LineReading").SavedLineVisit>()
   const [worldOpen, showWorld] = useState<
     (import("./ScriptWorld").WorldView & { returnTo?: ScriptPlace }) | false
   >(false)
@@ -418,6 +419,7 @@ export default function ScriptBrowser({
   }, [t, issue, page?.title, page?.total, page?.revision, discussion, hasUpdate, readOnly])
 
   function visit(next: Place) {
+    readAt(undefined)
     requestedChoice.current = undefined
     autoWrite.current = false
     openLocale.current = undefined
@@ -465,6 +467,7 @@ export default function ScriptBrowser({
   }
   function selectRow(next: number) {
     if (next === index) return
+    readAt(undefined)
     depart()
     select(next)
   }
@@ -2454,6 +2457,7 @@ export default function ScriptBrowser({
                 fromReference={!!worldOpen.returnTo}
                 fromWriter={worldOpen.initial === "breakdown" && !!worldOpen.blockId}
                 source={worldOpen.returnTo ? undefined : current?.scene}
+                savedVisit={savedVisit}
                 sceneId={row?.id ?? ""}
                 id={id}
                 username={user?.username}
@@ -2471,7 +2475,7 @@ export default function ScriptBrowser({
                   updated?.(receipt.revision - 1, receipt)
                   if (dialogueOpen) setDialogueRevision(receipt.revision)
                 }}
-                close={(reload, scene, focus, choice, editChoice, passage) => {
+                close={(reload, scene, focus, choice, editChoice, passage, reading) => {
                   showWorld(false)
                   if (dialogueOpen) {
                     if (!scene && (!reload || dialogueRevision !== undefined)) return
@@ -2491,6 +2495,7 @@ export default function ScriptBrowser({
                     setThreadMode(false)
                     revision.current = undefined
                     visit({ ...start, locate: scene, focus, choice })
+                    readAt(reading)
                     if (editChoice) requestedChoice.current = choice
                   } else if (worldOpen.returnTo) {
                     const writingPlace = worldOpen.returnTo

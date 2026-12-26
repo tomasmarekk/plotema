@@ -18,6 +18,21 @@
   border-bottom: var(--hair);
   padding-bottom: 10px;
 }
+.lr-saved {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.lr-saved .select {
+  flex: 1;
+  min-width: 0;
+}
+.lr-saved .select__value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lr-head,
 .lr-visit,
 .lr-warning,

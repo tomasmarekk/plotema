@@ -7,6 +7,7 @@ import { uid, type Objective, type Project, type ResponseEvent, type Scene } fro
 import type { Target } from "./navigation"
 import { recordTitle, referenceNames, type Details, type SavedReference } from "./referenceModel"
 import { ReferenceDetails } from "./ReferenceDetails"
+import type { SavedLineVisit } from "./LineReading"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SavedRevision } from "./ScriptRewrite"
 import { Icon, Popup } from "./ui"
@@ -53,13 +54,14 @@ export type WorldView = {
 }
 type View = WorldView & { sceneId: string }
 type Passage = { start: number; end: number }
-type Departure = { scene?: string; block?: string; passage?: Passage; choice?: string; editChoice?: boolean; view?: View }
+type Departure = { reading?: SavedLineVisit; scene?: string; block?: string; passage?: Passage; choice?: string; editChoice?: boolean; view?: View }
 type Props = View & {
   fromAssets?: boolean
   fromCast?: boolean
   fromReference?: boolean
   fromWriter?: boolean
   source?: Scene
+  savedVisit?: SavedLineVisit
   id: string
   title: string
   revision: number
@@ -68,7 +70,7 @@ type Props = View & {
   saved: (receipt: SavedRevision) => void
   close: (
     reload: boolean, scene?: string, block?: string, choice?: string, editChoice?: boolean,
-    passage?: Passage & { revision: number },
+    passage?: Passage & { revision: number }, reading?: SavedLineVisit,
   ) => void
   denied: () => void
 }
@@ -197,7 +199,7 @@ export default function ScriptWorld(props: Props) {
 
 function Editor({
   id, title, revision, username, saved, denied, close, unsentEdits,
-  initial, tag, responseLines, objective, link, fromCast, castLink, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source,
+  initial, tag, responseLines, objective, link, fromCast, castLink, targetId, floorId, fromAssets, fromReference, fromWriter, sceneId, switchTo, blockId, inspectLine, source, savedVisit,
 }: Props & { switchTo: (view: View, revision: number) => void }) {
   const [connection, connect] = useState(castLink)
   const atlas = initial === "locations"
@@ -491,7 +493,7 @@ function Editor({
   function depart(to: Departure, version = base?.revision ?? revision) {
     if (to.view) switchTo(to.view, version)
     else close(changed || version !== revision, to.scene, to.block, to.choice, to.editChoice,
-      to.passage && { ...to.passage, revision: version })
+      to.passage && { ...to.passage, revision: version }, to.reading)
   }
   function leave(to: Departure = {}) {
     if (saving.current) return
@@ -525,6 +527,13 @@ function Editor({
     leave({ scene, block })
   }
   const atLine = continuity && source ? draft?.scenes.find((s) => s.id === source.id) : undefined
+  const reading = draft && atLine ? {
+    id, revision: draft.revision, initial: savedVisit,
+    open: (scene: string, block: string, reading?: SavedLineVisit) => {
+      showLedger(false)
+      leave({ scene, block, reading })
+    },
+  } : undefined
   const notice = (
     <>
       {!!error && (
@@ -828,7 +837,7 @@ function Editor({
                           scene={atLine}
                           initialBlock={seed.blockId}
                           change={change}
-                          jump={go}
+                          saved={reading}
                           close={() => showLedger(false)}
                           open={(fact, blockId) => {
                             focus({ key: seed.key + 1, fact, blockId })
@@ -841,7 +850,7 @@ function Editor({
                           scene={atLine}
                           initialBlock={seed.blockId}
                           change={change}
-                          jump={go}
+                          saved={reading}
                           close={() => showLedger(false)}
                           open={(entryId, trackId, blockId) => {
                             focus({ key: seed.key + 1, entryId, trackId, blockId })

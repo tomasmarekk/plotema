@@ -400,6 +400,8 @@ For a tracked object, choose **World at this line** to compare its state and che
 
 When a scene occurs more than once, use the arrows beside the visit number to inspect its other appearances. **Show in script** moves the editor to the selected visit. If an earlier decision breaks, the inspector explains where the path stops. You can still select **Script order** explicitly. Both columns read the same draft, so editing an event affects every visit to that paragraph.
 
+In **Paged script**, open **Edit paragraph** and choose **Inspect knowledge** or **Inspect world**. Save any wording changes first. **Story tests** lists saved paths that include this scene. Select one to start at the first recorded visit, then use the arrows to compare returns to the same scene. A warning marks the last verified visit if the route has changed. Open the quoted source on the current path to find the paragraph responsible for the change. Inspect that scene again to continue from the source visit. Changes to a knowledge event or an object state appear in both readings. Close the inspector to undo the change in the main panel, then reopen it to check the result.
+
 ### Comparing two paths
 
 In **Story tests**, check two test cases and select **Compare paths**. The first test you checked becomes A. In **The Last Signal**, record a path through **Answer the call → Continue → Ask Eli about the light**. For B, take **Check the logbook → Continue → Show Ida the page**. At **Footsteps Below**, one path has a radio call as evidence and the other has a logbook. The rows for those two choices explain why each is locked on the other path.

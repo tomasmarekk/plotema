@@ -457,6 +457,8 @@ fn assign_while_writing(window: &WebviewWindow) {
         )
     ));
     click(window, ".sa-paged .ax-footer button:last-of-type");
+    wait(window, "!document.querySelector('.sa-paged')");
+    wait(window, "!document.hidden");
     wait(
         window,
         &format!(
@@ -1447,9 +1449,11 @@ fn child(stage: String) {
     let config = context.config_mut();
     config.identifier = "com.plotema.desktopcheck".into();
     config.app.windows[0].incognito = true;
-    // WebKitGTK allocates a viewport only after mapping the window. Linux
-    // CI runs this check on Xvfb. Never take focus from the active desktop.
-    config.app.windows[0].visible = cfg!(target_os = "linux");
+    // WebKitGTK needs a mapped window for layout. On macOS, a hidden
+    // WKWebView suspends the scene brief refresh used in the writing check.
+    // Keep the test window from taking keyboard focus.
+    config.app.windows[0].visible =
+        cfg!(target_os = "linux") || (cfg!(target_os = "macos") && stage == "writing");
     config.app.windows[0].focus = false;
     config.app.windows[0].focusable = false;
     let app = plotema::build(context).unwrap();

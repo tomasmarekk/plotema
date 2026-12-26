@@ -1521,8 +1521,8 @@ test("find media by its uses, inspect late cues and jump to their exact lines wi
   const slider = modal.getByRole("slider", { name: "Audio position" })
   await expect(slider).toHaveValue("0")
   const player = modal.locator("audio")
-  await expect.poll(() => player.evaluate((el) => !!el.error || el.readyState > 0)).toBe(true)
-  const missingDecoder = await player.evaluate((el) => !!el.error)
+  await expect.poll(() => player.evaluate((el: HTMLAudioElement) => !!el.error || el.readyState > 0)).toBe(true)
+  const missingDecoder = await player.evaluate((el: HTMLAudioElement) => !!el.error)
   if (missingDecoder) {
     // The Windows WebKit port has no media backend. It must still provide
     // accurate time inspection and a visible playback error.
@@ -1532,10 +1532,10 @@ test("find media by its uses, inspect late cues and jump to their exact lines wi
   }
   await slider.press("End")
   await expect(modal.locator(".ar-clock")).toHaveText("00:01.000 / 00:01.000")
-  if (!missingDecoder) await expect.poll(() => player.evaluate((el) => el.currentTime)).toBeCloseTo(1)
+  if (!missingDecoder) await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeCloseTo(1)
   await slider.press("Home")
   await expect(modal.locator(".ar-clock")).toHaveText("00:00.000 / 00:01.000")
-  if (!missingDecoder) await expect.poll(() => player.evaluate((el) => el.currentTime)).toBe(0)
+  if (!missingDecoder) await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.currentTime)).toBe(0)
   async function checkRecording(root: ReturnType<typeof panel>) {
     await button(root, "Check external files").click()
     const files = page.getByRole("dialog", { name: "Check external files", exact: true })

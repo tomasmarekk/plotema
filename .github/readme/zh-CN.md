@@ -1,3 +1,5 @@
+![Plotema 剧本编辑器中的 The Night Watch 场景，左侧是场景大纲，右侧是两条交织的故事线](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@
 **0.1.0 RC1** 是预发布版本。如果要用它打开已有数据，请在启动前[备份工作区](../../docs/guide.md#workspace-backups)。
 
 选择阅读语言 · [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · **简体中文** · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![剧本编辑器中的 The Last Signal 开场。左侧是场景大纲，右侧是两条在这里交汇的故事线。](../screenshots/writing.png)
 
 ## 创作影视剧本
 
@@ -62,7 +62,7 @@ Mara 在外套口袋里发现了两枚硬币。玩家听过那段揭示硬币含
 
 在 *The Night Watch* 中，Eli 的第一句台词标记为 **Final** 和 **Recorded**。
 
-![对白表中，Eli 的第一次无线电呼叫标记为 Final 和 Recorded，右侧显示这句台词的表演提示。](../screenshots/dialogue.png)
+![对白表中，Eli 的第一句无线电呼叫标记为 Final 和 Recorded。](../screenshots/dialogue.png)
 
 把“Can you see us?”改成“Can you still see us?”，然后打开 **Dialogue**。这句台词的状态已变为 **In review** 和 **Pickup**。团队一眼就能看出哪段录音需要重录。
 

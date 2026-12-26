@@ -1,3 +1,5 @@
+![The Night Watch en el editor de guiones de Plotema, con la escaleta y dos tramas que se cruzan](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Trabaja sin conexión en Windows, macOS o Linux sin necesidad de crear una cuent
 **0.1.0 RC1** es una versión preliminar. Si ya tienes datos guardados, [haz una copia de seguridad de tu espacio de trabajo](../../docs/guide.md#workspace-backups) antes de abrirlo con esta versión.
 
 Lee esta página en [English](../../README.md) · **Español** · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![Inicio de The Last Signal en el editor de guiones, con la escaleta a la izquierda y dos tramas que se cruzan a la derecha](../screenshots/writing.png)
 
 ## Escribe para cine y televisión
 
@@ -62,7 +62,7 @@ En cualquier intervención del diálogo, consulta [qué saben los personajes](..
 
 La primera intervención de Eli en *The Night Watch* lleva las etiquetas **Final** y **Recorded**.
 
-![La tabla de diálogos muestra la primera llamada de Eli por radio con las etiquetas Final y Recorded y una indicación de interpretación al lado](../screenshots/dialogue.png)
+![La primera llamada de Eli por radio figura como Final y Recorded en la tabla de diálogos](../screenshots/dialogue.png)
 
 Cambia «Can you see us?» por «Can you still see us?» y abre **Dialogue**. La frase ahora lleva las etiquetas **In review** y **Pickup**. El equipo puede ver qué toma hay que repetir.
 

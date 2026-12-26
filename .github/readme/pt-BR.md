@@ -1,3 +1,5 @@
+![The Night Watch no editor de roteiros do Plotema, com a escaleta e duas tramas que se cruzam](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Trabalhe offline no Windows, macOS ou Linux sem precisar criar uma conta. [Hospe
 A versão **0.1.0 RC1** é preliminar. Se já tiver dados salvos, [faça um backup do espaço de trabalho](../../docs/guide.md#workspace-backups) antes de abri-lo nessa versão.
 
 Leia esta página em [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · **Português do Brasil**
-
-![Abertura de The Last Signal no editor de roteiros, com a escaleta à esquerda e duas tramas que se cruzam à direita](../screenshots/writing.png)
 
 ## Escreva para cinema e TV
 
@@ -62,7 +62,7 @@ Em qualquer fala, confira [o que os personagens sabem](../../docs/guide.md#check
 
 A primeira fala de Eli em *The Night Watch* está marcada como **Final** e **Recorded**.
 
-![A tabela de diálogos mostra a primeira chamada de Eli pelo rádio com as marcações Final e Recorded e uma indicação de interpretação ao lado](../screenshots/dialogue.png)
+![Na tabela de diálogos, a primeira chamada de rádio de Eli aparece como Final e Recorded](../screenshots/dialogue.png)
 
 Troque “Can you see us?” por “Can you still see us?” e abra **Dialogue**. A fala agora está marcada como **In review** e **Pickup**. A equipe consegue ver qual tomada precisa ser refeita.
 

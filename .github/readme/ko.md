@@ -1,3 +1,5 @@
+![Plotema 시나리오 편집기에서 연 The Night Watch 장면과 왼쪽의 장면 목록, 오른쪽의 두 줄거리](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Windows, macOS, Linux에서 계정 없이 오프라인으로 작업할 수 있�
 **0.1.0 RC1**은 정식 출시 전 버전입니다. 기존 데이터를 사용할 때는 앱을 실행하기 전에 [작업 공간을 백업하세요](../../docs/guide.md#workspace-backups).
 
 언어 선택 · [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · **한국어** · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![시나리오 편집기에서 연 The Last Signal의 도입부. 왼쪽에는 장면 개요가, 오른쪽에는 두 스토리라인이 교차하는 모습이 보인다.](../screenshots/writing.png)
 
 ## 영화와 TV 드라마 대본 쓰기
 
@@ -62,7 +62,7 @@ Mara가 외투에서 동전 두 개를 발견합니다. 플레이어는 이 동�
 
 *The Night Watch*에서 Eli의 첫 대사에는 **Final**과 **Recorded**가 표시되어 있습니다.
 
-![대사 표에서 Eli의 첫 무전이 Final과 Recorded로 표시되어 있다. 오른쪽에는 해당 대사의 연기 지시가 보인다.](../screenshots/dialogue.png)
+![대사 표에서 Eli의 첫 무전이 Final과 Recorded로 표시되어 있다.](../screenshots/dialogue.png)
 
 “Can you see us?”를 “Can you still see us?”로 바꾸고 **Dialogue**를 여세요. 대사 상태가 **In review**와 **Pickup**으로 바뀝니다. 제작진은 어떤 테이크를 교체해야 하는지 알 수 있습니다.
 

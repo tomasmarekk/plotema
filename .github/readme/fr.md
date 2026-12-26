@@ -1,3 +1,5 @@
+![The Night Watch dans l’éditeur de scénario de Plotema, avec le plan des scènes et deux fils narratifs qui se croisent](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Travaillez hors ligne sous Windows, macOS ou Linux sans créer de compte. Vous p
 **0.1.0 RC1** est une préversion. [Sauvegardez votre espace de travail](../../docs/guide.md#workspace-backups) avant de la lancer avec vos données existantes.
 
 Langues [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · **Français** · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![Le début de The Last Signal dans l’éditeur de scénario, avec le plan des scènes à gauche et deux fils narratifs qui se croisent à droite](../screenshots/writing.png)
 
 ## Écrire pour le cinéma et la télévision
 
@@ -62,7 +62,7 @@ Pour une réplique donnée, vérifiez [ce que savent les personnages](../../docs
 
 Dans *The Night Watch*, la première réplique d’Eli porte les mentions **Final** et **Recorded**.
 
-![Le tableau des dialogues montre le premier appel radio d’Eli avec les mentions Final et Recorded et une indication de jeu à côté](../screenshots/dialogue.png)
+![Le premier appel radio d’Eli porte les mentions Final et Recorded dans le tableau des dialogues](../screenshots/dialogue.png)
 
 Remplacez « Can you see us? » par « Can you still see us? » et ouvrez **Dialogue**. La réplique porte maintenant les mentions **In review** et **Pickup**. L’équipe voit quelle prise est à refaire.
 

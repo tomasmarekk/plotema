@@ -1,3 +1,5 @@
+![Die Szene The Night Watch in Plotemas Drehbucheditor mit Szenenübersicht und zwei Handlungssträngen](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Arbeite unter Windows, macOS oder Linux offline und ohne Konto. Für dein Autore
 **0.1.0 RC1** ist eine Vorabversion. [Sichere deinen Arbeitsbereich](../../docs/guide.md#workspace-backups), bevor du sie mit vorhandenen Daten startest.
 
 Sprachen [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · **Deutsch** · [Português do Brasil](pt-BR.md)
-
-![Der Anfang von The Last Signal im Drehbucheditor mit der Szenenübersicht links und zwei sich kreuzenden Handlungssträngen rechts](../screenshots/writing.png)
 
 ## Für Film und Fernsehen schreiben
 
@@ -62,7 +62,7 @@ Prüfe für eine bestimmte Dialogzeile, [was die Figuren zu diesem Zeitpunkt wis
 
 Elis erste Zeile in *The Night Watch* ist als **Final** und **Recorded** gekennzeichnet.
 
-![Elis erster Funkspruch in der Dialogtabelle mit den Angaben Final und Recorded sowie einer Regieanweisung daneben](../screenshots/dialogue.png)
+![Elis erster Funkspruch ist in der Dialogtabelle als Final und Recorded markiert](../screenshots/dialogue.png)
 
 Ändere „Can you see us?“ in „Can you still see us?“ und öffne **Dialogue**. An der Zeile steht jetzt **In review** und **Pickup**. Das Team sieht, welche Aufnahme ersetzt werden muss.
 

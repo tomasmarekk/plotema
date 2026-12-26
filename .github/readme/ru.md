@@ -1,3 +1,5 @@
+![Сцена The Night Watch в редакторе сценариев Plotema. Слева план сцен, справа две пересекающиеся сюжетные линии.](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@
 **0.1.0 RC1** — предварительная версия. Прежде чем запускать её с уже имеющимися данными, [создайте резервную копию рабочего пространства](../../docs/guide.md#workspace-backups).
 
 Языки [English](../../README.md) · [Español](es.md) · **Русский** · [Français](fr.md) · [简体中文](zh-CN.md) · [日本語](ja.md) · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![Начало The Last Signal в редакторе сценария. Слева виден план сцен, справа пересекаются две сюжетные линии](../screenshots/writing.png)
 
 ## Сценарии для кино и телевидения
 
@@ -62,7 +62,7 @@ Mara находит в пальто две монеты. Слышал ли иг�
 
 У первой реплики персонажа Eli в сцене *The Night Watch* стоят отметки **Final** и **Recorded**.
 
-![В таблице диалогов первый вызов Eli по рации отмечен как Final и Recorded. Рядом приведено указание по исполнению реплики](../screenshots/dialogue.png)
+![В таблице диалогов первый вызов Eli по рации отмечен как Final и Recorded.](../screenshots/dialogue.png)
 
 Замените «Can you see us?» на «Can you still see us?» и откройте **Dialogue**. У реплики теперь стоят отметки **In review** и **Pickup**. Команда сразу видит, какой дубль нужно заменить.
 

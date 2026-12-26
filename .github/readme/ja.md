@@ -1,3 +1,5 @@
+![Plotema の脚本エディターで開いた The Night Watch。左にシーン構成、右に 2 つのストーリーラインが表示されている。](../screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](../../LICENSE)
@@ -13,8 +15,6 @@ Windows、macOS、Linux で、アカウントを作らずにオフラインで�
 **0.1.0 RC1** はプレリリース版です。既存のデータを使う場合は、起動前に[ワークスペースをバックアップ](../../docs/guide.md#workspace-backups)してください。
 
 表示言語 · [English](../../README.md) · [Español](es.md) · [Русский](ru.md) · [Français](fr.md) · [简体中文](zh-CN.md) · **日本語** · [한국어](ko.md) · [Deutsch](de.md) · [Português do Brasil](pt-BR.md)
-
-![脚本エディターで開いた The Last Signal の冒頭。左にシーン構成、右に交差する 2 つのストーリーラインが表示されている。](../screenshots/writing.png)
 
 ## 映画やテレビの脚本を書く
 
@@ -62,7 +62,7 @@ Mara がコートの中に硬貨を 2 枚見つけます。その硬貨の意味
 
 *The Night Watch* の Eli の最初のセリフには **Final** と **Recorded** の印が付いています。
 
-![セリフ表で、Eli の最初の無線の呼びかけに Final と Recorded の印が付いている。右側には演技指示が表示されている。](../screenshots/dialogue.png)
+![セリフ表で、Eli の最初の無線の呼びかけに Final と Recorded の印が付いている。](../screenshots/dialogue.png)
 
 「Can you see us?」を「Can you still see us?」に書き換え、**Dialogue** を開いてみましょう。セリフの状態が **In review** と **Pickup** に変わり、どのテイクを差し替える必要があるかをチームで確認できます。
 

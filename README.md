@@ -1,3 +1,5 @@
+![Plotema’s screenplay editor with The Night Watch, its scene outline and two intersecting storylines](.github/screenshots/writing.png)
+
 [![Main CI](https://repo-badges.46.224.229.218.sslip.io/github/ci/tomasmarekk/plotema.svg?workflow=checks.yml&branch=main&variant=secondary&v=ci-main)](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml)
 ![Windows, macOS, Linux](https://repo-badges.46.224.229.218.sslip.io/badge/platform-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux.svg?variant=secondary&logo=ri%3ABsLaptop&valueColor=ffffff&labelTextColor=ffffff)
 [![AGPL-3.0](https://repo-badges.46.224.229.218.sslip.io/badge/license-AGPL--3.0.svg?variant=secondary&logo=ri%3AFaBalanceScale&valueColor=ffffff)](LICENSE)
@@ -13,8 +15,6 @@ Work offline on Windows, macOS or Linux without an account. [Host a shared works
 **0.1.0 RC1** is a prerelease. [Back up your workspace](docs/guide.md#workspace-backups) before launching it with existing data.
 
 Read this page in **English** · [Español](.github/readme/es.md) · [Русский](.github/readme/ru.md) · [Français](.github/readme/fr.md) · [简体中文](.github/readme/zh-CN.md) · [日本語](.github/readme/ja.md) · [한국어](.github/readme/ko.md) · [Deutsch](.github/readme/de.md) · [Português do Brasil](.github/readme/pt-BR.md)
-
-![The opening of The Last Signal in the screenplay editor, with the scene outline on the left and two intersecting storylines on the right](.github/screenshots/writing.png)
 
 ## Write for film and TV
 
@@ -62,7 +62,7 @@ Track [what characters know](docs/guide.md#checking-what-a-character-knows) and 
 
 Eli’s first line in *The Night Watch* is marked **Final** and **Recorded**.
 
-![The dialogue table shows Eli’s first radio call marked Final and Recorded, with his delivery note beside it](.github/screenshots/dialogue.png)
+![Eli’s first radio call is marked Final and Recorded in the dialogue table](.github/screenshots/dialogue.png)
 
 Change “Can you see us?” to “Can you still see us?” and open **Dialogue**. The line now reads **In review** and **Pickup**. The team can see which take needs replacing.
 

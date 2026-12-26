@@ -333,7 +333,7 @@ export function ImportProject({
   const t = useT()
   const [file, setFile] = useState<File>()
   const [sheet, show] = useState(false)
-  const [script, showScript] = useState(false)
+  const [script, showScript] = useState<"open" | "back">()
   const [paste, setPaste] = useState(false)
   const [twine, openTwine] = useState(false)
   const [articy, inspectFlow] = useState<string>()
@@ -342,10 +342,10 @@ export function ImportProject({
   const format = file?.name.split(".").pop()?.toLowerCase()
   const screenplay = format === "fdx" || format === "fountain"
   const title = file?.name.replace(/\.[^.]*$/, "") ?? ""
-  if (script && created && !comparing)
+  if (script === "open" && created && !comparing)
     return (
       <Suspense fallback={<Spinner aria-label={t("loading")} />}>
-        <ScriptImport close={() => showScript(false)} created={created} />
+        <ScriptImport close={() => showScript("back")} created={created} />
       </Suspense>
     )
   if (articy)
@@ -465,7 +465,9 @@ export function ImportProject({
           type="button"
           variant="secondary"
           className={created ? "sf-upload-link" : undefined}
-          onPress={paged ?? (() => showScript(true))}
+          autoFocus={script === "back"}
+          onFocus={() => { if (script === "back") showScript(undefined) }}
+          onPress={paged ?? (() => showScript("open"))}
         >
           <BookOpen />
           {t("pgImport")} · .jsonl

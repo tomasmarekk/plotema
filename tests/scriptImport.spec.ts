@@ -154,6 +154,7 @@ test("a narrow Czech upload rejects the last record and Escape discards a valid 
   await page.keyboard.press("Escape")
   expect((await cancelled).status()).toBe(200)
   await expect(dialog).toHaveCount(0)
+  await expect(button(page, "Importovat stránkovaný scénář · .jsonl")).toBeFocused()
   expect(await request(page, "list")).toEqual([])
 })
 

@@ -119,6 +119,92 @@ fn replacing_a_wav_in_place_reopens_only_performances_using_that_file() {
 }
 
 #[test]
+fn localized_cue_links_are_independent_and_survive_a_bundled_transfer() {
+    for paged in [false, true] {
+        for detach in [false, true] {
+            let mut db = Store::open(":memory:").unwrap();
+            let project = dubbed_project(&mut db);
+            let create = if paged { "createPagedScript" } else { "save" };
+            for bad_id in ["picture", "missing"] {
+                let mut bad = project.clone();
+                bad["scenes"][0]["blocks"][0]["meta"]["voiceTracks"]["fr"]["audioId"] =
+                    json!(bad_id);
+                assert!(matches!(
+                    db.call(create, json!({"project":bad})),
+                    Err(Error::Invalid(_))
+                ));
+            }
+            let saved = db.call(create, json!({"project":project})).unwrap();
+            let source = json!({"kind":"cue","owner":"pier","id":"line"});
+            let cue = |tag: &str| {
+                let mut row = source.clone();
+                row["locale"] = json!(tag);
+                row
+            };
+            let target = (!detach).then_some("other");
+            let selection = |tag: &str| json!({"picks":[{"row":cue(tag),"checked":true,"at":0}]});
+            if paged {
+                let preview = db
+                    .call(
+                        "scriptLinkPage",
+                        json!({"id":"harbor","revision":1,
+                    "assetId":"shared","replace":true,"target":target,"selection":selection("fr")}),
+                    )
+                    .unwrap();
+                let rows = preview["rows"].as_array().unwrap();
+                assert_eq!(rows.len(), 3);
+                for reference in [&source, &cue("fr"), &cue("de")] {
+                    let row = rows.iter().find(|row| row["ref"] == *reference).unwrap();
+                    assert_eq!(row["selected"], reference["locale"] == "fr");
+                }
+                assert!(matches!(
+                    db.call(
+                        "removeScriptAsset",
+                        json!({"id":"harbor","revision":1,
+                    "assetId":"shared","expected":1})
+                    ),
+                    Err(Error::Conflict)
+                ));
+                let change = |tag: &str| {
+                    json!({"id":"harbor","revision":1,"assetId":"shared",
+                    "target":target,"detach":detach,"selection":selection(tag),"expected":1})
+                };
+                assert!(db.call("saveScriptLinks", change("it")).is_err());
+                db.call("saveScriptLinks", change("fr")).unwrap();
+            } else {
+                let change = |tag: &str| {
+                    json!({"project":saved,"source":"shared",
+                    "target":target,"detach":detach,"links":[cue(tag)]})
+                };
+                assert!(db.call("assetLinks", change("it")).is_err());
+                let draft = db.call("assetLinks", change("fr")).unwrap();
+                db.call("save", json!({"project":draft})).unwrap();
+            }
+
+            let mut expected = project["scenes"][0].clone();
+            let french = &mut expected["blocks"][0]["meta"]["voiceTracks"]["fr"];
+            *french = json!({"voice":"pickup"});
+            if let Some(id) = target {
+                french["audioId"] = json!(id);
+            }
+            let mut bytes = Vec::new();
+            db.export_paged_with_media("harbor", Some(2), &mut bytes)
+                .unwrap();
+            let lines = std::str::from_utf8(&bytes).unwrap();
+            assert_eq!(lines.lines().count(), 5);
+            let scene: Value = serde_json::from_str(lines.lines().next_back().unwrap()).unwrap();
+            assert_eq!(scene, expected);
+            let mut copy = Store::open(":memory:").unwrap();
+            copy.import_paged(Cursor::new(&bytes)).unwrap();
+            let mut restored = Vec::new();
+            copy.export_paged_with_media("harbor", Some(1), &mut restored)
+                .unwrap();
+            assert!(restored == bytes);
+        }
+    }
+}
+
+#[test]
 fn hosted_media_pages_match_native_and_keep_the_original_links_only_format() {
     for paged in [false, true] {
         let mut db = Store::open(":memory:").unwrap();

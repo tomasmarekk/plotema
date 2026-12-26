@@ -97,13 +97,19 @@ struct Save {
 
 impl Usage {
     fn key(&self) -> Key<'_> {
-        (self.kind, &self.id, self.owner.as_deref())
+        (
+            self.kind,
+            &self.id,
+            self.owner.as_deref(),
+            self.locale.as_deref(),
+        )
     }
     fn link(&self) -> Link {
         Link {
             kind: self.kind,
             id: self.id.clone(),
             owner: self.owner.as_deref().map(str::to_owned),
+            locale: self.locale.clone(),
         }
     }
 }

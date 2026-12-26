@@ -193,6 +193,7 @@ export function liveReference(p: Project, target: Target): ReferenceData {
     link("character", block.speaker)
     link("character", block.meta?.listener)
     link("asset", block.timing?.audioId)
+    for (const track of Object.values(block.meta?.voiceTracks ?? {})) link("asset", track.audioId)
   }
   function choiceLinks(choice: Choice) {
     link("scene", choice.target)
@@ -382,7 +383,7 @@ export function liveReference(p: Project, target: Target): ReferenceData {
         if (
           s.assetIds?.includes(id) ||
           s.shots?.some((shot) => shot.panels.some((panel) => panel.imageId === id)) ||
-          s.blocks.some((b) => b.timing?.audioId === id)
+          s.blocks.some((b) => b.timing?.audioId === id || Object.values(b.meta?.voiceTracks ?? {}).some((t) => t.audioId === id))
         )
           link("scene", s)
       for (const c of p.characters)

@@ -14,7 +14,7 @@ export const linkKinds = {
 } as const satisfies Record<string, Key>
 export type LinkKind = keyof typeof linkKinds
 type RecordKind = "character" | "scene" | "location" | "entry"
-export type MediaRef = { kind: LinkKind; id: string; owner?: string }
+export type MediaRef = { kind: LinkKind; id: string; owner?: string; locale?: string }
 export type MediaUse = {
   ref: MediaRef
   label: string
@@ -24,7 +24,7 @@ export type MediaUse = {
   offset?: number
   duration?: number
 }
-export const refKey = ({ kind, id, owner }: MediaRef) => [kind, owner, id].join(":")
+export const refKey = ({ kind, id, owner, locale }: MediaRef) => [kind, owner, id, locale].join(":")
 export const isImage = (a: Pick<Asset, "mime">) => a.mime.startsWith("image/")
 export const compatible = (a: Pick<Asset, "id" | "mime">, b: Asset) => a.id !== b.id && assetKind(a.mime) === assetKind(b.mime)
 export const mediaSize = (n: number) =>
@@ -94,6 +94,14 @@ export function assetIndex(project: Project) {
       [sceneLabel(scene, i), scene.heading].filter(Boolean).join(" · "),
     )
     scene.blocks.forEach((block, j) => {
+      for (const [locale, track] of Object.entries(block.meta?.voiceTracks ?? {})) {
+        if (track.audioId)
+          add(track.audioId, {
+            ref: { kind: "cue", owner, id: block.id, locale },
+            label: [scene.title, number(j), cast.get(block.speaker), locale].filter(Boolean).join(" · "),
+            offset: 0,
+          })
+      }
       if (!block.timing?.audioId) return
       add(block.timing.audioId, {
         ref: { kind: "cue", owner, id: block.id },

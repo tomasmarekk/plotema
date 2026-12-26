@@ -48,13 +48,33 @@ pub(super) struct Group {
 impl Group {
     fn decode(stored: &[u8], key: &Key, stored_hash: Key, limit: usize) -> Result<Self> {
         let bytes = decode_scene(stored, key, limit)?;
-        // Only source cues describe linked recordings. Skip translation maps.
+        // Track references live separately from translated text. Keep only the language and link.
         let scene: SceneData<serde::de::IgnoredAny> =
             serde_json::from_slice(&bytes).map_err(|_| Corrupt)?;
         let owner: Arc<str> = scene.id.into();
         let title: Arc<str> = scene.title.into();
         let mut links = Vec::new();
         for (i, b) in scene.blocks.into_iter().enumerate() {
+            for (locale, track) in b.meta.into_iter().filter_map(|m| m.voice_tracks).flatten() {
+                if let Some(asset) = track.audio_id {
+                    links.push(Link {
+                        asset,
+                        label: Label::Cue {
+                            line: i + 1,
+                            speaker: b.speaker.clone(),
+                        },
+                        row: Arc::new(Usage {
+                            kind: Kind::Cue,
+                            id: b.id.clone(),
+                            owner: Some(owner.clone()),
+                            locale: Some(locale),
+                            scene_title: Some(title.clone()),
+                            offset: Some(0),
+                            ..Usage::default()
+                        }),
+                    });
+                }
+            }
             let Some(timing) = b.timing else { continue };
             let Some(asset) = timing.audio_id else {
                 continue;
@@ -129,7 +149,7 @@ impl Group {
             None,
         );
         for link in &mut self.links {
-            let label = match &link.label {
+            let mut label = match &link.label {
                 Label::Cue { line, speaker } => match cast.get(speaker.as_str()) {
                     Some(name) => format!("{line:02} · {name}"),
                     None => format!("{line:02}"),
@@ -144,6 +164,10 @@ impl Group {
                 }
             };
             let row = Arc::make_mut(&mut link.row);
+            if let Some(locale) = &row.locale {
+                label.push_str(" · ");
+                label.push_str(locale);
+            }
             if row.label != label {
                 row.label = label;
                 row.search = None;

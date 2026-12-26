@@ -96,11 +96,21 @@ export function patchTiming(block: Block, patch: Partial<Timing>): Block {
   return { ...block, timing: Object.keys(timing).length ? timing : undefined }
 }
 export function unlinkAudio(scene: Scene, id: string) {
-  if (!scene.blocks.some((b) => b.timing?.audioId === id)) return scene
-  return {
-    ...scene,
-    blocks: scene.blocks.map((b) => (b.timing?.audioId === id ? patchTiming(b, { audioId: undefined }) : b)),
-  }
+  let changed = false
+  const blocks = scene.blocks.map((block) => {
+    let next = block.timing?.audioId === id ? patchTiming(block, { audioId: undefined }) : block
+    const tracks = block.meta?.voiceTracks
+    if (tracks && Object.values(tracks).some((t) => t.audioId === id)) {
+      const voiceTracks = { ...tracks }
+      for (const [locale, track] of Object.entries(tracks)) {
+        if (track.audioId === id) voiceTracks[locale] = { voice: track.voice === "recorded" ? "pickup" : track.voice }
+      }
+      next = { ...next, meta: { ...next.meta, voiceTracks } }
+    }
+    if (next !== block) changed = true
+    return next
+  })
+  return changed ? { ...scene, blocks } : scene
 }
 
 // For a drag, reuse the engine's exact durations. The next server response

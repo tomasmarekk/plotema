@@ -68,6 +68,16 @@ test("the asset index counts each record once and keeps local panel and state id
   assert.equal(available.length, index.records.length - 2)
   assert.ok(available.some((r) => r.ref.kind === "scene" && r.ref.id === p.scenes[0].id))
 })
+test("one file on the same line in three languages has three independent uses", () => {
+  const p = fixture()
+  const b = p.scenes[0].blocks[1]
+  b.meta = { voiceTracks: { cs: { audioId: "audition" }, "pt-br": { audioId: "audition" } } }
+  const uses = assetIndex(p).uses.get("audition").filter((use) => use.ref.id === b.id)
+  assert.equal(new Set(uses.map((use) => refKey(use.ref))).size, 3)
+  assert.deepEqual(uses.map((use) => [use.ref.locale, use.offset]), [["cs", 0], ["pt-br", 0], [undefined, 1000]])
+  assert.match(uses[1].label, /pt-br/)
+})
+
 test("asset filtering combines type, usage and linked text and distinguishes unused records sharing a hash", () => {
   const p = fixture(),
     index = assetIndex(p)

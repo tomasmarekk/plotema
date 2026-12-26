@@ -48,12 +48,7 @@ pub(crate) fn scene_assets(scene: &Scene) -> impl Iterator<Item = &str> + Clone 
                 .flat_map(|s| &s.panels)
                 .filter_map(|p| p.image_id.as_deref()),
         )
-        .chain(
-            scene
-                .blocks
-                .iter()
-                .filter_map(|b| b.timing.as_ref()?.audio_id.as_deref()),
-        )
+        .chain(scene.blocks.iter().flat_map(|b| b.audio_ids()))
 }
 
 pub(crate) use context::MAX_LINKS;

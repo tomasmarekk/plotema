@@ -89,6 +89,28 @@ test("detaching a clip clears only its offset and keeps explicit script duration
   assert.equal(patchTiming(second, { audioId: undefined }).timing, undefined)
   assert.equal(sameTiming(first.timing, { ...first.timing, offsetMs: 66 }), false)
 })
+test("removing a translated clip leaves the source clock and other languages in place", () => {
+  const block = {
+    id: "line", kind: "dialogue", text: "Wait", speaker: "a",
+    timing: { audioId: "source", offsetMs: 200, durationMs: 1500 },
+    meta: {
+      voice: "recorded",
+      voiceTracks: { cs: { voice: "recorded", audioId: "czech" }, fr: { voice: "recorded", audioId: "french" } },
+    },
+  }
+  const scene = { id: "s", blocks: [block], choices: [] }
+  const after = unlinkAudio(scene, "czech")
+  assert.equal(after.blocks[0].timing, block.timing)
+  assert.equal(after.blocks[0].meta.voice, "recorded")
+  assert.equal(after.blocks[0].meta.voiceTracks.fr, block.meta.voiceTracks.fr)
+  assert.deepEqual(after.blocks[0].meta.voiceTracks.cs, { voice: "pickup" })
+  const snapshot = (s) => ({ scenes: [s], characters: [], assets: [{ id: "czech", name: "Čekej" }] })
+  const changes = inspectLine(snapshot(scene), snapshot(after), "line", (key) => key)
+  assert.deepEqual(changes.map(({key, before, after}) => [key, before, after]), [
+    ["voice-cs", "recorded", "pickup"], ["tmClip-cs", "Čekej", undefined],
+  ])
+})
+
 test("subtitle readiness counts repeated visits, locales without case sensitivity, and blank lines", () => {
   const scene = {
     blocks: [

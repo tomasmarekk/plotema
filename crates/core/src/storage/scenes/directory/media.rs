@@ -52,6 +52,7 @@ struct Usage {
     kind: Kind,
     id: String,
     owner: Option<Arc<str>>,
+    locale: Option<String>,
     context: Option<Arc<str>>,
     primary: Option<&'static str>,
     scene_title: Option<Arc<str>>,
@@ -116,8 +117,12 @@ impl Usage {
     }
 
     fn row(&self, query: &str) -> Value {
+        let mut reference = json!({"kind":self.kind,"id":self.id,"owner":self.owner.as_deref()});
+        if let Some(locale) = &self.locale {
+            reference["locale"] = json!(locale);
+        }
         json!({
-            "ref":{"kind":self.kind,"id":self.id,"owner":self.owner.as_deref()},
+            "ref":reference,
             "label":self.label(),"detail":self.context_excerpt(query),
             "primary":self.primary,"context":self.context.as_deref(),
             "offset":self.offset,"duration":self.duration

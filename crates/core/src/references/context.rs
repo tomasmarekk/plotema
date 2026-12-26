@@ -130,8 +130,8 @@ impl<'a> Context<'a> {
         if let Some(meta) = &block.meta {
             self.optional(Kind::Character, &meta.listener);
         }
-        if let Some(timing) = &block.timing {
-            self.optional(Kind::Asset, &timing.audio_id);
+        for audio in block.audio_ids() {
+            self.link(Kind::Asset, audio);
         }
     }
 

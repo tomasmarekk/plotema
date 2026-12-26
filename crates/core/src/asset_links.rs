@@ -44,6 +44,7 @@ pub(crate) struct Link {
     pub kind: Kind,
     pub id: String,
     pub owner: Option<String>,
+    pub locale: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -57,11 +58,16 @@ pub(super) struct Request {
     links: Vec<Link>,
 }
 
-pub(crate) type Key<'a> = (Kind, &'a str, Option<&'a str>);
+pub(crate) type Key<'a> = (Kind, &'a str, Option<&'a str>, Option<&'a str>);
 
 impl Link {
     pub fn key(&self) -> Key<'_> {
-        (self.kind, &self.id, self.owner.as_deref())
+        (
+            self.kind,
+            &self.id,
+            self.owner.as_deref(),
+            self.locale.as_deref(),
+        )
     }
 
     pub fn scene_id(&self) -> Option<&str> {
@@ -226,24 +232,24 @@ impl<'a> Batch<'a> {
 
     pub fn header(&mut self, project: &mut Project) -> Result<()> {
         for c in &mut project.characters {
-            if self.take((Kind::Character, c.id.as_str(), None)) {
+            if self.take((Kind::Character, c.id.as_str(), None, None)) {
                 let p = c.profile.get_or_insert_default();
                 self.edit.record(&mut p.asset_ids, &mut p.portrait)?;
             }
         }
         for l in project.locations.iter_mut().flatten() {
-            if self.take((Kind::Location, l.id.as_str(), None)) {
+            if self.take((Kind::Location, l.id.as_str(), None, None)) {
                 self.edit.record(&mut l.asset_ids, &mut l.map_id)?;
             }
         }
         for f in project.floors.iter_mut().flatten() {
-            if self.take((Kind::Floor, f.id.as_str(), None)) {
+            if self.take((Kind::Floor, f.id.as_str(), None, None)) {
                 self.edit.slot(&mut f.asset_id)?;
             }
         }
         if let Some(world) = &mut project.world {
             for e in &mut world.entries {
-                if self.take((Kind::Entry, e.id.as_str(), None)) {
+                if self.take((Kind::Entry, e.id.as_str(), None, None)) {
                     self.edit.gallery(&mut e.asset_ids)?;
                     if e.cover.is_some() && e.cover.as_deref() == self.edit.source {
                         e.cover = self.edit.target.map(str::to_owned);
@@ -253,7 +259,12 @@ impl<'a> Batch<'a> {
         }
         for track in project.world_tracks.iter_mut().flatten() {
             for state in &mut track.states {
-                if self.take((Kind::State, state.id.as_str(), Some(track.id.as_str()))) {
+                if self.take((
+                    Kind::State,
+                    state.id.as_str(),
+                    Some(track.id.as_str()),
+                    None,
+                )) {
                     self.edit.slot(&mut state.asset_id)?;
                 }
             }
@@ -264,11 +275,19 @@ impl<'a> Batch<'a> {
 
     pub fn scene(&mut self, scene: &mut Scene) -> Result<()> {
         let parent = Some(scene.id.as_str());
-        if self.take((Kind::Scene, scene.id.as_str(), None)) {
+        if self.take((Kind::Scene, scene.id.as_str(), None, None)) {
             self.edit.gallery(scene.asset_ids.get_or_insert_default())?;
         }
         for b in &mut scene.blocks {
-            if self.take((Kind::Cue, b.id.as_str(), parent)) {
+            if let Some(tracks) = b.meta.as_mut().and_then(|m| m.voice_tracks.as_mut()) {
+                for (locale, track) in tracks {
+                    if self.take((Kind::Cue, &b.id, parent, Some(locale))) {
+                        self.edit.slot(&mut track.audio_id)?;
+                        track.review();
+                    }
+                }
+            }
+            if self.take((Kind::Cue, b.id.as_str(), parent, None)) {
                 let timing = b.timing.as_mut().ok_or(Invalid("Missing timing"))?;
                 self.edit.slot(&mut timing.audio_id)?;
                 if timing.audio_id.is_none() {
@@ -280,7 +299,7 @@ impl<'a> Batch<'a> {
             }
         }
         for panel in scene.shots.iter_mut().flat_map(|s| &mut s.panels) {
-            if self.take((Kind::Panel, panel.id.as_str(), parent)) {
+            if self.take((Kind::Panel, panel.id.as_str(), parent, None)) {
                 self.edit.slot(&mut panel.image_id)?;
             }
         }

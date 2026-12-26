@@ -212,7 +212,7 @@ Open **Recording** in the script toolbar as an editor. The **Sessions** tab hold
 4. Save a draft to resume later. Check **Preview sides** before issuing a fixed copy. Export printable sides or a recording CSV from the issued session. Keep private notes in the take log. Import returned WAVs, select takes and use **Audio delivery** to export them as a ZIP.
 5. Reopen an issued session after a script change to check affected reads and prepare pickups. The copy already issued stays unchanged. If the revision changes while you prepare a session, reopen the latest script before issuing.
 
-A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. For a source-language session, choose **Audio delivery → Link to script** to attach selected takes and optionally fit their durations. Use **More actions → Update dialogue status** to review and apply recording decisions. Each operation saves a single revision across the selected scenes. A reservation can block the whole operation. Translated sessions keep their own recording outcomes separate from the source. The microphone in the reader changes a single line.
+A paged session loads the chosen lines, their preceding paragraphs and any saved cues. The cue picker searches that selection. Choose **Audio delivery → Link to script** to attach selected takes in the session language. Only a source session can fit the cue durations to its audio. Use **More actions → Update dialogue status** to review and apply recording decisions. Each operation saves a single revision across the selected scenes. A reservation can block the whole operation. Translated sessions keep their own recording outcomes separate from the source. The microphone in the reader changes a single line.
 
 In a paged script, **Undo** and **Redo** in the recording room follow the current issued session and its take log version. Link audio and update dialogue status separately to be able to undo either step in order. Closing the room returns to the reader or the checked rows in **Dialogue**. Both share the same history for this visit. A new script revision from someone else stops that history. Undoing a script change leaves the issued session and selected takes intact.
 
@@ -2226,7 +2226,7 @@ Open **Recording** and choose a speaker, or select lines in **Dialogue** and use
 2. **Save draft** keeps the setup for later. **Preview sides** shows the performer’s material. Check the content and issue the session to fix the wording, order, script revision and file names. Issuing does not contact the performer.
 3. Use **Export** for printable HTML or the recording CSV. Open the HTML in a browser to print or save a PDF. Each reading has a stable, distinct WAV file name for the studio. Capture audio separately.
 4. Log takes, enter the words actually spoken, select a take or request a pickup. **Prepare pickups** makes a new draft for requested retakes and readings affected by script changes. The original delivery stays available. **More actions → Take log CSV** includes private notes and belongs with the production team.
-5. In a source-language session, choose **More actions → Update dialogue status**. Review the proposed changes and uncheck any lines to skip. A pickup request takes priority. Otherwise, each variant needs a selected take. Changed lines are excluded. The update creates one undoable script revision and leaves the words intact.
+5. Choose **More actions → Update dialogue status** and check the language in the dialog. Review the proposed changes and uncheck any lines to skip. A pickup request takes priority. Otherwise, each variant needs a selected take. Changed lines are excluded. The update creates one undoable script revision and leaves the words intact.
 
 In **Recording order**, choose **Go to read** (#) and enter a number to preview the text and variant. Press Enter to select it or Escape to cancel. With a read focused, use the up and down arrows, Page Up, Page Down, Home or End to move through the session. **Move read** changes the selected read’s position in the draft. Check both numbers before confirming. Save the draft to keep the new order.
 
@@ -2246,7 +2246,17 @@ Open an issued session in **Recording**. Use **Import WAVs** to choose or drop o
 Choose a take in **Take log**, then open **Audio delivery**. A changed read or an outstanding pickup excludes the recording from delivery. Review the selection before confirming. Each ZIP or linking operation accepts up to 32 MiB of selected originals.
 
 - **Export selected WAVs** packages clean copies under their issued filenames. **Audio report CSV** covers the full session, including missing audio, measurements, selection status and original file checksums. It excludes script text and private notes.
-- In a source-language session, **Link to script** adds clean copies to project media and sets the dialogue clips in one undoable revision. Select one variant per line. Review replacements for lines with existing audio. Each new clip starts at the beginning. **Match line durations to audio** keeps gaps intact and applies a minimum duration of 100 ms. Dialogue status stays unchanged.
+- **Link to script** adds clean copies to project media and sets the dialogue clips for the session language in one undoable revision. Select one variant per line. Review replacements for lines with existing audio. Each new clip starts at the beginning. For source recordings, **Match line durations to audio** keeps gaps intact and applies a minimum duration of 100 ms. Translated takes leave the original clip, offset, gap and duration unchanged. Apply recording status separately.
+
+### Keeping language tracks separate
+
+Before linking a translated take or applying its status, back up your workspace and update all installations that open it. Existing projects open with their original recordings. Earlier clients cannot read a revision containing the new language tracks.
+
+1. Issue a separate session for each language. Open **Take log** for a read and use **Preview audio** to hear the current project clip for that language. A translation with no clip of its own starts without audio.
+2. To replace a performance, request a pickup in that language, then apply the status. Select the new take, open **Audio delivery → Link to script**, check the replacement and confirm. Update the dialogue status after linking the new audio. The other language tracks stay in place.
+3. Export the selected WAVs from each session for delivery. To transfer an editable project with all linked files, choose **Include media files** in the JSONL export. Studio notes and original takes stay in the workspace.
+
+Rewriting a translation or withdrawing its approval marks its recorded performance for a pickup. Replacing the contents of a shared audio file reopens every recorded performance that uses it. Changing the source or its delivery direction can affect every language. Listen to the relevant takes again before confirming. The runtime package and source table read continue to use source audio. Use the recording room to audition and deliver translated performances.
 
 Original takes remain in the workspace database. Linked copies travel with the portable project and must fit the 6 MiB media limit after their WAV headers are rebuilt.
 

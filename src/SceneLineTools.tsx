@@ -4,6 +4,7 @@ import { call } from "./api"
 import { failure, useT } from "./i18n"
 import { Popup } from "./ui"
 import type { LineSource } from "./historyModel"
+import type { UnsentEdits } from "./sceneDraft"
 import type { LineRequest, PositionedScene } from "./scenePair"
 import type { SavedParagraph } from "./ScriptRewrite"
 
@@ -14,6 +15,7 @@ type Props = {
   id: string
   revision: number
   request: LineRequest
+  unsentEdits?: UnsentEdits
   shared: boolean
   refresh: () => void
   close: () => void
@@ -21,7 +23,7 @@ type Props = {
   jump: (scene: PositionedScene["scene"], lineId: string) => void
 }
 
-export default function SceneLineTools({ id, revision, request, shared, refresh, close, saved, jump }: Props) {
+export default function SceneLineTools({ id, revision, request, unsentEdits, shared, refresh, close, saved, jump }: Props) {
   const t = useT()
   const { kind, lineId, sceneId, position } = request
   const guard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -84,6 +86,7 @@ export default function SceneLineTools({ id, revision, request, shared, refresh,
           project={project}
           scope={scope}
           lineId={lineId}
+          unsentEdits={unsentEdits}
           guard={guard}
           close={close}
           refresh={refresh}

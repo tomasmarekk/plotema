@@ -3382,6 +3382,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <Alternates
             project={project}
+            unsentEdits={managed && unsentEdits}
             lineId={dialog.lineId}
             apply={applyAlternates}
             guard={alternateGuard}

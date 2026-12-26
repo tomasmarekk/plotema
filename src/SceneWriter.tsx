@@ -2042,6 +2042,7 @@ function SceneEditor({
               ) : (
                 <SceneLineTools
                   id={id} revision={revision} request={lineTool} shared={!desktop && !account}
+                  unsentEdits={unsentEdits}
                   close={() => inspectLine(undefined)} refresh={alternates.refresh}
                   saved={lineSaved} jump={jumpToLine}
                 />

@@ -1,4 +1,4 @@
-import { useEffect, useState, useContext, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useState, useContext, type RefObject } from "react"
 import { Button, Modal, Spinner } from "@heroui/react"
 import { Layers2, Plus, FileDown, RefreshCw, X, ArrowRight } from "lucide-react"
 import { call, download, type Failure } from "./api"
@@ -19,11 +19,13 @@ import {
 import { ScriptAlternatePicker } from "./ScriptAlternatePicker"
 import { comparisonSheet, includesAlternate } from "./alternateReport"
 import type { LineSource } from "./historyModel"
+import type { UnsentEdits } from "./sceneDraft"
 import "./alternates.css"
 
 type Props = {
   project: LineSource
   lineId: string
+  unsentEdits?: UnsentEdits
   scope?: { sceneId: string; position: number }
   apply: (revision: number, picks: AlternatePick[]) => Promise<unknown>
   guard: RefObject<((finish: () => void) => boolean) | null>
@@ -35,7 +37,7 @@ type Props = {
 
 const versionOf = ({ altId, version }: Alternate): AlternatePick => ({ altId, version })
 
-export function Alternates({ project, lineId, apply, guard, close, refresh, shared, jump, scope }: Props) {
+export function Alternates({ project, lineId, unsentEdits, apply, guard, close, refresh, shared, jump, scope }: Props) {
   const t = useT(),
     language = useContext(Language)
   const { id, revision } = project
@@ -56,6 +58,28 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
   const active = visible?.find((a) => a.altId === inspected) ?? visible?.[0]
   const conflict = (error as Failure)?.code === "alternateConflict"
   const pairs = review ? orderPicks(review.lines, picked) : []
+
+  useLayoutEffect(() => {
+    if (!unsentEdits || !edit || !dirty) return
+    // Keep the intended line even if a refresh no longer resolves it.
+    // A changed note alone must not export the script or a copied proposal.
+    const recover = () => {
+      const { value, initial, item, copied } = edit
+      const original = copied ?? initial
+      return JSON.stringify({
+        id, revision, lineId: edit.lineId,
+        ...(item && versionOf(item)),
+        copiedFrom: copied && versionOf(copied),
+        text: value.text !== original.text ? value.text : undefined,
+        note: value.note !== original.note ? value.note : undefined,
+        shared: value.shared !== initial.shared ? value.shared : undefined,
+      }, null, 2)
+    }
+    unsentEdits.current = recover
+    return () => {
+      if (unsentEdits.current === recover) unsentEdits.current = undefined
+    }
+  }, [unsentEdits, id, revision, edit, dirty])
 
   function guardExit(next: () => void) {
     if (busy) return true
@@ -97,13 +121,13 @@ export function Alternates({ project, lineId, apply, guard, close, refresh, shar
     open(target)
     if (typeof add === "object") {
       const value = { text: add.text, note: add.note, shared: false }
-      compose({ initial: { text: "", note: "", shared: false }, value })
+      compose({ lineId: target, copied: add, initial: { text: "", note: "", shared: false }, value })
     }
   }
   function begin(a?: Alternate, copy = false) {
     if (!line) return
     const value = { text: a?.text ?? line.text, note: a?.note ?? "", shared: !copy && !!a?.shared }
-    compose({ item: copy ? undefined : a, initial: value, value })
+    compose({ lineId: line.id, item: copy ? undefined : a, copied: copy ? a : undefined, initial: value, value })
   }
   function pick(a: Alternate) {
     const next = nextSelection(picked, a)

@@ -181,7 +181,7 @@ export function LineBrowser({
   )
 }
 
-export type Editing = { initial: Draft; value: Draft; item?: Alternate }
+export type Editing = { lineId: string; initial: Draft; value: Draft; item?: Alternate; copied?: Alternate }
 export function AlternateForm({
   edit,
   set,

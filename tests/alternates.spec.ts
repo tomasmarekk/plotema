@@ -307,6 +307,86 @@ test("a collaborator sees only shared options, preferences stay personal and a r
   }
 })
 
+for (const mode of ["Full", "Full copy", "Paged library", "Paged scene"]) {
+  test("recover only the unsaved alternate fields after access is revoked · " + mode, async ({
+    page, browser, signIn,
+  }) => {
+    const admin = await browser.newPage()
+    try {
+      await signIn(admin, "admin")
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const project = example()
+      const scene = project.scenes[0]
+      const lineId = scene.blocks[2].id
+      const paged = mode.startsWith("Paged")
+      const { id, revision } = await call(page, paged ? "createPagedScript" : "save", { project })
+      const ref = { id, revision, lineId }
+      const { altId, version } = await call<Alternate>(page, "alternateSave", {
+        ...ref, text: "Earlier reading.", note: "Private direction.", shared: false,
+        scope: paged ? { sceneId: scene.id, position: 0 } : undefined,
+      })
+      const before = await call<AlternatePage>(page, "alternatePage", { id })
+      await button(page, "Refresh projects").click()
+      await button(page, project.title).click()
+      if (!paged) await open(page)
+      else if (mode === "Paged library") await button(page, "Line alternates").click()
+      else {
+        await button(page, "Edit scene").click()
+        await page.locator("#scene-write-" + lineId).press("Control+Shift+L")
+      }
+      const memo = "  Hold the last beat.\n"
+      const text = "Keep the signal alive."
+      let changes: object
+      if (mode === "Full") {
+        await button(option(page, "Earlier reading."), "Edit alternate").click()
+        await note(page).fill(memo)
+        changes = { altId, version, note: memo }
+      } else if (mode === "Full copy") {
+        await button(option(page, "Earlier reading."), "More actions").click()
+        await page.getByRole("menuitem", { name: "Copy to another line" }).click()
+        const picker = page.getByRole("dialog", { name: "Add a line" })
+        const target = scene.choices[0]
+        await picker.getByRole("textbox").fill(target.id)
+        await picker.locator(".alt-line").filter({ hasText: target.label }).click()
+        await expect(note(page)).toHaveValue("Private direction.")
+        await note(page).fill("")
+        changes = { lineId: target.id, copiedFrom: { altId, version }, note: "" }
+      } else {
+        await button(editor(page), "New alternate").click()
+        await expect(wording(page)).toHaveValue(scene.blocks[2].text)
+        if (mode === "Paged library") {
+          await wording(page).fill(text)
+          await editor(page).getByRole("checkbox", { name: "Share with project editors" }).press("Space")
+          changes = { text, shared: true }
+        } else {
+          await note(page).fill(memo)
+          changes = { note: memo }
+        }
+      }
+      const access = async (grant: boolean) => {
+        const { version } = await call<{ version: number }>(admin, "projectAccess", { id }, "admin")
+        await call(admin, "updateProjectAccess", {
+          id, version, owner: users.admin.username,
+          members: grant ? [{ username: users.editor.username, access: "editor" }] : [],
+        }, "admin")
+      }
+      await access(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(editor(page)).toHaveCount(0, { timeout: 14000 })
+      const recover = button(page, "Download draft")
+      await expect(recover).toBeVisible()
+      const file = page.waitForEvent("download")
+      await recover.click()
+      expect(JSON.parse(await readFile(await (await file).path(), "utf8"))).toEqual({ ...ref, ...changes })
+      await access(true)
+      expect(await call(page, "alternatePage", { id })).toEqual(before)
+    } finally {
+      await admin.close()
+    }
+  })
+}
+
 test("the companion pane targets its own paragraph and clears its badge after confirmed deletion", async ({
   page,
   signIn,

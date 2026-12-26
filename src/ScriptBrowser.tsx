@@ -2043,6 +2043,7 @@ export default function ScriptBrowser({
               <Alternates
                 project={{ id, revision: page.revision, title: page.title, paged: true, scenes: [], characters: [] }}
                 lineId=""
+                unsentEdits={unsentEdits}
                 guard={alternateGuard}
                 shared={!desktop && !user}
                 close={() => showAlternates(false)}

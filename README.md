@@ -2025,6 +2025,8 @@ If you lose editing access in **Insert script** or **Paste rows**, use **Downloa
 
 In **Dialogue pass**, the draft contains only the lines you revised, including any you cleared. It stays available during **Review edits**.
 
+For **Line alternates**, the download identifies the target line and includes only the fields you changed. A note-only edit leaves out the original dialogue. A copied alternate points to the source alternate and version in `copiedFrom`.
+
 ## Reviewing a revised script
 
 When someone returns a new draft, open the existing project. Choose **File → Compare draft** in the Full editor or **Compare draft** next to **History** in Paged script. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.

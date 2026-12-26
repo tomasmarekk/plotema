@@ -1,3 +1,4 @@
+import { rustEnv } from "./rust.mjs"
 import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
@@ -64,7 +65,7 @@ export function buildLibraries(target, paths) {
   if (!paths.length) {
     const name = { win32: "plotema_native.dll", darwin: "libplotema_native.dylib", linux: "libplotema_native.so" }[process.platform]
     if (!name) throw Error("Unsupported build host")
-    execFileSync("cargo", ["build", "--release", "--locked", "-p", "plotema-native"], { stdio: "inherit" })
+    execFileSync("cargo", ["build", "--release", "--locked", "-p", "plotema-native"], { stdio: "inherit", env: rustEnv() })
     paths.push(join(target, "release", name))
   }
   return paths

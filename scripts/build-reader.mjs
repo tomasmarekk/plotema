@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { homedir } from "node:os"
+import { rustEnv } from "./rust.mjs"
 import { gzipSync } from "node:zlib"
 
 const target = "wasm32-unknown-unknown"
@@ -24,22 +24,9 @@ const out = "node_modules/.plotema"
 mkdirSync(out, { recursive: true })
 const binary = join(process.env.CARGO_TARGET_DIR ?? "target", target, "release/plotema_reader.wasm")
 if (!process.argv.includes("--prebuilt")) {
-  // Keep developer paths out of panic locations in distributed Wasm.
-  const flags =
-    process.env.CARGO_ENCODED_RUSTFLAGS?.split("\x1f") ??
-    process.env.RUSTFLAGS?.split(/\s+/).filter(Boolean) ??
-    []
-  for (const [path, label] of [
-    [homedir(), "/home"],
-    [process.env.CARGO_HOME || join(homedir(), ".cargo"), "/cargo"],
-    [process.cwd(), "/plotema"],
-  ]) {
-    for (const base of new Set([resolve(path), resolve(path).replaceAll("\\", "/")]))
-      flags.push("--remap-path-prefix=" + base + "=" + label)
-  }
   execFileSync("cargo", ["build", "--release", "--locked", "-p", "plotema-reader", "--target", target], {
     stdio: "inherit",
-    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
+    env: rustEnv(),
   })
 }
 const wasm = readFileSync(binary)
@@ -74,6 +61,7 @@ const sources = [
   "package.json",
   "package-lock.json",
   "scripts/build-reader.mjs",
+  "scripts/rust.mjs",
   "src/reader/Feedback.tsx",
   "src/reader/main.tsx",
   "src/reader/reader.css",

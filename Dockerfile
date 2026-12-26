@@ -18,7 +18,7 @@ WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY Cargo.lock LICENSE index.html theme.css tsconfig.json vite.config.ts ./
-COPY scripts/build-reader.mjs ./scripts/
+COPY scripts/build-reader.mjs scripts/rust.mjs ./scripts/
 COPY crates/reader ./crates/reader
 COPY crates/runtime ./crates/runtime
 COPY public ./public

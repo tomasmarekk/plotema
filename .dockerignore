@@ -496,6 +496,7 @@
 !public/signal.svg
 !scripts/build-reader.mjs
 !scripts/native.mjs
+!scripts/rust.mjs
 !scripts/source.mjs
 !scripts/unity.mjs
 !scripts/unreal.mjs

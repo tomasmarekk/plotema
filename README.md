@@ -1935,6 +1935,8 @@ The UI build compiles the offline reader for WebAssembly using Cargo and package
 
 Build on the target operating system. Packaging uses the local toolchain. Distribution signing and notarization require separate credentials.
 
+The desktop, reader and engine package commands remap local Rust source paths in compiler diagnostics embedded in the binary. When distributing standalone tools, run `node scripts/rust.mjs build` with the same arguments as `cargo build` from the repository root. Check any separately supplied native libraries before packaging them.
+
 | Platform | Command |
 | --- | --- |
 | Windows | `npm run package -- --bundles nsis` |

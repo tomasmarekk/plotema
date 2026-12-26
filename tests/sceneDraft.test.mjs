@@ -507,6 +507,30 @@ test("rejoining restores local structure and a separate pending attempt only aga
   ]) await assert.rejects(restoreWriting({ main }, async () => wrong), { code: "conflict" })
 })
 
+test("rejoin keeps the emphasis of pending and later wording without exporting saved metadata", async () => {
+  const saved = scene()
+  const original = saved.blocks[1]
+  original.emphasis = [{ start: 0, end: 4, italic: true }]
+  const base = { position: 11, scene: saved, revision: 3, updatedAt: 12, speakers: { dan: "Daniel" } }
+  const sent = structuredClone(saved)
+  sent.blocks[1].text = "🌊 Come in. Now."
+  sent.blocks[1].emphasis = [{ start: 3, end: 7, italic: true }]
+  const local = structuredClone(sent)
+  local.blocks[1].text = "Please, 🌊 Come in. Now!"
+  local.blocks[1].emphasis = [{ start: 11, end: 15, italic: true }]
+  const attempt = { editor: "writer", number: 2 }
+  const main = localChanges("ferry", base, original.id, local, undefined, { scene: sent, attempt })
+  assert.doesNotMatch(JSON.stringify(main), /italic|emphasis|recorded|translations|Hier\.|Daniel/)
+  assert.doesNotMatch(JSON.stringify(sceneEdits("ferry", 11, 3, saved, local)), /textEdits|italic/)
+  const restored = await restoreWriting({ main }, async () => ({
+    record: saved, version: { revision: 3, updatedAt: 12 },
+    context: { ordinal: 12, labels: [], assets: [] },
+  }))
+  assert.deepEqual(restored.main.history.frame.scene, local)
+  assert.deepEqual(restored.uncertain.scene, sent)
+  assert.deepEqual(restored.uncertain.attempt, attempt)
+})
+
 test("continuations preserve style during a loss of access without exporting voice data", async () => {
   const saved = scene()
   const base = { position: 11, scene: saved, revision: 3, updatedAt: 12, speakers: { dan: "Daniel" } }

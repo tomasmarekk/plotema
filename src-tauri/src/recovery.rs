@@ -73,7 +73,7 @@ struct ParagraphSource {
     position: usize,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize)]
 struct Page {
     id: String,
     title: String,
@@ -96,17 +96,34 @@ struct ChoiceLabel {
     label: String,
 }
 
-#[derive(Serialize, Deserialize, PartialEq)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Paragraph {
     id: String,
     kind: String,
     text: String,
     speaker: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_edits: Option<Vec<(usize, usize, usize)>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     emphasis: Vec<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_extension: Option<String>,
+}
+
+impl Paragraph {
+    fn matches_saved(&self, saved: &Self) -> bool {
+        // textEdits describes how to reconstruct a draft from its base.
+        // A saved paragraph has only the resulting text and formatting.
+        self.id == saved.id
+            && self.kind == saved.kind
+            && self.text == saved.text
+            && self.speaker == saved.speaker
+            // Older journals and existing paragraphs inherit formatting
+            // from the server. New continuations can supply their own.
+            && (self.emphasis.is_empty() || self.emphasis == saved.emphasis)
+            && (self.cue_extension.is_none() || self.cue_extension == saved.cue_extension)
+    }
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -200,17 +217,7 @@ impl Script {
         // may already have advanced the head. Only compare editable fields
         // since a save can legitimately invalidate production approvals.
         let matches = |value: &Value| {
-            serde_json::from_value::<Page>(value["scene"].clone()).is_ok_and(|mut page| {
-                // Older journals and existing paragraphs inherit formatting
-                // from the server. New continuations can supply their own.
-                for (line, local) in page.blocks.iter_mut().zip(&self.scene.blocks) {
-                    if local.emphasis.is_empty() {
-                        line.emphasis.clear();
-                    }
-                    if local.cue_extension.is_none() {
-                        line.cue_extension = None;
-                    }
-                }
+            serde_json::from_value::<Page>(value["scene"].clone()).is_ok_and(|page| {
                 // The normal scene response contains full choices. The
                 // journal deliberately retains only the local wording.
                 labels(value, true)
@@ -219,7 +226,13 @@ impl Script {
                     && page.heading == self.scene.heading
                     && page.synopsis == self.scene.synopsis
                     && page.notes == self.scene.notes
-                    && page.blocks == self.scene.blocks
+                    && page.blocks.len() == self.scene.blocks.len()
+                    && self
+                        .scene
+                        .blocks
+                        .iter()
+                        .zip(&page.blocks)
+                        .all(|(local, saved)| local.matches_saved(saved))
             })
         };
         let mut saved = matches(&latest);
@@ -811,6 +824,48 @@ mod tests {
             .inspect(&mut db)
             .unwrap();
         assert_eq!(other["saved"], false);
+    }
+
+    #[test]
+    fn paged_text_edits_survive_resume_and_do_not_hide_a_lost_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, mut packet, mut journal, token) = paged(dir.path());
+        let mut save = json!({"id":"p","revision":1,"sceneId":"s","position":0,
+            "title":"Ferry","heading":"","synopsis":"","notes":"","removed":["b"],
+            "blocks":[{"id":"horn","insert":true,"kind":"action","speaker":"","text":"A🚢B",
+                "emphasis":[{"start":1,"end":3,"bold":true}]}]});
+        let base = db.call("saveScriptScene", save.clone()).unwrap();
+        packet["revision"] = base["revision"].clone();
+        packet["updatedAt"] = base["updatedAt"].clone();
+        let blocks = json!([{"id":"horn","kind":"action","speaker":"","text":"🎤A🚢B!",
+            "textEdits":[[0,0,2],[4,4,1]]}]);
+        let local = &mut packet["change"]["script"];
+        local["active"] = json!("horn");
+        local["scene"]["blocks"] = blocks.clone();
+        local["scene"]["blocks"][0]["meta"] = json!({"voice":"recorded"});
+        journal
+            .write(token, serde_json::from_value(packet).unwrap())
+            .unwrap();
+        drop(journal);
+
+        let mut reader = Journal::new(dir.path());
+        let row = reader.list().unwrap()["entries"][0].clone();
+        let view = reader.run(&mut db, action(&row, "resume")).unwrap();
+        assert_eq!(view["script"]["scene"]["blocks"], blocks);
+        save["revision"] = base["revision"].clone();
+        save["removed"] = json!([]);
+        save["blocks"] = view["script"]["scene"]["blocks"].clone();
+        let saved = db.call("saveScriptScene", save).unwrap();
+        assert_eq!(
+            saved["scene"]["blocks"][0]["emphasis"],
+            json!([{"start":3,"end":5,"bold":true}])
+        );
+        drop(reader);
+
+        let mut reader = Journal::new(dir.path());
+        let view = reader.run(&mut db, action(&row, "inspect")).unwrap();
+        assert_eq!(view["saved"], true);
+        assert!(reader.run(&mut db, action(&row, "resume")).is_err());
     }
 
     #[test]

@@ -28,7 +28,7 @@ function append(out: Emphasis[], start: number, end: number, style: number) {
   out.push(span)
 }
 
-function copy(out: Emphasis[], marks: readonly Emphasis[], start: number, end: number, delta: number) {
+function firstAfter(marks: readonly Emphasis[], start: number) {
   let lo = 0,
     hi = marks.length
   while (lo < hi) {
@@ -36,7 +36,11 @@ function copy(out: Emphasis[], marks: readonly Emphasis[], start: number, end: n
     if (marks[mid].end <= start) lo = mid + 1
     else hi = mid
   }
-  for (let i = lo; i < marks.length; i++) {
+  return lo
+}
+
+function copy(out: Emphasis[], marks: readonly Emphasis[], start: number, end: number, delta: number) {
+  for (let i = firstAfter(marks, start); i < marks.length; i++) {
     const mark = marks[i]
     if (mark.start >= end) break
     if (mark.end > start)
@@ -58,8 +62,8 @@ export function sharedStyle(marks: readonly Emphasis[] = [], start: number, end:
     end++
   }
   let common = 7
-  for (const mark of marks) {
-    if (mark.end <= start) continue
+  for (let i = firstAfter(marks, start); i < marks.length; i++) {
+    const mark = marks[i]
     if (mark.start > start) break
     common &= bits(mark)
     if (!common || mark.end >= end) return common
@@ -148,6 +152,38 @@ export function reword(block: Pick<Block, "text" | "emphasis">, text: string) {
   if (!block.emphasis?.length || block.text === text) return { text }
   const { start, end, length } = editSpan(block.text, text)
   return { text, emphasis: spliceMarks(block.emphasis, start, end, length) }
+}
+
+export type TextEdit = [start: number, end: number, length: number]
+
+// Replay only verified offsets against the original revision. A damaged
+// hint must never prevent recovery of the writer's actual text.
+export function recoverWording(block: Block, text: string, edits?: TextEdit[]) {
+  const marks = block.emphasis
+  const fallback = () => reword(block, text)
+  if (!marks?.length || block.text === text || !Array.isArray(edits) || !edits.length) return fallback()
+  const out: Emphasis[] = []
+  let from = 0, to = 0, inserted = false
+  for (const edit of edits) {
+    if (!Array.isArray(edit) || edit.length !== 3 || !edit.every(Number.isSafeInteger)) return fallback()
+    const [start, end, length] = edit
+    const next = to + (start - from)
+    if (
+      start < from || end < start || length < 0 || (inserted && start === from && start === end) ||
+      !boundary(block.text, start) || !boundary(block.text, end) ||
+      !boundary(text, next) || !boundary(text, next + length) ||
+      block.text.slice(from, start) !== text.slice(to, next) ||
+      block.text.slice(start, end) === text.slice(next, next + length)
+    ) return fallback()
+    copy(out, marks, from, start, to - from)
+    if (length) append(out, next, next + length, sharedStyle(marks, start, end))
+    from = end
+    to = next + length
+    inserted = start === end
+  }
+  if (block.text.slice(from) !== text.slice(to)) return fallback()
+  copy(out, marks, from, block.text.length, to - from)
+  return { text, emphasis: out.length ? out : undefined }
 }
 
 const mime = "application/x-plotema-emphasis"

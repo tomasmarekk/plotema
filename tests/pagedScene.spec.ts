@@ -93,6 +93,58 @@ test.describe("inline emphasis in a paged scene", () => {
   quay.blocks[0] = original
   test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
 
+  test("recover the emphasized word between two unsaved edits after access is restored", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await setEditorAccess(page, true)
+    const editor = await browser.newPage()
+    try {
+      await signIn(editor, "editor")
+      await open(editor)
+      const dialog = writer(editor)
+      const line = dialog.locator("#scene-write-start")
+      const styled = dialog.locator(".emphasis-text span")
+      const text = "🌊 " + original.text + "."
+      await line.press("Home")
+      await editor.keyboard.insertText("🌊 ")
+      await line.press("End")
+      await editor.keyboard.insertText(".")
+      await expect(line).toHaveValue(text)
+      await expect(styled).toHaveText("red")
+
+      await setEditorAccess(page, false)
+      const denied = editor.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "saveScriptScene",
+      )
+      await line.press("Control+s")
+      expect((await denied).status()).toBe(403)
+      await expect(dialog).toHaveCount(0)
+      await expect(button(editor, "Download draft")).toBeVisible()
+      await button(editor, "Edit scene").click()
+      await expect(editor.getByRole("alert")).toContainText("You no longer have permission")
+      await expect(dialog).toHaveCount(0)
+      expect((await read(page, 1)).scene.blocks[0]).toEqual(original)
+
+      await setEditorAccess(page, true)
+      await button(editor, "Edit scene").click()
+      await expect(line).toHaveValue(text)
+      await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+      await expect(styled).toHaveText("red")
+      await line.press("Control+s")
+      await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+      expect((await read(page, 2)).scene.blocks[0]).toEqual({
+        ...original, text, emphasis: [{ start: 5, end: 8, bold: true }],
+      })
+      await button(dialog, "Read script").click()
+      const word = editor.locator(".read-chapter .read-block p").first().locator("span")
+      await expect(word).toHaveText("red")
+      await expect(word).toHaveCSS("font-weight", "700")
+    } finally {
+      await editor.close()
+    }
+  })
+
   test("keep an emphasized word between two edits in one save, undo, redo and reopen", async ({
     page, signIn,
   }) => {

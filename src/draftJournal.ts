@@ -1,6 +1,8 @@
 import type { Block, Project, Scene } from "./model"
-import { changedLabels, insertedFormat, type ChoiceLabel, type ParagraphSource, type ParagraphSources } from "./sceneDraft.ts"
-import { reword } from "./emphasis.ts"
+import {
+  changedLabels, insertedFormat, separateEdits, type ChoiceLabel, type ParagraphSource, type ParagraphSources,
+} from "./sceneDraft.ts"
+import { recoverWording, type TextEdit } from "./emphasis.ts"
 import { sceneChanges } from "./workspaceChange.ts"
 
 export type DraftRow = {
@@ -24,7 +26,9 @@ export type SceneContent = {
 }
 export type LocalScene = Pick<Scene, "id" | "title" | "heading" | "synopsis" | "notes"> & {
   choiceLabels?: ChoiceLabel[]
-  blocks: Pick<Block, "id" | "kind" | "speaker" | "text" | "cueExtension" | "emphasis">[]
+  blocks: (Pick<Block, "id" | "kind" | "speaker" | "text" | "cueExtension" | "emphasis"> & {
+    textEdits?: TextEdit[]
+  })[]
 }
 export type SceneCheckpoint = {
   position: number
@@ -44,10 +48,10 @@ export function resumeScene(base: Scene, draft: LocalScene): Scene {
   if (base.id !== draft.id) throw Error("Unrelated scene")
   const original = new Map(base.blocks.map((b) => [b.id, b]))
   const { title, heading, synopsis, notes } = draft
-  const blocks = draft.blocks.map(({ id, kind, speaker, text, emphasis, cueExtension }) => {
+  const blocks = draft.blocks.map(({ id, kind, speaker, text, emphasis, cueExtension, textEdits }) => {
     const block = original.get(id)
     return block
-      ? { ...block, kind, speaker, ...reword(block, text) }
+      ? { ...block, kind, speaker, ...recoverWording(block, text, textEdits) }
       : { id, kind, speaker, text, ...insertedFormat({ emphasis, cueExtension }) }
   })
   let choices = base.choices
@@ -150,11 +154,15 @@ export function draftJournal(
       // Project only when the write is due. Typing never serializes a scene
       // full of translations or queues a series of intermediate copies.
       schedule(() => {
-        const original = new Set(base.scene.blocks.map((b) => b.id))
-        const blocks = scene.blocks.map(({ id, kind, speaker, text, emphasis, cueExtension }) => ({
-          id, kind, speaker, text,
-          ...(original.has(id) || sources?.has(id) ? {} : insertedFormat({ emphasis, cueExtension })),
-        }))
+        const original = new Map(base.scene.blocks.map((b) => [b.id, b]))
+        const blocks = scene.blocks.map((block) => {
+          const { id, kind, speaker, text } = block
+          const prior = original.get(id)
+          const line = { id, kind, speaker, text }
+          if (!prior) return sources?.has(id) ? line : { ...line, ...insertedFormat(block) }
+          const textEdits = separateEdits(prior, block)
+          return textEdits ? { ...line, textEdits } : line
+        })
         const local = {
           id: scene.id,
           title: scene.title,

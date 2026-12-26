@@ -1,5 +1,5 @@
 import type { Block, Choice, Scene, Variable } from "./model.ts"
-import { bits, editSpan, reword, sameEmphasis } from "./emphasis.ts"
+import { bits, editSpan, reword, sameEmphasis, type TextEdit } from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
@@ -61,12 +61,12 @@ function runs(block: Block, boundaries = false) {
 // replacement and swallow a styled word between them. Match runs in
 // order. Only send text offsets, so the server can check all unchanged
 // text and derive the formatting from the original paragraph.
-function separateEdits(before: Block, after: Block) {
+export function separateEdits(before: Block, after: Block) {
   if (!before.emphasis?.length || !Object.hasOwn(after, "emphasis") || before.text === after.text) return
   if (sameEmphasis(reword(before, after.text).emphasis, after.emphasis)) return
 
   const prior = runs(before, true)
-  const edits: [number, number, number][] = []
+  const edits: TextEdit[] = []
   let from = 0, index = 0
   for (const run of runs(after)) {
     while (index < prior.length && prior[index].style !== run.style) index++
@@ -154,7 +154,9 @@ export function choiceEdits(base: Choice | undefined, draft: ChoiceFields, at: n
   }
 }
 
-export function sceneEdits(id: string, position: number, revision: number, base: Scene, draft: Scene) {
+export function sceneEdits(
+  id: string, position: number, revision: number, base: Scene, draft: Scene, recovery = false,
+) {
   const original = new Map(base.blocks.map((block) => [block.id, block]))
   const fields = Object.fromEntries(
     sceneFields.filter((key) => base[key] !== draft[key]).map((key) => [key, draft[key]]),
@@ -169,6 +171,7 @@ export function sceneEdits(id: string, position: number, revision: number, base:
         line: index + 1,
         insert: prior ? undefined : true,
         ...(!prior ? insertedFormat(draft.blocks[index]) : {}),
+        ...(prior && recovery ? { textEdits: separateEdits(prior, draft.blocks[index]) } : {}),
         kind: prior?.kind === kind ? undefined : kind,
         speaker: prior?.speaker === speaker ? undefined : speaker,
         text: prior?.text === text ? undefined : text,

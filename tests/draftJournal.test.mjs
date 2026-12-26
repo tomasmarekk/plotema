@@ -263,6 +263,32 @@ test("a resumed cut records the returning line's location without copying produc
   await journal.clear()
 })
 
+test("a paged checkpoint restores separate edits using only the original paragraph's formatting", async () => {
+  const calls = []
+  const journal = draftJournal(async (r) => { calls.push(r) }, () => {})
+  const line = {
+    id: "first", kind: "action", text: "A red light", speaker: "",
+    emphasis: [{ start: 2, end: 5, bold: true }], meta: { status: "review", notes: "private" },
+  }
+  const scene = { ...base.scenes[0], blocks: [line] }
+  const next = { ...line, text: "🌊 A red light.", emphasis: [{ start: 5, end: 8, bold: true }] }
+  journal.captureScene(base.id, base.title, { ...base, scene }, 1, line.id, { ...scene, blocks: [next] })
+  await journal.commit()
+  const draft = JSON.parse(JSON.stringify(calls[0].draft.change.script.scene))
+  const row = draft.blocks[0]
+  assert.deepEqual(resumeScene(scene, draft).blocks, [next])
+  assert.deepEqual(row.textEdits, [[0, 0, 3], [11, 11, 1]])
+  assert.equal(row.emphasis, undefined)
+  assert.equal(row.meta, undefined)
+  // Older drafts had only text. Ignore unusable hints as well as direct marks.
+  row.emphasis = [{ start: 0, end: 2, italic: true }]
+  for (const invalid of [undefined, [], { length: 1 }, [[0, 0, 1]], [[0, 0, 3]], [[-1, 0, 3]], [[0, 0, 3], [10, 12, 0]]]) {
+    row.textEdits = invalid
+    assert.deepEqual(resumeScene(scene, draft).blocks, [{ ...next, emphasis: undefined }])
+  }
+  await journal.clear()
+})
+
 test("the scene journal keeps formatting only for newly written lines", async () => {
   const calls = []
   const journal = draftJournal(async (r) => { calls.push(r) }, () => {})

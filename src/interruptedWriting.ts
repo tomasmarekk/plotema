@@ -1,4 +1,4 @@
-import type { Block, Scene } from "./model.ts"
+import type { Scene } from "./model.ts"
 import type { SavedReference } from "./referenceModel.ts"
 import { begin, insertedFormat, sceneEdits, type ParagraphSources } from "./sceneDraft.ts"
 import { companionBase, type Companion, type PositionedScene } from "./scenePair.ts"
@@ -33,7 +33,7 @@ export function localChanges(
   id: string, base: PositionedScene, active: string, draft: Scene, sources?: ParagraphSources,
   pending?: { scene: Scene; attempt: Attempt },
 ): LocalChanges {
-  const changes = (scene: Scene) => sceneEdits(id, base.position, base.revision, base.scene, scene)
+  const changes = (scene: Scene) => sceneEdits(id, base.position, base.revision, base.scene, scene, true)
   return {
     active, sources, patch: changes(draft),
     pending: pending && { patch: changes(pending.scene), attempt: pending.attempt },
@@ -44,7 +44,7 @@ function apply(base: Scene, patch: Patch) {
   const original = new Map(base.blocks.map((b) => [b.id, b]))
   const changes = new Map(patch.changes.map((b) => [b.id, b]))
   const order = patch.order ?? base.blocks.map((b) => b.id)
-  const blocks = order.map((id): Block => {
+  const blocks = order.map((id) => {
     const saved = original.get(id)
     const edit = changes.get(id)
     const kind = edit?.kind ?? saved?.kind
@@ -52,7 +52,7 @@ function apply(base: Scene, patch: Patch) {
     const speaker = edit?.speaker ?? saved?.speaker
     if (!kind || text === undefined || speaker === undefined || !!saved === !!edit?.insert)
       throw { code: "conflict" }
-    return { id, kind, speaker, text, ...(edit?.insert ? insertedFormat(edit) : {}) }
+    return { id, kind, speaker, text, ...(edit?.insert ? insertedFormat(edit) : { textEdits: edit?.textEdits }) }
   })
   return resumeScene(base, { ...base, ...patch.fields, blocks, choiceLabels: patch.choiceLabels })
 }

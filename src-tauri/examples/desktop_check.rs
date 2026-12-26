@@ -54,11 +54,15 @@ fn wait(window: &WebviewWindow, condition: &str) {
 }
 
 fn edit(window: &WebviewWindow, value: &str) {
+    edit_field(window, LINE, value);
+}
+
+fn edit_field(window: &WebviewWindow, field: &str, value: &str) {
     // Use the native setter so that React receives the same change as typing.
     let text = json!(value);
     let js = format!(
         r#"(() => {{
-        const line = {LINE}
+        const line = {field}
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(line, {text})
         line.dispatchEvent(new Event('input', {{bubbles:true}}))
         return line.value === {text}
@@ -1065,6 +1069,12 @@ fn recover_pair(window: &WebviewWindow) {
         }
         let field = "document.querySelector('.scene-writer .paragraph textarea')";
         wait(window, &format!("{field}?.value === {}", json!(expected)));
+        if first {
+            wait(
+                window,
+                "document.querySelector('.scene-writer .paragraph .emphasis-text span')?.textContent === 'red'",
+            );
+        }
         assert!(evaluate(
             window,
             &format!(
@@ -1106,6 +1116,11 @@ fn recover_scene(window: &WebviewWindow, stage: &str) {
             )
         ));
         if stage == "scene-pair-interrupt" {
+            // Interrupt after two edits to a styled paragraph, before saving either pane.
+            let line = "document.getElementById('scene-write-b0-1')";
+            wait(window, &format!("{line}?.value === 'A red light'"));
+            edit_field(window, line, "🌊 A red light");
+            edit_field(window, line, "🌊 A red light.");
             click(window, ".sw-head button[aria-label='Toggle split view']");
             click(window, ".sw-ref-results button:nth-of-type(2)");
             wait(
@@ -1514,6 +1529,7 @@ fn check_workspace(large: bool, stages: &[&str]) {
             matches!(stages, ["choice"] | ["arc"]),
             matches!(stages, ["relationship"]),
             matches!(stages, ["writing"]),
+            matches!(stages, ["scene-pair-interrupt", ..]),
         )
     });
     for &stage in stages {
@@ -1631,6 +1647,8 @@ fn check_workspace(large: bool, stages: &[&str]) {
                     3
                 }
                 "scene-pair-resume" => {
+                    expected["blocks"][1]["text"] = json!("🌊 A red light.");
+                    expected["blocks"][1]["emphasis"] = json!([{"start":5,"end":8,"bold":true}]);
                     let mut expected = original.as_ref().unwrap()["scenes"][1].clone();
                     expected["blocks"][0]["text"] = json!(LOCAL);
                     let other = db.paged_scene_at("coast", None, 1, "s1").unwrap();
@@ -1878,6 +1896,7 @@ fn seed_script(
     with_turn: bool,
     with_relationship: bool,
     with_cues: bool,
+    with_paired_draft: bool,
 ) -> Value {
     let scenes: Vec<_> = (0..96)
         .map(|i| {
@@ -1901,6 +1920,11 @@ fn seed_script(
         "id": "coast", "revision": 0, "updatedAt": 0,
         "title": "The coast", "characters": [], "scenes": scenes
     });
+    if with_paired_draft {
+        let line = &mut script["scenes"][0]["blocks"][1];
+        line["text"] = json!("A red light");
+        line["emphasis"] = json!([{"start":2,"end":5,"bold":true}]);
+    }
     if with_cues {
         script["characters"] = Value::Array((0..85).map(|i| json!({
             "id":format!("pilot{i}"),"name":format!("Pilot {i}"),"description":"","color":"#225588"

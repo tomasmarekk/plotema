@@ -83,7 +83,7 @@ struct Paragraph {
     speaker: String,
     text: String,
     #[serde(default, deserialize_with = "present")]
-    text_edits: Option<Vec<(usize, usize, usize)>>,
+    text_edits: Option<Vec<emphasis::TextEdit>>,
     #[serde(default)]
     emphasis: Vec<emphasis::Emphasis>,
     cue_extension: Option<String>,

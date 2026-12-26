@@ -1,5 +1,7 @@
 import type { Block, Choice, Scene, Variable } from "./model.ts"
-import { bits, editSpan, recoverWording, reword, sameEmphasis, type TextEdit } from "./emphasis.ts"
+import {
+  bits, boundary, editSpan, narrowedStyle, recoverWording, reword, sameEmphasis, type TextEdit,
+} from "./emphasis.ts"
 
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
@@ -86,32 +88,61 @@ function overlappingEdits(before: Block, after: Block) {
 
 // A single prefix/suffix comparison can turn separate changes into one
 // replacement and swallow a styled word between them. Match runs in
-// order. Only send text offsets, so the server can check all unchanged
-// text and derive the formatting from the original paragraph.
+// order. Prefer ordinary offsets and only use neighboring characters
+// to narrow the inherited style when the original runs no longer match.
 export function separateEdits(before: Block, after: Block) {
   if (!before.emphasis?.length || !Object.hasOwn(after, "emphasis") || before.text === after.text) return
   if (sameEmphasis(reword(before, after.text).emphasis, after.emphasis)) return
 
+  return alignedEdits(before, after) ?? overlappingEdits(before, after) ?? alignedEdits(before, after, true)
+}
+
+function alignedEdits(before: Block, after: Block, allowNeighbors = false) {
   const prior = runs(before, true)
   const edits: TextEdit[] = []
   let from = 0, index = 0
   for (const run of runs(after)) {
-    while (index < prior.length && prior[index].style !== run.style) index++
-    if (index === prior.length) return overlappingEdits(before, after)
+    const value = after.text.slice(run.start, run.end)
+    let neighbor: TextEdit[3]
+    while (index < prior.length && prior[index].style !== run.style) {
+      const { start, end, style } = prior[index]
+      if (allowNeighbors && run.style && (style & run.style) === run.style && start < end) {
+        neighbor = (["left", "right", "both"] as const).find(
+          (side) => narrowedStyle(before, start, end, side) === run.style,
+        )
+        if (neighbor) break
+      }
+      index++
+    }
+    if (index === prior.length) return
     const old = prior[index++]
+    // A replacement may spell the same letters as the middle run.
+    // Include one adjoining character instead of sending a no-op.
+    // Leave the rest of the next run available for further changes.
+    if (neighbor && before.text.slice(old.start, old.end) === value) {
+      if (old.start > from && neighbor !== "right") {
+        old.start -= boundary(before.text, old.start - 1) ? 1 : 2
+        neighbor = neighbor === "both" ? "right" : undefined
+      } else if (old.end < before.text.length && neighbor !== "left") {
+        old.end += boundary(before.text, old.end + 1) ? 1 : 2
+        while (index < prior.length && prior[index].end <= old.end) index++
+        if (index < prior.length) prior[index].start = old.end
+        neighbor = neighbor === "both" ? "left" : undefined
+      } else return
+    }
     if (old.start > from) edits.push([from, old.start, 0])
     from = old.end
     const source = before.text.slice(old.start, old.end)
-    const value = after.text.slice(run.start, run.end)
     if (source === value) continue
-    if (run.style) edits.push([old.start, old.end, value.length])
+    if (neighbor) edits.push([old.start, old.end, value.length, neighbor])
+    else if (run.style) edits.push([old.start, old.end, value.length])
     else {
       const span = editSpan(source, value)
       edits.push([old.start + span.start, old.start + span.end, span.length])
     }
   }
   if (from < before.text.length) edits.push([from, before.text.length, 0])
-  return edits
+  if (!allowNeighbors || sameEmphasis(recoverWording(before, after.text, edits).emphasis, after.emphasis)) return edits
 }
 
 export function scenePayload(

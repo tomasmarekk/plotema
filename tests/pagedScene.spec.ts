@@ -227,6 +227,30 @@ test.describe("overlapping emphasis", () => {
   quay.blocks[0] = original
   test.use({ pagedScript: [header, quay, deck].map((row) => JSON.stringify(row)).join("\n") })
 
+  test("keep a shared style typed at the new join after replacing part of a word", async ({ page, signIn }) => {
+    await signIn(page, "admin")
+    await open(page)
+    const dialog = writer(page)
+    const line = dialog.locator("#scene-write-start")
+    await line.focus()
+    await line.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 7))
+    await page.keyboard.insertText("n")
+    await expect(line).toHaveValue("A non light")
+    await page.keyboard.insertText("e")
+    await expect(line).toHaveValue("A neon light")
+    await expect(dialog.locator(".emphasis-text span")).toHaveText(["n", "e", "on"])
+    await line.press("Control+s")
+    await expect(dialog.getByText("Revision 2", { exact: true })).toBeVisible()
+    expect((await read(page, 2)).scene.blocks[0]).toEqual({
+      ...original, text: "A neon light",
+      emphasis: [
+        { start: 2, end: 3, bold: true, italic: true },
+        { start: 3, end: 4, bold: true },
+        { start: 4, end: 6, bold: true, underline: true },
+      ],
+    })
+  })
+
   test("keep shared formatting across adjacent styles when editing the surrounding sentence", async ({
     page, signIn,
   }) => {

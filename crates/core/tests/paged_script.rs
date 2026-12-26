@@ -1048,6 +1048,77 @@ fn scene_text_edits_keep_server_styles_between_changes_in_utf16_coordinates() {
 }
 
 #[test]
+fn scene_text_edits_can_narrow_replacement_styles_to_original_neighbors() {
+    let mut rows = story();
+    let line = &mut rows[1]["blocks"][0];
+    line["text"] = json!("red");
+    let marks = json!([
+        {"start":0,"end":1,"bold":true,"italic":true},
+        {"start":1,"end":2,"bold":true,"italic":true,"underline":true},
+        {"start":2,"end":3,"bold":true,"underline":true}
+    ]);
+    line["emphasis"] = marks.clone();
+    for (edit, expected) in [
+        (json!([1, 2, 1]), marks.clone()),
+        (
+            json!([1, 2, 1, "left"]),
+            json!([{"start":0,"end":2,"bold":true,"italic":true},marks[2]]),
+        ),
+        (
+            json!([1, 2, 1, "right"]),
+            json!([marks[0],{"start":1,"end":3,"bold":true,"underline":true}]),
+        ),
+        (
+            json!([1, 2, 1, "both"]),
+            json!([marks[0],{"start":1,"end":2,"bold":true},marks[2]]),
+        ),
+    ] {
+        let mut store = Store::open(":memory:").unwrap();
+        store.import_paged(stream(&rows)).unwrap();
+        let mut change = draft();
+        change["blocks"][0]["text"] = json!("rid");
+        change["blocks"][0]["textEdits"] = json!([edit]);
+        let saved = store.call("saveScriptScene", change).unwrap();
+        let block = &saved["scene"]["blocks"][0];
+        assert_eq!(block["emphasis"], expected, "{edit}");
+        assert!(block.get("textEdits").is_none());
+        assert_eq!(&export(&store)[1]["blocks"][0], block);
+    }
+
+    let mut store = Store::open(":memory:").unwrap();
+    store.import_paged(stream(&rows)).unwrap();
+    for (text, edits) in [
+        ("rid", json!([[1, 2, 1, "bold"]])),
+        ("rid", json!([[1, 2, 1, 0]])),
+        ("rid", json!([[1, 2, 1, null]])),
+        ("rid", json!([[1,2,1,{"left":null}]])),
+        ("rid", json!([[1, 2, 1, "left", "right"]])),
+        ("bed", json!([[0, 1, 1, "left"]])),
+        ("bed", json!([[0, 1, 1, "both"]])),
+        ("rev", json!([[2, 3, 1, "right"]])),
+        ("rev", json!([[2, 3, 1, "both"]])),
+        ("bed", json!([[0, 1, 1, "right"]])), // the neighbor adds no restriction
+        ("reed", json!([[1, 1, 1, "both"]])),
+        ("rd", json!([[1, 2, 0, "left"]])),
+        ("rid!", json!([[1, 2, 1, "both"], [1, 3, 2]])),
+    ] {
+        let mut change = draft();
+        change["blocks"][0]["text"] = json!(text);
+        change["blocks"][0]["textEdits"] = edits;
+        assert_eq!(
+            store
+                .call("saveScriptScene", change.clone())
+                .unwrap_err()
+                .code(),
+            "invalid",
+            "{change}"
+        );
+    }
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 1);
+    assert_eq!(export(&store), rows);
+}
+
+#[test]
 fn scene_text_edits_reject_invalid_maps_without_publishing_a_revision() {
     let mut store = Store::open(":memory:").unwrap();
     let mut rows = story();

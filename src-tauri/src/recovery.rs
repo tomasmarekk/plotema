@@ -104,11 +104,39 @@ struct Paragraph {
     text: String,
     speaker: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    text_edits: Option<Vec<(usize, usize, usize)>>,
+    text_edits: Option<Vec<TextEdit>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     emphasis: Vec<Mark>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cue_extension: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum TextEdit {
+    Plain(usize, usize, usize),
+    Narrow(usize, usize, usize, Neighbor),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", try_from = "String")]
+enum Neighbor {
+    Left,
+    Right,
+    Both,
+}
+
+impl TryFrom<String> for Neighbor {
+    type Error = &'static str;
+
+    fn try_from(side: String) -> Result<Self> {
+        match side.as_str() {
+            "left" => Ok(Self::Left),
+            "right" => Ok(Self::Right),
+            "both" => Ok(Self::Both),
+            _ => Err(INVALID),
+        }
+    }
 }
 
 impl Paragraph {
@@ -833,12 +861,14 @@ mod tests {
         let mut save = json!({"id":"p","revision":1,"sceneId":"s","position":0,
             "title":"Ferry","heading":"","synopsis":"","notes":"","removed":["b"],
             "blocks":[{"id":"horn","insert":true,"kind":"action","speaker":"","text":"A🚢B",
-                "emphasis":[{"start":1,"end":3,"bold":true}]}]});
+                "emphasis":[{"start":0,"end":1,"bold":true,"italic":true},
+                    {"start":1,"end":3,"bold":true,"italic":true,"underline":true},
+                    {"start":3,"end":4,"bold":true,"underline":true}]}]});
         let base = db.call("saveScriptScene", save.clone()).unwrap();
         packet["revision"] = base["revision"].clone();
         packet["updatedAt"] = base["updatedAt"].clone();
-        let blocks = json!([{"id":"horn","kind":"action","speaker":"","text":"🎤A🚢B!",
-            "textEdits":[[0,0,2],[4,4,1]]}]);
+        let blocks = json!([{"id":"horn","kind":"action","speaker":"","text":"🎤A⚓B!",
+            "textEdits":[[0,0,2],[1,3,1,"both"],[4,4,1]]}]);
         let local = &mut packet["change"]["script"];
         local["active"] = json!("horn");
         local["scene"]["blocks"] = blocks.clone();
@@ -858,7 +888,9 @@ mod tests {
         let saved = db.call("saveScriptScene", save).unwrap();
         assert_eq!(
             saved["scene"]["blocks"][0]["emphasis"],
-            json!([{"start":3,"end":5,"bold":true}])
+            json!([{"start":2,"end":3,"bold":true,"italic":true},
+                {"start":3,"end":4,"bold":true},
+                {"start":4,"end":5,"bold":true,"underline":true}])
         );
         drop(reader);
 
@@ -866,6 +898,29 @@ mod tests {
         let view = reader.run(&mut db, action(&row, "inspect")).unwrap();
         assert_eq!(view["saved"], true);
         assert!(reader.run(&mut db, action(&row, "resume")).is_err());
+    }
+
+    #[test]
+    fn paged_drafts_only_accept_known_neighbor_hints() {
+        let mut block = json!({"id":"horn","kind":"action","speaker":"","text":"rid"});
+        for side in ["left", "right", "both"] {
+            block["textEdits"] = json!([[1, 2, 1, side]]);
+            let parsed: Paragraph = serde_json::from_value(block.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), block);
+        }
+        for hint in [
+            json!("bold"),
+            json!(0),
+            json!({"left":null}),
+            json!(true),
+            Value::Null,
+        ] {
+            block["textEdits"] = json!([[1, 2, 1, hint]]);
+            assert!(
+                serde_json::from_value::<Paragraph>(block.clone()).is_err(),
+                "{block}"
+            );
+        }
     }
 
     #[test]

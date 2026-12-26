@@ -154,7 +154,18 @@ export function reword(block: Pick<Block, "text" | "emphasis">, text: string) {
   return { text, emphasis: spliceMarks(block.emphasis, start, end, length) }
 }
 
-export type TextEdit = [start: number, end: number, length: number]
+export type TextEdit = [start: number, end: number, length: number, neighbor?: "left" | "right" | "both"]
+
+// When two edits meet, the second may inherit fewer styles than the
+// original run. Include the adjacent character only in the style check.
+export function narrowedStyle(
+  block: Pick<Block, "text" | "emphasis">, start: number, end: number, neighbor: TextEdit[3],
+) {
+  const left = neighbor === "left" || neighbor === "both"
+  const right = neighbor === "right" || neighbor === "both"
+  if ((!left && !right) || (left && !start) || (right && end === block.text.length)) return
+  return sharedStyle(block.emphasis, start - Number(left), end + Number(right))
+}
 
 // Replay only verified offsets against the original revision. A damaged
 // hint must never prevent recovery of the writer's actual text.
@@ -165,8 +176,9 @@ export function recoverWording(block: Block, text: string, edits?: TextEdit[]) {
   const out: Emphasis[] = []
   let from = 0, to = 0, inserted = false
   for (const edit of edits) {
-    if (!Array.isArray(edit) || edit.length !== 3 || !edit.every(Number.isSafeInteger)) return fallback()
-    const [start, end, length] = edit
+    if (!Array.isArray(edit) || (edit.length !== 3 && edit.length !== 4)) return fallback()
+    const [start, end, length, neighbor] = edit
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(length)) return fallback()
     const next = to + (start - from)
     if (
       start < from || end < start || length < 0 || (inserted && start === from && start === end) ||
@@ -176,7 +188,13 @@ export function recoverWording(block: Block, text: string, edits?: TextEdit[]) {
       block.text.slice(start, end) === text.slice(next, next + length)
     ) return fallback()
     copy(out, marks, from, start, to - from)
-    if (length) append(out, next, next + length, sharedStyle(marks, start, end))
+    const style = length ? sharedStyle(marks, start, end) : 0
+    if (edit.length === 4) {
+      if (!length || start === end) return fallback()
+      const narrowed = narrowedStyle(block, start, end, neighbor)
+      if (narrowed === undefined || narrowed === style) return fallback()
+      append(out, next, next + length, narrowed)
+    } else if (length) append(out, next, next + length, style)
     from = end
     to = next + length
     inserted = start === end

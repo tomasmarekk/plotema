@@ -173,16 +173,74 @@ fn inherited(marks: &[Emphasis], start: usize, end: usize) -> Emphasis {
     plain
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(try_from = "String")]
+pub(crate) enum Neighbor {
+    Left,
+    Right,
+    Both,
+}
+
+// Only string hints are part of the wire format, never externally tagged objects.
+impl TryFrom<String> for Neighbor {
+    type Error = &'static str;
+
+    fn try_from(side: String) -> std::result::Result<Self, Self::Error> {
+        match side.as_str() {
+            "left" => Ok(Self::Left),
+            "right" => Ok(Self::Right),
+            "both" => Ok(Self::Both),
+            _ => Err("Invalid text edit neighbor"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum TextEdit {
+    Plain(usize, usize, usize),
+    Narrow(usize, usize, usize, Neighbor),
+}
+
+impl TextEdit {
+    fn range(self) -> (usize, usize, usize) {
+        match self {
+            Self::Plain(start, end, len) | Self::Narrow(start, end, len, _) => (start, end, len),
+        }
+    }
+
+    // Marks cannot split a surrogate pair, so one UTF-16 unit on either
+    // side includes the whole neighbor's style without changing its text.
+    fn style(self, marks: &[Emphasis]) -> Emphasis {
+        match self {
+            Self::Plain(start, end, _) => inherited(marks, start, end),
+            Self::Narrow(start, end, _, side) => inherited(
+                marks,
+                start - usize::from(!matches!(side, Neighbor::Right)),
+                end + usize::from(!matches!(side, Neighbor::Left)),
+            ),
+        }
+    }
+}
+
+pub(crate) fn replace_many(marks: &[Emphasis], edits: &[(usize, usize, usize)]) -> Vec<Emphasis> {
+    replace_ranges(
+        marks,
+        edits.iter().map(|&(s, e, n)| TextEdit::Plain(s, e, n)),
+    )
+}
+
 /// The edits are disjoint, in ascending order, relative to the original
 /// text. Do not copy the full span list once per search match.
-pub(crate) fn replace_many(marks: &[Emphasis], edits: &[(usize, usize, usize)]) -> Vec<Emphasis> {
+fn replace_ranges(marks: &[Emphasis], edits: impl Iterator<Item = TextEdit>) -> Vec<Emphasis> {
     if marks.is_empty() {
         return vec![];
     }
     let mut out = Vec::with_capacity(marks.len());
     let mut from = 0;
     let mut to = 0;
-    for &(start, end, len) in edits {
+    for edit in edits {
+        let (start, end, len) = edit.range();
         copy_into(&mut out, marks, from, start, to);
         to += start - from;
         if len > 0 {
@@ -191,7 +249,7 @@ pub(crate) fn replace_many(marks: &[Emphasis], edits: &[(usize, usize, usize)]) 
                 Emphasis {
                     start: to,
                     end: to + len,
-                    ..inherited(marks, start, end)
+                    ..edit.style(marks)
                 },
             );
         }
@@ -232,7 +290,7 @@ pub(crate) fn remap_edits(
     marks: &[Emphasis],
     before: &str,
     after: &str,
-    edits: &[(usize, usize, usize)],
+    edits: &[TextEdit],
 ) -> Result<Vec<Emphasis>> {
     let invalid = Invalid("Expected distinct text edits on a changed, formatted paragraph");
     if marks.is_empty() || edits.is_empty() || before == after {
@@ -241,7 +299,8 @@ pub(crate) fn remap_edits(
     let (mut old, mut new) = (before.chars(), after.chars());
     let mut at = 0;
     let mut inserted = false;
-    for &(start, end, len) in edits {
+    for &edit in edits {
+        let (start, end, len) = edit.range();
         if start < at || end < start || (inserted && start == at && start == end) {
             return Err(invalid);
         }
@@ -251,13 +310,24 @@ pub(crate) fn remap_edits(
         {
             return Err(invalid);
         }
+        if let TextEdit::Narrow(_, _, _, side) = edit
+            && (start == end
+                || len == 0
+                || (start == 0 && !matches!(side, Neighbor::Right))
+                || (old.as_str().is_empty() && !matches!(side, Neighbor::Left))
+                || edit.style(marks).same_style(inherited(marks, start, end)))
+        {
+            return Err(Invalid(
+                "Expected a replacement narrowed by adjacent formatting",
+            ));
+        }
         at = end;
         inserted = start == end;
     }
     if old.as_str() != new.as_str() {
         return Err(invalid);
     }
-    Ok(replace_many(marks, edits))
+    Ok(replace_ranges(marks, edits.iter().copied()))
 }
 
 pub(crate) fn remap(marks: &[Emphasis], before: &str, after: &str) -> Vec<Emphasis> {

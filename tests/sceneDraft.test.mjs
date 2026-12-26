@@ -190,6 +190,78 @@ test("keep plain insertions and shared styling separate at boundaries between di
   assert.deepEqual(request.blocks[2].textEdits, [[0, 0, 3], [0, 3, 2], [3, 3, 1], [3, 6, 2]])
 })
 
+test("a second edit at a new join inherits only the formatting shared on both sides", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A crimson light"
+  original.emphasis = [
+    { start: 2, end: 4, bold: true, italic: true },
+    { start: 4, end: 7, bold: true, italic: true, underline: true },
+    { start: 7, end: 9, bold: true, underline: true },
+  ]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["A non light", "A neon light", "🌊 A neon light", "🌊 A neon light."])
+    Object.assign(row, reword(row, text))
+  const { textEdits } = scenePayload("p", 0, 1, base, draft).blocks[2]
+  assert.deepEqual(textEdits, [[0, 0, 3], [2, 4, 1], [4, 7, 1, "both"], [15, 15, 1]])
+  assert.deepEqual(recoverWording(original, row.text, textEdits).emphasis, row.emphasis)
+  const fallback = reword(original, row.text)
+  for (const context of ["bold", null, undefined, {}, true]) {
+    const bad = structuredClone(textEdits)
+    bad[2][3] = context
+    assert.deepEqual(recoverWording(original, row.text, bad), fallback)
+  }
+})
+
+test("a replacement that reuses the middle letter may still inherit less emphasis", () => {
+  const base = scene()
+  const original = base.blocks[2]
+  original.text = "A green light"
+  original.emphasis = [
+    { start: 2, end: 3, bold: true, italic: true },
+    { start: 3, end: 4, bold: true, italic: true, underline: true },
+    { start: 4, end: 7, bold: true, underline: true },
+  ]
+  const draft = structuredClone(base)
+  const row = draft.blocks[2]
+  for (const text of ["A ren light", "A red light", "A red light."])
+    Object.assign(row, reword(row, text))
+  const { textEdits } = scenePayload("p", 0, 1, base, draft).blocks[2]
+  assert.deepEqual(textEdits, [[2, 4, 1, "right"], [4, 7, 2], [13, 13, 1]])
+  assert.deepEqual(recoverWording(original, row.text, textEdits).emphasis, row.emphasis)
+
+  const other = structuredClone(base)
+  const updated = other.blocks[2]
+  for (const text of ["A 🌊 een light", "A 🌊ren light"]) Object.assign(updated, reword(updated, text))
+  const edits = scenePayload("p", 0, 1, base, other).blocks[2].textEdits
+  assert.deepEqual(edits, [[2, 3, 2], [3, 5, 1, "left"]])
+  assert.deepEqual(recoverWording(original, updated.text, edits).emphasis, updated.emphasis)
+})
+
+test("draft recovery checks the style on either side of a replacement next to emoji", () => {
+  const block = {
+    text: "🌊i🚢",
+    emphasis: [
+      { start: 0, end: 2, bold: true, italic: true },
+      { start: 2, end: 3, bold: true, italic: true, underline: true },
+      { start: 3, end: 5, bold: true, underline: true },
+    ],
+  }
+  const text = "🌊a🚢!"
+  const recover = (side) => recoverWording(block, text, [[2, 3, 1, side], [5, 5, 1]]).emphasis
+  const [left, , right] = block.emphasis
+  assert.deepEqual(recover("left"), [{ ...left, end: 3 }, right])
+  assert.deepEqual(recover("right"), [left, { ...right, start: 2 }])
+  assert.deepEqual(recover("both"), [left, { start: 2, end: 3, bold: true }, right])
+  for (const [value, edits] of [
+    ["Ai🚢!", [[0, 2, 1, "left"], [5, 5, 1]]],
+    ["Ai🚢!", [[0, 2, 1, "right"], [5, 5, 1]]],
+    ["🌊ia🚢!", [[3, 3, 1, "both"], [5, 5, 1]]],
+    ["🌊🚢!", [[2, 3, 0, "both"], [5, 5, 1]]],
+  ]) assert.deepEqual(recoverWording(block, value, edits), reword(block, value))
+})
+
 test("overlapping styles keep their common flags after other changes around the word", () => {
   const base = scene()
   const original = base.blocks[2]

@@ -491,11 +491,13 @@
 !public/licenses/courier-prime.txt
 !public/licenses/droid-sans-fallback.txt
 !public/licenses/public-sans.txt
+!public/licenses/story-runtime.txt
 !public/north-point.svg
 !public/plotema.svg
 !public/signal.svg
 !scripts/build-reader.mjs
 !scripts/native.mjs
+!scripts/runtime-notices.mjs
 !scripts/rust.mjs
 !scripts/source.mjs
 !scripts/unity.mjs

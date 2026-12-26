@@ -48,6 +48,7 @@ export default defineConfig({
     watch: { ignored: ["**/target/**", "**/src-tauri/**", "**/data/**"] },
   },
   build: {
+    license: { fileName: "licenses/dependencies.txt" },
     rolldownOptions: {
       output: {
         codeSplitting: {

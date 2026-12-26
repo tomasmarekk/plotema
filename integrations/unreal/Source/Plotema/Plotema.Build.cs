@@ -17,6 +17,8 @@ public class Plotema : ModuleRules
         if (!File.Exists(library))
             throw new BuildException("Missing Plotema native library for " + Target.Platform + ". Build the plugin with npm run package:unreal.");
         RuntimeDependencies.Add(library, StagedFileType.NonUFS);
+        RuntimeDependencies.Add(Path.Combine(PluginDirectory, "LICENSE"), StagedFileType.NonUFS);
+        RuntimeDependencies.Add(Path.Combine(root, "NOTICES.txt"), StagedFileType.NonUFS);
         PrivateDefinitions.Add("PLOTEMA_LIBRARY_PATH=\"" + relative + "\"");
     }
 }

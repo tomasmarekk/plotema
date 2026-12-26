@@ -320,6 +320,20 @@ async function checkPublicFiles() {
   const script = await request(entry[1])
   assert.equal(script.status, 200)
   assert.match(script.headers["content-type"], /javascript/)
+  const notices = await request("/licenses/dependencies.txt")
+  assert.equal(notices.status, 200)
+  assert.match(notices.headers["content-type"], /^text\/plain\b/)
+  const text = notices.bytes.toString()
+  assert(!/\b[A-Za-z]:[\\/]|\/(?:home|Users)\/|node_modules[\\/]/.test(text), "Local path in dependency licenses")
+  const entries = text.split(/^## /m)
+  for (const [name, excerpt] of [
+    ["@heroui/react", "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"],
+    ["lucide-react", "Lucide Icons and Contributors"],
+    ["react", "Permission is hereby granted, free of charge"],
+  ]) {
+    const notice = entries.find((item) => item.startsWith(name + " - "))
+    assert(notice?.includes(excerpt), "Missing license text for " + name)
+  }
   const source = await request("/source")
   assert.equal(source.status, 200)
   const tar = (flags) => execFileSync("tar", [flags, "-"], { ...options, input: source.bytes })

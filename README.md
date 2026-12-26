@@ -2459,4 +2459,8 @@ To exercise the embedded interface, run `npm run build` and then `cargo run --lo
 
 [GNU Affero General Public License, version 3 only](LICENSE). Font notices are included for [Public Sans](public/licenses/public-sans.txt), [Courier Prime](public/licenses/courier-prime.txt) and [Droid Sans Fallback](public/licenses/droid-sans-fallback.txt).
 
+The web build writes its JavaScript dependency notices to `dist/licenses/dependencies.txt`. The offline reader's source archive and both engine packages include the [Rust story runtime notices](public/licenses/story-runtime.txt). Unity calls this file `Third Party Notices.txt`. Unreal stages `ThirdParty/NOTICES.txt` and `LICENSE` alongside the plugin in a packaged game.
+
+After updating Rust dependencies, run `cargo fetch --locked` to populate the local cache, then `node scripts/runtime-notices.mjs --check`. To refresh the notices, run `node scripts/runtime-notices.mjs`, review the diff and run the check again before rebuilding packages.
+
 The editor uses Plotema Script Sans Italic for inline text and parentheticals in the sans serif setting. The two WOFF2 subsets derive from [Public Sans](public/licenses/public-sans.txt) under the SIL Open Font License 1.1. They use the Latin and Latin Extended italics from `@fontsource-variable/public-sans` 5.3.1 at weight 400. Each mapped glyph keeps its italic outline and takes the corresponding upright advance width so that the text and caret agree.

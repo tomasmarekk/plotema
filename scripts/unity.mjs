@@ -80,6 +80,7 @@ export function pack(root, out, libraries) {
   if (manifest.name !== "com.plotema.runtime" || !/^\d+\.\d+\.\d+$/.test(manifest.version))
     throw Error("Invalid package identity")
   add("LICENSE.md", readFileSync(join(root, "LICENSE")))
+  add("Third Party Notices.txt", readFileSync(join(root, "public/licenses/story-runtime.txt")))
   const example = readFileSync(join(root, "crates/runtime/examples/ferry.json"))
   add("Samples~/Ferry/Ferry.json", example)
   add("Samples~/Ferry/FerryUpdate.bytes", ferryUpdate(example))

@@ -82,6 +82,7 @@ const sources = [
   "crates/runtime/src/rules.rs",
   "crates/runtime/src/update.rs",
   "public/licenses/public-sans.txt",
+  "public/licenses/story-runtime.txt",
   "crates/reader/README.md",
 ]
 const notices = new Set()

@@ -20,6 +20,7 @@ export function pack(root, out, libraries) {
   const { VersionName: version } = JSON.parse(files.get("Plotema.uplugin").toString())
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid plugin version")
   files.set("LICENSE", readFileSync(join(root, "LICENSE")))
+  files.set("ThirdParty/NOTICES.txt", readFileSync(join(root, "public/licenses/story-runtime.txt")))
   files.set("ThirdParty/plotema.h", readFileSync(join(root, "crates/native/plotema.h")))
   const example = readFileSync(join(root, "crates/runtime/examples/ferry.json"))
   files.set("Samples/Ferry.plotemastory", example)

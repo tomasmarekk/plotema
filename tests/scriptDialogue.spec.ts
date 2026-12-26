@@ -640,6 +640,8 @@ test("dialogue shows the row shortcuts and copies the full line ID even when abb
   const manual = page.getByRole("dialog", { name: "Copy ID", exact: true })
   await expect(manual.getByRole("textbox")).toHaveValue(id)
   await expect(manual.getByRole("textbox")).toHaveAttribute("readonly", "")
+  // The text is mounted before the overlay has received keyboard focus.
+  await expect(manual.and(page.locator(":focus-within"))).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(manual).toHaveCount(0)
   await expect(table).toBeVisible()

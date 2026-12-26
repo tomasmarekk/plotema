@@ -73,6 +73,16 @@ fn click(window: &WebviewWindow, selector: &str) {
     assert!(evaluate(window, &format!("({button}.click(), true)")));
 }
 
+fn click_text(window: &WebviewWindow, selector: &str, label: &str) {
+    let button = format!(
+        "[...document.querySelectorAll({})].find(el => el.textContent.trim() === {})",
+        json!(selector),
+        json!(label)
+    );
+    wait(window, &format!("{button}?.disabled === false"));
+    assert!(evaluate(window, &format!("({button}.click(), true)")));
+}
+
 fn check_script_toolbar(window: &WebviewWindow) {
     wait(
         window,
@@ -676,7 +686,7 @@ fn plan_storyline(window: &WebviewWindow) {
     })()"#
     ));
     click(window, ".dialog-form:has(.psl-form) button[type=submit]");
-    click(window, ".psl-actions button:first-of-type");
+    click_text(window, ".psl-actions button", "Paste outline");
     wait(
         window,
         "Boolean(document.querySelector('.psl-form textarea'))",
@@ -874,7 +884,11 @@ fn transfer_story_test(window: &WebviewWindow) {
 
 fn write_choice(window: &WebviewWindow) {
     click(window, ".library-item button.project-row");
-    click(window, ".pg-choices > .row:first-child button");
+    click_text(
+        window,
+        ".pg-choices > .row:first-child button",
+        "Add choice",
+    );
     wait(
         window,
         "Boolean(document.querySelector('.pc-body textarea'))",

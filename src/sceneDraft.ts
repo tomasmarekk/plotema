@@ -6,7 +6,7 @@ import {
 export const sceneFields = ["title", "heading", "synopsis", "notes"] as const
 export type SceneField = (typeof sceneFields)[number]
 
-export type ParagraphSource = { revision: number; position: number }
+export type ParagraphSource = { revision: number; position: number; textEdits?: TextEdit[] }
 export type ParagraphSources = ReadonlyMap<string, ParagraphSource>
 
 // Only a genuinely new paragraph needs its author formatting on the wire.

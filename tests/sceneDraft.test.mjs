@@ -3,7 +3,7 @@ import { recoverWording, reword } from "../src/emphasis.ts"
 import { localChanges, restoreWriting } from "../src/interruptedWriting.ts"
 import assert from "node:assert/strict"
 import { makeBlock, makeScene } from "../src/model.ts"
-import { acceptWording, adoptWording, companionBase, changedCompanion, ownsReference, writeAlongside } from "../src/scenePair.ts"
+import { acceptWording, adoptWording, companionBase, changedCompanion, ownsReference, restoredSources, writeAlongside } from "../src/scenePair.ts"
 import {
   begin,
   change,
@@ -642,6 +642,38 @@ test("continuations preserve style during a loss of access without exporting voi
   const restore = { revision: 1, position: 4 }
   const { emphasis, cueExtension, ...identity } = row
   assert.deepEqual(payload(new Map([[row.id, restore]])), { ...identity, insert: true, restore })
+})
+
+test("restored marks use one read per historical scene and never send production data", async () => {
+  const prior = scene()
+  const original = { ...prior.blocks[1], text: "Say RED now", emphasis: [{ start: 4, end: 7, bold: true }] }
+  const also = { ...original, id: "another" }
+  const plain = makeBlock("action", "The door opens.")
+  prior.blocks = [original, also, plain]
+  const base = { ...prior, blocks: [] }
+  const first = { ...original, text: "🌊 Say RED now?", emphasis: [{ start: 7, end: 10, bold: true }] }
+  const draft = { ...base, blocks: [first, also, plain] }
+  const origin = { revision: 3, position: 7 }
+  const sources = new Map([[original.id, origin], [also.id, origin], [plain.id, { revision: 1, position: 8 }]])
+  const loaded = []
+  const read = async (revision) => {
+    loaded.push(revision)
+    return { version: { revision }, record: prior, context: { ordinal: 8, labels: [] } }
+  }
+  const checked = await restoredSources(draft, sources, read)
+  assert.deepEqual(loaded, [3])
+  const payload = scenePayload("harbor", 0, 5, base, draft, checked)
+  assert.deepEqual(payload.blocks[0], {
+    id: original.id, kind: original.kind, speaker: original.speaker, insert: true, text: first.text,
+    restore: { ...origin, textEdits: [[0, 0, 3], [11, 11, 1]] },
+  })
+  assert.deepEqual(payload.blocks[1].restore, origin)
+  assert.deepEqual(sources.get(original.id), { revision: 3, position: 7 })
+  assert.doesNotMatch(JSON.stringify(payload), /emphasis|timing|translations|recorded/)
+  assert.equal(await restoredSources(base, sources, read), sources)
+  assert.deepEqual(loaded, [3])
+  prior.blocks = [also]
+  await assert.rejects(restoredSources(draft, sources, read), { code: "conflict" })
 })
 
 function branching() {

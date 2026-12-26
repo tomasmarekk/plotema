@@ -685,6 +685,67 @@ test("undo a saved deletion of a recorded line after reopening and keep its timi
   await expect(line(page, cue.id)).toHaveValue(cue.text)
 })
 
+test("editing both ends of a restored cue keeps the original word bold after saving in pages", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Signal check", "Radio cabin")
+  project.characters = [{ id: "operator", name: "Janet", description: "", color: "#447799" }]
+  const cue = makeBlock("dialogue", "Say RED now", "operator")
+  cue.emphasis = [{ start: 4, end: 7, bold: true }]
+  cue.timing = { durationMs: 1800, gapMs: 300 }
+  cue.meta = { voice: "recorded", translations: { it: { status: "final", text: "Di' ROSSO ora" } } }
+  project.scenes[0].blocks = [makeBlock("action", "The radio crackles."), cue]
+  const saved = await request(page, "save", { project })
+  await reopen(page, saved)
+  await line(page, cue.id).focus()
+  await continueInPages(page)
+  const dialog = writer(page)
+  const paragraph = dialog.locator("#scene-write-" + cue.id)
+  await expect(paragraph).toBeFocused()
+  await button(dialog, "Delete").click()
+  await button(dialog, "Save").click()
+  await button(page, "Save changes").click()
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  await expect(paragraph).toHaveCount(0)
+  await page.keyboard.press("Control+z")
+  await expect(paragraph).toHaveValue(cue.text)
+  await paragraph.press("Home")
+  await page.keyboard.insertText("!")
+  await paragraph.press("End")
+  await page.keyboard.insertText("?")
+  await expect(paragraph).toHaveValue("!Say RED now?")
+  await expect(dialog.locator(".emphasis-text span")).toHaveText("RED")
+  let reads = 0
+  const writes: string[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "referenceRead" && payload.revision === 2 && ++reads === 1) return route.abort()
+    if (action === "saveScriptScene" || action === "checkScriptSceneSave") writes.push(action)
+    return route.continue()
+  })
+  await paragraph.press("Control+s")
+  await expect(dialog.locator(".sw-error")).toBeVisible()
+  await expect(dialog.locator(".sw-head")).toContainText("Revision 3")
+  await expect(paragraph).toHaveValue("!Say RED now?")
+  expect(writes).toEqual([])
+  await paragraph.press("Control+s")
+  await expect(dialog.locator(".sw-head")).toContainText("Revision 4")
+  await expect(dialog.locator(".sw-state")).toHaveText("Saved")
+  expect(reads).toBe(2)
+  expect(writes).toEqual(["saveScriptScene"])
+  await expect(dialog.locator(".emphasis-text span")).toHaveText("RED")
+  await button(dialog, "Read script").click()
+  await expect(dialog).toHaveCount(0)
+  await toFull(page)
+  await expect(line(page, cue.id)).toHaveValue("!Say RED now?")
+  const result = await request(page, "get", { id: saved.id })
+  expect(result.scenes[0].blocks[1]).toEqual({
+    ...cue, text: "!Say RED now?", emphasis: [{ start: 5, end: 8, bold: true }],
+    meta: { voice: "pickup", translations: { it: { status: "review", text: "Di' ROSSO ora" } } },
+  })
+})
+
 test("scene undo stays local in pages and follows the affected scene after returning to the manuscript", async ({
   page, signIn,
 }) => {

@@ -3,7 +3,7 @@ import type { Scene } from "./model.ts"
 import type { ScriptPlace } from "./scriptPlace.ts"
 import type { LineEdit, Wording } from "./referenceSceneModel.ts"
 import type { ReferenceTab, SavedReference } from "./referenceModel.ts"
-import { change, compareDraft, sameDraft, type History, type ParagraphSources } from "./sceneDraft.ts"
+import { change, compareDraft, sameDraft, separateEdits, type History, type ParagraphSources } from "./sceneDraft.ts"
 import { reword } from "./emphasis.ts"
 
 export type PositionedScene = SceneContent & { position: number }
@@ -49,6 +49,39 @@ export function companionBase(
     saved.context.labels.filter((row) => row.kind === "character").map((row) => [row.targetId, row.title]),
   )
   return { scene, position, revision, updatedAt: saved.version.updatedAt, speakers }
+}
+
+// A restored paragraph has no counterpart in the current scene. Read only
+// the revisions needed for styled returns, one scene at a time. Never attach
+// the historical text or its production fields to the save or recovery data.
+export async function restoredSources(
+  draft: Scene, sources: ParagraphSources | undefined, read: (revision: number) => Promise<SavedReference>,
+) {
+  if (!sources?.size) return sources
+  const groups = new Map<number, Scene["blocks"]>()
+  for (const block of draft.blocks) {
+    const source = sources.get(block.id)
+    if (!source || !block.emphasis?.length) continue
+    const group = groups.get(source.revision)
+    if (group) group.push(block)
+    else groups.set(source.revision, [block])
+  }
+  if (!groups.size) return sources
+  const result = new Map(sources)
+  const tab = { kind: "scene", targetId: draft.id, title: "" } as const
+  for (const [revision, lines] of groups) {
+    const prior = companionBase(await read(revision), revision, tab)
+    if (!prior) throw { code: "conflict" }
+    const original = new Map(prior.scene.blocks.map((block) => [block.id, block]))
+    for (const line of lines) {
+      const source = sources.get(line.id)!
+      const before = original.get(line.id)
+      if (!before || prior.position !== source.position) throw { code: "conflict" }
+      const textEdits = separateEdits(before, line)
+      if (textEdits) result.set(line.id, { ...source, textEdits })
+    }
+  }
+  return result
 }
 
 export function writeAlongside(history: History, field: Wording, text: string) {

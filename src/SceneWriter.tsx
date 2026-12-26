@@ -96,12 +96,13 @@ import {
   type LineTool,
   changedCompanion,
   ownsReference,
+  restoredSources,
   writeAlongside,
   type Companion,
   type PositionedScene,
 } from "./scenePair"
 import { localChanges, type Rejoined, type SentScene } from "./interruptedWriting"
-import { closeReference, openReference, tabKey, type ReferenceTab } from "./referenceModel"
+import { closeReference, openReference, tabKey, type ReferenceTab, type SavedReference } from "./referenceModel"
 import { changeKind, editLine, fixedParagraph, type LineEdit, type Wording } from "./referenceSceneModel"
 import type { ScriptReferences } from "./ScriptReferences"
 import type { RouteFocus } from "./mapPage"
@@ -806,6 +807,10 @@ function SceneEditor({
     }
   }
 
+  function sourcesForSave(draft: Scene, origins?: ParagraphSources) {
+    return restoredSources(draft, origins, (revision) =>
+      call<SavedReference>("referenceRead", { id, kind: "scene", targetId: draft.id, revision }))
+  }
   async function submit(allowCut = false, fromToolbar = false) {
     if (saving || remote || pairConflict) return
     if (uncertain) {
@@ -840,7 +845,6 @@ function SceneEditor({
       attempt: { editor: otherEditor, number },
     } : undefined
     const sent = { scene, cut: !!cut.length, attempt: { editor, number }, other }
-    inFlight.current = sent
     pairPending(!!other)
     pendingOther.current = other?.scene
     pending.current = scene
@@ -851,21 +855,25 @@ function SceneEditor({
       // Persist the current checkpoint before the database lock is taken.
       // A failed journal must never prevent an ordinary save.
       if (journal) await Promise.all([journal.commit(), otherJournal?.commit()])
-      const receipt = await call<PairedReceipt>("saveScriptScene", {
-        ...scenePayload(id, position, revision, base.scene, scene, sources),
+      const payload = {
+        ...scenePayload(id, position, revision, base.scene, scene, await sourcesForSave(scene, sources)),
         updateLinks: allowCut || sources.size ? true : undefined,
         attempt: desktop ? undefined : sent.attempt,
         companion: other && companion ? {
-          ...scenePayload(id, other.position, revision, companion.base.scene, other.scene, companion.sources),
+          ...scenePayload(id, other.position, revision, companion.base.scene, other.scene,
+            await sourcesForSave(other.scene, companion.sources)),
           updateLinks: allowCut || companion.sources?.size ? true : undefined,
           attempt: desktop ? undefined : other.attempt,
         } : undefined,
-      })
+      }
+      // A failed history read has no pending write to recover.
+      inFlight.current = sent
+      const receipt = await call<PairedReceipt>("saveScriptScene", payload)
       accept(sent, receipt)
     } catch (error) {
       inspectLine(undefined)
       const code = (error as Failure)?.code
-      if (!desktop && (error instanceof Error || !code || code === "storage")) {
+      if (inFlight.current === sent && !desktop && (error instanceof Error || !code || code === "storage")) {
         await resolveSave(sent)
         return
       }

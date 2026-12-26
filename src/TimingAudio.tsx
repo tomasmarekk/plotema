@@ -360,6 +360,7 @@ export function TimingAudio({ project, block, cue, edit, playing, pickAudio, pag
   const selected = id ? options.find((a) => a.id === id) : undefined
   return (
     <section className="tim-audio" aria-label={t("audio")}>
+      {cue.dubHash !== undefined && <strong>{t("tmOriginalAudio")}</strong>}
       <div className="tim-audio-select">
         {paged ? (
           <Button

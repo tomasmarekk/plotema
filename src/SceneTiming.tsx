@@ -1,6 +1,7 @@
 import { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, memo } from "react"
 import { Button, ComboBox, Input, ListBox, Spinner, ToggleButton, ToggleButtonGroup } from "@heroui/react"
 import {
+  AudioLines,
   Captions,
   PanelsTopLeft,
   SlidersHorizontal,
@@ -20,12 +21,12 @@ import {
   VolumeX,
   Languages,
 } from "lucide-react"
-import { call } from "./api"
+import { call, type Failure } from "./api"
 import { useT, failure, type Key } from "./i18n"
 import { type Block, type Project, type Scene, type Timing, sceneLabel } from "./model"
 import { Icon, Menu, Popup } from "./ui"
 import { AssetMedia } from "./Assets"
-import { formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, timingSource, type TimingPlan } from "./timing"
+import { dubPlan, formatClock, parseClock, indexTimes, patchTiming, subtitleLocales, timingSource, type TimingPlan } from "./timing"
 import { CueList, Inspector, Monitor, cueRows } from "./TimingCues"
 import { TimingTracks } from "./TimingTracks"
 import { useTimingAudio } from "./TimingAudio"
@@ -99,17 +100,76 @@ const SceneSelector = memo(function SceneSelector({
   )
 })
 
+type Dubs = { spoken: number; dubs: Record<string, string> }
+const silent = new Map<string, string>()
+
+// Saved timing edits never change dubbing. Keep the read bound to the saved
+// revision, even while the user trims a source clip or moves a panel.
+function useDubs({ project, scene, library }: Props, dubLocale: string) {
+  const [attempt, retry] = useState(0)
+  const { id, revision } = project
+  const sceneId = scene.id
+  const position = library?.position
+  const request = useMemo(() => {
+    if (!dubLocale || scene.omitted) return
+    return position === undefined
+      ? { action: "sceneTiming", payload: { project: timingSource(project, [scene], dubLocale, "dubs"), sceneId, dubLocale } }
+      : { action: "scriptTiming", payload: { id, revision, position, sceneId, dubLocale } }
+  }, [id, sceneId, scene.omitted, position, dubLocale, attempt, library ? revision : scene.blocks,
+    library ? null : project.assets, library ? null : project.characters])
+  const [result, receive] = useState<{
+    request: typeof request
+    hashes?: Map<string, string>
+    spoken?: number
+    error?: Failure
+  }>()
+  useEffect(() => {
+    if (!request) {
+      receive(undefined)
+      return
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    call<Dubs>(request.action, request.payload, signal).then(({ spoken, dubs }) => {
+      if (!signal.aborted) receive({ request, hashes: new Map(Object.entries(dubs)), spoken })
+    }).catch((error) => {
+      if (!signal.aborted) receive({ request, error })
+    })
+    return () => controller.abort()
+  }, [request])
+  const current = request && result?.request === request ? result : undefined
+  const error = current?.error
+  useLayoutEffect(() => {
+    if (error?.code === "forbidden") library?.denied()
+  }, [error, library?.denied])
+  return {
+    dubLocale,
+    hashes: dubLocale ? current?.hashes ?? silent : undefined,
+    coverage: current?.hashes && current.hashes.size + "/" + current.spoken,
+    waiting: !!request && !current,
+    error,
+    retry: () => retry((n) => n + 1),
+  }
+}
+
 export function SceneTiming(props: Props) {
   const t = useT(),
     { project, scene, choose, go, selected, mode } = props
   const [exporting, show] = useState(false),
-    [language, set] = useState("")
+    [language, set] = useState(""),
+    [audio, setAudio] = useState("")
   const [limit, setLimit] = useState(17)
   // The scene clock restarts on navigation. The author's choice of pane stays.
   const [pane, setPane] = useState<Key>("tmMonitor")
   const options = useMemo(() => subtitleLocales(project.scenes), [project.scenes])
   // Each paged scene can carry a different spelling of the same language tag.
   const locale = options.find((tag) => tag.toLowerCase() === language.toLowerCase()) ?? ""
+  // A scene without this language should stay silent until the author switches back.
+  const dubLocale = options.find((tag) => tag.toLowerCase() === audio.toLowerCase()) ?? audio
+  const dub = useDubs(props, dubLocale)
+  const tracks = scene.omitted ? [] : options
+  const coverage = scene.omitted ? t("spOmitted") : dub.coverage
+  const dubLabel = dubLocale ? [dubLocale, coverage].filter(Boolean).join(" · ") : t("tmOriginalAudio")
   return (
     <section className="tc" aria-label={t(props.board ? "sbTitle" : "tmTitle")}>
       <div className="tc-head row">
@@ -131,6 +191,20 @@ export function SceneTiming(props: Props) {
           {props.board ? <SlidersHorizontal /> : <PanelsTopLeft />}
           <span>{t(props.board ? "timing" : "storyboard")}</span>
         </Button>
+        {(tracks.length > 0 || dubLocale) && (
+          <Menu
+            label={t("tmAudioTrack")}
+            style={"tc-language" + (dubLocale ? " tc-dub" : "")}
+            valueLabel={dubLabel}
+            items={[{ id: "+", label: t("tmOriginalAudio") }, ...tracks.map((id) => ({ id, label: id }))]}
+            select={(v) => setAudio(v === "+" ? "" : v)}
+          >
+            <AudioLines />
+            <span>{dubLocale || t("tmOriginalAudio")}</span>
+            {coverage && <span className="tc-count">{coverage}</span>}
+            <ChevronDown />
+          </Menu>
+        )}
         {options.length > 0 && (
           <Menu
             label={t("tmSubtitleTrack")}
@@ -149,10 +223,25 @@ export function SceneTiming(props: Props) {
           <span>{t("tmSubtitles")}</span>
         </Button>
       </div>
+      {dubLocale && (
+        <div className="tc-dub-status" role="status">
+          <span>{t("tmAudioTrack")} · {dubLocale}</span>
+          {coverage}
+        </div>
+      )}
+      {dub.error && (
+        <div className="tc-dub-error row" role="alert">
+          <span>{dub.error.code === "conflict" ? t("pgChanged") : failure(t, dub.error)}</span>
+          {dub.error.code !== "conflict" && (
+            <Button size="sm" variant="tertiary" onPress={dub.retry}>{t("retry")}</Button>
+          )}
+        </div>
+      )}
       <Clock
         key={JSON.stringify([scene.id, props.board])}
         {...props}
         locale={locale}
+        dub={dub}
         limit={limit}
         setLimit={setLimit}
         pane={pane}
@@ -168,6 +257,7 @@ export function SceneTiming(props: Props) {
 
 type ClockProps = Props & {
   locale: string
+  dub: ReturnType<typeof useDubs>
   limit: number
   setLimit: (n: number) => void
   pane: Key
@@ -226,7 +316,7 @@ function Clock(props: ClockProps) {
     <Playback
       {...props}
       plan={data.plan}
-      pending={scene.blocks !== data.scene.blocks || locale !== data.locale}
+      pending={props.dub.waiting || scene.blocks !== data.scene.blocks || locale !== data.locale}
     />
   )
 }
@@ -245,7 +335,8 @@ function Playback({
   suspended: inactive,
   pickAudio,
   library,
-  plan,
+  plan: source,
+  dub,
   pending,
   limit,
   setLimit,
@@ -253,6 +344,8 @@ function Playback({
   setPane,
 }: PlaybackProps) {
   const t = useT()
+  const plan = useMemo(() => dub.hashes ? dubPlan(source, scene.blocks, dub.hashes) : source,
+    [source, scene.blocks, dub.hashes])
   const rows = useMemo(() => cueRows(project, scene, plan), [plan, scene, project.characters])
   const indices = useMemo(() => new Map(rows.map((r) => [r.cue.lineId, r.i])), [rows])
   const findActive = useMemo(() => indexTimes(plan.cues), [plan])
@@ -281,14 +374,14 @@ function Playback({
   const [browsing, browse] = useState<string>()
   const browseLocal = useCallback((block: Block) => browse(block.id), [])
   const localPicker = !!browsing && browsing === cue?.lineId && !pickAudio
-  const suspended = inactive || localPicker
-  const playing = running && !suspended && !pending
+  const suspended = inactive || localPicker || !!dub.error
+  const old = useRef({ cue, plan })
+  const playing = running && !suspended && !pending && old.current.plan === plan
   const start = loop === "tmLoopCue" && cue ? cue.startMs : 0,
     end = loop === "tmLoopCue" && cue ? cue.endMs : duration
   const elapsed = useRef(position)
   const active = findActive(position)
   const playError = useTimingAudio(project, scene, plan, playing, position, muted, speed)
-  const old = useRef({ cue, plan })
   const pause = useCallback(() => run(false), [])
   const seek = useCallback(
     (ms: number) => {
@@ -478,7 +571,7 @@ function Playback({
             className="tc-toggle"
             size="sm"
             isIconOnly
-            isDisabled={pending || !duration}
+            isDisabled={pending || !!dub.error || !duration}
             aria-label={t(playing ? "tmPause" : "play")}
             onPress={toggle}
           >
@@ -619,6 +712,7 @@ function Playback({
         <Inspector
           project={project}
           row={current}
+          audioLanguage={dub.dubLocale}
           playing={playing || suspended}
           edit={editCurrent}
           pickAudio={pickAudio ?? browseLocal}

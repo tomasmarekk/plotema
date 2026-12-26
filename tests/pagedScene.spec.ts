@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
-import { wave } from "./wave"
+import { probeWave, wave } from "./wave"
 
 const script = [
   {
@@ -6345,6 +6345,16 @@ test("paged timing retains a conflicting edit for recovery and guards discarding
   await signIn(page, "admin")
   const { modal, duration } = await timeRadio(page)
   await api(page, "saveParagraph", { ...location, revision: 1, lineId: "radio", text: "Can you still hear us?" })
+  await button(modal, "Audio language · Original audio").click()
+  await page.getByRole("menuitem", { name: "de", exact: true }).click()
+  await expect(modal.getByRole("alert")).toContainText("The script changed")
+  const play = button(modal.locator(".tc-play"), "Play")
+  await expect(play).toBeDisabled()
+  await expect(duration).toHaveValue("4150")
+  await button(modal, "Audio language · de").click()
+  await page.getByRole("menuitem", { name: "Original audio", exact: true }).click()
+  await expect(modal.getByRole("alert")).toHaveCount(0)
+  await expect(play).toBeEnabled()
   await button(modal, "Save").click()
   await expect(modal.getByRole("alert")).toContainText("The script changed")
   await expect(button(modal, "Copy changes")).toBeVisible()
@@ -6469,6 +6479,119 @@ test("paged timing suppresses undo for a recovered save superseded by a colleagu
   await expect(page.locator(".pg-head")).toContainText("Revision 3")
   await expect(page.locator(".pg-scroll")).toContainText("One last transmission.")
   await expect(page.locator(".pg-wording")).toHaveCount(0)
+})
+
+test.describe("paged timing audio language", () => {
+  test.use({ pagedScript: "" })
+
+  test("play the selected dub across pages without falling back to source dialogue or rewriting either take", async ({
+    page, signIn, browserName,
+  }) => {
+    await page.addInitScript(() => {
+      class MutedClip extends Audio {
+        constructor() {
+          super()
+          this.muted = true
+          this.addEventListener("playing", () => {
+            if (!sessionStorage.getItem("first-play")) sessionStorage.setItem("first-play", String(this.currentTime))
+          })
+        }
+      }
+      Object.defineProperty(window, "Audio", { value: MutedClip })
+    })
+    await signIn(page, "admin")
+    const [header, quay, deck] = script.split("\n").map((row) => JSON.parse(row))
+    const french = Buffer.from(wave(), "base64")
+    french.writeInt16LE(324, 44)
+    const clip = async (id: string, base64: string) => ({
+      ...(await api(page, "putAsset", { base64, mime: "audio/wav" })), id, name: id + ".wav", description: "",
+    })
+    const source = await clip("source", wave())
+    const dub = await clip("french", french.toString("base64"))
+    const radio = quay.blocks[1]
+    radio.timing = { audioId: source.id, offsetMs: 1300, durationMs: 2200 }
+    radio.meta.translations.fr = { text: "Il y a quelqu’un ?", status: "final" }
+    radio.meta.voiceTracks = { fr: { audioId: dub.id, voice: "recorded" } }
+    const empty = Array.from({ length: 82 }, (_, i) => ({ ...deck, id: "gap" + i, title: "Berth " + i }))
+    deck.blocks = [{
+      ...radio, id: "sail", text: "All ashore.", meta: { voice: "recorded" },
+      timing: { audioId: source.id, durationMs: 1100 },
+    }]
+    await api(page, "createPagedScript", {
+      project: { ...header.project, scenes: [quay, ...empty, deck], assets: [source, dub] },
+    })
+    const before = await read(page, 1)
+    const support = await probeWave(page, wave())
+    const playback: string[] = []
+    const requests: string[] = []
+    page.on("request", (req) => {
+      if (!req.url().endsWith("/api/call")) return
+      const { action, payload } = req.postDataJSON()
+      requests.push(action)
+      // The inspector reads the authored source waveform independently of the mix.
+      if (action === "getAsset" && !payload.waveform) playback.push(payload.hash)
+    })
+    await button(page, "Refresh projects").click()
+    await button(page, "Salt Line").click()
+    await button(page, "Scene timing").click()
+    const modal = sceneTiming(page)
+    const language = modal.getByRole("button", { name: /^Audio language/ })
+    const choose = async (name: string) => {
+      await language.click()
+      await page.getByRole("menuitem", { name, exact: true }).click()
+    }
+    const frenchAudio = modal.getByRole("button", { name: /^Audio language · fr/ })
+    await expect(language).toHaveAccessibleName(/^Audio language · Original audio/)
+    const response = page.waitForResponse((res) => res.url().endsWith("/api/call")
+      && res.request().postDataJSON().action === "scriptTiming" && res.request().postDataJSON().payload.dubLocale === "fr")
+    await choose("fr")
+    expect(await (await response).json()).toEqual({ dubs: { radio: dub.hash }, spoken: 1 })
+    await expect(frenchAudio).toBeVisible()
+    await expect(button(modal, "Subtitle language · Original text")).toBeVisible()
+    await button(modal, "Storyboard").click()
+    await expect(frenchAudio).toBeVisible()
+    await button(modal, "Timing").click()
+    const line = button(modal, "Cue 2 · Daniel")
+    await expect(line).toHaveAccessibleDescription(/\bAudio\b/)
+    await line.click()
+    expect(playback).toEqual([])
+    const play = button(modal.locator(".tc-play"), "Play")
+    const pause = button(modal.locator(".tc-play"), "Pause")
+    await play.click()
+    if (browserName === "webkit" && support === 4) {
+      await expect(modal.locator(".tc-controls")).toContainText("Could not play an audio clip")
+    } else {
+      expect(support).toBe(0)
+      const started = () => page.evaluate(() => sessionStorage.getItem("first-play"))
+      await expect.poll(started).not.toBeNull()
+      expect(Number(await started())).toBeLessThan(1.3)
+    }
+    await pause.click()
+    expect(playback).toEqual([dub.hash])
+    await button(modal, "Next scene").click()
+    const missing = button(modal, "Cue 1 · Daniel")
+    await expect(missing).toBeVisible()
+    await expect(frenchAudio).toBeVisible()
+    await expect(missing).not.toHaveAccessibleDescription(/\bAudio\b/)
+    await play.click()
+    await expect(pause).toBeVisible()
+    await expect(play).toBeVisible()
+    expect(playback).toEqual([dub.hash])
+    await choose("Original audio")
+    await expect(missing).toHaveAccessibleDescription(/\bAudio\b/)
+    await button(modal, "Previous scene").click()
+    await expect(line).toBeVisible()
+    await choose("fr")
+    await button(modal, "Cue 1 · Action").click()
+    const duration = modal.getByRole("textbox", { name: "Duration (ms)", exact: true })
+    await duration.fill("4150")
+    await duration.press("Tab")
+    await button(modal, "Save").click()
+    await expect(modal).toHaveCount(0)
+    before.scene.blocks[0].timing = { durationMs: 4150 }
+    expect((await read(page, 2)).scene).toEqual(before.scene)
+    expect(requests.filter((a) => ["get", "save", "compactScript", "copyScript", "scriptMediaPage"].includes(a))).toEqual([])
+  })
 })
 
 test.describe("paged timing navigation", () => {

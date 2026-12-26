@@ -110,6 +110,198 @@ test("time an interruption, bind a sound, check playback and reopen the saved cu
   await expect(page.locator(".tc-monitor")).toContainText("North Point")
   await expect(page.locator(".tc-monitor")).not.toContainText("needle trembles")
 })
+
+test("full timing and storyboard choose dubbed audio independently of subtitles", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await page.evaluate(() => {
+    window.Audio = class extends Audio {
+      override async play() {
+        this.muted = true
+        // Loading can take several frames. Compare both clocks at the instant playback starts.
+        const clock = document.querySelector(".tc-position time")!.textContent!
+        const position = Number(clock.split(":")[1]) * 1000
+        const start = Math.round(position - this.currentTime * 1000)
+        const duration = Math.round(this.duration * 1000)
+        await super.play()
+        const log = JSON.parse(sessionStorage.getItem("timing-audio") ?? "[]")
+        log.push([duration, start])
+        sessionStorage.setItem("timing-audio", JSON.stringify(log))
+      }
+      override pause() {
+        if (this.played.length || !this.paused) sessionStorage.setItem("timing-stopped", "yes")
+        super.pause()
+      }
+    }
+  })
+  const played = () => page.evaluate(() => JSON.parse(sessionStorage.getItem("timing-audio") ?? "[]"))
+  const asset = async (id: string, base64: string) => ({
+    ...(await invoke<Asset>(page, "putAsset", { base64, mime: "audio/wav" })),
+    id,
+    name: id + ".wav",
+    description: "",
+  })
+  const project = example()
+  // The same samples at 12 kHz give the dub a distinct hash and a two-second duration.
+  const dub = Buffer.from(wave(), "base64")
+  dub.writeUInt32LE(12000, 24)
+  dub.writeUInt32LE(24000, 28)
+  project.assets = [await asset("source", wave()), await asset("dub", dub.toString("base64"))]
+  const { blocks } = project.scenes[0]
+  for (const block of blocks) block.timing = { durationMs: 500 }
+  blocks[2].timing = { audioId: "source", offsetMs: 750, durationMs: 3000 }
+  blocks[2].meta = {
+    translations: { fr: { text: "Vous nous voyez ?", status: "final" } },
+    voiceTracks: { fr: { voice: "recorded", audioId: "dub" } },
+  }
+  blocks[4].timing = { audioId: "source", durationMs: 1500 }
+  blocks[4].meta = { translations: { fr: { text: "C'est toi ?", status: "final" } } }
+  blocks[5].timing = { audioId: "source", offsetMs: 300, durationMs: 2000 }
+  const saved = await enter(page, project)
+  const bar = page.locator(".tc-transport")
+  const position = bar.locator(".tc-position time")
+  const choose = async (label: RegExp, name: string) => {
+    await page.locator(".tc-head").getByRole("button", { name: label }).click()
+    await page.getByRole("menuitem", { name, exact: true }).click()
+  }
+  await choose(/^Subtitle language/, "fr")
+  await button(page, "Cue 3 · Eli Ward").click()
+  await expect(page.locator(".tc-monitor")).toContainText("Vous nous voyez")
+  await button(bar, "Play").click()
+  // The dialogue starts at 1 s with a 750 ms source offset.
+  await expect.poll(played).toEqual([[3000, 250]])
+  await expect(position).not.toHaveText("00:01.000")
+  const before = await position.innerText()
+  await choose(/^Audio language/, "fr")
+  await expect(button(bar, "Play")).toBeEnabled()
+  const paused = await position.innerText()
+  expect(Number(paused.slice(3))).toBeGreaterThanOrEqual(Number(before.slice(3)))
+  expect(await page.evaluate(() => sessionStorage.getItem("timing-stopped"))).toBe("yes")
+  await expect(button(page, "Subtitle language · fr")).toBeVisible()
+  await choose(/^Subtitle language/, "Original text")
+  await expect(page.locator(".tc-monitor")).toContainText("North Point")
+  await expect(position).toHaveText(paused)
+  await shot(page, "dub")
+  await button(page, "Cue 3 · Eli Ward").click()
+  await button(bar, "Play").click()
+  await expect.poll(played).toEqual([[3000, 250], [2000, 1000]])
+  await button(bar, "Pause").click()
+
+  // An independent source preview must also stop if the language changes.
+  const inspector = page.locator(".tc-inspector")
+  await page.evaluate(() => sessionStorage.removeItem("timing-stopped"))
+  await button(inspector, "Play audio clip").click()
+  await expect(button(inspector, "Pause")).toBeVisible()
+  await choose(/^Audio language/, "Original audio")
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("timing-stopped")), { timeout: 1500 }).toBe("yes")
+  await expect(button(inspector, "Play audio clip")).toBeVisible()
+  await choose(/^Audio language/, "fr")
+  await button(page.locator(".tc-head"), "Storyboard").click()
+  await expect(page.locator(".sb")).toBeVisible()
+  await shot(page, "dub-board")
+  await choose(/^Audio language/, "Original audio")
+  await choose(/^Audio language/, "fr")
+  await button(bar, "Rewind").click()
+  await button(bar, "Play").click()
+  // No source voice at 4.5 s for the undubbed line. The action at 6 s keeps its 300 ms trim.
+  await expect.poll(played, { timeout: 12000 }).toEqual([
+    [3000, 250],
+    [2000, 1000],
+    [3000, expect.any(Number)],
+    [2000, 1000],
+    [3000, 5700],
+  ])
+  await button(bar, "Pause").click()
+  expect(await invoke(page, "get", { id: saved.id })).toEqual(saved)
+})
+
+test("full timing skips dubbed dialogue in an omitted scene and restores it on return", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  const file = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "dub", name: "Dub.wav", description: "" }]
+  const [first, cut] = project.scenes
+  cut.productionNumber = "2B"
+  cut.omitted = true
+  const borrowed = makeBlock("dialogue", "Check the light.", first.blocks[2].speaker)
+  borrowed.meta = first.blocks[2].meta = {
+    translations: { fr: { text: "La lumière.", status: "final" } },
+    voiceTracks: { fr: { voice: "recorded", audioId: "dub" } },
+  }
+  cut.blocks.unshift(borrowed)
+  const reads: string[] = []
+  page.on("request", (req) => {
+    if (!req.url().endsWith("/api/call")) return
+    const { action, payload } = req.postDataJSON()
+    if (action === "sceneTiming" && payload.dubLocale) reads.push(payload.sceneId)
+  })
+  await enter(page, project)
+  const bar = page.locator(".tc-head")
+  await button(bar, "Audio language · Original audio").click()
+  await page.getByRole("menuitem", { name: "fr", exact: true }).click()
+  await expect(button(bar, "Audio language · fr · 1/3")).toBeVisible()
+  await button(bar, "Next scene").click()
+  const cue = button(page, "Cue 1 · Eli Ward")
+  await expect(cue).toBeVisible()
+  await expect(button(bar, "Audio language · fr · Omitted")).toBeVisible()
+  await expect(cue).not.toHaveAccessibleDescription(/\bAudio\b/)
+  await button(bar, "Previous scene").click()
+  await expect(button(bar, "Audio language · fr · 1/3")).toBeVisible()
+  expect(reads).toEqual([first.id, first.id])
+})
+
+test("Czech timing keeps the audio selection on a failed read and retries from the keyboard", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = example()
+  const tag = "zh-Hant-HK-x-studio-revision-v2"
+  project.scenes[0].blocks[2].meta = { translations: { [tag]: { text: "過來。", status: "draft" } } }
+  await invoke(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Časování", exact: true }).click()
+  const menu = page.locator(".tc-head").getByRole("button", { name: /^Jazyk zvuku/ })
+  const play = button(page.locator(".tc-play"), "Přehrát")
+  let queries = 0
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "sceneTiming" && payload.dubLocale === tag && ++queries === 1)
+      return route.fulfill({ status: 503, json: { code: "storage" } })
+    await route.continue()
+  })
+  await menu.press("Enter")
+  await page.getByRole("menuitem", { name: tag }).press("Escape")
+  await expect(menu).toBeFocused()
+  await expect(menu).toHaveAccessibleName("Jazyk zvuku · Původní zvuk")
+  expect(queries).toBe(0)
+  await menu.press("Enter")
+  await page.getByRole("menuitem", { name: tag }).press("Enter")
+  const error = page.locator(".tc").getByRole("alert")
+  await expect(error).toBeVisible()
+  await expect(play).toBeDisabled()
+  await button(error, "Zkusit znovu").press("Space")
+  await expect(error).toHaveCount(0)
+  await expect(play).toBeEnabled()
+  await expect(menu).toHaveAccessibleName(/^Jazyk zvuku · zh-Hant-HK-.* · 0\/[1-9]/)
+  await expect(button(page, "Jazyk titulků · Původní text")).toBeVisible()
+  expect(queries).toBe(2)
+  await menu.press("Enter")
+  await page.keyboard.press("Escape")
+  await expect(menu).toBeFocused()
+  await shot(page, "dub-cs")
+  for (const width of [1120, 960, 390, 320]) {
+    await page.setViewportSize({ width, height: 812 })
+    const head = page.locator(".tc-head")
+    await expect.poll(() => head.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expect(menu).toBeInViewport()
+    if (width <= 390) await expect(page.locator(".tc-dub-status")).toContainText(tag)
+  }
+  await shot(page, "dub-cs-small")
+  await menu.press("Enter")
+  await page.getByRole("menuitem", { name: "Původní zvuk" }).press("Enter")
+  await expect(menu).toHaveAccessibleName("Jazyk zvuku · Původní zvuk")
+  await expect(menu).toBeFocused()
+})
+
 test("export only spoken words with source timecodes and block an incomplete translation", async ({
   page,
   signIn,

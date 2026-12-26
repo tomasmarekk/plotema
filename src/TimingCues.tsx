@@ -3,7 +3,7 @@ import { Button, Input, Label, NumberField } from "@heroui/react"
 import { AudioLines, CircleAlert, CornerUpLeft, Filter, RotateCcw, Search, Timer, X } from "lucide-react"
 import { useT } from "./i18n"
 import { number, type Block, type Project, type Scene, type Timing } from "./model"
-import { formatClock, characterCount, type TimingPlan } from "./timing"
+import { formatClock, hasCueAudio, characterCount, type TimingPlan } from "./timing"
 import { followRow, Icon } from "./ui"
 import { TimingAudio } from "./TimingAudio"
 import { Windowed } from "./Windowed"
@@ -110,6 +110,7 @@ export const CueList = memo(function CueList({
         >
           {({ cue, block, person, i, rate }) => {
             const title = person?.name || t(block.kind)
+            const audio = hasCueAudio(cue, block)
             const id = prefix + "-" + i
             const issues = [
               cue.clamped && t("tmClamped"),
@@ -136,12 +137,12 @@ export const CueList = memo(function CueList({
                       {title}
                     </b>
                     <span className="spacer" />
-                    {block.timing?.audioId && <AudioLines size={13} />}
+                    {audio && <AudioLines size={13} />}
                     {cue.estimated && <Timer size={13} />}
                     {issues.length > 0 && <CircleAlert className="tc-warn" size={13} />}
                   </span>
                   <span id={id + "-flags"} className="sr-only">
-                    {[block.timing?.audioId && t("audio"), cue.estimated && t("tmEstimate"), ...issues]
+                    {[audio && t("audio"), cue.estimated && t("tmEstimate"), ...issues]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -195,6 +196,7 @@ function Milliseconds({
 export const Inspector = memo(function Inspector({
   project,
   row,
+  audioLanguage,
   playing,
   limit,
   setLimit,
@@ -205,6 +207,7 @@ export const Inspector = memo(function Inspector({
 }: {
   project: Project
   row: Row
+  audioLanguage: string
   playing: boolean
   limit: number
   setLimit: (n: number) => void
@@ -280,7 +283,16 @@ export const Inspector = memo(function Inspector({
             {t("tmMissing")}
           </small>
         )}
-        <TimingAudio paged={paged} pickAudio={pickAudio} project={project} block={block} cue={cue} edit={edit} playing={playing} />
+        <TimingAudio
+          key={JSON.stringify([block.id, audioLanguage])}
+          paged={paged}
+          pickAudio={pickAudio}
+          project={project}
+          block={block}
+          cue={cue}
+          edit={edit}
+          playing={playing}
+        />
         {block.kind === "dialogue" && (
           <section className="tc-cps">
             <div className="row">

@@ -25,7 +25,7 @@ import {
 import { useT } from "./i18n"
 import { boundary } from "./emphasis"
 import { Icon } from "./ui"
-import { formatClock, retime, type TimingPlan } from "./timing"
+import { formatClock, hasCueAudio, retime, type TimingPlan } from "./timing"
 import type { Timing, Character, Scene } from "./model"
 import {
   arrangeTracks,
@@ -121,7 +121,7 @@ const ClipLayer = memo(function ClipLayer({
             const w = Math.min(width, end) - x
 
             const block = scene.blocks[n]
-            const audio = block.timing?.audioId
+            const audio = hasCueAudio(c, block)
             const duration = (c.estimated ? "≈ " : "") + formatClock(c.endMs - c.startMs)
             const text = c.missing ? t("tmMissing") : c.text || t(block.kind)
             const excerpt = text.length <= 250 ? text : text.slice(0, boundary(text, 250) ? 250 : 249) + "…"

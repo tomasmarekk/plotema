@@ -19041,6 +19041,28 @@
       "ja": "モニター",
       "ko": "모니터"
     },
+    "tmAudioTrack": {
+      "en": "Audio language",
+      "cs": "Jazyk zvuku",
+      "de": "Audiosprache",
+      "es": "Idioma del audio",
+      "fr": "Langue audio",
+      "pt-BR": "Idioma do áudio",
+      "zh-CN": "音频语言",
+      "ja": "音声言語",
+      "ko": "오디오 언어"
+    },
+    "tmOriginalAudio": {
+      "en": "Original audio",
+      "cs": "Původní zvuk",
+      "de": "Originalton",
+      "es": "Audio original",
+      "fr": "Audio d’origine",
+      "pt-BR": "Áudio original",
+      "zh-CN": "原声",
+      "ja": "オリジナル音声",
+      "ko": "원본 오디오"
+    },
     "tmSubtitleTrack": {
       "en": "Subtitle language",
       "cs": "Jazyk titulků",

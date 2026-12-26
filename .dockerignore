@@ -1,6 +1,18 @@
 # Public source and build inputs. Add individual reviewed files here.
 **
 !.dockerignore
+!.github/readme/de.md
+!.github/readme/es.md
+!.github/readme/fr.md
+!.github/readme/ja.md
+!.github/readme/ko.md
+!.github/readme/pt-BR.md
+!.github/readme/ru.md
+!.github/readme/zh-CN.md
+!.github/screenshots/dialogue.png
+!.github/screenshots/locations.png
+!.github/screenshots/story-map.png
+!.github/screenshots/writing.png
 !.github/workflows/checks.yml
 !.gitignore
 !Cargo.lock
@@ -454,6 +466,7 @@
 !crates/server/src/tests/script_import.rs
 !crates/server/src/writing.rs
 !crates/server/src/writing/changes.rs
+!docs/guide.md
 !docs/hosting.md
 !index.html
 !integrations/godot/README.md

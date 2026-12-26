@@ -158,7 +158,7 @@ Event keys match ASCII letters case-insensitively. Time is absolute in milliseco
 
 The highest eligible priority wins. Among tied variants, `ordered` picks the first, `rotate` picks the first with the fewest uses, and `shuffle` draws from the least used with a seeded sequence. Shuffle avoids the previous winner of that event whenever another equally eligible variant exists. The same seed, including zero, and input sequence reproduce the same decisions. Use `bank.resume(&saved)` to continue with the same clock, counts, variables and shuffle state. The save requires the identical bank bytes.
 
-Replay recorded inputs with `plotema-runtime responses bank.json --trace events.json`. The authoring application's [Event sequence](../../README.md#testing-events-together) reads and writes this format. Rust hosts can parse recordings with `responses::Trace::from_json` and pass each step's key, time and values to a single session started with the recorded seed. An example `events.json` for the event above follows.
+Replay recorded inputs with `plotema-runtime responses bank.json --trace events.json`. The authoring application's [Event sequence](../../docs/guide.md#testing-events-together) reads and writes this format. Rust hosts can parse recordings with `responses::Trace::from_json` and pass each step's key, time and values to a single session started with the recorded seed. An example `events.json` for the event above follows.
 
 ```json
 {
@@ -176,7 +176,7 @@ A bank can contain 1,000 events and 10,000 variants, with up to 500 variants per
 
 ### Checking a response bank
 
-Export a [dialogue test suite](../../README.md#checking-dialogue-after-a-rewrite) and a source-language response bank for the same project. The bank may come from a later revision. Run the following command in the build that produces the bank.
+Export a [dialogue test suite](../../docs/guide.md#checking-dialogue-after-a-rewrite) and a source-language response bank for the same project. The bank may come from a later revision. Run the following command in the build that produces the bank.
 
 ```sh
 plotema-runtime responses bank.json --tests tests.json

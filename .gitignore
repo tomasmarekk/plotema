@@ -17,6 +17,7 @@
 .idea/
 /source.tar.gz
 /docs/*
+!/docs/guide.md
 !/docs/hosting.md
 /private/
 /internal/
@@ -25,6 +26,12 @@
 /notes/
 /backups/
 /artifacts/
+/release-assets/
+*.plotema
+*.plotema-backup
+*.plotema-live
+*.plotema-media.jsonl
+*.plotema-template
 *.phc
 *.phc.*
 *.key

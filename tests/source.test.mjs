@@ -45,7 +45,7 @@ test("distribution includes build inputs and excludes workspace data", () => {
     assert.ok(files.includes(path), path)
   assert.deepEqual(
     files.filter((f) => f.startsWith("docs/")),
-    ["docs/hosting.md"],
+    ["docs/guide.md", "docs/hosting.md"],
   )
   assert.ok(
     files.every(

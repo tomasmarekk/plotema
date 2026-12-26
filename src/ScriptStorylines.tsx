@@ -10,6 +10,7 @@ import {
 } from "react"
 import { Button, ListBox, Modal, SearchField, Spinner, Tabs } from "@heroui/react"
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
@@ -18,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
+  Route,
   Layers3,
   PanelLeft,
   Pencil,
@@ -26,12 +28,14 @@ import {
   X,
 } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
+import { labels, type Report, type Status } from "./beatCoverageModel"
 import { failure, useT } from "./i18n"
 import { palette, uid, type Beat } from "./model"
 import { fold } from "./navigation"
 import { PayoffEditor } from "./PayoffEditor"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
+import { ScriptPacing } from "./ScriptPacing"
 import {
   ScriptStoryForm,
   type BeatRow,
@@ -40,6 +44,7 @@ import {
   type Track,
 } from "./ScriptStoryForm"
 import { Icon, StatusIcon, renderTab, tabPanel } from "./ui"
+import { useStoryPage } from "./useStoryPage"
 import { Windowed } from "./Windowed"
 import "./script-storylines.css"
 
@@ -149,6 +154,7 @@ function Catalog({
 
 function Sequence({
   panelId,
+  coverage,
   sheet,
   filter,
   current,
@@ -159,6 +165,7 @@ function Sequence({
   focus,
 }: {
   panelId: string
+  coverage?: Map<string, Status>
   sheet: Sheet
   filter: Filter
   current: SceneRow
@@ -215,6 +222,7 @@ function Sequence({
         sheet.beats.map((row) => {
           const { beat, index, used } = row
           const scene = places.get(beat.sceneId ?? "")
+          const status = coverage?.get(beat.id)
           return (
             <article
               key={beat.id}
@@ -230,6 +238,12 @@ function Sequence({
                     <StatusIcon status={beat.status} />
                     {t(beat.status)}
                   </small>
+                  {status && (
+                    <small className="psl-coverage">
+                      <Route size={14} />
+                      {t("btcAll")} · {t(labels[status])}
+                    </small>
+                  )}
                   {used && <small>{t("peSetup")}</small>}
                   {beat.payoff && (
                     <small>
@@ -305,6 +319,7 @@ export default function ScriptStorylines({
   const [edit, open] = useState<
     | StoryEdit
     | { kind: "payoff"; story: Track; row: BeatRow; scene?: SceneRow }
+    | { kind: "pacing"; story: Track }
   >()
   const [error, fail] = useState<unknown>()
   const [listOnly, list] = useState(false)
@@ -318,6 +333,15 @@ export default function ScriptStorylines({
   const redoButton = useRef<HTMLButtonElement>(null)
   const historyFocus = useRef<"undo" | "redo" | undefined>(undefined)
   const sceneId = current.id
+  const [covering, cover] = useState(false)
+  const analysis = useStoryPage<Report>(
+    useMemo(() => (covering ? { id, revision } : undefined), [id, revision, covering]),
+    "scriptBeatCoverage",
+  )
+  const coverage = useMemo(
+    () => analysis.data && new Map(analysis.data.results.map((row) => [row.beatId, row.cells[0]])),
+    [analysis.data],
+  )
   useEffect(() => {
     function guard(e: Event) {
       if (writing.current) e.preventDefault()
@@ -358,7 +382,7 @@ export default function ScriptStorylines({
   const sheet = result?.sheet
   const ready = !!sheet && result.filter === filter && sheet.revision === revision
   const story = sheet?.catalog.find((c) => c.id === sheet.storylineId)
-  const stale = (error as Failure)?.code === "conflict"
+  const stale = ((error || analysis.error) as Failure)?.code === "conflict"
   useLayoutEffect(() => {
     if (!ready || busy || !historyFocus.current) return
     const action = historyFocus.current === "undo" ? undoButton : redoButton
@@ -577,6 +601,28 @@ export default function ScriptStorylines({
                     </small>
                     <Button
                       size="sm"
+                      variant={covering ? "secondary" : "ghost"}
+                      aria-pressed={covering}
+                      isDisabled={!ready}
+                      onPress={() => {
+                        if (!covering && filter.view === "scenes") choose({ ...start, storylineId: story.id })
+                        cover(!covering)
+                      }}
+                    >
+                      {covering && !coverage && !analysis.error ? spinner : <Route size={15} />}
+                      {t("btcTitle")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={!ready}
+                      onPress={() => open({ kind: "pacing", story })}
+                    >
+                      <Activity size={15} />
+                      {t("pcTitle")}
+                    </Button>
+                    <Button
+                      size="sm"
                       variant="secondary"
                       isDisabled={!ready}
                       onPress={() => open({ kind: "outline", story })}
@@ -596,6 +642,21 @@ export default function ScriptStorylines({
                     </Button>
                   </div>
                 </div>
+                {analysis.error ? (
+                  <div className="psl-warning" role="alert">
+                    {stale ? t("pgChanged") : failure(t, analysis.error)}
+                    <Button size="sm" onPress={stale ? exit : analysis.reload}>
+                      {t(stale ? "latest" : "retry")}
+                    </Button>
+                  </div>
+                ) : (
+                  analysis.data &&
+                  !analysis.data.complete && (
+                    <div className="psl-warning" role="alert">
+                      {t("btcTitle")} · {t("cxPartial")}
+                    </div>
+                  )
+                )}
                 <div className="psl-tools">
                   <Tabs
                     selectedKey={filter.view}
@@ -627,6 +688,7 @@ export default function ScriptStorylines({
                 {ready ? (
                   <Sequence
                     panelId={panelId}
+                    coverage={coverage}
                     sheet={sheet}
                     filter={filter}
                     current={current}
@@ -704,7 +766,16 @@ export default function ScriptStorylines({
               close={(stale) => (stale ? close(true) : open(undefined))}
             />
           )}
-          {edit && edit.kind !== "payoff" && sheet && (
+          {edit?.kind === "pacing" && (
+            <ScriptPacing
+              id={id}
+              revision={revision}
+              story={edit.story}
+              close={(stale) => (stale ? close(true) : open(undefined))}
+              visit={(scene, anchor) => close(true, { scene, anchor })}
+            />
+          )}
+          {edit && edit.kind !== "payoff" && edit.kind !== "pacing" && sheet && (
             <ScriptStoryForm
               id={id}
               revision={revision}

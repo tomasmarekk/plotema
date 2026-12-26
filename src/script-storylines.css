@@ -251,6 +251,9 @@
   gap: 4px 13px;
   min-height: 26px;
 }
+.psl-caption small.psl-coverage {
+  color: var(--foreground);
+}
 .psl-caption strong {
   font-size: 15px;
   letter-spacing: -0.01em;

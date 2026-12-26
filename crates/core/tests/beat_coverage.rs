@@ -53,6 +53,19 @@ fn call(p: &Value, endings: &[&str], beat: Option<&str>) -> Value {
     out
 }
 
+fn paged(p: &Value) -> Value {
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let report = store
+        .call("scriptBeatCoverage", json!({"id":"p","revision":1}))
+        .unwrap();
+    // Each result carries only an existing ID and a single status.
+    assert!(report.to_string().len() < p["storylines"].to_string().len());
+    report
+}
+
 #[test]
 fn a_choice_is_not_an_arrival_even_when_exits_share_the_same_target() {
     let mut p = draft(
@@ -90,6 +103,7 @@ fn a_choice_is_not_an_arrival_even_when_exits_share_the_same_target() {
     assert_eq!(examples["withBeat"], json!(["ask", "sail"]));
     assert_eq!(examples["withoutBeat"], json!(["pass", "sail"]));
     assert_eq!(call(&p, &[], Some("ask"))["withoutBeat"], json!(["wait"]));
+    assert_eq!(paged(&p), call(&p, &[], None));
 }
 
 #[test]
@@ -137,6 +151,7 @@ fn returns_and_gates_preserve_history_while_dead_ends_never_count() {
     assert_eq!(paths["withBeat"], json!(["look", "take", "leave"]));
     assert_eq!(paths["withoutBeat"], json!(["take", "leave"]));
     assert_eq!(call(&p, &["island"], Some("home"))["status"], "noEnding");
+    assert_eq!(paged(&p), call(&p, &[], None));
 }
 
 #[test]
@@ -153,6 +168,7 @@ fn an_empty_route_finishes_at_the_entry_but_an_infinite_loop_does_not() {
         call(&p, &[], None)["results"][0]["cells"],
         json!(["noEnding"])
     );
+    assert_eq!(paged(&p), call(&p, &[], None));
 }
 
 #[test]
@@ -179,6 +195,7 @@ fn independent_placements_span_multiple_batches_including_shared_anchors() {
         let value = if i % 3 == 1 { "sometimes" } else { "always" };
         assert_eq!(row["cells"], json!([value, value]));
     }
+    assert_eq!(paged(&p), call(&p, &[], None));
 }
 
 #[test]
@@ -205,9 +222,92 @@ fn limits_never_turn_missing_evidence_into_a_universal_claim() {
     assert_eq!(r["results"][0]["cells"], json!(["unknown"]));
     assert_eq!(r["results"][1]["cells"], json!(["sometimes"]));
     assert_eq!(r["results"][2]["cells"], json!(["unknown"]));
+    assert_eq!(paged(&p), r);
     let targeted = call(&p, &["safe"], Some("visit"));
     assert_eq!(targeted["complete"], true);
     assert_eq!(targeted["status"], "always");
+}
+
+#[test]
+fn paged_coverage_uses_the_saved_start_and_current_beat_placements() {
+    let mut p = draft(
+        vec![scene("unused", &[]), scene("start", &[])],
+        vec![beat("intro", "unused")],
+    );
+    p["startSceneId"] = json!("start");
+    p["storylines"].as_array_mut().unwrap().push(json!({
+        "id":"t","title":"Hidden","summary":"Private notes","color":"#012345",
+        "status":"draft","beats":[beat("finale", "start")]
+    }));
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let action = "scriptBeatCoverage";
+    let first = json!({"id":"p","revision":1});
+    assert_eq!(
+        store.call(action, first.clone()).unwrap(),
+        call(&p, &[], None)
+    );
+    for key in ["project", "endingIds", "beatId", "start", "initial"] {
+        let mut bad = first.clone();
+        bad[key] = Value::Null;
+        assert_eq!(store.call(action, bad).unwrap_err().code(), "invalid");
+    }
+
+    let saved = store
+        .call(
+            "saveScriptStoryline",
+            json!({
+                "id":"p","revision":1,"storylineId":"s",
+                "change":{"kind":"beat","beatId":"intro","sceneId":"start","title":"intro",
+                    "description":"","status":"draft"}
+            }),
+        )
+        .unwrap();
+    assert_eq!(saved["revision"], 2);
+    assert_eq!(
+        store.call(action, first.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    p["storylines"][0]["beats"][0]["sceneId"] = json!("start");
+    let revised = store.call(action, json!({"id":"p","revision":2})).unwrap();
+    assert_eq!(revised, call(&p, &[], None));
+    assert_eq!(revised["results"][0]["cells"], json!(["always"]));
+
+    let mut full = Store::open(":memory:").unwrap();
+    full.call("save", json!({"project":p})).unwrap();
+    assert_eq!(full.call(action, first).unwrap_err().code(), "invalid");
+}
+
+#[test]
+fn paged_coverage_rechecks_editor_access() {
+    use plotema_core::{Account, Role};
+    let users = [("admin", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let [admin, writer] = &users;
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let mut send = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &users, action, payload)
+    };
+    let p = draft(vec![scene("end", &[])], vec![beat("fade", "end")]);
+    send(admin, "createPagedScript", json!({"project":p})).unwrap();
+    let grant = |version, access| {
+        json!({"id":"p","version":version,"owner":"admin",
+            "members":[{"username":"writer","access":access}]})
+    };
+    send(admin, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let q = json!({"id":"p","revision":1});
+    send(writer, "scriptBeatCoverage", q.clone()).unwrap();
+    send(admin, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    assert_eq!(
+        send(writer, "scriptBeatCoverage", q).unwrap_err().code(),
+        "forbidden"
+    );
 }
 
 #[test]

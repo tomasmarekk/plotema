@@ -5,7 +5,10 @@ use crate::{
     Error::Invalid,
     Result,
     bible::AnchorKind,
-    graph::{regression::Route, script_path},
+    graph::{
+        regression::{Baseline, Route},
+        script_path,
+    },
     interchange::csv_row,
     model::{Project, Scene},
     timing,
@@ -80,6 +83,16 @@ struct Link<'a> {
 }
 type Links<'a> = HashMap<usize, Link<'a>>;
 
+impl Link<'_> {
+    fn hits(&self, choice: Option<&String>) -> usize {
+        self.beats
+            + choice
+                .and_then(|id| self.exits.get(id.as_str()))
+                .copied()
+                .unwrap_or_default()
+    }
+}
+
 fn links(project: &Project, playing: bool) -> Vec<Links<'_>> {
     let stories = project.storylines.as_deref().unwrap_or_default();
     let mut links = vec![Links::new(); stories.len()];
@@ -152,14 +165,7 @@ fn csv(
         let scene = &project.scenes[index];
         let size = &scenes[index];
         let link = track.get(&index);
-        let beats = link.map_or(0, |row| {
-            row.beats
-                + choices
-                    .get(i)
-                    .and_then(|choice| row.exits.get(choice.as_str()))
-                    .copied()
-                    .unwrap_or_default()
-        });
+        let beats = link.map_or(0, |row| row.hits(choices.get(i)));
         let linked = beats > 0 || link.is_some_and(|row| row.direct);
         csv_row(
             &mut out,
@@ -184,12 +190,32 @@ fn csv(
 }
 
 pub(super) fn report(action: &str, request: Request) -> Result<Value> {
+    request.project.validate()?;
+    evaluate(action, request)
+}
+
+// The storage reader already validated the paged source with its own limits.
+pub(crate) fn paged(project: Project, story: &str, baseline: Option<&Baseline>) -> Result<Value> {
+    let path = baseline.map(|case| Path {
+        route: case.route().clone(),
+        scenes: case.scenes(),
+    });
+    evaluate(
+        "scriptStoryPacing",
+        Request {
+            project,
+            path,
+            storyline_id: Some(story.to_owned()),
+        },
+    )
+}
+
+fn evaluate(action: &str, request: Request) -> Result<Value> {
     let Request {
         project,
         path,
         storyline_id,
     } = request;
-    project.validate()?;
     let (sequence, stop) = match &path {
         Some(path) => {
             let trace = script_path::trace(&project, &path.route, &path.scenes, None, false)?;
@@ -228,8 +254,12 @@ pub(super) fn report(action: &str, request: Request) -> Result<Value> {
         .as_ref()
         .map(|p| &p.route.path[..sequence.len().saturating_sub(1)])
         .unwrap_or_default();
-    if action == "pacingCsv" {
-        if stop.is_some() || sequence.is_empty() {
+    let mut counts = HashMap::new();
+    for id in choices {
+        *counts.entry(id.as_str()).or_default() += 1;
+    }
+    if matches!(action, "pacingCsv" | "scriptStoryPacing") {
+        if action == "pacingCsv" && (stop.is_some() || sequence.is_empty()) {
             return Err(Invalid("Choose a complete nonempty pacing range"));
         }
         let id = storyline_id.ok_or(Invalid("Choose a storyline"))?;
@@ -239,14 +269,30 @@ pub(super) fn report(action: &str, request: Request) -> Result<Value> {
             .flatten()
             .position(|s| s.id == id)
             .ok_or(Invalid("Unknown storyline"))?;
-        return csv(&project, &sequence, &scenes, &id, &links[i], choices);
+        let track = &links[i];
+        if action == "pacingCsv" {
+            return csv(&project, &sequence, &scenes, &id, track, choices);
+        }
+        // Keep a repeated visit small. Resolve its title and exact beat
+        // anchors only when the writer opens the page containing it.
+        let visits: Vec<_> = sequence
+            .iter()
+            .enumerate()
+            .map(|(at, &index)| {
+                let size = &scenes[index];
+                let link = track.get(&index);
+                json!({"position":index,"words":size.words,"durationMs":size.duration_ms,
+                "estimated":size.estimated,"direct":link.is_some_and(|l| l.direct),
+                "beats":link.map_or(0, |l| l.hits(choices.get(at)))})
+            })
+            .collect();
+        return Ok(
+            json!({"revision":project.revision,"total":total,"stop":stop,
+            "track":summary(track, &scenes, &counts),"visits":visits}),
+        );
     }
     if storyline_id.is_some() {
         return Err(Invalid("Unexpected pacing filter"));
-    }
-    let mut counts = HashMap::new();
-    for id in choices {
-        *counts.entry(id.as_str()).or_default() += 1;
     }
     let tracks = links
         .iter()

@@ -1,6 +1,15 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { pacingAxis, threadGaps, classify, laneMarks, coverage, atVisit, cellAt } from "../src/pacingModel.ts"
+import {
+  visitAxis,
+  pacingAxis,
+  threadGaps,
+  classify,
+  laneMarks,
+  coverage,
+  atVisit,
+  cellAt,
+} from "../src/pacingModel.ts"
 
 const columns = Array.from("abcde", (id, index) => ({ scene: { id }, index }))
 const track = {
@@ -36,6 +45,20 @@ function report(sequence, words = [4, 1, 1, 2, 6]) {
   const sum = sequence.reduce((n, i) => n + words[i], 0)
   return { sequence, scenes, total: { words: sum, durationMs: sum * 400, visits: sequence.length } }
 }
+test("sparse paged positions preserve visit widths, repeats and the actual exit", () => {
+  const positions = [80001, 42, 80001, 12]
+  const axis = visitAxis(positions, "words", 10, (at) => [3, 0, 3, 4][at])
+  assert.deepEqual([...axis.occurrence], [1, 1, 2, 1])
+  assert.equal(axis.locate(0.3), 2)
+  assert.deepEqual(
+    threadGaps(axis, positions, (at) => (at === 2 ? 2 : 0)),
+    [
+      { start: 3, end: 4, kind: "pcClosing", value: 4 },
+      { start: 0, end: 2, kind: "pcOpening", value: 3 },
+    ],
+  )
+})
+
 test("gaps keep leading and closing material distinct from a break and change order with the scale", () => {
   const r = report([0, 1, 2, 2, 3, 4])
   assert.deepEqual([...cells], [0, 1, 0, 2, 0])

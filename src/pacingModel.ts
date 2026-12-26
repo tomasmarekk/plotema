@@ -12,16 +12,25 @@ export type Pacing = {
 }
 
 export function pacingAxis(report: Pacing, scale: Scale) {
+  return visitAxis(
+    report.sequence,
+    scale,
+    report.total[scale],
+    (at) => report.scenes[report.sequence[at]][scale],
+  )
+}
+
+export function visitAxis(sequence: number[], scale: Scale, extent: number, weight: (at: number) => number) {
   const starts = [0]
-  const occurrence = new Uint32Array(report.sequence.length)
-  const counts = new Uint32Array(report.scenes.length)
-  const extent = report.total[scale]
+  const occurrence = new Uint32Array(sequence.length)
+  const counts = new Map<number, number>()
   const uniform = !extent || scale === "visits"
-  for (const [at, i] of report.sequence.entries()) {
-    occurrence[at] = ++counts[i]
-    starts.push(starts[at] + (uniform ? 1 : report.scenes[i][scale]))
+  for (const [at, i] of sequence.entries()) {
+    occurrence[at] = (counts.get(i) ?? 0) + 1
+    counts.set(i, occurrence[at])
+    starts.push(starts[at] + (uniform ? 1 : weight(at)))
   }
-  const length = report.sequence.length
+  const length = sequence.length
   const width = starts[length] || 1
   const ratio = (at: number) => starts[at] / width
   function locate(x: number) {

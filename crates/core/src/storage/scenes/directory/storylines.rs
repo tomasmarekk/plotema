@@ -6,6 +6,7 @@ use crate::{
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
     bible::{AnchorKind, Beat, BeatAnchor, Payoff, Storyline},
+    graph::{regression::Baseline, script_path},
     model::{Project, Status, check_color, check_name},
     parse,
     storage::{decode, scenes::paged},
@@ -80,6 +81,115 @@ fn setups(project: &Project) -> HashSet<&str> {
 }
 
 impl Store {
+    pub(crate) fn script_pacing(
+        &self,
+        id: &str,
+        revision: i64,
+        story: &str,
+        baseline: Option<&Baseline>,
+    ) -> Result<Value> {
+        let (head, _, _) = self.read_script_metadata(id, revision)?;
+        let checked = paged::verify(&self.0, id, revision, &head.blob, |_| Ok(()))?;
+        crate::pacing::paged(checked.project, story, baseline)
+    }
+
+    pub(crate) fn pacing_labels(
+        &self,
+        id: &str,
+        revision: i64,
+        story: &str,
+        mut positions: Vec<usize>,
+    ) -> Result<Value> {
+        let (_, directory, project) = self.read_script_metadata(id, revision)?;
+        if !project.storylines.iter().flatten().any(|s| s.id == story) {
+            return Err(Invalid("Unknown storyline"));
+        }
+        if positions.len() > PAGE || positions.iter().any(|&i| i >= directory.count()) {
+            return Err(Invalid("Invalid pacing page"));
+        }
+        positions.sort_unstable();
+        positions.dedup();
+        let mut scenes = Vec::with_capacity(positions.len());
+        for group in positions.chunk_by(|a, b| a / PAGE == b / PAGE) {
+            let entries = directory.page(&self.0, id, group[0] / PAGE)?;
+            for &position in group {
+                let entry = entries.get(position % PAGE).ok_or(Corrupt)?;
+                scenes.push(
+                    json!({"position":position,"id":entry.id,"title":entry.title,
+                    "number":entry.number,"omitted":entry.omitted}),
+                );
+            }
+        }
+        Ok(json!({"revision":revision,"scenes":scenes}))
+    }
+
+    pub(crate) fn pacing_beats(
+        &self,
+        id: &str,
+        revision: i64,
+        story: &str,
+        baseline: Option<&Baseline>,
+        visit: usize,
+        offset: usize,
+    ) -> Result<Value> {
+        let (_, directory, project) = self.read_script_metadata(id, revision)?;
+        let story = project
+            .storylines
+            .iter()
+            .flatten()
+            .find(|s| s.id == story)
+            .ok_or(Invalid("Unknown storyline"))?;
+        // A client cannot claim an exit on the last verified arrival. Resolve
+        // the visit again against just the recorded menus or outline entries.
+        let invalid = Invalid("Unknown pacing visit");
+        let (scene, exit) = if let Some(case) = baseline {
+            let route = case.route();
+            let (rules, _, _) = self.test_rules(id, revision, [route], case.scene_ids())?;
+            let trace = script_path::trace(&rules, route, &case.scenes(), None, false)?;
+            let &index = trace.visits.get(visit).ok_or(invalid)?;
+            let exit = route
+                .path
+                .get(visit)
+                .filter(|_| visit + 1 < trace.visits.len());
+            (rules.scenes[index].id.clone(), exit.map(String::as_str))
+        } else {
+            let mut remaining = visit;
+            let mut found = None;
+            'pages: for page in 0..directory.count().div_ceil(PAGE) {
+                let entries = directory.page(&self.0, id, page)?;
+                for row in entries.into_iter().filter(|row| !row.omitted) {
+                    if remaining == 0 {
+                        found = Some(row.id);
+                        break 'pages;
+                    }
+                    remaining -= 1;
+                }
+            }
+            (found.ok_or(invalid)?, None)
+        };
+        let mut matches = 0;
+        let mut rows = Vec::new();
+        for (index, beat) in story.beats.iter().enumerate() {
+            if beat.scene_id.as_ref() != Some(&scene)
+                || (baseline.is_some()
+                    && beat
+                        .anchored(AnchorKind::Choice)
+                        .is_some_and(|id| Some(id) != exit))
+            {
+                continue;
+            }
+            if matches >= offset && rows.len() < PAGE {
+                rows.push(
+                    json!({"id":beat.id,"title":beat.title,"index":index,"anchor":beat.anchor}),
+                );
+            }
+            matches += 1;
+        }
+        Ok(
+            json!({"revision":revision,"offset":offset,"matches":matches,"pageSize":PAGE,"rows":rows}),
+        )
+    }
+
     fn setup_page(
         &self,
         req: &Query,

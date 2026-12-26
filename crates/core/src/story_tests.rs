@@ -44,6 +44,8 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestPlan"
             | "storyTestPlanSave"
             | "castPresence"
+            | "scriptBeatCoverage"
+            | "scriptStoryPacing"
             | "dialogueEchoes"
     )
 }
@@ -162,6 +164,16 @@ struct Selection {
 struct Presence {
     #[serde(skip_serializing_if = "Option::is_none")]
     test: Option<Key>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Pacing {
+    storyline_id: String,
+    test: Option<Key>,
+    positions: Option<Vec<usize>>,
+    visit: Option<usize>,
+    offset: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -457,6 +469,33 @@ impl Store {
                     crate::cast_presence::paged(self, &id, revision, baseline)
                 } else {
                     crate::cast_presence::report(&snapshot()?, baseline)
+                }
+            }
+            "scriptBeatCoverage" if fields.is_empty() => {
+                crate::graph::beat_coverage::paged(self.suggestion_rules(&id, revision)?)
+            }
+            "scriptStoryPacing" => {
+                if !paged {
+                    return Err(Invalid("Expected a paged script"));
+                }
+                let query: Pacing = parse(payload)?;
+                let case = query.test.map(|key| lookup(db, &id, &key)).transpose()?;
+                let baseline = case.as_ref().map(|case| &case.entry.baseline);
+                let story = &query.storyline_id;
+                match (query.positions, query.visit, query.offset) {
+                    (None, None, None) => self.script_pacing(&id, revision, story, baseline),
+                    (Some(positions), None, None) => {
+                        self.pacing_labels(&id, revision, story, positions)
+                    }
+                    (None, Some(visit), offset) => self.pacing_beats(
+                        &id,
+                        revision,
+                        story,
+                        baseline,
+                        visit,
+                        offset.unwrap_or_default(),
+                    ),
+                    _ => Err(Invalid("Invalid pacing page")),
                 }
             }
             "storyTestList" if fields.is_empty() => list(db, &id),

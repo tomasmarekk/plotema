@@ -197,12 +197,26 @@ impl<'a> Search<'a> {
 }
 
 pub(crate) fn report(req: Request) -> Result<Value> {
+    req.project.validate()?;
+    evaluate(req)
+}
+
+// The paged reader has verified every anchor. Scene and line beats both
+// count on arrival, so the complete menus suffice without paragraph bodies.
+pub(crate) fn paged(project: Project) -> Result<Value> {
+    evaluate(Request {
+        project,
+        ending_ids: Vec::new(),
+        beat_id: None,
+    })
+}
+
+fn evaluate(req: Request) -> Result<Value> {
     let Request {
         project,
         ending_ids,
         beat_id,
     } = req;
-    project.validate()?;
     let scenes: HashMap<_, _> = project
         .scenes
         .iter()
@@ -266,5 +280,7 @@ pub(crate) fn report(req: Request) -> Result<Value> {
             json!({"beatId":id,"cells":cells})
         })
         .collect();
-    Ok(json!({"complete":complete,"results":results}))
+    let mut report = json!({"complete":complete});
+    report["results"] = Value::Array(results);
+    Ok(report)
 }

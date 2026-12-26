@@ -303,7 +303,9 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` and `continuity` | Last playable visit, first interruption, choice menu and optional narrative state at a visit |
 | `beatCoverage` | `project`, optional `endingIds` and `beatId` | Beat occurrence across completed paths or playable examples for one cell |
+| `scriptBeatCoverage` | `id`, `revision` | [Beat coverage](#beat-coverage) across all reachable endings of the current paged script |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
+| `scriptStoryPacing` | `id`, `revision`, `storylineId`, optional `test`, `positions` or `visit` with `offset` | [Paged storyline pacing](#storyline-pacing), scene labels or beats reached on one visit |
 | `pacingCsv` | `project`, `storylineId`, optional `path` | Timing and coverage of one storyline for each visit, including gaps |
 | `sceneLeadIns` | `project`, `sceneId` | [Playable lead-ins](#scene-lead-ins) with shortest examples through silent scenes |
 | `choicePaths` | `project`, `choiceId` | Reachable condition results, counts, example paths and values before the choice |
@@ -1544,13 +1546,15 @@ For example, after the first decision sets a flag and advances a stage, requesti
 
 Supply up to two distinct terminal scene IDs in `endingIds`. The response has `complete` and `results` in storyline and beat order. Each row has `beatId` and `cells`. The first cell covers all endings. Following cells cover the requested endings in order. For a placed beat, `always`, `sometimes` and `never` describe occurrence on completed routes. `noEnding` means no completed route in scope. An unattached beat yields `unplaced`. Finding a path both with and without the beat proves `sometimes` even in a partial search. Other inconclusive results use `unknown`.
 
+For a paged script, send only `id` and the current saved `revision` to `scriptBeatCoverage`. It requires editing access and returns the same summary as `beatCoverage` with no filters. Each row has one cell covering all reachable endings. The search uses the saved opening scene and default state. Arrival counts scene and paragraph beats even in omitted scenes. A choice beat counts only when the path takes that choice. Match the results to the visible page by `beatId` and discard them when the revision changes. A stale request returns `conflict`.
+
 To inspect one cell, supply a placed `beatId` and zero or one IDs in `endingIds`. The response has `complete`, `status`, `withBeat` and `withoutBeat`. Each example is a list of choice IDs suitable for `play`, or null if none was found. An empty list reaches an ending at the opening scene. A focused ending drops branches with no structural route to it before evaluating choices. The examples are shortest within the explored graph.
 
 The summary propagates separate presence and absence flags for up to 64 distinct placements at once over the guarded state graph. The propagation budget is 12 million node and edge visits across batches. A focused search retains both histories per state and reconstructs examples only for the requested beat. An absent example in an incomplete report cannot prove absence across all routes.
 
 ## Storyline pacing
 
-Both operations validate the supplied draft, require editing access and leave the revision unchanged. Without `path`, each non-omitted scene appears once in script order. Pass `path: { route, scenes }` with the same route and expected scene IDs as `scriptPath` to measure a particular sequence. Include the starting scene and repeated visits. An omitted scene still counts when the path visits it.
+`storyPacing` and `pacingCsv` validate the supplied draft, require editing access and leave the revision unchanged. Without `path`, each non-omitted scene appears once in script order. Pass `path: { route, scenes }` with the same route and expected scene IDs as `scriptPath` to measure a particular sequence. Include the starting scene and repeated visits. An omitted scene still counts when the path visits it.
 
 `storyPacing` returns the following fields.
 
@@ -1560,6 +1564,12 @@ Both operations validate the supplied draft, require editing access and leave th
 - `tracks` follows `project.storylines` order. Each record has the same totals for linked visits plus distinct `scenes` and placed `beats` reached. A direct link and any number of beats in the same scene count as one appearance per visit.
 
 `pacingCsv` requires a known storyline and a complete, nonempty sequence. CSV positions are one-based. `position` follows visit order and `script_position` follows project order. `start_ms` is the sum of earlier visit durations. `linked` reports coverage for this visit and `beats` counts the selected storyline's beats placed in the scene.
+
+For a paged script, editors can read `scriptStoryPacing` with `id`, `revision` and `storylineId`. Omit `test` for script order or pass `test: { testId, version }` from `storyTestList` for a saved path. Each request checks the active revision, editing access and any supplied test version. The core resolves the route and expected scenes from the saved test. The result uses the same timing and counting rules as `storyPacing`. A choice anchor counts in script order or on a verified exit through that choice. A stopped path proves no exit from its last visit.
+
+- The report includes `revision`, `total`, `stop`, the selected `track` and ordered `visits` through the last verified arrival. Each visit contains its zero-based script `position`, `words`, `durationMs`, `estimated`, `direct` for an explicit scene link and `beats` reached on this visit. Gaps and repeats remain visible. Distinct beats and scenes count once in the track totals.
+- Add `positions` with up to 40 script positions to request labels. The response has `revision` and sorted, deduplicated `scenes` containing `position`, `id`, `title`, `number` and `omitted`. This reads the directory without recomputing pacing.
+- Alternatively add a zero-based `visit` in the verified sequence and optional `offset` to inspect its beats. The result has `revision`, `offset`, `matches`, `pageSize` (40) and `rows`. Each row includes the beat's `id`, `title`, zero-based `index` in the storyline and line or choice `anchor` (null for a scene placement). No response contains manuscript paragraphs, notes or beat descriptions.
 
 ## Scene sequences
 

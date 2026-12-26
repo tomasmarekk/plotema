@@ -105,6 +105,16 @@ function story() {
   return p
 }
 
+async function savePortRoute(page: Page, { id, revision }: Pick<Project, "id" | "revision">) {
+  await invoke(page, "storyTestSave", {
+    id,
+    revision,
+    name: "Return to port",
+    notes: "",
+    route: { start: "", initial: [], initialValues: {}, path: ["go0", "go1", "back", "exit"] },
+  })
+}
+
 async function enter(page: Page, mode?: "break" | "light" | "many" | "short") {
   let p = story()
   if (mode === "short") for (const scene of p.scenes) scene.blocks[0].timing = { durationMs: 100 }
@@ -112,13 +122,7 @@ async function enter(page: Page, mode?: "break" | "light" | "many" | "short") {
     for (let i = 5; i < 10; i++)
       p.storylines!.push({ ...p.storylines![0], title: "Thread " + i, id: "track" + i, beats: [] })
   let saved = await invoke(page, "save", { project: p })
-  const ref = { id: saved.id, revision: saved.revision }
-  await invoke(page, "storyTestSave", {
-    ...ref,
-    name: "Return to port",
-    notes: "",
-    route: { start: "", initial: [], initialValues: {}, path: ["go0", "go1", "back", "exit"] },
-  })
+  await savePortRoute(page, saved)
   if (mode === "break") {
     saved.scenes[2].choices[1].target = "s4"
     saved = await invoke(page, "save", { project: saved })
@@ -282,4 +286,225 @@ test("a track with no appearances stays reachable across lane pages", async ({ p
   await button(modal, "Save").click()
   await expect(panel(page).locator(".pc-gap")).toContainText("After last appearance")
   await expect(chart(page).last().locator(".pc-percent")).toHaveText("5.6%")
+})
+
+test.describe("paged pacing", () => {
+  const pacing = (page: Page) => page.locator(".psl-pacing")
+
+  async function open(page: Page, project: Project, czech = false) {
+    if (czech)
+      await page.evaluate(() =>
+        localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })),
+      )
+    await page.reload()
+    await button(page, project.title).click()
+    await button(page, czech ? "Dějové linky" : "Storylines").click()
+    const desk = page.locator(".psl-dialog")
+    await expect(desk.locator(".psl-title")).toContainText("The crossing")
+    await button(desk, czech ? "Tempo" : "Pacing").press("Enter")
+    const dialog = pacing(page)
+    await expect(dialog).toHaveAccessibleName(czech ? "Tempo" : "Pacing")
+    return dialog
+  }
+
+  async function port(page: Page, redirect = false) {
+    const project = story()
+    project.storylines![0].beats.push({
+      id: "departure",
+      title: "Cast off",
+      sceneId: "s1",
+      anchor: { kind: "choice", id: "exit" },
+      description: "",
+      status: "draft",
+    })
+    const { id, revision } = await invoke(page, "createPagedScript", { project })
+    await savePortRoute(page, { id, revision })
+    if (redirect) {
+      const { id: choiceId, ...fields } = project.scenes[2].choices[1]
+      await invoke(page, "saveScriptChoice", {
+        id,
+        revision,
+        sceneId: "s2",
+        position: 2,
+        change: { kind: "update", id: choiceId, index: 1, fields: { ...fields, target: "s4" } },
+      })
+    }
+    const dialog = await open(page, project)
+    await dialog.getByRole("button", { name: /Pacing source/ }).click()
+    await page.getByRole("option", { name: "Return to port", exact: true }).click()
+    return dialog
+  }
+
+  test("counts both visits but opens the choice beat only on the second departure", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const calls: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) calls.push(req.postDataJSON().action)
+    })
+    const dialog = await port(page)
+    const visits = dialog.locator(".psl-visit")
+    await expect(visits).toHaveCount(5)
+    await expect(visits).toContainText([
+      "The last broadcast",
+      "Port authority",
+      "Missing pages",
+      "Port authority",
+      "Kestrel",
+    ])
+    const total = dialog.locator(".psl-total")
+    await expect(total).toContainText("Visits 5 · Words 19")
+    await expect(total).toContainText("02:55")
+    const track = dialog.locator(".psl-track-total")
+    await expect(track).toContainText("Scenes 2 · Beats 2 · Words 9")
+    await expect(track).toContainText("00:36")
+    await expect(track).toContainText("Visits 3")
+    const strip = dialog.locator(".pc-strip")
+    await expect(strip).toHaveAccessibleName(/60%/)
+    await button(dialog, "Duration").press("Enter")
+    await expect(strip).toHaveAccessibleName(/20\.6%/)
+    await strip.press("End")
+    await expect(visits.last()).toHaveAttribute("aria-pressed", "true")
+    await strip.press("ArrowLeft")
+    await expect(visits.nth(3)).toHaveAttribute("aria-pressed", "true")
+    await button(dialog, "Visits").press("Enter")
+    await visits.nth(1).press("Enter")
+    const detail = dialog.locator(".psl-moments")
+    await expect(detail).toContainText("Linked to this storyline without a beat.")
+    await expect(button(detail, "Cast off")).toHaveCount(0)
+    await visits.nth(3).press("Enter")
+    await expect(button(detail, "Open scene · Port authority")).toBeEnabled()
+    await expect(button(detail, "Cast off")).toBeEnabled()
+    await shot(page, "paged-loop")
+    await button(detail, "Cast off").press("Enter")
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator(".read-chapter")).toHaveAccessibleName("Port authority")
+    await expect(page.locator('[data-selected-choice="true"]')).toContainText("Leave now")
+    expect(calls).toContain("scriptStoryPacing")
+    const forbidden = ["openProject", "get", "storyPacing", "save", "compactScript"]
+    expect(calls.filter((action) => forbidden.includes(action))).toEqual([])
+  })
+
+  test("refresh keeps the chosen version until the writer selects the revised test", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = story()
+    const { id, revision } = await invoke(page, "createPagedScript", { project })
+    await savePortRoute(page, { id, revision })
+    const dialog = await open(page, project)
+    const source = dialog.getByRole("button", { name: /Pacing source/ })
+    await source.click()
+    await page.getByRole("option", { name: "Return to port", exact: true }).click()
+    await expect(dialog.locator(".psl-total")).toContainText("Visits 5")
+    const [{ testId, version }] = await invoke<{ testId: string; version: number }[]>(page, "storyTestList", {
+      id,
+      revision,
+    })
+    await invoke(page, "storyTestUpdate", {
+      id,
+      revision,
+      testId,
+      version,
+      name: "A revised return",
+      notes: "",
+      recapture: false,
+    })
+    await button(dialog, "Refresh tests").click()
+    await expect(dialog.getByRole("alert")).toContainText("script or tests changed")
+    await expect(dialog.locator(".psl-total")).toHaveCount(0)
+    await expect(source).toContainText("Return to port")
+    await source.click()
+    await page.getByRole("option", { name: "A revised return", exact: true }).click()
+    await expect(dialog.locator(".psl-total")).toContainText("Visits 5")
+    await expect(dialog.getByRole("alert")).toHaveCount(0)
+  })
+
+  test("limits a redirected saved route to its verified prefix", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const dialog = await port(page, true)
+    const warning = dialog.getByRole("alert")
+    await expect(warning).toContainText("Verified visits only")
+    await expect(warning).toContainText("3 / 5")
+    const visits = dialog.locator(".psl-visit")
+    await expect(visits).toHaveCount(3)
+    await expect(visits).toContainText(["The last broadcast", "Port authority", "Missing pages"])
+    await expect(dialog.locator(".psl-total")).toContainText("Visits 3 · Words 13")
+    await expect(dialog.locator(".psl-total")).toContainText("02:23")
+    await expect(dialog.locator(".psl-track-total")).toContainText("00:23")
+    await visits.last().click()
+    await button(dialog.locator(".psl-moments"), "Open scene · Missing pages").click()
+    await expect(page.locator(".read-chapter")).toHaveAccessibleName("Missing pages")
+  })
+
+  test("stops showing stale beat details when another editor changes the script", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = story()
+    const { id, revision } = await invoke(page, "createPagedScript", { project })
+    const dialog = await open(page, project)
+    await expect(button(dialog.locator(".psl-moments"), "The last broadcast")).toBeEnabled()
+    const { id: choiceId, ...fields } = project.scenes[2].choices[1]
+    await invoke(page, "saveScriptChoice", {
+      id,
+      revision,
+      sceneId: "s2",
+      position: 2,
+      change: { kind: "update", id: choiceId, index: 1, fields: { ...fields, target: "s4" } },
+    })
+    await dialog.locator(".psl-visit").nth(5).press("Enter")
+    await expect(dialog.getByRole("alert")).toContainText("The script changed")
+    await expect(dialog.locator(".psl-moments")).toHaveCount(0)
+    await button(dialog, "Load latest").press("Enter")
+    await expect(page.locator(".psl-dialog")).toHaveCount(0)
+    await button(page, "Storylines").click()
+    await expect(page.locator(".psl-revision")).toContainText(String(revision + 1))
+    await button(page.locator(".psl-dialog"), "Pacing").click()
+    await expect(dialog.locator(".psl-visit")).toHaveCount(project.scenes.length)
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(button(page.locator(".psl-dialog"), "Pacing")).toBeFocused()
+  })
+
+  test("skips omissions and opens the next page by keyboard in narrow Czech", async ({ page, signIn }) => {
+    await signIn(page, "editor")
+    const project = story()
+    project.scenes[4].omitted = true
+    project.scenes[4].productionNumber = "5"
+    const title = "Poslední plavba z přístavu za ranní mlhy ".repeat(4).trim()
+    while (project.scenes.length < 41) project.scenes.push(makeScene("Příliv " + project.scenes.length))
+    const last = makeScene(title)
+    last.blocks[0].text = "Zvon odbíjí půlnoc."
+    project.scenes.push(last)
+    await invoke(page, "createPagedScript", { project })
+    const dialog = await open(page, project, true)
+    const visits = dialog.locator(".psl-visit")
+    await expect(visits).toHaveCount(40)
+    await expect(visits.filter({ hasText: "An empty berth" })).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 760 })
+    await button(dialog, "Další stránka výskytů").press("Enter")
+    await expect(visits).toHaveCount(1)
+    await expect(visits).toContainText(title)
+    await visits.press("Enter")
+    const jump = button(dialog.locator(".psl-moments"), "Otevřít scénu · " + title)
+    await expect(jump).toBeEnabled()
+    await shot(page, "paged-narrow-cs")
+    await page.setViewportSize({ width: 320, height: 740 })
+    await expect
+      .poll(() =>
+        dialog.evaluate((el) =>
+          [el, ...el.querySelectorAll(".psl-visit,.psl-moments,.psl-total,.psl-track-total")].every(
+            (node) => node.scrollWidth <= node.clientWidth + 1,
+          ),
+        ),
+      )
+      .toBe(true)
+    await jump.press("Enter")
+    await expect(page.locator(".read-chapter")).toContainText("Zvon odbíjí půlnoc.")
+  })
 })

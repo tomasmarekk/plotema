@@ -182,3 +182,35 @@ test("handle a loose beat, a narrow light window and a language change", async (
   await expect(detail(page).getByRole("button", { name: "Jouer", exact: true })).toBeInViewport()
   await capture(page, "narrow")
 })
+
+test("paged beat coverage distinguishes a shared scene from one of its choices across all endings", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const debt = project.storylines!.find((s) => s.id === "fare")!
+  const decision = debt.beats.find((b) => b.id === "fare-c")!
+  const scene = project.scenes.find((s) => s.id === decision.sceneId)!
+  const choice = scene.choices.find((c) => c.target === "list")!
+  decision.anchor = { kind: "choice", id: choice.id }
+  await invoke(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  await button(page, "Storylines").click()
+  const desk = page.locator(".psl-dialog")
+  await desk.locator(".psl-track").filter({ hasText: debt.title }).click()
+  await expect(desk.locator(".psl-title")).toContainText(debt.title)
+  const beat = (title: string) => desk.locator(".psl-beat").filter({ hasText: title })
+  await expect(beat(decision.title)).not.toContainText("Sometimes")
+  await button(desk, "Beat coverage").click()
+  await expect(beat("Recognition")).toContainText("Always")
+  await expect(beat("The bus fare")).toContainText("Sometimes")
+  await expect(beat(decision.title)).toContainText("Sometimes")
+  await expect(beat("A parting gift")).toContainText("Sometimes")
+  await capture(page, "paged")
+  await beat(decision.title).locator(".psl-location").click()
+  await expect(desk).toHaveCount(0)
+  await expect(page.locator(".read-chapter")).toHaveAccessibleName(scene.title)
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText("Show Ida the page")
+})

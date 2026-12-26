@@ -33,13 +33,12 @@ import {
   cellAt,
   laneMarks,
   pacingAxis,
-  resolution,
   threadGaps,
   type Axis,
   type Pacing,
   type Scale,
 } from "./pacingModel"
-import "./storyPacing.css"
+import { PacingStrip } from "./PacingStrip"
 
 type Props = {
   project: Project
@@ -472,24 +471,14 @@ function Lane({ view, axis, track }: { view: ViewProps; axis: Axis; track: Track
           {track.story.title}
         </span>
       </Button>
-      <Button
-        variant="ghost"
-        className="pc-strip"
-        aria-label={track.story.title + " · " + t("qaCoverage") + " · " + coverage}
-        onPress={(e) => {
-          select()
-          if (e.pointerType === "mouse" || e.pointerType === "touch" || e.pointerType === "pen")
-            move(axis.locate(e.x / Math.max(1, e.target.getBoundingClientRect().width)))
-        }}
-      >
-        <span className="pc-window" />
-        <svg aria-hidden="true" viewBox={"0 0 " + resolution + " 20"} preserveAspectRatio="none">
-          <path d={bars} strokeWidth="10" />
-          <path d={ticks} strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
-        <span className="pc-hair" />
-        <span className="pc-probe" />
-      </Button>
+      <PacingStrip
+        axis={axis}
+        bars={bars}
+        ticks={ticks}
+        label={track.story.title + " · " + t("qaCoverage") + " · " + coverage}
+        select={select}
+        move={move}
+      />
       <span className="pc-percent" title={size.visits + " / " + report.total.visits}>
         {coverage}
       </span>

@@ -815,6 +815,8 @@
 !src/ScriptEmphasis.tsx
 !src/ScriptFlow.tsx
 !src/ScriptParagraphs.tsx
+!src/ScriptPacing.tsx
+!src/PacingStrip.tsx
 !src/ScriptPath.tsx
 !src/ScriptRouteInsert.tsx
 !src/ScriptRows.tsx
@@ -1162,6 +1164,7 @@
 !src/script-translations.css
 !src/script-flow.css
 !src/script-path.css
+!src/script-pacing.css
 !src/script-playback.css
 !src/script-relationships.css
 !src/script-storylines.css
@@ -1247,6 +1250,7 @@
 !src/usePassage.ts
 !src/usePresenceScene.ts
 !src/useScriptSetups.ts
+!src/useStoryPage.ts
 !src/useReviews.ts
 !src/useScriptPath.ts
 !src/useSpeakerSearch.ts

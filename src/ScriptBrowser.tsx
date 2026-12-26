@@ -370,6 +370,7 @@ export default function ScriptBrowser({
   const sidebar = useRef<HTMLElement>(null)
   const header = useRef<HTMLElement>(null)
   const editScene = useRef<HTMLButtonElement>(null)
+  const recordingButton = useRef<HTMLButtonElement>(null)
   const restoreCommand = useRef<"writer" | HTMLButtonElement | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
@@ -1290,6 +1291,7 @@ export default function ScriptBrowser({
                   <Tags />
                 </Icon>
                 <Icon
+                  ref={recordingButton}
                   className="pg-recording"
                   label={t("recordings")}
                   disabled={busy || !page || (!!row && !current)}
@@ -2031,7 +2033,10 @@ export default function ScriptBrowser({
                 locale={handoff ? handoff.seed.locale : language}
                 close={(changed) => {
                   setStudio(false)
-                  if (changed && !handoff) refreshDialogueReader()
+                  if (changed && !handoff) {
+                    restoreCommand.current = recordingButton.current
+                    refreshDialogueReader()
+                  }
                 }}
               />
             </Suspense>

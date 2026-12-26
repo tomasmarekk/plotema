@@ -62,10 +62,10 @@
 }
 .rec-update strong {
   font-weight: 550;
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 50%, var(--foreground));
 }
 .rec-update [data-voice="pickup"] {
-  color: var(--warning);
+  color: color-mix(in srgb, var(--warning) 50%, var(--foreground));
 }
 .rec-header,
 .rec-actions,

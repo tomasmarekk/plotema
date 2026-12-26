@@ -296,6 +296,7 @@ test("export privately, then link audio and apply a voice decision to the same s
   await button(desk.locator(".rec-header"), "Close").click()
   const bar = reader(page).locator(".pg-wording")
   await expect(bar).toContainText("Revision 6")
+  await expect(button(reader(page), "Recording")).toBeFocused()
   await button(bar, "Redo").click()
   await expect(reader(page).locator("header").first()).toContainText("Revision 7")
   const expected = await sceneAt(7)

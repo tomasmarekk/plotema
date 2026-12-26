@@ -1979,7 +1979,7 @@ The archive permits 1,000 editions per project, 2,000 sheets including the cover
 | --- | --- | --- |
 | `json` | Both | Full project, including branches, flags, variables, rules, editorial notes and character descriptions. Import generates a fresh project ID while retaining internal IDs. History remains in SQLite. |
 | `fountain` | Both | Plain-text screenplay in outline order. Supports common scene headings, action, character cues, parentheticals, dialogue and transitions. Imports standalone and inline editorial notes separately. |
-| `fdx` | Both, experimental | Screenplay XML in outline order. Text runs are flattened. The importer accepts UTF-8, disables DTDs and limits XML nodes. |
+| `fdx` | Both, experimental | Screenplay XML in outline order. Script paragraphs preserve [bold, italic and underline](tests/emphasis_exchange.rs) across text runs. The importer accepts UTF-8, disables DTDs and limits XML nodes. |
 | `csv` | Export and translation review | A row per dialogue block, labeled choice or unlabeled continuation with variable tests or effects. Includes stable IDs, production status and branch data where applicable. |
 
 CSV `condition` and `effect` columns and screenplay branch notes use variable names, option labels and the switch labels `on` and `off`. Legacy flag strings are preserved. These annotations are intended for readers. JSON retains the editable rule definitions.

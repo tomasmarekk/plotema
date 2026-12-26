@@ -192,6 +192,25 @@ test.describe("inline emphasis in a paged scene", () => {
     await button(page, "Edit scene").click()
     await expect(line).toHaveValue(changed.text)
     await expect(styled).toHaveText("red")
+    await button(dialog, "Read script").click()
+    await expect(dialog).toHaveCount(0)
+
+    // The exported text should keep the same emphasis after returning to Full.
+    const check = async (format: string, text: string) => {
+      const copy = await api(page, "import", { title: "Proof", format, text })
+      const line = copy.scenes[0].blocks[0]
+      expect(line.text).toBe(changed.text)
+      expect(line.emphasis).toEqual(changed.emphasis)
+    }
+    const formats = ["fdx", "fountain"]
+    for (const format of formats) {
+      const text = await api(page, "scriptReadingCopy", { id: "salt", revision: 4, start: 0, end: 1, format })
+      expect(text).not.toContain(quay.notes)
+      await check(format, text)
+    }
+    const project = await api(page, "compactScript", { id: "salt", revision: 4 })
+    expect(project.scenes[0].blocks[0]).toEqual(changed)
+    for (const format of formats) await check(format, await api(page, "export", { project, format }))
   })
 })
 

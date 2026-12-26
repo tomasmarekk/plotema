@@ -339,6 +339,7 @@ impl Store {
             "applyScriptDialogue" => self.edit_script_dialogue(payload, caller, true),
             "applyScriptApproval" => self.script_approval(payload, caller, true),
             "saveScriptLineFields" => self.save_script_line_fields(payload, caller),
+            "saveScriptTerm" => self.save_script_term(payload, caller),
             "applyScriptPaste" => self.paste_dialogue(action, payload, caller),
             "applyScriptWorkbook" => self.review_workbook(action, payload, caller),
             "applyScriptInsert" => self.paste(action, payload, caller),
@@ -370,6 +371,9 @@ impl Store {
             .as_object_mut()
             .and_then(|obj| obj.remove("requestId"))
         else {
+            if action == "saveScriptTerm" {
+                return Err(Invalid("Expected a request ID"));
+            }
             return apply(payload);
         };
         let request = token.as_str().ok_or(Invalid("Invalid request ID"))?;
@@ -420,6 +424,7 @@ impl Store {
                     | "applyScriptDialogue"
                     | "applyScriptApproval"
                     | "saveScriptLineFields"
+                    | "saveScriptTerm"
                     | "applyScriptPaste"
                     | "saveScriptWorld"
                     | "applyScriptCast"
@@ -525,6 +530,7 @@ impl Store {
                         | "applyScriptDialogue"
                         | "applyScriptApproval"
                         | "saveScriptLineFields"
+                        | "saveScriptTerm"
                         | "applyScriptPaste"
                         | "saveScriptWorld"
                         | "applyScriptCast"

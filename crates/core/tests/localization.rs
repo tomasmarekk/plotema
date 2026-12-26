@@ -404,6 +404,210 @@ fn glossary_round_trip_versioning_and_disjoint_merges_preserve_order_and_fields(
     );
 }
 
+const GLOSSARY: &str = "scriptGlossary";
+const EDIT_TERM: &str = "saveScriptTerm";
+
+fn glossary_request(revision: u32) -> Value {
+    json!({"id":"p","revision":revision,"locale":"pt-BR"})
+}
+
+fn edit_term(revision: u32, change: Value) -> Value {
+    let mut request = glossary_request(revision);
+    request["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+    request
+        .as_object_mut()
+        .unwrap()
+        .extend(change.as_object().unwrap().clone());
+    request
+}
+
+fn glossary_project() -> Value {
+    let mut p = project();
+    p["scenes"][0]["notes"] = json!("PRIVATE scene notes");
+    p["scenes"][0]["blocks"] = json!([unit("line", "Ink", "Tinta")]);
+    let mut other = term("french", "Ink", "Encre");
+    other["locale"] = json!("fr");
+    other["notes"] = json!("PRIVATE foreign glossary");
+    let mut last = term("port", "Port", "Porto");
+    last["locale"] = json!("PT-br");
+    p["glossary"] = json!([term("ink", "Ink", "Nanquim"), other, last]);
+    p
+}
+
+#[test]
+fn paged_glossary_edits_recheck_the_line_and_survive_reopen_and_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.sqlite3");
+    let mut db = Store::open(&path).unwrap();
+    let saved = save(&mut db, glossary_project());
+    let terms = &saved["glossary"];
+    db.call("expandScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(
+        db.call(GLOSSARY, glossary_request(2)).unwrap(),
+        json!({"revision":2,"total":3,"terms":[terms[0],terms[2]]})
+    );
+    let check_line = |db: &mut Store, revision: u32| {
+        db.call(
+            "scriptTranslationCheck",
+            json!({"id":"p","revision":revision,"locale":"pt-BR","position":0,
+                   "sceneId":"s","lineId":"line","text":"Tinta"}),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        check_line(&mut db, 2)["issues"],
+        json!([{"id":"line","kind":"block","code":"term","termId":"ink"}])
+    );
+    let added = term("bottle", "Bottle", "Garrafa");
+    let add = edit_term(2, json!({"term":added}));
+    let receipt = db.call(EDIT_TERM, add.clone()).unwrap();
+    assert_eq!(
+        receipt,
+        json!({"id":"p","revision":3,"updatedAt":receipt["updatedAt"]})
+    );
+    assert!(receipt["updatedAt"].is_i64());
+    drop(db);
+
+    let mut db = Store::open(&path).unwrap();
+    assert_eq!(db.call(EDIT_TERM, add.clone()).unwrap(), receipt);
+    let mut different = add.clone();
+    different["term"]["target"] = json!("Frasco");
+    assert_eq!(
+        db.call(EDIT_TERM, different).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        db.call(GLOSSARY, glossary_request(3)).unwrap(),
+        json!({"revision":3,"total":4,"terms":[terms[0],terms[2],added]})
+    );
+    let mut revised = terms[0].clone();
+    revised["alternatives"] = json!(["Tinta", "Tinta preta"]);
+    revised["caseSensitive"] = json!(true);
+    revised["notes"] = json!("For the manuscript.\nUse the short form in captions.");
+    let update = edit_term(3, json!({"term":revised}));
+    assert_eq!(db.call(EDIT_TERM, update).unwrap()["revision"], 4);
+    assert_eq!(db.call(EDIT_TERM, add).unwrap_err().code(), "conflict");
+    let check = check_line(&mut db, 4);
+    assert_eq!(check["terms"], json!([revised]));
+    assert_eq!(check["issues"], json!([]));
+    assert_eq!(
+        db.call(GLOSSARY, glossary_request(3)).unwrap_err().code(),
+        "conflict"
+    );
+    let stale = edit_term(3, json!({"removeId":"port"}));
+    assert_eq!(db.call(EDIT_TERM, stale).unwrap_err().code(), "conflict");
+    let remove = edit_term(4, json!({"removeId":"port"}));
+    let deleted = db.call(EDIT_TERM, remove.clone()).unwrap();
+    assert_eq!(deleted["revision"], 5);
+    assert_eq!(db.call(EDIT_TERM, remove).unwrap(), deleted);
+    assert_eq!(
+        db.call(GLOSSARY, glossary_request(5)).unwrap(),
+        json!({"revision":5,"total":3,"terms":[revised,added]})
+    );
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":5}))
+        .unwrap();
+    assert_eq!(full["revision"], 6);
+    assert_eq!(full["glossary"], json!([revised, terms[1], added]));
+    assert_eq!(full["scenes"], saved["scenes"]);
+    let history = db.call("history", json!({"id":"p"})).unwrap();
+    assert_eq!(history.as_array().unwrap().len(), 6);
+}
+
+#[test]
+fn paged_glossary_rejects_ambiguous_edits_duplicates_and_cross_locale_ids_atomically() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = glossary_project();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut bad = term("new", "Paper", "Papel");
+    bad["alternatives"] = json!([" PAPEL "]);
+    let mut foreign = p["glossary"][1].clone();
+    foreign["id"] = json!("new");
+    let mut missing_id = glossary_request(1);
+    missing_id["removeId"] = json!("ink");
+    assert_eq!(
+        db.call(EDIT_TERM, missing_id).unwrap_err().code(),
+        "invalid"
+    );
+    for change in [
+        json!({}),
+        json!({"term":term("new","Paper","Papel"),"removeId":"ink"}),
+        json!({"term":term("new"," INK ","Tinta")}),
+        json!({"term":bad}),
+        json!({"term":foreign}),
+        json!({"term":term("french","Paper","Papel")}),
+        json!({"removeId":"french"}),
+        json!({"removeId":"missing"}),
+        json!({"removeId":"ink","locale":"pt_BR"}),
+    ] {
+        let error = db
+            .call(EDIT_TERM, edit_term(1, change.clone()))
+            .unwrap_err();
+        assert_eq!(error.code(), "invalid", "{change}");
+    }
+    let mut read = glossary_request(1);
+    read["locale"] = json!("pt_BR");
+    assert_eq!(db.call(GLOSSARY, read).unwrap_err().code(), "invalid");
+    let full = db
+        .call("compactScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(full["glossary"], p["glossary"]);
+}
+
+#[test]
+fn paged_glossary_requires_current_edit_access_even_for_a_receipt_retry() {
+    let users = [
+        ("owner", Role::Admin),
+        ("author", Role::Editor),
+        ("viewer", Role::Reviewer),
+    ]
+    .map(|(name, role)| Account {
+        username: name.into(),
+        display_name: name.into(),
+        role,
+    });
+    let mut db = Store::open(":memory:").unwrap();
+    db.enable_project_access().unwrap();
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&users[actor], &users, action, payload)
+    };
+    call(
+        0,
+        "createPagedScript",
+        json!({"project":glossary_project()}),
+    )
+    .unwrap();
+    let grants = |version, role| {
+        json!({"id":"p","version":version,"owner":"owner","members":[
+            {"username":"author","access":role},{"username":"viewer","access":"reviewer"}
+        ]})
+    };
+    call(0, "updateProjectAccess", grants(1, "editor")).unwrap();
+    let remove = edit_term(1, json!({"removeId":"ink"}));
+    assert_eq!(
+        call(2, GLOSSARY, glossary_request(1)).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(
+        call(2, EDIT_TERM, remove.clone()).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(call(1, GLOSSARY, glossary_request(1)).unwrap()["total"], 3);
+    assert_eq!(call(1, EDIT_TERM, remove.clone()).unwrap()["revision"], 2);
+    assert_eq!(
+        call(0, EDIT_TERM, remove.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    call(0, "updateProjectAccess", grants(2, "reviewer")).unwrap();
+    assert_eq!(
+        call(1, GLOSSARY, glossary_request(2)).unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(call(1, EDIT_TERM, remove).unwrap_err().code(), "forbidden");
+    assert_eq!(call(0, GLOSSARY, glossary_request(2)).unwrap()["total"], 2);
+}
+
 #[test]
 fn ordinary_saves_demote_only_inherited_approvals_on_actual_context_changes() {
     let mut store = Store::open(":memory:").unwrap();

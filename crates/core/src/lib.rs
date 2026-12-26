@@ -318,6 +318,7 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptApproval"
             | "saveScriptLineFields"
+            | "saveScriptTerm"
             | "applyScriptPaste"
             | "saveScriptWorld"
             | "applyScriptCast"
@@ -441,6 +442,7 @@ impl Store {
             "scriptSubtitles" => self.script_subtitles(payload),
             "scriptDialogue" => self.script_dialogue(payload),
             "scriptLineFields" => self.script_line_fields(payload),
+            "scriptGlossary" => self.script_glossary(payload),
             "previewScriptDialogue" => self.edit_script_dialogue(payload, caller, false),
             "previewScriptApproval" => self.script_approval(payload, caller, false),
             "previewScriptPaste" => self.paste_dialogue(action, payload, caller),
@@ -481,6 +483,7 @@ impl Store {
             | "applyScriptDialogue"
             | "applyScriptApproval"
             | "saveScriptLineFields"
+            | "saveScriptTerm"
             | "applyScriptPaste"
             | "saveScriptWorld"
             | "applyScriptCast"

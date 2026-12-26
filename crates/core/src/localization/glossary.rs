@@ -14,7 +14,7 @@ use std::{collections::HashSet, sync::LazyLock};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Term {
     pub id: String,
-    locale: String,
+    pub(crate) locale: String,
     source: String,
     target: String,
     alternatives: Vec<String>,

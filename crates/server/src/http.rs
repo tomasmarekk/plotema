@@ -152,6 +152,7 @@ impl Readers {
             | "scriptStoryboard"
             | "scriptDialogue"
             | "scriptLineFields"
+            | "scriptGlossary"
             | "scriptActorBrief"
             | "scriptCastCounts"
             | "scriptCastTable"

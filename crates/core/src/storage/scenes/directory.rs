@@ -18,6 +18,7 @@ pub(crate) mod drafts;
 mod edit;
 mod events;
 mod follow;
+mod glossary;
 mod insert;
 mod library;
 mod line_fields;

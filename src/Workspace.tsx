@@ -2160,6 +2160,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                       <Localization
                         key={languageView.serial}
                         project={project}
+                        persisted={persisted}
                         change={change}
                         initial={languageView}
                         remember={(locale, key) =>

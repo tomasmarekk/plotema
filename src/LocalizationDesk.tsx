@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, Label, Spinner, TextArea, TextField } from "@heroui/react"
 import {
   ArrowDown,
@@ -30,6 +30,7 @@ import { call, download } from "./api"
 import { languages, failure, useT, type Key } from "./i18n"
 import { type GlossaryTerm, type Project, type Status } from "./model"
 import { Icon, Menu, Popup, useReturnFocus } from "./ui"
+import { TranslationVoice } from "./TranslationVoice"
 import { TranslationComparison } from "./TranslationComparison"
 import { useLanguageChecks } from "./useLanguageChecks"
 import { useVisibleRecord } from "./useNavigation"
@@ -59,6 +60,7 @@ import {
   translate,
   languageTags,
   translationProblem,
+  translationVoice,
   unitKey,
   formatIssue,
   setTerm,
@@ -67,6 +69,7 @@ import "./localization.css"
 
 type Props = {
   project: Project
+  persisted: Project
   change: (p: Project, key?: string) => void
   initial: { key?: string; locale?: string }
   remember: (locale: string, key?: string) => void
@@ -85,6 +88,7 @@ const unit = ({ id, kind }: Unit): Unit => ({ id, kind })
 
 export default function LocalizationDesk({
   project,
+  persisted,
   initial,
   change,
   go,
@@ -134,6 +138,8 @@ export default function LocalizationDesk({
     lookup.get(selected) ||
     (!selected.includes(":") && selected ? all.find((s) => s.id === selected) : undefined) ||
     rows[0]
+  const voiceId = useId()
+  const voice = active?.row && translationVoice(active.row, undefined, persisted)
   const previous = active && before.get(active.key)
   const { prev, next } = useMemo(() => neighboring(all, rows, active), [all, rows, active])
   const issues = active ? (report.issues.get(active.key) ?? []) : []
@@ -549,6 +555,7 @@ export default function LocalizationDesk({
               <TextField
                 fullWidth
                 className="lz-text"
+                aria-describedby={voice ? voiceId : undefined}
                 value={active.text}
                 onChange={(v) => modify(active, v)}
               >
@@ -565,6 +572,7 @@ export default function LocalizationDesk({
                   placeholder={t("locDraft")}
                 />
               </TextField>
+              <TranslationVoice id={voiceId} state={voice} />
               {inputError && <p role="alert">{t(inputError)}</p>}
               <div className="lz-row lz-edit">
                 <span className={"lz-badge " + active.status}>

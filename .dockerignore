@@ -904,6 +904,7 @@
 !src/TranslationComparison.tsx
 !src/TranslationImport.tsx
 !src/TranslationLimits.tsx
+!src/TranslationVoice.tsx
 !src/TwineDialogs.tsx
 !src/ArticyImport.tsx
 !src/TwineImport.tsx
@@ -1266,6 +1267,7 @@
 !src/timingTracks.css
 !src/translation-comparison.css
 !src/translation-limits.css
+!src/translation-voice.css
 !src/translationMemory.ts
 !src/articy-import.css
 !src/twine-import.css

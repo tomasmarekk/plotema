@@ -2,7 +2,8 @@ import { useContext, useId, useMemo, useState, type ComponentProps } from "react
 import { Input, Label, TextArea, TextField } from "@heroui/react"
 import { CircleCheck, TriangleAlert } from "lucide-react"
 import { Language, useT } from "./i18n"
-import { previewLimits, type LimitIssue, type Limits } from "./localization"
+import { TranslationVoice } from "./TranslationVoice"
+import { previewLimits, translationVoice, type LimitIssue, type Limits, type TranslationDraft } from "./localization"
 import type { RuntimeRow } from "./runtimeText"
 import "./translation-limits.css"
 
@@ -33,20 +34,26 @@ export function LimitMeasure({ issue, choice, approximate }: {
 }
 
 // Only the edited row needs to recount its graphemes on each keystroke.
-export function TranslationInput({ entry, value, limits, ...props }: ComponentProps<typeof TextArea> & {
-  entry: RuntimeRow["entry"]
+export function TranslationInput({ row, draft, value, limits, ...props }: ComponentProps<typeof TextArea> & {
+  row: RuntimeRow
+  draft?: TranslationDraft
   value: string
   limits?: Limits
 }) {
   const id = useId()
+  const voiceId = useId()
+  const { entry } = row
+  const voice = props.readOnly ? undefined : translationVoice(row, draft)
   const measurements = useMemo(
     () => limits ? previewLimits(entry, value, limits) : [],
     [entry, value, limits],
   )
   const approximate = typeof Intl.Segmenter !== "function" && /[^\x00-\x7f]/.test(value)
+  const description = [voice && voiceId, measurements.length && id].filter(Boolean).join(" ")
   return (
     <>
-      <TextArea {...props} value={value} aria-describedby={measurements.length ? id : undefined} />
+      <TextArea {...props} value={value} aria-describedby={description || undefined} />
+      <TranslationVoice id={voiceId} state={voice} />
       {measurements.length > 0 && (
         <div id={id} className="pg-limit-preview">
           {measurements.map((issue) => {

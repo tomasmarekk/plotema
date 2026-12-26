@@ -69,6 +69,36 @@ function translated(values: Copy | undefined, locale: string) {
     locale: key ?? locale,
   }
 }
+export type TranslationDraft = { text: string; status: Status }
+
+// Full edits already pass through trackChanges. Find the same line in the
+// last confirmed revision, even if a split or a reorder moved it.
+function savedRecording(project: Project, row: RuntimeRow, tag: string) {
+  const block = project.scenes[row.sceneIndex]?.blocks[row.index]
+  if (block?.id === row.id) return block.meta?.voiceTracks?.[tag]
+  for (const scene of project.scenes) {
+    const match = scene.blocks.find((b) => b.id === row.id)
+    if (match) return match.meta?.voiceTracks?.[tag]
+  }
+}
+
+export function translationVoice(row: RuntimeRow, draft?: TranslationDraft, persisted?: Project) {
+  if ("label" in row.entry || row.entry.kind !== "dialogue" || !row.locale) return
+  const tag = row.locale.toLowerCase()
+  const track = row.entry.meta?.voiceTracks?.[tag]
+  if (!track?.voice && !track?.audioId) return
+  // Paged compares the final proposed edit with the saved line on submit.
+  // Approving different words cannot approve the old recording.
+  const preview = track.voice === "recorded"
+    ? !!draft && (row.status !== "final" || draft.status !== "final" || draft.text !== row.text)
+    : track.voice === "pickup" && !!persisted && savedRecording(persisted, row, tag)?.voice === "recorded"
+  const voice = preview ? "pickup" : track.voice ?? "pending"
+  return {
+    voice, preview, linked: !!track.audioId,
+    needsFinal: voice === "recorded" && row.status !== "final",
+  }
+}
+
 export function languageTags(p: Project) {
   const all = new Map(runtimeLocales(p).map((tag) => [tag.toLowerCase(), tag]))
   for (const row of p.glossary ?? [])

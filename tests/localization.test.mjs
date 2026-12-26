@@ -19,7 +19,60 @@ import {
   setTerm,
   formatIssue,
   previewLimits,
+  translationVoice,
 } from "../src/localization.ts"
+
+test("dub preview follows the exact language, final status and linked clip, never the source", () => {
+  const project = makeProject("Train", "Platform")
+  const scene = project.scenes[0]
+  const line = makeBlock("dialogue", "Now?")
+  line.meta = {
+    voice: "recorded",
+    translations: { "pt-BR": { text: "Agora?", status: "final" }, it: { text: "Ora?", status: "draft" } },
+    voiceTracks: {
+      "pt-br": { voice: "recorded", audioId: "take" },
+      it: { voice: "recorded" },
+      fr: { audioId: "file" },
+      es: { voice: "pickup", audioId: "older" },
+    },
+  }
+  scene.blocks = [line]
+  scene.choices = [makeChoice(scene.id, "Now?")]
+  const read = (locale, draft) => translationVoice(segments(project, locale)[0].row, draft)
+  const original = { voice: "recorded", preview: false, linked: true, needsFinal: false }
+  assert.deepEqual(read("pt-br"), original)
+  assert.deepEqual(read("PT-BR", { text: "Agora?", status: "final" }), original)
+  for (const draft of [
+    { text: "Agora?", status: "draft" },
+    { text: "Agora?", status: "review" },
+    { text: "Agora? ", status: "final" },
+  ]) assert.deepEqual(read("pt-BR", draft), { ...original, voice: "pickup", preview: true })
+  assert.deepEqual(read("it"), { ...original, linked: false, needsFinal: true })
+  assert.equal(read("it", { text: "Ora?", status: "final" }).voice, "pickup")
+  assert.deepEqual(read("fr"), { ...original, voice: "pending" })
+  assert.deepEqual(read("es", { text: "¿Ahora?", status: "draft" }), { ...original, voice: "pickup" })
+  for (const tag of ["pt", "pt-PT", "de"]) assert.equal(read(tag), undefined)
+  assert.equal(translationVoice(segments(project, "pt-BR")[1].row), undefined)
+  assert.equal(line.meta.voiceTracks["pt-br"].voice, "recorded")
+})
+
+test("Full identifies the saved recording by line ID across a move and clears the preview after save", () => {
+  const saved = makeProject("Train", "Platform")
+  const line = makeBlock("dialogue", "Now?")
+  line.meta = { translations: { fr: { text: "Maintenant ?", status: "final" } },
+    voiceTracks: { fr: { voice: "recorded", audioId: "take" } } }
+  saved.scenes[0].blocks = [line]
+  const changed = structuredClone(saved)
+  changed.scenes[0].blocks[0].meta.translations.fr.status = "review"
+  changed.scenes.unshift(makeScene("Earlier"))
+  const live = trackChanges(saved, changed)
+  const row = segments(live, "fr").find((s) => s.id === line.id).row
+  assert.deepEqual(translationVoice(row, undefined, saved), {
+    voice: "pickup", preview: true, linked: true, needsFinal: false,
+  })
+  assert.equal(translationVoice(row, undefined, live).preview, false)
+  assert.equal(translationVoice(segments(saved, "fr")[0].row, undefined, saved).voice, "recorded")
+})
 
 test("draft measurements match the Rust limits fixture for graphemes, choices and authored durations", () => {
   const limits = { maxDialogue: 3, maxChoice: 2, maxReadingSpeed: 3 }

@@ -418,6 +418,88 @@ test("undoing another translation cannot approve a dub that still needs a pickup
   await step(7, false)
 })
 
+test("preview a dub pickup in Full when taking the other final translation as a draft", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[0]
+  const [, line, partner] = scene.blocks
+  const file = await request<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "take", name: "Rae-fr.wav", description: "" }]
+  line.meta!.voice = "recorded"
+  line.meta!.translations!.it = { text: "Ancora.", status: "final" }
+  line.meta!.voiceTracks = { fr: { voice: "recorded", audioId: "take" }, it: { voice: "pending" } }
+  const other = "Une autre fois."
+  partner.meta = { translations: { fr: { text: other, status: "final" } } }
+  scene.blocks = [line, partner]
+  const { desk, read } = await open(page, project)
+  const voice = desk.locator(".translation-voice")
+  const preview = desk.locator(".translation-voice[data-preview=true]")
+  const inspect = button(desk.locator(".lz-alerts"), "Compare translation")
+  await expect(input(page)).toHaveValue("Encore.")
+  await expect(inspect).toBeEnabled()
+  await expect(desk.locator(".translation-voice[data-voice=recorded]")).toBeVisible()
+  await expect(preview).toHaveCount(0)
+  await expect(input(page)).toHaveAccessibleDescription("Dubbing · Recorded · Audio linked")
+  await glossaryShot(page, "full-dub-recorded")
+
+  // Hold the write, not just its response, so the preview cannot race autosave.
+  const resume = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    if (["saveScenes", "save"].includes(route.request().postDataJSON().action)) await resume.promise
+    await route.continue()
+  })
+  try {
+    await inspect.click()
+    const compare = page.getByRole("dialog", { name: "Compare translations", exact: true })
+    await button(compare, "Use as draft").press("Enter")
+    await expect(input(page)).toHaveValue(other)
+    await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Draft")
+    await expect(preview).toHaveAttribute("data-voice", "pickup")
+    await expect(input(page)).toHaveAccessibleDescription("Dubbing · Pickup on save · Audio linked")
+    await glossaryShot(page, "full-dub-preview")
+    expect(await read()).toMatchObject({ revision: 1, scenes: [scene] })
+  } finally {
+    resume.resolve()
+  }
+  const saved = page.locator(".save-state")
+  const pickup = desk.locator(".translation-voice[data-voice=pickup]")
+  await expect(saved).toHaveText("Saved")
+  await expect(pickup).toBeVisible()
+  await expect(preview).toHaveCount(0)
+  const expected = structuredClone(scene)
+  const meta = expected.blocks[0].meta!
+  meta.translations!.fr = { text: other, status: "draft" }
+  meta.voiceTracks!.fr.voice = "pickup"
+  const committed = await read()
+  expect(committed.revision).toBe(2)
+  expect(committed.scenes).toEqual([expected])
+  await expect(input(page)).toHaveAccessibleDescription("Dubbing · Pickup · Audio linked")
+  await glossaryShot(page, "full-dub-saved")
+
+  // Project Undo restores the approved words, but the committed pickup remains.
+  await desk.locator(".lz-nav strong").click()
+  await page.keyboard.press("Control+z")
+  await expect(input(page)).toHaveValue("Encore.")
+  await expect(desk.locator(".lz-edit .lz-badge")).toHaveText("Final")
+  await expect(saved).toHaveText("Saved")
+  await expect(pickup).toBeVisible()
+  await expect(preview).toHaveCount(0)
+  meta.translations!.fr = line.meta!.translations!.fr
+  const restored = await read()
+  expect(restored.revision).toBe(3)
+  expect(restored.scenes).toEqual([expected])
+  await desk.getByRole("button", { name: /Target language/ }).click()
+  await page.getByRole("menuitem", { name: "it", exact: true }).click()
+  await expect(desk.getByRole("textbox", { name: "Target text · it" })).toHaveValue("Ancora.")
+  await expect(desk.locator(".translation-voice[data-voice=pending]")).toBeVisible()
+  await expect(preview).toHaveCount(0)
+  await expect(voice).toContainText("Pending · No linked audio")
+  await desk.locator(".lz-list tbody tr").last().getByText("Start over", { exact: true }).click()
+  await expect(voice).toHaveCount(0)
+})
+
 test("review inconsistent finals in Full and use a hidden partner as a draft without changing its approval", async ({
   page, signIn,
 }) => {

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { makeBlock, makeProject, makeScene } from "../src/model"
 import { button, test, users } from "./accountServer"
+import { wave } from "./wave"
 
 function work() {
   const project = makeProject("Night Watch", "The north pier")
@@ -63,6 +64,148 @@ async function choose(page: Page, id: string, status: string) {
   await button(desk(page), "Translation status · " + id).click()
   await page.getByRole("menuitem", { name: status, exact: true }).click()
 }
+
+test.describe("translated voice in the paged editor", () => {
+  test.use({ managed: true, pagedScript: "" })
+
+  test("preview a dub pickup on page two in Czech and distinguish a saved pickup from a draft", async ({
+    page, signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { origin } = new URL(page.url())
+    const call = async (action: string, payload: object) => {
+      const response = await page.request.post(origin + "/api/call", {
+        headers: { Origin: origin }, data: { action, payload, username: users.editor.username },
+      })
+      expect(response.status(), action).toBe(200)
+      return response.json()
+    }
+    const [head, first, last] = work().split("\n").map((row) => JSON.parse(row))
+    const file = await call("putAsset", { base64: wave(), mime: "audio/wav" })
+    const clip = { ...file, id: "keys", name: "Quai.wav", description: "" }
+    const line = first.blocks[10]
+    const original = "Tu as les clés, non ?"
+    const replacement = "C’est toi qui as les clés ?"
+    line.meta = {
+      voice: "recorded",
+      translations: {
+        fr: { text: original, status: "final" },
+        it: { text: "Hai le chiavi, vero?", status: "final" },
+      },
+      voiceTracks: { fr: { voice: "recorded", audioId: clip.id }, it: { voice: "pending" } },
+    }
+    const project = { ...head.project, scenes: [first, last], assets: [clip] }
+    const { id } = await call("createPagedScript", { project })
+    const read = async (revision: number) =>
+      (await call("scriptScene", { id, revision, position: 0, sceneId: first.id })).scene
+    const baseline = await read(1)
+    await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+    await page.reload()
+    await button(page, project.title).click()
+    await expect(page.locator(".read-chapter")).toContainText(line.text)
+    await page.setViewportSize({ width: 320, height: 812 })
+
+    const editor = page.getByRole("dialog", { name: "Přeložit scénu", exact: true })
+    const locale = editor.getByRole("combobox", { name: "Cílový jazyk" })
+    const field = editor.getByLabel("Překlad · " + line.id, { exact: true })
+    const status = button(editor, "Stav překladu · " + line.id)
+    const voice = editor.locator(".translation-voice")
+    const memory = page.getByRole("dialog", { name: "Překladová paměť", exact: true })
+    const launch = button(editor, "Překladová paměť · " + line.id)
+    const entry = memory.getByRole("textbox", { name: "Překlad", exact: true })
+    const apply = button(memory, "Použít změny")
+    async function secondPage() {
+      const translate = button(page, "Přeložit scénu")
+      await expect(translate).toBeEnabled()
+      await translate.press("Enter")
+      await expect(locale).toHaveValue("fr")
+      await button(editor, "Další stránka").press("Enter")
+      await expect(editor.locator("footer")).toContainText("11–12 / 12")
+      await field.focus()
+    }
+    async function shot(name: string) {
+      if (!process.env.PLOTEMA_GLOSSARY_SHOTS) return
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({ path: "target/translation-voice-paged-" + name + "-cs.png", animations: "disabled" })
+    }
+    async function checkVoice(state: "recorded" | "pending" | "pickup", preview = false, indicator = voice) {
+      await expect(indicator).toHaveAttribute("data-voice", state)
+      if (preview) await expect(indicator).toHaveAttribute("data-preview", "true")
+      else await expect(indicator).not.toHaveAttribute("data-preview", "true")
+      await indicator.scrollIntoViewIfNeeded()
+      await expect(indicator).toBeInViewport({ ratio: 0.99 })
+      expect(await indicator.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    await secondPage()
+    await expect(field).toHaveValue(original)
+    await expect(field).toHaveAccessibleDescription("Dabing · Nahráno · Zvuk připojen")
+    await shot("recorded")
+    await checkVoice("recorded")
+    await expect(editor.locator(".pg-loc-unit").last().locator(".translation-voice")).toHaveCount(0)
+    await status.press("Enter")
+    await page.getByRole("menuitem", { name: "Ke kontrole", exact: true }).press("Enter")
+    await expect(field).toHaveValue(original)
+    await checkVoice("pickup", true)
+    await expect(field).toHaveAccessibleDescription("Dabing · Po uložení přetočit · Zvuk připojen")
+    await shot("preview")
+    const memoryVoice = memory.locator(".translation-voice")
+    await launch.press("Enter")
+    await checkVoice("pickup", true, memoryVoice)
+    await entry.press("Escape")
+    await expect(launch).toBeFocused()
+    await button(editor, "Zpět · " + line.id).press("Enter")
+    await expect(status).toContainText("Hotovo")
+    await checkVoice("recorded")
+    await locale.fill("it")
+    await locale.press("Tab")
+    await expect(field).toHaveValue(line.meta.translations.it.text)
+    await checkVoice("pending")
+    await locale.fill("fr")
+    await locale.press("Tab")
+    await checkVoice("recorded")
+
+    await launch.press("Enter")
+    await checkVoice("recorded", false, memoryVoice)
+    await entry.fill(replacement)
+    await checkVoice("pickup", true, memoryVoice)
+    await expect(apply).toBeEnabled()
+    await expect(entry).toHaveAccessibleDescription("Dabing · Po uložení přetočit · Zvuk připojen")
+    await shot("memory")
+    await entry.press("Escape")
+    await expect(memory).toHaveCount(0)
+    await expect(launch).toBeFocused()
+    await expect(field).toHaveValue(original)
+    await checkVoice("recorded")
+    expect(await read(1)).toEqual(baseline)
+
+    await launch.press("Enter")
+    await entry.fill(replacement)
+    await expect(apply).toBeEnabled()
+    await apply.press("Enter")
+    await expect(memory).toHaveCount(0)
+    await expect(field).toHaveValue(replacement)
+    await expect(status).toContainText("Koncept")
+    await checkVoice("pickup", true)
+    expect(await editor.locator(".pg-loc-list").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await field.press("Control+s")
+    await expect(editor).toHaveCount(0)
+    await expect(page.locator(".pg-head")).toContainText("Verze 2")
+    const expected = structuredClone(baseline)
+    expected.blocks[10].meta.translations.fr = { text: replacement, status: "draft" }
+    expected.blocks[10].meta.voiceTracks.fr.voice = "pickup"
+    expect(await read(2)).toEqual(expected)
+    await secondPage()
+    await expect(field).toHaveValue(replacement)
+    await checkVoice("pickup")
+    await expect(field).toHaveAccessibleDescription("Dabing · Přetočit · Zvuk připojen")
+    await shot("saved")
+    await field.fill(original)
+    await checkVoice("pickup")
+    await button(editor, "Zpět · " + line.id).press("Enter")
+    await expect(field).toHaveValue(replacement)
+    await checkVoice("pickup")
+  })
+})
 
 test("translate across pages, review placeholders and find a saved choice by its translation", async ({
   page,

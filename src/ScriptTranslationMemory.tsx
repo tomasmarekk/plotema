@@ -4,7 +4,7 @@ import { BookOpen, History, Library, ListFilter, Plus, TriangleAlert, Undo2 } fr
 import type { Failure } from "./api"
 import { insertPreferredTerm } from "./Glossary"
 import { failure, useT } from "./i18n"
-import { checkIndex, formatIssue, type LanguageIssue, type Limits } from "./localization"
+import { checkIndex, formatIssue, type LanguageIssue, type Limits, type TranslationDraft } from "./localization"
 import { TranslationInput } from "./TranslationLimits"
 import { problem } from "./LocalizationDialogs"
 import type { GlossaryTerm } from "./model"
@@ -19,6 +19,7 @@ type Props = {
   position: number
   revision: number
   row: RuntimeRow
+  draft?: TranslationDraft
   limits?: Limits
   initial: string
   text: string
@@ -96,7 +97,7 @@ function Findings({ review, insert, findTerm }: {
 // Keep the writer's pending edits in the parent intact until Apply. Neither
 // selecting a different revision nor a delayed check may replace typed text.
 export function ScriptTranslationMemory({
-  id, position, revision, row, limits, initial, text, edit, denied, findTerm, apply, close,
+  id, position, revision, row, draft, limits, initial, text, edit, denied, findTerm, apply, close,
 }: Props) {
   const t = useT()
   const [sample, check] = useState(initial)
@@ -160,7 +161,8 @@ export function ScriptTranslationMemory({
         </div>
         <TranslationInput
           limits={invalid ? undefined : limits}
-          entry={row.entry}
+          row={row}
+          draft={text === initial ? draft : { text, status: "draft" }}
           id="pg-memory-text"
           aria-label={t("translation")}
           ref={field}

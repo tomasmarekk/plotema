@@ -35981,6 +35981,50 @@
       "ja": "条件に一致する確定訳はありません。",
       "ko": "필터에 맞는 최종 번역이 없습니다."
     },
+    "locDub": {
+      "en": "Dubbing",
+      "cs": "Dabing",
+      "de": "Synchronisation",
+      "es": "Doblaje",
+      "fr": "Doublage",
+      "pt-BR": "Dublagem",
+      "zh-CN": "配音",
+      "ja": "吹き替え",
+      "ko": "더빙"
+    },
+    "locDubPreview": {
+      "en": "Pickup on save",
+      "cs": "Po uložení přetočit",
+      "de": "Nach dem Speichern neu aufnehmen",
+      "es": "Regrabar al guardar",
+      "fr": "À réenregistrer après sauvegarde",
+      "pt-BR": "Regravar ao salvar",
+      "zh-CN": "保存后需重录",
+      "ja": "保存後に再収録が必要",
+      "ko": "저장 시 재녹음 필요"
+    },
+    "locDubNeedsFinal": {
+      "en": "Needs a final translation",
+      "cs": "Chybí finální překlad",
+      "de": "Endgültige Übersetzung erforderlich",
+      "es": "Falta la traducción final",
+      "fr": "Traduction finale requise",
+      "pt-BR": "Requer tradução final",
+      "zh-CN": "需要最终译文",
+      "ja": "確定した翻訳が必要",
+      "ko": "최종 번역 필요"
+    },
+    "locDubLinked": {
+      "en": "Audio linked",
+      "cs": "Zvuk připojen",
+      "de": "Audio verknüpft",
+      "es": "Audio vinculado",
+      "fr": "Audio lié",
+      "pt-BR": "Áudio vinculado",
+      "zh-CN": "已关联音频",
+      "ja": "音声リンクあり",
+      "ko": "오디오 연결됨"
+    },
     "locCompareTranslations": {
       "en": "Compare translations",
       "cs": "Porovnat překlady",

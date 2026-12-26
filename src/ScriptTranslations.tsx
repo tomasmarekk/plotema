@@ -395,7 +395,8 @@ export default function ScriptTranslations({
                   <div>
                     <TranslationInput
                       limits={issue ? undefined : activeLimits}
-                      entry={b}
+                      row={row}
+                      draft={changed}
                       aria-label={t("translation") + " · " + row.id}
                       fullWidth
                       rows={2}
@@ -528,6 +529,7 @@ export default function ScriptTranslations({
             <ScriptTranslationMemory
               {...{ id, position, revision }}
               row={memory.row}
+              draft={changes.get(memory.row.id)}
               limits={activeLimits}
               initial={memory.initial}
               text={memory.text}

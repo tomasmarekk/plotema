@@ -1,0 +1,25 @@
+.translation-voice {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  align-items: flex-start;
+  color: var(--secondary-text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.translation-voice svg {
+  flex: none;
+  margin-top: 2px;
+}
+.translation-voice strong {
+  font-weight: 550;
+  color: var(--foreground);
+}
+.translation-voice[data-voice="pickup"] :is(svg, strong) {
+  color: color-mix(in srgb, var(--warning) 55%, var(--foreground));
+}
+.pg-loc-unit .translation-voice {
+  margin-top: 5px;
+}

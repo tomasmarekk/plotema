@@ -52,6 +52,7 @@ import {
   type Pattern,
 } from "./dialoguePassModel"
 import type { Asset, Project } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import "./dialogue-pass.css"
 
 type Props = {
@@ -59,6 +60,7 @@ type Props = {
   initial: string
   lineId: string
   assets: Map<string, Asset>
+  unsentEdits?: UnsentEdits
   guard: RefObject<((finish: () => void) => boolean) | null>
   flush: () => Promise<Project>
   apply: ApplyPass
@@ -124,6 +126,7 @@ export default function DialoguePass({
   lineId,
   guard,
   assets,
+  unsentEdits,
   flush,
   apply,
   undo,
@@ -161,6 +164,15 @@ export default function DialoguePass({
   }, [preview, saved])
   const [busy, working] = useState(false)
   const dirty = !saved && drafts.size > 0
+  useLayoutEffect(() => {
+    if (!dirty || !unsentEdits) return
+    const { id, revision } = source
+    const draft = () => JSON.stringify({ id, revision, ...passRequest(person.id, drafts) }, null, 2)
+    unsentEdits.current = draft
+    return () => {
+      if (unsentEdits.current === draft) unsentEdits.current = undefined
+    }
+  }, [dirty, unsentEdits, source, person.id, drafts])
   const stale = source !== project && !saved
   const { suite, test, testId, pick, data, error, refresh } = usePresence(source, flush)
   const groups = useMemo(() => groupIndex(outlineTree(source)), [source])

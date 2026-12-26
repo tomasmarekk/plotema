@@ -3293,6 +3293,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
         <Suspense fallback={<Spinner aria-label={t("loading")} />}>
           <DialoguePass
             project={project}
+            unsentEdits={managed && unsentEdits}
             initial={dialog.id}
             lineId={dialog.lineId}
             guard={passGuard}

@@ -12,11 +12,13 @@ test.use({
   viewport: { width: 1440, height: 910 },
 })
 const desk = (page: Page) => page.getByRole("dialog", { name: "Dialogue pass", exact: true })
-async function request<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+async function request<T = Project>(
+  page: Page, action: string, payload: object, username = users.editor.username,
+): Promise<T> {
   const { origin } = new URL(page.url())
   const res = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
-    data: { username: users.editor.username, action, payload },
+    data: { username, action, payload },
   })
   expect(res.status()).toBe(200)
   return res.json()
@@ -120,6 +122,54 @@ async function choose(page: Page, label: string, name: string) {
   await button(desk(page), label).click()
   await page.getByRole("menuitem", { name, exact: true }).click()
 }
+for (const stage of ["cleared line", "review", "unchanged"]) {
+  test("recover only pending dialogue pass edits on access loss · " + stage, async ({ page, browser, signIn }) => {
+    const admin = await browser.newPage()
+    try {
+      await signIn(admin, "admin")
+      await page.bringToFront()
+      await signIn(page, "editor")
+      const { before } = await fixture(page)
+      const { id, revision } = before
+      const root = await tools(page)
+      const rows = root.locator(".vp-row")
+      const input = root.getByLabel("Revised line")
+      const first = "  Stay here…\nPočkej 🌊  "
+      const last = stage === "cleared line" ? "" : "Stay by the bell."
+      await rows.first().click()
+      await input.fill(first)
+      if (stage === "unchanged") {
+        await input.fill(before.scenes[0].blocks[1].text)
+      } else {
+        await rows.last().click()
+        await input.fill(last)
+        if (stage === "review") {
+          await button(root, "Review edits").click()
+          await expect(root.locator(".vp-proof article")).toHaveCount(2)
+        } else await expect(button(root, "Review edits")).toBeDisabled()
+      }
+      const owner = users.admin.username
+      const { version } = await request<{ version: number }>(admin, "projectAccess", { id }, owner)
+      await request(admin, "updateProjectAccess", { id, version, owner, members: [] }, owner)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(root).toHaveCount(0, { timeout: 14000 })
+      const recover = button(page, "Download draft")
+      if (stage !== "unchanged") {
+        await expect(recover).toBeVisible()
+        const download = page.waitForEvent("download")
+        await recover.click()
+        expect(JSON.parse(await readFile(await (await download).path(), "utf8"))).toEqual({
+          id, revision, characterId: "l", edits: [{ lineId: "l1", text: first }, { lineId: "l3", text: last }],
+        })
+      }
+      await expect(recover).toHaveCount(0)
+      expect(await request(admin, "get", { id }, owner)).toEqual(before)
+    } finally {
+      await admin.close()
+    }
+  })
+}
+
 test("trace a repeated phrase across roles, revise two lines and undo one revision", async ({
   page,
   signIn,

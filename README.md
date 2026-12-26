@@ -2023,6 +2023,8 @@ In **Glossary**, closing an edited term asks whether to discard your changes. If
 
 If you lose editing access in **Insert script** or **Paste rows**, use **Download draft** to keep your input. The file includes corrections already accepted in the script preview or the column mapping and row selection in the spreadsheet preview. Opening a preview does not save to the project.
 
+In **Dialogue pass**, the draft contains only the lines you revised, including any you cleared. It stays available during **Review edits**.
+
 ## Reviewing a revised script
 
 When someone returns a new draft, open the existing project. Choose **File → Compare draft** in the Full editor or **Compare draft** next to **History** in Paged script. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.

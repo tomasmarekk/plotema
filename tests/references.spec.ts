@@ -846,6 +846,57 @@ test("paired drafts keep independent undo while hidden and publish one revision"
   expect(await stored(0, 4)).toBe("The lens freezes.")
 })
 
+test("a single-scene save pauses reference history until the reconciled receipt arrives", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { writer, main, other, project, stored } = await paired(page)
+  const original = project.scenes[4].blocks[0].text
+  const redo = button(writer, "Redo")
+  await other.press("Control+z")
+  await expect(other).toHaveValue(original)
+  await expect(redo).toBeEnabled()
+  const peer = project.scenes[3]
+  await invoke(page, "saveParagraph", {
+    id: project.id, revision: 2, position: 3, sceneId: peer.id, lineId: peer.blocks[0].id, text: "A key turns.",
+  })
+  let release!: () => void, committed!: () => void
+  const gate = new Promise<void>((done) => (release = done))
+  const pending = new Promise<void>((done) => (committed = done))
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "saveScriptScene") return route.continue()
+    const response = await route.fetch()
+    committed()
+    expect(payload).not.toHaveProperty("companion")
+    expect(await response.json()).toMatchObject({ revision: 4, reconciledFrom: 2 })
+    await gate
+    await route.fulfill({ response })
+  })
+  await other.press("Control+s")
+  await pending
+  try {
+    const preview = side(page).locator(".rsheet-line p").first()
+    await expect(preview).toHaveText(original)
+    await expect(redo).toBeDisabled()
+    // The toolbar still routes history shortcuts to the last focused pane.
+    await button(writer, "Follow saved changes").press("Control+y")
+    await expect(preview).toHaveText(original)
+    await main.press("Control+z")
+    await expect(main).toHaveValue(project.scenes[0].blocks[0].text)
+    await main.press("Control+y")
+    await expect(main).toHaveValue("The lens freezes.")
+  } finally {
+    release()
+  }
+  await expect(writer.locator(".sw-head")).toContainText("Revision 4")
+  await expect(writer.locator(".sw-state")).toHaveText("Saved")
+  await expect(other).toHaveValue(original)
+  expect(await stored(0, 4)).toBe("The lens freezes.")
+  expect(await stored(3, 4)).toBe("A key turns.")
+  expect(await stored(4, 4)).toBe(original)
+})
+
 test("paired drafts recover a lost receipt while later typing stays in both panes", async ({
   page,
   signIn,

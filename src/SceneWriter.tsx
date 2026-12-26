@@ -334,9 +334,10 @@ function SceneEditor({
   const selectedTab = references?.state.tabs.find((tab) => tabKey(tab) === references.state.selected)
   const alongside = companion?.history.frame.scene
   const inOther = !!(otherFocused && split && alongside && selectedTab && ownsReference(alongside, selectedTab))
-  // A freshly opened scene has no undo steps of its own. Never let a
-  // shortcut in its text fields fall through to the other manuscript.
-  const focusedHistory = otherFocused && split ? (inOther ? companion?.history : undefined) : history
+  // A reconciled single-scene save can replace the untouched reference.
+  // Pause its history with its inputs, without falling through to the main scene.
+  const otherPaused = (saving || !!uncertain) && !savingPair
+  const focusedHistory = otherFocused && split ? (inOther && !otherPaused ? companion?.history : undefined) : history
   const pendingOther = useRef<Scene | undefined>(rejoined?.uncertain?.other?.scene)
   const pending = useRef<Scene | undefined>(rejoined?.uncertain?.scene)
   useLayoutEffect(() => {
@@ -1699,7 +1700,7 @@ function SceneEditor({
                       tools: { counts: alternates.counts, open: openLine },
                       draft: alongside, dirty: otherEdited || saving || !!uncertain,
                       original: (id) => id === sceneId ? base.scene : id === alongside?.id ? companion?.base.scene : undefined,
-                      paused: (saving || !!uncertain) && !savingPair, focus: focusReference, edit: editOther, restructure,
+                      paused: otherPaused, focus: focusReference, edit: editOther, restructure,
                     }}
                     canLeave={!dirty && !saving} canEdit={!saving && !uncertain && !notice?.held}
                   />

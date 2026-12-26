@@ -18,6 +18,9 @@ type Props = {
   revision: number
   row: RuntimeRow
   initial: string
+  text: string
+  edit: (text: string) => void
+  denied?: () => void
   apply: (text: string) => void
   close: () => void
 }
@@ -68,9 +71,10 @@ function Findings({ review }: { review: Review }) {
 
 // Keep the writer's pending edits in the parent intact until Apply. Neither
 // selecting a different revision nor a delayed check may replace typed text.
-export function ScriptTranslationMemory({ id, position, revision, row, initial, apply, close }: Props) {
+export function ScriptTranslationMemory({
+  id, position, revision, row, initial, text, edit, denied, apply, close,
+}: Props) {
   const t = useT()
-  const [text, edit] = useState(initial)
   const [sample, check] = useState(initial)
   const [sourceRevision, choose] = useState(revision)
   const [picker, show] = useState<{ trigger: Element }>()
@@ -92,10 +96,12 @@ export function ScriptTranslationMemory({ id, position, revision, row, initial, 
   const source = useMemo(() => ({ ...scope, sourceRevision }), [scope, sourceRevision])
   const review = useStoryPage<Review>(request, "scriptTranslationCheck")
   const memory = useStoryPage<Matches>(source, "scriptTranslationMemory")
-  const invalidated = [review.error, memory.error].find((error) => {
-    const code = (error as Failure)?.code
-    return code === "conflict" || code === "forbidden"
-  })
+  const errors = [review.error, memory.error]
+  const forbidden = errors.find((error) => (error as Failure)?.code === "forbidden")
+  useEffect(() => {
+    if (forbidden) denied?.()
+  }, [forbidden, denied])
+  const invalidated = forbidden || errors.find((error) => (error as Failure)?.code === "conflict")
   const issue = invalidated || review.error || memory.error
   const usable = review.data && !review.data.truncated && !review.data.issues.some(formatIssue)
   function replace(value: string) {

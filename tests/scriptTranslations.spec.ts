@@ -380,6 +380,7 @@ test.describe("paged translation memory", () => {
     test.use({ managed: true })
 
     const scope = { id: "radio", revision: 1, locale: "fr" }
+    const scene = { ...scope, sceneId: "office", position: 0, reconcile: true }
     const mine = "Keep the ship name in the captain's log."
 
     function access(owner: Page) {
@@ -427,6 +428,76 @@ test.describe("paged translation memory", () => {
       await button(page, "Download draft").click()
       return JSON.parse(await readFile(await (await download).path(), "utf8"))
     }
+
+    managed("protect a memory-only draft before the first check of the edit", async ({ page, project }) => {
+      const { memory, openMemory, entry } = memoryFields(page)
+      await openMemory.click()
+      await expect(memory).toContainText(notes)
+      // Hold the debounce until the access refresh has collected the local draft.
+      await page.clock.install()
+      await page.clock.pauseAt(new Date(Date.now() + 1000))
+      await entry.fill(manual)
+      expect(await page.evaluate(() =>
+        ["beforeunload", "plotema:before-close"].map((type) =>
+          window.dispatchEvent(new Event(type, { cancelable: true })),
+        ),
+      )).toEqual([false, false])
+      await project.grant(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      await expect(button(page, "Download draft")).toBeAttached()
+      await page.clock.resume()
+      expect(await downloadDraft(page)).toEqual({
+        ...scene, changes: [], memory: { lineId: "reply", text: manual },
+      })
+    })
+
+    managed("undo and cancel clear temporary wording, but clearing a translation is still an edit", async ({
+      page, project,
+    }) => {
+      const { memory, entry } = memoryFields(page)
+      const open = button(desk(page), "Translation memory · watch")
+      const leave = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))
+      await open.click()
+      await expect(entry).toHaveValue(oldCall)
+      await entry.fill(manual)
+      expect(await leave()).toBe(false)
+      await button(memory, "Undo").click()
+      await expect(entry).toHaveValue(oldCall)
+      expect(await leave()).toBe(true)
+      await entry.fill(manual)
+      await button(memory, "Cancel").click()
+      await expect(open).toBeFocused()
+      expect(await leave()).toBe(true)
+      await open.click()
+      await entry.fill("")
+      await project.grant(false)
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+      expect(await downloadDraft(page)).toEqual({
+        ...scene, changes: [], memory: { lineId: "watch", text: "" },
+      })
+    })
+
+    managed("keep both edits to the same line when a memory check is forbidden", async ({ page, project }) => {
+      const { memory, openMemory, entry } = memoryFields(page)
+      await target(page, "reply").fill(manual)
+      await openMemory.click()
+      await expect(entry).toHaveValue(manual)
+      await expect(memory).toContainText(notes)
+      const text = "Ici la passerelle du Meridian, {officer}."
+      await project.grant(false)
+      const denied = page.waitForResponse((response) => {
+        if (!response.url().endsWith("/api/call")) return false
+        const { action, payload } = response.request().postDataJSON()
+        return action === "scriptTranslationCheck" && payload.text === text
+      })
+      await entry.fill(text)
+      expect((await denied).status()).toBe(403)
+      expect(await downloadDraft(page)).toEqual({
+        ...scene,
+        changes: [{ lineId: "reply", source, text: manual, status: "draft" }],
+        memory: { lineId: "reply", text },
+      })
+    })
 
     managed("keep an edited term until its removal is confirmed", async ({ page, project }) => {
       const { terms: [term] } = await project.admin("scriptGlossary", scope)

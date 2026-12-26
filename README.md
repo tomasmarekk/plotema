@@ -191,6 +191,8 @@ Open **Translation memory** beside a line or choice ID. The dialog checks the dr
 
 The list shows up to eight distinct final translations for the same source text and language. Matches with the same context appear first. Check each suggestion's scene, line ID and revision. Choose **Open a saved revision** to search an earlier version, including a version saved in Full. **Current draft** returns to the latest saved version. **Use as draft** copies a suggestion into the dialog. **Cancel** leaves your own edits intact. **Apply changes** puts the text in the scene as a draft. Use **Save changes** in the scene to record it.
 
+If you lose editing access with **Translation memory** open, choose **Download draft**. The JSON file keeps your pending scene edits in `changes` and any different wording still in the dialog in `memory`, with its line ID. You can compare both drafts when you regain access.
+
 For a project-wide pass, choose **Unfinished** under **Translation status**, then **Find across script**. This includes missing, draft and in-review strings. The reader searches the original and translated wording and highlights matches in either language. Select a result and choose **Translate scene** to open the page containing that string. The scene editor includes the surrounding lines for context. After saving, the reader refreshes the queue.
 
 You can also enter the language under **Script text → Paragraph filters**. Choose **Choices** to review just the branch labels, or combine dialogue filters with a language to check recorded lines by speaker. The scene status above the results is independent of the translation status. Reviewers can search and read translated excerpts. Saving requires editing access.

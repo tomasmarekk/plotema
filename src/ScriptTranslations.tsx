@@ -83,7 +83,12 @@ export default function ScriptTranslations({
   const [changes, update] = useState(new Map<string, Draft>())
   const [busy, wait] = useState(false)
   const [job, openJob] = useState<"import" | "export">()
-  const [memory, assist] = useState<{ row: RuntimeRow; text: string; trigger: Element | null }>()
+  const [memory, assist] = useState<{
+    row: RuntimeRow
+    initial: string
+    text: string
+    trigger: Element | null
+  }>()
   useReturnFocus(memory)
   const [glossary, manage] = useState<{ trigger: Element | null }>()
   useReturnFocus(glossary)
@@ -132,18 +137,27 @@ export default function ScriptTranslations({
     }),
     [id, position, scene.id, revision, paged, locale, changes],
   )
+  // A suggestion can be a different draft of a line already edited in the scene.
+  // Keep the unaccepted wording out of the scene save, even when both drafts share a line ID.
+  const pending = memory && memory.text !== memory.initial ? memory : undefined
   useLayoutEffect(() => {
-    if (!unsentEdits || !dirty) return
-    unsentEdits.current = () => JSON.stringify(payload(), null, 2)
+    if (!unsentEdits || (!dirty && !pending)) return
+    const recover = () => JSON.stringify({
+      ...payload(),
+      memory: pending && { lineId: pending.row.id, text: pending.text },
+    }, null, 2)
+    unsentEdits.current = recover
     return () => {
-      unsentEdits.current = undefined
+      if (unsentEdits.current === recover) unsentEdits.current = undefined
     }
-  }, [dirty, payload, unsentEdits])
+  }, [dirty, pending, payload, unsentEdits])
+  const protect = dirty || !!pending || busy
+  const canAsk = !busy && !memory
   useEffect(() => {
-    if (!dirty && !busy) return
+    if (!protect) return
     function guard(event: Event) {
       event.preventDefault()
-      if (!busy && event.type === "plotema:before-close") ask(true)
+      if (canAsk && event.type === "plotema:before-close") ask(true)
     }
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
@@ -151,7 +165,7 @@ export default function ScriptTranslations({
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [dirty, busy])
+  }, [protect, canAsk])
   useLayoutEffect(() => {
     const area = list.current
     if (!area) return
@@ -341,7 +355,7 @@ export default function ScriptTranslations({
                         <Icon
                           label={t("locMemory") + " · " + row.id}
                           disabled={busy || confirm}
-                          run={() => assist({ row, text, trigger: document.activeElement })}
+                          run={() => assist({ row, initial: text, text, trigger: document.activeElement })}
                         >
                           <Library />
                         </Icon>
@@ -484,7 +498,10 @@ export default function ScriptTranslations({
             <ScriptTranslationMemory
               {...{ id, position, revision }}
               row={memory.row}
-              initial={memory.text}
+              initial={memory.initial}
+              text={memory.text}
+              edit={(text) => assist({ ...memory, text })}
+              denied={unsentEdits ? exchange?.denied : undefined}
               close={() => assist(undefined)}
               apply={(text) => {
                 edit(memory.row, text, "draft")

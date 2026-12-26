@@ -347,6 +347,67 @@ async function approvals(page: Page, project: Project) {
   return { id, delivery, dialog, rows, preview, saved }
 }
 
+for (const from of ["delivery", "approval"] as const) {
+  test("recheck editing access when repairing a translation from " + from, async ({ page, browser, signIn }) => {
+    await signIn(page, "editor")
+    const project = sample()
+    const scene = project.scenes[1]
+    const line = platform(2, "Ancien quai")
+    scene.blocks = [line]
+    const { id } = await invoke(page, "createPagedScript", { project })
+    async function grant(access: "editor" | "reviewer") {
+      const { version } = await invoke<{ version: number }>(page, "projectAccess", { id })
+      await invoke(page, "updateProjectAccess", {
+        id, version, owner: users.editor.username, members: [{ username: users.successor.username, access }],
+      })
+    }
+    await grant("editor")
+    const peer = await browser.newPage()
+    try {
+      await signIn(peer, "successor")
+      const delivery = await open(peer)
+      await button(delivery.locator(".dl-tags"), "fr").click()
+      let edit: Locator
+      if (from === "approval") {
+        await button(delivery, "Approve results").click()
+        const entries = peer.getByRole("dialog", { name: "Approve results" }).getByRole("article")
+        edit = button(entries.filter({ hasText: line.text }), "Translate scene · " + scene.title)
+      } else {
+        edit = button(delivery.locator(".dl-issue").filter({ hasText: line.text }), "Localize")
+      }
+      await expect(edit).toBeEnabled()
+      const writes: string[] = []
+      let downgraded = false
+      await peer.route("**/api/call", async (route) => {
+        const { action, payload } = route.request().postDataJSON()
+        if (action.startsWith("save") || action === "applyScriptApproval") writes.push(action)
+        if (!downgraded && action === "scriptScene" && payload.sceneId === scene.id) {
+          downgraded = true
+          await grant("reviewer")
+        }
+        await route.continue()
+      })
+      const request = peer.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "scriptScene",
+      )
+      await edit.click()
+      const reply = await request
+      expect(reply.status()).toBe(403)
+      expect(reply.request().postDataJSON().payload).toMatchObject({ editorOnly: true, sceneId: scene.id, revision: 1 })
+      await expect(delivery).toHaveCount(0)
+      await expect(peer.getByRole("dialog", { name: "Translate scene" })).toHaveCount(0)
+      await expect(peer.locator('.p-access [data-access="reviewer"]')).toBeVisible()
+      await expect(peer.locator("td.p-revision")).toHaveText("1")
+      await button(peer, title).click()
+      await expect(peer.locator(".read-chapter")).toContainText(source)
+      await expect(button(peer.locator(".pg-head"), "Delivery")).toHaveCount(0)
+      expect(writes).toEqual([])
+    } finally {
+      await peer.close()
+    }
+  })
+}
+
 test("retry a failed approval repair on a narrow screen and refuse to edit a stale scene", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = sample()

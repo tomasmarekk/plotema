@@ -128,13 +128,20 @@ export default function ScriptDelivery(props: Props) {
       })
     return () => request.abort()
   }, [id, version, refresh])
-  async function select(sceneId: string, open: (content: SceneContent, position: number) => void) {
+  async function select(
+    sceneId: string,
+    purpose: "translate" | "review",
+    open: (content: SceneContent, position: number) => void,
+  ) {
     if (!project || busy || stale) return
     const position = project.scenes.findIndex((s) => s.id === sceneId)
     wait(true)
     warn(undefined)
     try {
-      const data = await call<SceneContent>("scriptScene", { id, revision: version, sceneId, position })
+      // Project membership may have changed without a new script revision.
+      const data = await call<SceneContent>("scriptScene", {
+        id, revision: version, sceneId, position, editorOnly: purpose === "translate" || undefined,
+      })
       if (data.revision !== version || data.scene.id !== sceneId) throw { code: "conflict" }
       open(data, position)
     } catch (e) {
@@ -146,7 +153,7 @@ export default function ScriptDelivery(props: Props) {
   }
   function editTranslation(locale: string, focus: string, sceneId: string) {
     const trigger = document.activeElement
-    void select(sceneId, (current, position) =>
+    void select(sceneId, "translate", (current, position) =>
       translate({ current, position, initial: locale || undefined, focus: focus || undefined, trigger }),
     )
   }
@@ -214,7 +221,7 @@ export default function ScriptDelivery(props: Props) {
                   }
                   translate={(locale, focus, scene) => editTranslation(locale, focus, scene || current)}
                   draft={(target, body) =>
-                    void select(target.sceneId, (content, position) =>
+                    void select(target.sceneId, "review", (content, position) =>
                       props.review(content, position, { target, body }),
                     )
                   }

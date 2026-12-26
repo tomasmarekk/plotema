@@ -145,6 +145,79 @@ test.describe("inline emphasis in a paged scene", () => {
     }
   })
 
+  test("revocation during a restored paragraph read keeps only the local draft and never checks an unsent save", async ({
+    page, browser, signIn,
+  }) => {
+    await signIn(page, "admin")
+    await setEditorAccess(page, true)
+    const editor = await browser.newPage()
+    try {
+      await signIn(editor, "editor")
+      await open(editor)
+      const dialog = writer(editor)
+      const line = dialog.locator("#scene-write-start")
+      const styled = dialog.locator(".emphasis-text span")
+      await line.focus()
+      await button(dialog, "Delete").click()
+      await button(dialog, "Save").click()
+      await button(editor, "Save changes").click()
+      await expect(dialog.locator(".sw-head")).toContainText("Revision 2")
+      const cut = (await read(page, 2)).scene
+      expect(cut.blocks.map((block: { id: string }) => block.id)).toEqual(["radio", "end"])
+      await button(dialog, "Undo").click()
+      await line.press("Home")
+      await editor.keyboard.insertText("🌊 ")
+      await line.press("End")
+      await editor.keyboard.insertText(".")
+      const text = "🌊 " + original.text + "."
+      await expect(line).toHaveValue(text)
+      await expect(styled).toHaveText("red")
+
+      const writes: string[] = []
+      let revoke = true
+      await editor.route("**/api/call", async (route) => {
+        const { action, payload } = route.request().postDataJSON()
+        if (action === "saveScriptScene" || action === "checkScriptSceneSave") writes.push(action)
+        if (revoke && action === "referenceRead" && payload.revision === 1) {
+          revoke = false
+          await setEditorAccess(page, false)
+        }
+        await route.continue()
+      })
+      const denied = editor.waitForResponse((response) =>
+        response.url().endsWith("/api/call") && response.request().postDataJSON().action === "referenceRead",
+      )
+      await line.press("Control+s")
+      expect((await denied).status()).toBe(403)
+      await expect(dialog).toHaveCount(0)
+      const download = editor.waitForEvent("download")
+      await button(editor, "Download draft").click()
+      const contents = await readFile(await (await download).path(), "utf8")
+      const draft = JSON.parse(contents)
+      expect(draft.changes).toHaveLength(1)
+      expect(draft.changes[0]).toMatchObject({
+        id: "start", text, emphasis: [{ start: 5, end: 8, bold: true }],
+      })
+      expect(contents).not.toMatch(/Is anyone still|Ist da noch|radio off camera|translations|recorded|A voice answers/)
+      expect((await read(page, 2)).scene).toEqual(cut)
+
+      await setEditorAccess(page, true)
+      await button(editor, "Edit scene").click()
+      await expect(line).toHaveValue(text)
+      await expect(styled).toHaveText("red")
+      await expect(dialog.locator(".sw-state")).toHaveText("Unsaved changes")
+      expect(writes).toEqual([])
+      await line.press("Control+s")
+      await expect(dialog.locator(".sw-head")).toContainText("Revision 3")
+      expect(writes).toEqual(["saveScriptScene"])
+      expect((await read(page, 3)).scene.blocks).toEqual([
+        { ...original, text, emphasis: [{ start: 5, end: 8, bold: true }] }, ...cut.blocks,
+      ])
+    } finally {
+      await editor.close()
+    }
+  })
+
   test("keep an emphasized word between two edits in one save, undo, redo and reopen", async ({
     page, signIn,
   }) => {

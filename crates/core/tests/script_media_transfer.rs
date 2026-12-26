@@ -22,7 +22,7 @@ fn save(db: &mut Store, paged: bool, assets: &[Value], count: usize) {
         .map(|i| {
             json!({"id":format!("s{i}"),"title":"Ferry","heading":"","synopsis":"","notes":"",
             "status":"draft","choices":[],"blocks":[{"id":format!("line{i}"),"kind":"action",
-            "speaker":"","text":"Příjezd do přístavu."}]})
+            "speaker":"","text":"Arrival at Zoë’s pier."}]})
         })
         .collect();
     if let Some(first) = assets.first() {

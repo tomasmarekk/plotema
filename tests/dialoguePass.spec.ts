@@ -134,7 +134,7 @@ for (const stage of ["cleared line", "review", "unchanged"]) {
       const root = await tools(page)
       const rows = root.locator(".vp-row")
       const input = root.getByLabel("Revised line")
-      const first = "  Stay here…\nPočkej 🌊  "
+      const first = "  Stay here…\nWait for Zoë 🌊  "
       const last = stage === "cleared line" ? "" : "Stay by the bell."
       await rows.first().click()
       await input.fill(first)

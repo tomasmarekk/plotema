@@ -139,7 +139,7 @@ test("hosted transfer abandons the download if a writer changes the script", asy
 })
 
 function bundledTake() {
-  const project = makeProject("Night service", "Nástupiště")
+  const project = makeProject("Night service", "Platform")
   const [scene] = project.scenes
   const base64 = wave()
   const bytes = Buffer.from(base64, "base64")
@@ -153,7 +153,7 @@ function bundledTake() {
   project.characters = [{ id: "m", name: "Mira", color: "#2255ee", description: "" }]
   scene.assetIds = ["reference"]
   scene.blocks = [
-    { ...makeBlock("dialogue", "Poslední vlak.", "m"), timing: { durationMs: 480, offsetMs: 1200, audioId: "take" } },
+    { ...makeBlock("dialogue", "It’s the last train.", "m"), timing: { durationMs: 480, offsetMs: 1200, audioId: "take" } },
     { ...makeBlock("action", "The doors close."), timing: { durationMs: 2500 } },
   ]
   const header = { format: "plotema-script-media/1", sceneCount: 1, project: { ...project, scenes: [] } }

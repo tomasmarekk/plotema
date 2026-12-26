@@ -18,7 +18,7 @@ async function request<T>(page: Page, action: string, payload: object = {}) {
 function file(project: Project) {
   const header = { format: "plotema-script/1", sceneCount: project.scenes.length, project: { ...project, scenes: [] } }
   const lines = [header, ...project.scenes].map((row) => JSON.stringify(row))
-  return { name: "Přístav.jsonl", mimeType: "application/octet-stream", buffer: Buffer.from(lines.join("\r\n")) }
+  return { name: "Harbor Café.jsonl", mimeType: "application/octet-stream", buffer: Buffer.from(lines.join("\r\n")) }
 }
 
 async function open(page: Page, cs = false) {
@@ -32,14 +32,14 @@ test("preview a large hosted copy, cancel between chunks and recover a lost conf
 }) => {
   test.setTimeout(90000)
   await signIn(page, "editor")
-  const source = makeProject("Noční spoj", "Nástupiště")
+  const source = makeProject("Night Service", "Platform")
   const original = await request<Project>(page, "save", { project: source })
-  source.title = "Noční spoj · překlad"
+  source.title = "Night Service · Translation"
   const first = source.scenes[0]
-  first.blocks = [makeBlock("action", "V přístavu se rozsvítí světla.")]
+  first.blocks = [makeBlock("action", "The lights come on along the harbor’s edge.")]
   first.blocks[0].meta = { translations: { ja: { text: "港が明るくなる。", status: "final" } } }
-  const last = makeScene("Maják")
-  first.choices = [makeChoice(last.id, "Dál")]
+  const last = makeScene("Lighthouse")
+  first.choices = [makeChoice(last.id, "Continue")]
   source.scenes.push(last)
   source.outline = source.scenes.map(({ id }) => ({ type: "scene", id }))
   growCastProject(source)

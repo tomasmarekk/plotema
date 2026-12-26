@@ -6861,7 +6861,7 @@ mod hosted_import {
         let author = Some(&users[1]);
         let accounts = Some(users.as_slice());
         let mut rows = long_script(260);
-        rows[0]["project"]["title"] = json!("Přívoz");
+        rows[0]["project"]["title"] = json!("Zoë’s Ferry");
         let mut upload = PagedImport::read(file(&rows)).unwrap();
         let preview = db.preview_paged_import(author, accounts, &upload).unwrap();
         let id = preview["id"].as_str().unwrap();
@@ -6869,7 +6869,7 @@ mod hosted_import {
         assert_eq!(
             preview,
             json!({
-                "id":id,"title":"Přívoz","scenes":260,"lines":260,"choices":1,"assets":0
+                "id":id,"title":"Zoë’s Ferry","scenes":260,"lines":260,"choices":1,"assets":0
             })
         );
         // A second connection sees the new project only once the session guard
@@ -7029,7 +7029,7 @@ mod hosted_import {
         asset["description"] = json!("");
         let mut alternate = asset.clone();
         alternate["id"] = json!("translation");
-        alternate["name"] = json!("Překlad");
+        alternate["name"] = json!("Translation · Zoë");
         let mut rows = story();
         rows[0]["format"] = json!("plotema-script-media/1");
         rows[0]["project"]["assets"] = json!([asset, alternate]);

@@ -17,14 +17,14 @@ test("from a blank script to two playable endings and a translated dialogue hand
   const body = page.locator(".manuscript .paragraph textarea")
   const saved = () => expect(page.locator(".save-state")).toHaveText("Saved")
   const tab = (name: string) => page.locator(".workbench-bar").getByRole("tab", { name, exact: true })
-  const title = "Poslední přívoz"
-  const first = "Přístaviště"
-  const action = "V mlze se rozhoupe prázdná loďka."
-  const speech = "Jestli teď vyplujeme, stihneme příliv."
+  const title = "The Last Ferry"
+  const first = "Ferry Landing"
+  const action = "An empty boat rocks in the fog."
+  const speech = "If we leave now, we’ll catch the tide."
   const translation = "Si partimos ahora, llegaremos a tiempo para la marea."
   const endings = [
-    { label: "Vyplout", title: "Druhý břeh", text: "Provaz sklouzne z kůlu. Na protějším břehu se rozsvítí." },
-    { label: "Zůstat", title: "Na molu", text: "Řeka odnese poslední kry. Molo zůstane prázdné." },
+    { label: "Cast off", title: "The Far Bank", text: "The rope slips free. A light comes on across the river." },
+    { label: "Stay", title: "On the Pier", text: "The last ice floes drift past the empty pier." },
   ]
   const output = process.env.PLOTEMA_JOURNEY_DIR
   async function download(file: string, press: () => Promise<void>) {
@@ -39,7 +39,7 @@ test("from a blank script to two playable endings and a translated dialogue hand
   await button(form, "Blank project").click()
   await form.getByLabel("Title", { exact: true }).fill(title)
   await form.getByLabel("Scene name").fill(first)
-  await form.getByLabel("Scene heading").fill("EXT. PŘÍSTAVIŠTĚ - ÚSVIT")
+  await form.getByLabel("Scene heading").fill("EXT. FERRY LANDING - DAWN")
   await form.getByLabel("Opening action").fill(action)
   await button(form, "Create").click()
   await expect(body.first()).toHaveValue(action)
@@ -50,9 +50,9 @@ test("from a blank script to two playable endings and a translated dialogue hand
   await line.press("Tab")
   await line.press("F2")
   await page.getByRole("menuitem", { name: "New character", exact: true }).click()
-  await form.getByLabel("Name", { exact: true }).fill("Žofie")
+  await form.getByLabel("Name", { exact: true }).fill("Zoë")
   await button(form, "Save").click()
-  await expect(script.locator("button.speaker").first()).toHaveText("Žofie")
+  await expect(script.locator("button.speaker").first()).toHaveText("Zoë")
   for (const ending of endings) {
     await button(script, "Add choice").click()
     await form.getByLabel("Choice text").fill(ending.label)
@@ -95,7 +95,7 @@ test("from a blank script to two playable endings and a translated dialogue hand
   await saved()
   const csv = (await download("dialogue-es.csv", () => grid.locator(".pg-csv").click())).toString("utf8")
   expect(csv).toContain(translation)
-  expect(csv).toContain("Žofie")
+  expect(csv).toContain("Zoë")
   expect(csv).toContain(id!)
 
   await page.reload()
@@ -108,7 +108,7 @@ test("from a blank script to two playable endings and a translated dialogue hand
   expect(project.title).toBe(title)
   expect(project.scenes).toHaveLength(3)
   expect(project.scenes[0].blocks[1]).toMatchObject({
-    id, text: speech, speaker: project.characters.find((person) => person.name === "Žofie")!.id,
+    id, text: speech, speaker: project.characters.find((person) => person.name === "Zoë")!.id,
     meta: { translations: { es: { text: translation } } },
   })
   for (const ending of endings) {
@@ -119,17 +119,17 @@ test("from a blank script to two playable endings and a translated dialogue hand
   }
 
   await tab("Characters").click()
-  await button(page.locator(".cast-roster"), "Žofie").click()
+  await button(page.locator(".cast-roster"), "Zoë").click()
   await button(page, "Actor sides").click()
   const sides = page.locator(".sd-desk")
-  await sides.getByRole("checkbox", { name: /Whole scene .*Přístaviště/ }).press("Space")
+  await sides.getByRole("checkbox", { name: /Whole scene .*Ferry Landing/ }).press("Space")
   await button(sides, "Add whole scenes").click()
   await button(sides, "Preview sides").click()
   await sides.getByRole("textbox", { name: "Public title" }).fill(title)
-  await sides.getByRole("textbox", { name: "Public role" }).fill("Převoznice")
+  await sides.getByRole("textbox", { name: "Public role" }).fill("Ferry captain")
   const proof = sides.locator(".proof-paper")
-  await expect(proof).toContainText("PŘEVOZNICE")
-  await expect(proof).not.toContainText(/Žofie|ŽOFIE|Si partimos|Provaz sklouzne|Řeka odnese/)
+  await expect(proof).toContainText("FERRY CAPTAIN")
+  await expect(proof).not.toContainText(/Zoë|ZOË|Si partimos|The rope slips|The last ice floes/)
   await button(sides, "Plain text").click()
   await expect(form.locator("pre")).toContainText(speech)
   const text = await download("actor-sides.txt", () => button(form, "Save .txt").click())

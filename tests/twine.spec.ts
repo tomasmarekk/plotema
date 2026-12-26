@@ -77,9 +77,9 @@ for (const mode of ["Full", "Paged"]) {
     page, browser, signIn,
   }, info) => {
     await signIn(page, "editor")
-    const opening = "Na molu svítí stará lucerna."
-    const ending = "Pod schody je schovaný klíč."
-    await paste(page, `:: Start\n${opening}\n[[Jít dál->Stairs]]\n\n:: Stairs\n${ending}`)
+    const opening = "An old lantern lights the pier."
+    const ending = "There’s a key under the stairs."
+    await paste(page, `:: Start\n${opening}\n[[Walk on->Stairs]]\n\n:: Stairs\n${ending}`)
     await button(desk(page), "Review import").click()
     const project = await finish(page)
     if (mode === "Paged") {
@@ -108,7 +108,7 @@ for (const mode of ["Full", "Paged"]) {
         await reader.goto(pathToFileURL(file).href)
         await expect(reader.locator("h1")).toHaveText("Start")
         await expect(reader.getByText(opening, { exact: true })).toHaveCount(include ? 1 : 0)
-        await reader.getByText("Jít dál", { exact: true }).click()
+        await reader.getByText("Walk on", { exact: true }).click()
         await expect(reader.locator("h1")).toHaveText("Stairs")
         await expect(reader.getByText(ending, { exact: true })).toHaveCount(include ? 1 : 0)
       }

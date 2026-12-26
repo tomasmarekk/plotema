@@ -352,7 +352,7 @@ for (const mode of ["correction", "speaker", "cancelled"] as const) {
       const before = await read()
       const text = "The last light turns blue.\nKeeper: Sound the bell."
       const accepted = "The last light turns red."
-      const pending = "  Příliš žluťoučký kůň 🌊  "
+      const pending = "  Zoë’s café by the sea 🌊  "
       await check(page, text)
       const row = editor(page).locator(".ps-para").first()
       const correction = page.getByRole("dialog", { name: /^Correct paragraph/ })

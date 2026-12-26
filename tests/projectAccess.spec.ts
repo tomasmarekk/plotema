@@ -246,7 +246,7 @@ for (const outcome of ["unsent", "newer", "confirmed"]) {
     const { grant, head } = await sharedSample(admin, signIn)
     const editor = await browser.newPage({ viewport: { width: 1440, height: 960 } })
     const cs = outcome === "unsent"
-    const local = "A bell sounds twice through the fog. Mlžný opar houstne."
+    const local = "A bell sounds twice through the fog. The fog’s getting thicker."
     const peer = "The lens turns in the moonlight."
     try {
       await signIn(editor, "editor")

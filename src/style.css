@@ -696,6 +696,11 @@ footer i {
 .fields p[role="alert"] {
   color: var(--danger);
 }
+.dialog-form .fields > .popup-error {
+  color: color-mix(in srgb, var(--danger) 70%, var(--foreground));
+  border-radius: 4px;
+  outline-offset: 3px;
+}
 .fields .issue,
 .fields .project-row {
   height: auto;

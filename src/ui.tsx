@@ -427,6 +427,12 @@ export function Popup({
   const t = useT()
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>()
+  const warning = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    // Disabling the submit button can drop focus outside the modal. Restore
+    // keyboard dismissal without interrupting a user who moved to another field.
+    if (!busy && error && document.activeElement === document.body) warning.current?.focus()
+  }, [busy, error])
   return (
     <Modal.Backdrop
       isOpen
@@ -460,7 +466,11 @@ export function Popup({
             >
               <Modal.Body className="fields">
                 {children}
-                {!!error && <p role="alert">{failure(t, error)}</p>}
+                {!!error && (
+                  <p className="popup-error" role="alert" ref={warning} tabIndex={-1}>
+                    {failure(t, error)}
+                  </p>
+                )}
               </Modal.Body>
               <Modal.Footer>
                 {leading}

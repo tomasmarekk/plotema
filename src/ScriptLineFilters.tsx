@@ -6,6 +6,8 @@ import { useSpeakerSearch, type SpeakerSource } from "./useSpeakerSearch"
 import { Icon, LookupInput, Picker, Popup } from "./ui"
 import { runtimeLocales, validRuntimeLocale } from "./runtimeText"
 import type { Kind, Scene, Status, Voice } from "./model"
+import type { Limits } from "./localization"
+import { TranslationLimitFields, useTranslationLimits } from "./TranslationLimits"
 import "./script-controls.css"
 
 type Person = { id: string; name: string }
@@ -18,6 +20,7 @@ export type LineFilter = {
   termIssueOnly?: boolean
   glossaryIssues?: boolean
   placeholderIssues?: boolean
+  translationLimits?: Limits
   choicesOnly?: boolean
   kind?: Kind
   speaker?: Person
@@ -45,6 +48,7 @@ export function useLineLabel(filter?: LineFilter, termSource?: string) {
     filter.termIssueOnly && t("locIssuesOnly"),
     filter.glossaryIssues && t("locGlossaryIssues"),
     filter.placeholderIssues && t("pdVariables"),
+    filter.translationLimits && t("locReadingLimits"),
     termSource,
     filter.translation && t(progressKey(filter.translation)),
     scope,
@@ -230,13 +234,18 @@ export function ScriptLineFilters({
   const [progress, setProgress] = useState(initial?.translation)
   const [term, keepTerm] = useState(initial?.termId)
   const [issuesOnly, setIssuesOnly] = useState(!!initial?.termIssueOnly)
+  const limits = useTranslationLimits(initial?.translationLimits)
   const [quality, setQuality] = useState(
-    initial?.glossaryIssues ? "terms" : initial?.placeholderIssues ? "placeholders" : "off",
+    initial?.translationLimits ? "limits"
+      : initial?.glossaryIssues ? "terms"
+      : initial?.placeholderIssues ? "placeholders"
+      : "off",
   )
   const language = locale.trim()
   const termId = language.toLowerCase() === initial?.locale?.toLowerCase() ? term : undefined
   const termIssueOnly = !!termId && issuesOnly
   const canCheck = !!language && !termId && !!source && !dialogueOnly
+  const checkingLimits = canCheck && quality === "limits"
   const translatedOnly = termIssueOnly || (canCheck && quality !== "off")
   const translation = translatedOnly && progress === "missing" ? undefined : progress
   const invalid = !!language && !validRuntimeLocale(language)
@@ -253,7 +262,7 @@ export function ScriptLineFilters({
       title={t("pgLineFilters")}
       close={picking ? undefined : close}
       button={t("findDisplay")}
-      disabled={invalid}
+      disabled={invalid || (checkingLimits && (limits.invalid || limits.empty))}
       submit={() =>
         apply({
           ...draft,
@@ -263,6 +272,7 @@ export function ScriptLineFilters({
           termIssueOnly: termIssueOnly || undefined,
           glossaryIssues: (canCheck && quality === "terms") || undefined,
           placeholderIssues: (canCheck && quality === "placeholders") || undefined,
+          translationLimits: checkingLimits ? limits.values : undefined,
           translation: language ? translation : undefined,
         })
       }
@@ -307,10 +317,16 @@ export function ScriptLineFilters({
         <Picker
           label={t("locQuality")}
           value={quality}
-          options={{ off: t("offValue"), terms: t("locGlossaryIssues"), placeholders: t("pdVariables") }}
+          options={{
+            off: t("offValue"),
+            limits: t("locReadingLimits"),
+            terms: t("locGlossaryIssues"),
+            placeholders: t("pdVariables"),
+          }}
           change={setQuality}
         />
       )}
+      {checkingLimits && <TranslationLimitFields draft={limits} required />}
       {!dialogueOnly && (
         <Picker
           label={t("findType")}

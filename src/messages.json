@@ -35948,6 +35948,50 @@
       "ja": "すべての用語をチェック",
       "ko": "모든 용어 검사"
     },
+    "locReadingLimits": {
+      "en": "Length and reading speed",
+      "cs": "Délka a rychlost čtení",
+      "de": "Länge und Lesegeschwindigkeit",
+      "es": "Longitud y velocidad de lectura",
+      "fr": "Longueur et vitesse de lecture",
+      "pt-BR": "Tamanho e velocidade de leitura",
+      "zh-CN": "长度与阅读速度",
+      "ja": "文字数と読む速さ",
+      "ko": "글자 수 및 읽기 속도"
+    },
+    "locLimitRequired": {
+      "en": "Set at least one limit.",
+      "cs": "Zadejte alespoň jeden limit.",
+      "de": "Mindestens einen Grenzwert angeben.",
+      "es": "Indica al menos un límite.",
+      "fr": "Indiquez au moins une limite.",
+      "pt-BR": "Defina pelo menos um limite.",
+      "zh-CN": "请至少设置一项限制。",
+      "ja": "上限を 1 つ以上設定してください。",
+      "ko": "한 가지 이상의 제한을 설정하세요."
+    },
+    "locNoLimitIssues": {
+      "en": "All checked translations are within the selected limits.",
+      "cs": "Zkontrolované překlady splňují zadané limity.",
+      "de": "Alle geprüften Übersetzungen liegen innerhalb der festgelegten Grenzwerte.",
+      "es": "Todas las traducciones revisadas cumplen los límites indicados.",
+      "fr": "Toutes les traductions vérifiées respectent les limites définies.",
+      "pt-BR": "Todas as traduções verificadas estão dentro dos limites definidos.",
+      "zh-CN": "已检查的翻译均未超过所设上限。",
+      "ja": "確認した翻訳はすべて設定した上限内です。",
+      "ko": "검사한 모든 번역이 설정한 제한 이내입니다."
+    },
+    "locNoApplicableLimits": {
+      "en": "The selected limits don’t apply to any translations in these results.",
+      "cs": "Na žádný překlad ve výběru se zadané limity nevztahují.",
+      "de": "Die festgelegten Grenzwerte gelten für keine Übersetzung in dieser Auswahl.",
+      "es": "Los límites indicados no se aplican a ninguna traducción de esta selección.",
+      "fr": "Les limites définies ne s’appliquent à aucune traduction de cette sélection.",
+      "pt-BR": "Os limites definidos não se aplicam a nenhuma tradução nesta seleção.",
+      "zh-CN": "所设上限不适用于当前结果中的任何翻译。",
+      "ja": "設定した上限の対象となる翻訳はこの選択範囲にありません。",
+      "ko": "선택한 범위에 설정한 제한을 적용할 수 있는 번역이 없습니다."
+    },
     "locGlossaryIssues": {
       "en": "Terminology issues",
       "cs": "Terminologické chyby",

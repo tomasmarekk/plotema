@@ -747,6 +747,9 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.pg-translation-issue > span:not(.ellipsis) > bdi {
+  white-space: nowrap;
+}
 .pg-translation-issue svg,
 .pg-translation-issue strong {
   flex: none;

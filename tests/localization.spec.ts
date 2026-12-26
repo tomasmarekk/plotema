@@ -57,6 +57,111 @@ async function glossaryShot(page: Page, name: string) {
   await page.screenshot({ path: "target/glossary-" + name + ".png", animations: "disabled" })
 }
 
+test("check translation length and reading speed across pages and shorten a choice to the limit", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  function line(source: string, text: string, durationMs?: number) {
+    const block = makeBlock("dialogue", source, "pilot")
+    block.meta = { translations: { fr: { text, status: "draft" } } }
+    if (durationMs) block.timing = { durationMs }
+    return block
+  }
+  const first = project.scenes[0]
+  first.blocks = [
+    line("See you soon!", "À bientôt !", 1200),
+    line("Go!", "Allez !", 500),
+    // The combining accent leaves this at exactly 10 graphemes and 8 per second.
+    line("Coffee, quick!", "Cafe\u0301, vite", 1250),
+    line("Last call.", " ", 500),
+    makeBlock("dialogue", "Can you hear me?", "pilot"),
+    ...Array.from({ length: 38 }, (_, i) => line("Gate " + (i + 1), "Dernier appel " + (i + 1) + ".")),
+  ]
+  const last = makeScene("Departure")
+  first.choices = [makeChoice(last.id, "Continue")]
+  const board = makeChoice(first.id, "Board the ferry")
+  board.translations = { fr: { text: "Monter à bord", status: "draft" } }
+  last.choices = [board]
+  project.scenes.push(last)
+  await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await page.getByRole("tab", { name: "Script text" }).click()
+  const directory = page.locator(".pg-directory")
+  const openFilters = button(directory, "Paragraph filters")
+  await openFilters.click()
+  const filters = page.getByRole("dialog", { name: "Paragraph filters", exact: true })
+  await filters.getByRole("combobox", { name: "Target language" }).fill("fr")
+  await page.getByRole("option", { name: "fr", exact: true }).click()
+  await filters.getByRole("button", { name: /Quality checks/ }).click()
+  await page.getByRole("option", { name: "Length and reading speed", exact: true }).click()
+  const dialogue = filters.getByLabel("Dialogue characters")
+  const choice = filters.getByLabel("Choice characters")
+  const speed = filters.getByLabel("Characters per second")
+  await dialogue.fill("10")
+  await choice.fill("9")
+  await speed.fill("8")
+  await glossaryShot(page, "reading-limits")
+  const response = page.waitForResponse((r) =>
+    r.url().endsWith("/api/call") && r.request().postDataJSON().action === "scriptPage",
+  )
+  await button(filters, "Show results").click()
+  const result = await response
+  expect(result.request().postDataJSON().payload).toMatchObject({
+    text: true,
+    lineFilter: { locale: "fr", translationLimits: { maxDialogue: 10, maxChoice: 9, maxReadingSpeed: 8 } },
+  })
+  const report = await result.json()
+  expect(report.limitCheck).toEqual({ checked: 42 })
+  expect(report.matches).toBe(41)
+  expect(report.rows[0].line.limitIssues).toEqual([
+    { code: "length", actual: 11, limit: 10 },
+    { code: "speed", actual: 9.17, limit: 8 },
+  ])
+  expect(report.rows[1].line.limitIssues).toEqual([{ code: "speed", actual: 14, limit: 8 }])
+  expect(report.rows[2].line.limitIssues).toEqual([{ code: "length", actual: 16, limit: 10 }])
+  const rows = directory.getByRole("option")
+  const summary = directory.locator(".pg-translation-check")
+  await expect(summary).toContainText("Translations checked · 42")
+  await expect(rows).toHaveCount(40)
+  await expect(rows.first()).toContainText("Character limit exceeded · 11 / 10")
+  await expect(rows.first()).toContainText("Reading speed exceeded · 9.17 / 8")
+  await expect(rows.nth(1)).toContainText("Reading speed exceeded · 14 / 8")
+  await expect(rows.last()).toContainText("Gate 38")
+  await glossaryShot(page, "reading-issues")
+  await button(directory, "Next page of scenes").click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText("Character limit exceeded · 13 / 9")
+  await expect(page.locator('[data-selected-choice="true"]')).toContainText(board.label)
+  const translate = button(page, "Translate scene")
+  const edit = page.getByRole("dialog", { name: "Translate scene", exact: true })
+  const field = edit.getByLabel("Translation · " + board.id, { exact: true })
+  const status = button(edit, "Translation status · " + board.id)
+  await translate.click()
+  await expect(field).toHaveValue("Monter à bord")
+  await field.fill("Embarquer")
+  await status.click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  await button(edit, "Save changes · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  await expect(page.getByRole("navigation", { name: "Scenes", exact: true })).toContainText("1–40 / 40")
+  await expect(summary).toContainText("Translations checked · 42")
+  await openFilters.click()
+  await expect(dialogue).toHaveValue("10")
+  await expect(choice).toHaveValue("9")
+  await expect(speed).toHaveValue("8")
+  await button(filters, "Clear filters").click()
+  await expect(summary).toHaveCount(0)
+  await expect(rows).toHaveCount(2)
+  await rows.last().click()
+  await expect(page.locator(".read-chapter")).toContainText(last.title)
+  await translate.click()
+  await expect(field).toHaveValue("Embarquer")
+  await expect(status).toContainText("Final")
+})
+
 test("check all terms despite a filtered glossary and repair the only choice on the last page", async ({
   page, signIn,
 }) => {

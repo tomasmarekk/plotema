@@ -901,6 +901,7 @@
 !src/TimingTracks.tsx
 !src/TopicDraft.tsx
 !src/TranslationImport.tsx
+!src/TranslationLimits.tsx
 !src/TwineDialogs.tsx
 !src/ArticyImport.tsx
 !src/TwineImport.tsx
@@ -1261,6 +1262,7 @@
 !src/timingLanes.ts
 !src/timingSound.ts
 !src/timingTracks.css
+!src/translation-limits.css
 !src/translationMemory.ts
 !src/articy-import.css
 !src/twine-import.css

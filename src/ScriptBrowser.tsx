@@ -1,4 +1,4 @@
-import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useContext, useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
 import { CommandStrip } from "./CommandStrip"
 import { ScriptTransfer } from "./ScriptTransfer"
@@ -64,8 +64,8 @@ import {
   X,
 } from "lucide-react"
 import { call, desktop, download, latestScene, prepareScriptEdit, commitScriptRevision, type TeamUser } from "./api"
-import { failure, useT } from "./i18n"
-import { placeholderProblem } from "./localization"
+import { failure, Language, useT } from "./i18n"
+import { placeholderProblem, type LimitIssue } from "./localization"
 import { sceneLabel, uid, type Choice, type Project, type Scene, type Status } from "./model"
 import type { Access, AccessCheck, Opened } from "./projectAccess"
 import { ChangeFormat } from "./ScriptFormat"
@@ -131,6 +131,7 @@ type Row = Pick<Scene, "id" | "title" | "heading" | "status" | "omitted"> & {
     translation?: { status: Status; excerpt: Excerpt }
     termIssue?: { source: string; target: string; count: number }
     placeholderIssue?: PlaceholderIssue
+    limitIssues?: LimitIssue[]
     excerpt: Excerpt
   }
 }
@@ -140,12 +141,13 @@ type PlaceholderIssue = {
   count?: number
   others: number
 }
-type TranslationCheck = { checked: number; truncated: boolean }
+type TranslationCheck = { checked: number; truncated?: boolean }
 type Page = {
   located?: string
   termSource?: string
   glossaryCheck?: TranslationCheck & { terms: number }
   placeholderCheck?: TranslationCheck
+  limitCheck?: TranslationCheck
   revision: number
   title: string
   total: number
@@ -170,12 +172,29 @@ type Props = {
 }
 
 function emptyResultLabel(page?: Page) {
+  if (page?.limitCheck) return page.limitCheck.checked ? "locNoLimitIssues" : "locNoApplicableLimits"
   const check = page?.glossaryCheck ?? page?.placeholderCheck
   if (!check) return "noResults"
   if (check.truncated) return "locWarning"
   if (page?.glossaryCheck?.terms === 0) return "locTermsEmpty"
   if (!check.checked) return "locNoTranslated"
   return page?.placeholderCheck ? "locNoPlaceholderIssues" : "locNoTermIssues"
+}
+
+function LimitWarning({ issue }: { issue: LimitIssue }) {
+  const t = useT()
+  const locale = useContext(Language)
+  const length = issue.code === "length"
+  const Symbol = length ? TextQuote : Timer
+  return (
+    <small className="pg-translation-issue">
+      <Symbol size={13} aria-hidden="true" />
+      <span>
+        {t(length ? "locLong" : "locFast")}{" "}
+        <bdi>· {issue.actual.toLocaleString(locale)} / {issue.limit.toLocaleString(locale)}</bdi>
+      </span>
+    </small>
+  )
 }
 
 function PlaceholderWarning({ issue }: { issue: PlaceholderIssue }) {
@@ -1025,7 +1044,7 @@ export default function ScriptBrowser({
   const missingTerm = place.lineFilter?.termId && problem?.code === "invalid" && problem.message === "Unknown glossary term"
   const scope = threadMode ? "notePanel" : textScope ? "bdScript" : "scenes"
   const status = place.status ?? "all"
-  const translationCheck = page?.glossaryCheck ?? page?.placeholderCheck
+  const translationCheck = page?.glossaryCheck ?? page?.placeholderCheck ?? page?.limitCheck
   const emptyResults = t(emptyResultLabel(page))
   const range =
     page && page.rows.length
@@ -1680,6 +1699,9 @@ export default function ScriptBrowser({
                                   </small>
                                 )}
                                 {r.line?.placeholderIssue && <PlaceholderWarning issue={r.line.placeholderIssue} />}
+                                {r.line?.limitIssues?.map((issue) => (
+                                  <LimitWarning key={issue.code} issue={issue} />
+                                ))}
                                 {r.line?.termIssue && (
                                   <small className="pg-translation-issue pg-term-issue" title={t("locRequired") + " · " +
                                     r.line.termIssue.source + " → " + r.line.termIssue.target}>

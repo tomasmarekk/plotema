@@ -5,7 +5,8 @@ import { call } from "./api"
 import { failure, useT, type Translate } from "./i18n"
 import { sceneLabel, type Project, type Status } from "./model"
 import type { Revision } from "./historyModel"
-import { Field, Picker, Popup, SelectionMark } from "./ui"
+import { Picker, Popup, SelectionMark } from "./ui"
+import { TranslationLimitFields, useTranslationLimits } from "./TranslationLimits"
 import { Lookup } from "./KnowledgeEditor"
 import { Windowed } from "./Windowed"
 import {
@@ -76,11 +77,7 @@ export function Preferences({
   const [revisions, show] = useState<Revision[]>()
   const [error, fail] = useState<unknown>()
   const [id, pick] = useState(String(current?.revision ?? 0))
-  const [fields, set] = useState({
-    maxDialogue: limits.maxDialogue?.toString() ?? "",
-    maxChoice: limits.maxChoice?.toString() ?? "",
-    maxReadingSpeed: limits.maxReadingSpeed?.toString() ?? "",
-  })
+  const draft = useTranslationLimits(limits)
   useEffect(() => {
     let alive = true
     call<Revision[]>("history", { id: project.id })
@@ -104,21 +101,13 @@ export function Preferences({
         detail: new Date(r.updatedAt).toLocaleString(),
       })),
   ]
-  const labels = {
-    maxDialogue: "locLimitDialogue",
-    maxChoice: "locLimitChoice",
-    maxReadingSpeed: "locLimitSpeed",
-  } as const
-  const invalid = Object.entries(fields).some(
-    ([k, v]) => v && (!/^[1-9]\d*$/.test(v) || Number(v) > (k === "maxReadingSpeed" ? 100 : 65536)),
-  )
   return (
     <Popup
       wide
       close={close}
       title={t("locQuality")}
       button={t("locApplyLimits")}
-      disabled={invalid}
+      disabled={draft.invalid}
       submit={async () => {
         const snapshot =
           id === "0"
@@ -126,28 +115,10 @@ export function Preferences({
             : current?.revision === Number(id)
               ? current
               : await call<Project>("get", { id: project.id, revision: Number(id) })
-        const next: Limits = Object.fromEntries(
-          Object.entries(fields)
-            .filter(([, v]) => v)
-            .map(([k, v]) => [k, Number(v)]),
-        )
-        apply(next, snapshot)
+        apply(draft.values, snapshot)
       }}
     >
-      <div className="lz-limits">
-        {(Object.keys(fields) as (keyof Limits)[]).map((k) => (
-          <Field
-            key={k}
-            label={t(labels[k])}
-            value={fields[k]}
-            change={(value) => set({ ...fields, [k]: value })}
-          />
-        ))}
-      </div>
-      <small>
-        {t("locLimitHint")} {t("locTextLimit")}
-      </small>
-      {invalid && <p role="alert">{t("locMax")}</p>}
+      <TranslationLimitFields draft={draft} />
       <strong>{t("locMemory")}</strong>
       {!revisions && !error ? (
         <Spinner size="sm" />
@@ -156,12 +127,8 @@ export function Preferences({
       )}
       <small>{t("locCompareHint")}</small>
       {!!error && <p role="alert">{failure(t, error)}</p>}
-      {Object.values(fields).some(Boolean) && (
-        <Button
-          size="sm"
-          variant="tertiary"
-          onPress={() => set({ maxDialogue: "", maxChoice: "", maxReadingSpeed: "" })}
-        >
+      {!draft.empty && (
+        <Button size="sm" variant="tertiary" onPress={draft.clear}>
           <Trash2 />
           {t("clear")}
         </Button>

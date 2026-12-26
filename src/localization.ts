@@ -36,6 +36,7 @@ export type Check = {
   checked: number
   truncated: boolean
 }
+export type LimitIssue = { code: "length" | "speed"; actual: number; limit: number }
 export type Limits = { maxDialogue?: number; maxChoice?: number; maxReadingSpeed?: number }
 
 const visible = /[^\p{White_Space}\p{Cc}]/u
@@ -178,6 +179,7 @@ export type Criteria = {
   only: Set<string> | null
 }
 export const noFilters: Criteria = { query: "", kind: "all", state: "all", speaker: "", term: "", only: null }
+
 export function placeholderProblem(
   issue: Pick<LanguageIssue, "code" | "token" | "count">,
   t: import("./i18n").Translate,

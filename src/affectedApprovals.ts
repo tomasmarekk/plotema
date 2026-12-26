@@ -45,7 +45,9 @@ export function affectedApprovals(
       affected.push(scene.blocks[i + 1])
     for (const b of affected) {
       const status = !locale && (b.meta?.status ?? scene.status) === "final"
-      const pickup = !locale && b.meta?.voice === "recorded"
+      const pickup = locale
+        ? b.meta?.voiceTracks?.[locale.toLowerCase()]?.voice === "recorded"
+        : b.meta?.voice === "recorded" || Object.values(b.meta?.voiceTracks ?? {}).some((t) => t.voice === "recorded")
       const targets = b.meta?.translations ?? {}
       const locales = locale ? [locale] : Object.keys(targets).filter((l) => targets[l].status === "final")
       if (status || pickup || locales.length)

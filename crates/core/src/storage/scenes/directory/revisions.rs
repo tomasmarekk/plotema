@@ -654,7 +654,7 @@ impl Store {
         for block in &scene.blocks {
             speakers.insert(block.speaker.as_str());
             speakers.extend(block.meta.as_ref().and_then(|m| m.listener.as_deref()));
-            clips.extend(block.timing.as_ref().and_then(|v| v.audio_id.as_deref()));
+            clips.extend(block.audio_ids());
         }
         let cast: Vec<_> = project
             .characters

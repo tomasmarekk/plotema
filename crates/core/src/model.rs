@@ -284,6 +284,16 @@ pub struct VoiceTrack {
     pub audio_id: Option<String>,
 }
 
+impl VoiceTrack {
+    pub(crate) fn review(&mut self) -> bool {
+        if self.voice != Some(Voice::Recorded) {
+            return false;
+        }
+        self.voice = Some(Voice::Pickup);
+        true
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LineMetaData<T> {
@@ -339,6 +349,17 @@ impl<T> BlockData<T> {
             .flat_map(|tracks| tracks.values())
             .filter_map(|t| t.audio_id.as_deref());
         source.into_iter().chain(translated)
+    }
+
+    pub(crate) fn recorded_tracks(&self) -> usize {
+        let Some(meta) = &self.meta else { return 0 };
+        usize::from(meta.voice == Some(Voice::Recorded))
+            + meta
+                .voice_tracks
+                .iter()
+                .flat_map(|t| t.values())
+                .filter(|t| t.voice == Some(Voice::Recorded))
+                .count()
     }
 
     pub(crate) fn recording_voice(&self, locale: &str) -> Option<Voice> {
@@ -494,6 +515,16 @@ pub fn check_locale(locale: &str) -> Result<()> {
 }
 
 impl LineMeta {
+    pub(crate) fn review_track(&mut self, locale: &str) {
+        if let Some(track) = self
+            .voice_tracks
+            .as_mut()
+            .and_then(|tracks| tracks.get_mut(&locale.to_ascii_lowercase()))
+        {
+            track.review();
+        }
+    }
+
     fn validate(&self, cast: &HashSet<&str>) -> Result<()> {
         if let Some(listener) = self.listener.as_deref()
             && !listener.is_empty()

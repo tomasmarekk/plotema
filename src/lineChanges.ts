@@ -100,6 +100,11 @@ function lineFields(project: LineSnapshot, id: string, t: Translate) {
       }
       put("status", t(meta?.status ?? scene.status), t(meta?.status ? "line" : "scene"))
       if (kind === "dialogue" || meta?.voice) put("voice", t(meta?.voice ?? "pending"))
+      for (const [locale, track] of Object.entries(meta?.voiceTracks ?? {})) {
+        put("voice", t(track.voice ?? "pending"), undefined, locale)
+        if (track.audioId)
+          put("tmClip", project.assets?.find((a) => a.id === track.audioId)?.name, track.audioId, locale)
+      }
       for (const [locale, translation] of Object.entries(meta?.translations ?? {})) {
         put("translation", translation.text, undefined, locale)
         put("status", t(translation.status), undefined, locale)

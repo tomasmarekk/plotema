@@ -258,6 +258,7 @@ pub(crate) fn duplicate(blocks: &mut [Block]) {
 fn draft(block: &mut Block) {
     let meta = block.meta.get_or_insert_default();
     meta.assignee = None;
+    meta.voice_tracks = None;
     meta.status = Some(Status::Draft);
     if block.kind == Kind::Dialogue || meta.voice.is_some() {
         meta.voice = Some(Voice::Pending);
@@ -297,10 +298,10 @@ impl Impact {
     pub(crate) fn count(&mut self, blocks: &[Block]) {
         for b in blocks {
             self.dialogue += usize::from(b.kind == Kind::Dialogue);
-            self.audio += usize::from(b.timing.as_ref().is_some_and(|t| t.audio_id.is_some()));
+            self.audio += b.audio_ids().count();
             if let Some(meta) = &b.meta {
                 self.translations += meta.translations.as_ref().map_or(0, |t| t.len());
-                self.recorded += usize::from(matches!(meta.voice, Some(Voice::Recorded)));
+                self.recorded += b.recorded_tracks();
             }
         }
     }
@@ -378,7 +379,7 @@ impl Impact {
             meta.and_then(|m| m.status).unwrap_or(status),
             Status::Final
         ));
-        self.pickups += usize::from(matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)));
+        self.pickups += b.recorded_tracks();
         if let Some(targets) = meta.and_then(|m| m.translations.as_ref()) {
             self.translation_reviews += targets
                 .values()

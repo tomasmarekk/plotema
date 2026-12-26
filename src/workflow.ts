@@ -8,10 +8,46 @@ function cue(blocks: Block[], index: number) {
   return before?.kind === "parenthetical" ? before.text.trim() : ""
 }
 
+function finalWords(meta: LineMeta | undefined, locale: string) {
+  const values = meta?.translations
+  if (!values) return
+  const tag = Object.keys(values).find((key) => key.toLowerCase() === locale)
+  const target = tag && values[tag]
+  return target && target.status === "final" && target.text.trim() ? target.text : undefined
+}
+
+// Retain the previous clip for comparison when a translation changes.
+// Never let an approval follow different words or a replacement take.
+function reviewTracks(prior: Block, current: Block, sameSource: boolean, replaced: Set<string>) {
+  const clip = current.timing?.audioId
+  if (clip && replaced.has(clip) && prior.meta?.voice === "recorded" && current.meta?.voice === "recorded")
+    current = { ...current, meta: { ...current.meta, voice: "pickup" } }
+  const tracks = current.meta?.voiceTracks
+  if (!tracks) return current
+  let next = tracks
+  for (const [locale, track] of Object.entries(tracks)) {
+    if (track.voice !== "recorded") continue
+    const text = finalWords(current.meta, locale)
+    if (
+      sameSource && text && text === finalWords(prior.meta, locale) &&
+      track.audioId === prior.meta?.voiceTracks?.[locale]?.audioId && !(track.audioId && replaced.has(track.audioId))
+    ) continue
+    if (next === tracks) next = { ...tracks }
+    next[locale] = { ...track, voice: "pickup" }
+  }
+  return tracks === next ? current : { ...current, meta: { ...current.meta, voiceTracks: next } }
+}
+
 // Writer, inspector, search/replace and spreadsheet all use this transition.
 // Keep existing takes and translations available when their source changes.
 export function trackChanges(previous: Project, next: Project): Project {
   const old = new Map(previous.scenes.map((s) => [s.id, s]))
+  const replaced = new Set<string>()
+  if (previous.assets !== next.assets && previous.assets && next.assets) {
+    const hashes = new Map(previous.assets.filter((a) => a.mime.startsWith("audio/")).map((a) => [a.id, a.hash]))
+    for (const asset of next.assets)
+      if (hashes.has(asset.id) && hashes.get(asset.id) !== asset.hash) replaced.add(asset.id)
+  }
   // A split or a move can put an existing line into another scene.
   // Build the cross-scene index only when local lookup misses an approved line.
   let global:
@@ -46,7 +82,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         scene = { ...scene, choices }
       }
     }
-    if (scene.blocks === from?.blocks) return scene
+    if (!replaced.size && scene.blocks === from?.blocks) return scene
     const index = new Map(from?.blocks.map((b, i) => [b.id, i]))
     let changed = false
     const blocks = scene.blocks.map((b, i) => {
@@ -55,6 +91,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         from && j !== undefined
           ? { blocks: from.blocks, index: j }
           : b.meta?.translations ||
+              b.meta?.voiceTracks ||
               b.meta?.voice === "recorded" ||
               b.meta?.status === "final" ||
               scene.status === "final"
@@ -76,6 +113,12 @@ export function trackChanges(previous: Project, next: Project): Project {
         prior.cueExtension === b.cueExtension &&
         (prior.meta?.direction ?? "") === (b.meta?.direction ?? "") &&
         (prior.meta?.listener ?? "") === (b.meta?.listener ?? "")
+      const sameSource = sameText && cue(location.blocks, location.index) === cue(scene.blocks, i)
+      const reviewed = reviewTracks(prior, b, sameSource, replaced)
+      if (reviewed !== b) {
+        changed = true
+        b = reviewed
+      }
       if (prior.kind !== "dialogue" && b.kind !== "dialogue") {
         if (sameText) return b
         const current = b.meta?.translations
@@ -89,7 +132,7 @@ export function trackChanges(previous: Project, next: Project): Project {
         )
         return { ...b, meta: { ...b.meta, translations } }
       }
-      if (sameText && cue(location.blocks, location.index) === cue(scene.blocks, i)) return b
+      if (sameSource) return b
       const meta: LineMeta = { ...b.meta }
       if ((meta.status ?? scene.status) === "final") meta.status = "review"
       if (meta.voice === "recorded") meta.voice = "pickup"

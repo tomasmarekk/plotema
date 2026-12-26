@@ -270,16 +270,17 @@ impl Store {
             .filter(|c| speakers.contains(c.id.as_str()))
             .map(|c| json!({"id":c.id,"name":c.name}))
             .collect();
-        let clip = scene
+        let clips: HashSet<_> = scene
             .blocks
             .iter()
-            .find(|b| b.id == line_id)
-            .and_then(|b| b.timing.as_ref()?.audio_id.as_deref());
+            .filter(|b| b.id == line_id)
+            .flat_map(|b| b.audio_ids())
+            .collect();
         let assets: Vec<_> = context
             .assets
             .iter()
             .flatten()
-            .filter(|a| Some(a.id.as_str()) == clip)
+            .filter(|a| clips.contains(a.id.as_str()))
             .map(|a| json!({"id":a.id,"name":a.name}))
             .collect();
         let snapshot =
@@ -525,6 +526,7 @@ pub(crate) fn restore(
                     from.meta.as_ref().and_then(|m| m.translations.as_ref()),
                     tag,
                 )?;
+                b.meta.get_or_insert_default().review_track(tag);
             } else {
                 if b.text == from.text {
                     if b.emphasis == from.emphasis {

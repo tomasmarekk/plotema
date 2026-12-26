@@ -173,6 +173,7 @@ impl Drafts {
                     &b.id,
                     &mut b.meta.get_or_insert_default().translations,
                 );
+                b.meta.get_or_insert_default().review_track(&self.locale);
             }
         }
         for c in &mut scene.choices {

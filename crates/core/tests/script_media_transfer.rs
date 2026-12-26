@@ -45,6 +45,79 @@ fn page(offset: usize) -> Value {
     json!({"id":"harbor","revision":1,"includeMedia":true,"offset":offset})
 }
 
+fn dubbed_project(db: &mut Store) -> Value {
+    let mut upload = |id: &str, mime: &str, base64: String| {
+        let mut file = db
+            .call("putAsset", json!({"mime":mime,"base64":base64}))
+            .unwrap();
+        file["id"] = json!(id);
+        file["name"] = json!(id);
+        file["description"] = json!("");
+        file
+    };
+    let wav = |sample| {
+        // 100 ms of 8-bit mono PCM at 8 kHz.
+        let mut bytes = b"RIFFD\x03\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x20\x03\0\0".to_vec();
+        bytes.resize(844, sample);
+        STANDARD.encode(bytes)
+    };
+    let shared = upload("shared", "audio/wav", wav(128));
+    let other = upload("other", "audio/wav", wav(129));
+    let picture = upload("picture", "image/png",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".into());
+    json!({"id":"harbor","revision":0,"updatedAt":0,"title":"Night crossing",
+    "characters":[{"id":"ren","name":"Ren","color":"#999999","description":""}],
+    "assets":[shared,other,picture],
+    "scenes":[{"id":"pier","title":"Ferry","heading":"","synopsis":"","notes":"",
+        "status":"draft","choices":[],"blocks":[{"id":"line","kind":"dialogue","speaker":"ren",
+        "text":"Here.","timing":{"durationMs":120,"gapMs":25,"offsetMs":5,"audioId":"shared"},
+        "meta":{"voice":"recorded",
+            "translations":{"fr":{"status":"final","text":"Ici."},"de":{"status":"final","text":"Hier."}},
+            "voiceTracks":{"fr":{"voice":"recorded","audioId":"shared"},"de":{"voice":"recorded","audioId":"shared"}}}
+    }]}]})
+}
+
+#[test]
+fn replacing_a_wav_in_place_reopens_only_performances_using_that_file() {
+    for mode in ["save", "expandScript", "mergeApply"] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut project = dubbed_project(&mut db);
+        project["scenes"][0]["blocks"][0]["meta"]["voiceTracks"]["de"]["audioId"] = json!("other");
+        let mut draft = db.call("save", json!({"project":project})).unwrap();
+        draft["assets"][0]["name"] = json!("Renamed");
+        draft = db.call("save", json!({"project":draft})).unwrap();
+        assert_eq!(draft["scenes"], project["scenes"]);
+        let mut latest = draft.clone();
+        let new_hash = draft["assets"][1]["hash"].clone();
+        assert_ne!(draft["assets"][0]["hash"], new_hash);
+        draft["assets"][0]["hash"] = new_hash;
+        let payload = match mode {
+            "mergeApply" => {
+                latest["title"] = json!("Morning crossing");
+                db.call("save", json!({"project":latest})).unwrap();
+                let request = json!({"project":draft,"latestRevision":3});
+                let preview = db.call("mergePreview", request.clone()).unwrap();
+                assert_eq!(preview["conflicts"], json!([]));
+                assert_eq!(preview["notices"][0]["pickup"], true);
+                request
+            }
+            "expandScript" => json!({"id":"harbor","revision":2,"project":draft}),
+            _ => json!({"project":draft}),
+        };
+        db.call(mode, payload).unwrap();
+        let mut bytes = Vec::new();
+        let revision = if mode == "mergeApply" { 4 } else { 3 };
+        db.export_paged_with_media("harbor", Some(revision), &mut bytes)
+            .unwrap();
+        let lines = std::str::from_utf8(&bytes).unwrap();
+        let scene: Value = serde_json::from_str(lines.lines().next_back().unwrap()).unwrap();
+        let meta = &scene["blocks"][0]["meta"];
+        assert_eq!(meta["voice"], "pickup", "{mode}");
+        assert_eq!(meta["voiceTracks"]["fr"]["voice"], "pickup", "{mode}");
+        assert_eq!(meta["voiceTracks"]["de"]["voice"], "recorded", "{mode}");
+    }
+}
+
 #[test]
 fn hosted_media_pages_match_native_and_keep_the_original_links_only_format() {
     for paged in [false, true] {

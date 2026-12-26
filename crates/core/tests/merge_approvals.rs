@@ -60,6 +60,61 @@ fn preview_and_apply(base: Value, local: Value, latest: Value) -> (Value, Value)
 }
 
 #[test]
+fn language_tracks_are_reviewed_independently_on_save_and_after_a_stale_merge() {
+    let mut base = project();
+    approve(&mut base);
+    let meta = &mut reply(&mut base)["meta"];
+    meta["translations"]["fr"]["status"] = json!("final");
+    meta["voiceTracks"] = json!({"fr":{"voice":"recorded"},"pt-br":{"voice":"recorded"}});
+    let changed = |meta: &Value, context: &str| {
+        assert_eq!(meta["voice"], "recorded");
+        assert_eq!(meta["voiceTracks"]["pt-br"]["voice"], "pickup", "{context}");
+        assert_eq!(meta["voiceTracks"]["fr"]["voice"], "recorded");
+    };
+    for paged in [false, true] {
+        let mut store = Store::open(":memory:").unwrap();
+        let first = store
+            .call(
+                if paged { "createPagedScript" } else { "save" },
+                json!({"project":base}),
+            )
+            .unwrap();
+        let saved = if paged {
+            store.call("saveScriptTranslations",json!({
+                "id":"film","revision":1,"position":0,"sceneId":"s","locale":"pt-BR",
+                "changes":[{"lineId":"reply","source":"Stay.","text":"Fique aqui.","status":"final"}]
+            })).unwrap()["scene"].clone()
+        } else {
+            let mut draft = first;
+            reply(&mut draft)["meta"]["translations"]["pt-br"]["text"] = json!("Fique aqui.");
+            store.call("save", json!({"project":draft})).unwrap()["scenes"][0].clone()
+        };
+        changed(
+            &saved["blocks"][1]["meta"],
+            if paged { "paged" } else { "full" },
+        );
+    }
+    let mut local = base.clone();
+    reply(&mut local)["meta"]["translations"]["pt-br"]["text"] = json!("Fique aqui.");
+    let mut latest = base.clone();
+    latest["title"] = json!("Overnight");
+    let (mut merged, notices) = preview_and_apply(base.clone(), local, latest);
+    changed(&reply(&mut merged)["meta"], "merge");
+    assert_eq!(notices[0]["pickup"], true);
+
+    let mut store = Store::open(":memory:").unwrap();
+    let mut current = store.call("save", json!({"project":base})).unwrap();
+    current["scenes"][0]["blocks"][0]["text"] = json!("Shout");
+    let mut after = store.call("save", json!({"project":current})).unwrap();
+    for tag in ["pt-br", "fr"] {
+        assert_eq!(
+            reply(&mut after)["meta"]["voiceTracks"][tag]["voice"],
+            "pickup"
+        );
+    }
+}
+
+#[test]
 fn custom_wording_requires_review_even_when_both_rewrites_were_approved() {
     let base = project();
     let mut local = base.clone();

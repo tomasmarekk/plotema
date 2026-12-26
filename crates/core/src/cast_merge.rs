@@ -6,7 +6,7 @@ use crate::{
     Result, Store,
     bible::{Field, Profile, aliases, cast_key},
     merge::approvals::invalidate_words,
-    model::{Block, Character, Kind, Project, Scene, Status, Voice},
+    model::{Block, Character, Kind, Project, Scene, Status},
     storage::Commit,
     world::{Target, WorldEntry},
 };
@@ -259,12 +259,7 @@ impl Plan<'_> {
             return;
         }
         self.affected.push(b.id.clone());
-        self.clips += usize::from(
-            b.timing
-                .as_ref()
-                .and_then(|t| t.audio_id.as_ref())
-                .is_some(),
-        );
+        self.clips += b.audio_ids().count();
         self.impact.speakers += usize::from(speaker_changed);
         self.impact.listeners += usize::from(listener_changed);
         // Match workflow.trackChanges. Every translated passage is sensitive
@@ -285,8 +280,7 @@ impl Plan<'_> {
                 meta.and_then(|m| m.status).unwrap_or(scene_status),
                 Status::Final
             ));
-            self.impact.pickups +=
-                usize::from(matches!(meta.and_then(|m| m.voice), Some(Voice::Recorded)));
+            self.impact.pickups += b.recorded_tracks();
             invalidate_words(b, scene_status);
         }
     }

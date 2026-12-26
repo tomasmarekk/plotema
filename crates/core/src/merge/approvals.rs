@@ -46,6 +46,11 @@ pub(crate) fn invalidate_words(block: &mut Block, scene_status: Status) -> bool 
     if pickup {
         block.meta.get_or_insert_default().voice = Some(Voice::Pickup);
     }
+    if let Some(tracks) = block.meta.as_mut().and_then(|m| m.voice_tracks.as_mut()) {
+        for track in tracks.values_mut() {
+            changed |= track.review();
+        }
+    }
     if let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut()) {
         for translation in targets.values_mut() {
             if matches!(translation.status, Status::Final) {
@@ -139,18 +144,93 @@ fn demote_inherited(
     }
 }
 
+// An asset id identifies a catalogue entry. Replacing the underlying file
+// keeps that id, but an approval belongs to a particular performance.
+fn replaced_audio(previous: &Project, next: &Project) -> HashSet<String> {
+    let old: HashMap<_, _> = previous
+        .assets
+        .iter()
+        .flatten()
+        .filter(|a| a.kind() == "audio")
+        .map(|a| (&a.id, &a.hash))
+        .collect();
+    next.assets
+        .iter()
+        .flatten()
+        .filter(|a| old.get(&a.id).is_some_and(|hash| **hash != a.hash))
+        .map(|a| a.id.clone())
+        .collect()
+}
+
+// Promoting a new take is a separate recording operation. Ordinary edits
+// can retain a translated approval only with its original words and clip.
+fn review_tracks(
+    block: &mut Block,
+    previous: Line<'_>,
+    same_source: bool,
+    replaced: &HashSet<String>,
+) {
+    if previous.recorded()
+        && block.recording_voice("") == Some(Voice::Recorded)
+        && block
+            .recording_audio("")
+            .is_some_and(|id| replaced.contains(id))
+    {
+        block.meta.get_or_insert_default().voice = Some(Voice::Pickup);
+    }
+    let Some(meta) = &mut block.meta else { return };
+    let Some(tracks) = &mut meta.voice_tracks else {
+        return;
+    };
+    for (tag, track) in tracks {
+        if track.voice != Some(Voice::Recorded) {
+            continue;
+        }
+        let current = meta
+            .translations
+            .as_ref()
+            .and_then(|values| final_words(values, tag));
+        if !same_source
+            || current.is_none()
+            || current
+                != previous
+                    .translations()
+                    .and_then(|values| final_words(values, tag))
+            || track.audio_id.as_deref() != previous.block.recording_audio(tag)
+            || track
+                .audio_id
+                .as_ref()
+                .is_some_and(|id| replaced.contains(id))
+        {
+            track.voice = Some(Voice::Pickup);
+        }
+    }
+}
+
+fn final_words<'a>(values: &'a BTreeMap<String, Translation>, tag: &str) -> Option<&'a str> {
+    values
+        .iter()
+        .find(|(locale, _)| locale.eq_ignore_ascii_case(tag))
+        .map(|(_, t)| t)
+        .filter(|t| t.status == Status::Final && !t.text.trim().is_empty())
+        .map(|t| t.text.as_str())
+}
+
 // A draft may be submitted directly, without running any client-side change
 // handlers. Carry over wording but not an old approval for a different source.
 // Historical restores deliberately keep the original snapshot's approvals.
 pub(crate) fn on_save(previous: &Project, project: &mut Project) {
     journal::on_save(previous, project);
-    if !previous.scenes.iter().any(|scene| {
-        scene
-            .blocks
-            .iter()
-            .any(|b| b.meta.as_ref().is_some_and(|m| m.translations.is_some()))
-            || scene.choices.iter().any(|c| c.translations.is_some())
-    }) {
+    let replaced = replaced_audio(previous, project);
+    if replaced.is_empty()
+        && !previous.scenes.iter().any(|scene| {
+            scene.blocks.iter().any(|b| {
+                b.meta
+                    .as_ref()
+                    .is_some_and(|m| m.translations.is_some() || m.voice_tracks.is_some())
+            }) || scene.choices.iter().any(|c| c.translations.is_some())
+        })
+    {
         return;
     }
     let lines = index(previous);
@@ -163,12 +243,15 @@ pub(crate) fn on_save(previous: &Project, project: &mut Project) {
                 cue: before,
                 scene_status: scene.status,
             };
-            if let Some(old) = lines.get(block.id.as_str())
-                && !old.same_source(&current)
-                && let Some(inherited) = old.translations()
-                && let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut())
-            {
-                demote_inherited(inherited, targets);
+            if let Some(old) = lines.get(block.id.as_str()) {
+                let same = old.same_source(&current);
+                if !same
+                    && let Some(inherited) = old.translations()
+                    && let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut())
+                {
+                    demote_inherited(inherited, targets);
+                }
+                review_tracks(block, *old, same, &replaced);
             }
             before = cue(block);
         }
@@ -222,6 +305,8 @@ pub(super) fn reconcile(
 ) -> Vec<Notice> {
     let [base_choices, local_choices, latest_choices] = [base, local, latest].map(choices);
     let mut notices = journal::reconcile(base, local, latest, merged);
+    let [from_base, from_local, from_latest] =
+        [base, local, latest].map(|side| replaced_audio(side, merged));
     let (base, local, latest) = (index(base), index(local), index(latest));
     for scene in &mut merged.scenes {
         for choice in &mut scene.choices {
@@ -282,21 +367,24 @@ pub(super) fn reconcile(
                 scene_status: scene.status,
             };
             let stale = old.filter(|l| !l.same_source(&line));
-            let matching = sides
-                .map(|side| side.filter(|l| l.same_source(&line)))
-                .into_iter()
-                .flatten();
+            let same = sides.map(|side| side.filter(|l| l.same_source(&line)));
+            let matching = same.into_iter().flatten();
             let status = dialogue
                 && line.approved()
                 && (stale.is_some_and(Line::approved) || !matching.clone().any(Line::approved));
             let pickup = dialogue
                 && line.recorded()
-                && (stale.is_some_and(Line::recorded) || !matching.clone().any(Line::recorded));
+                && (stale.is_some_and(Line::recorded)
+                    || !matching.clone().any(Line::recorded)
+                    || (old.is_some_and(Line::recorded)
+                        && block
+                            .recording_audio("")
+                            .is_some_and(|id| from_base.contains(id))));
             let mut locales = Vec::new();
             if let Some(targets) = block.meta.as_mut().and_then(|m| m.translations.as_mut()) {
                 locales = reconcile_targets(
                     targets,
-                    matching.filter_map(Line::translations),
+                    matching.clone().filter_map(Line::translations),
                     stale.and_then(Line::translations),
                 );
             }
@@ -306,12 +394,56 @@ pub(super) fn reconcile(
             if pickup {
                 block.meta.get_or_insert_default().voice = Some(Voice::Pickup);
             }
-            if status || pickup || !locales.is_empty() {
+            // A merge must not pair an existing take with someone else's
+            // translation, or confirm a different performance by accident.
+            let mut translated_pickup = false;
+            if let Some(meta) = block.meta.as_mut()
+                && let Some(tracks) = &mut meta.voice_tracks
+            {
+                for (locale, track) in tracks {
+                    if track.voice != Some(Voice::Recorded) {
+                        continue;
+                    }
+                    let current = meta
+                        .translations
+                        .as_ref()
+                        .and_then(|t| final_words(t, locale));
+                    let replaced = |ids: &HashSet<String>| {
+                        track.audio_id.as_ref().is_some_and(|id| ids.contains(id))
+                    };
+                    let matches = |side: Line<'_>| {
+                        current.is_some()
+                            && current == side.translations().and_then(|t| final_words(t, locale))
+                            && side.block.recording_audio(locale) == track.audio_id.as_deref()
+                            && side.block.recording_voice(locale) == Some(Voice::Recorded)
+                    };
+                    // A client can submit a translated rewrite with the
+                    // unchanged flag and clip from its base. That alone
+                    // does not establish a new recording approval.
+                    let inherited = old.is_some_and(|base| {
+                        base.block.recording_voice(locale) == Some(Voice::Recorded)
+                            && base.block.recording_audio(locale) == track.audio_id.as_deref()
+                            && (stale.is_some()
+                                || replaced(&from_base)
+                                || current
+                                    != base.translations().and_then(|t| final_words(t, locale)))
+                    });
+                    let approved = same
+                        .into_iter()
+                        .zip([&from_local, &from_latest])
+                        .any(|(side, ids)| !replaced(ids) && side.is_some_and(matches));
+                    if inherited || !approved {
+                        track.voice = Some(Voice::Pickup);
+                        translated_pickup = true;
+                    }
+                }
+            }
+            if status || pickup || translated_pickup || !locales.is_empty() {
                 notices.push(Notice {
                     objective_id: None,
                     line_id: block.id.clone(),
                     status,
-                    pickup,
+                    pickup: pickup || translated_pickup,
                     locales,
                 });
             }

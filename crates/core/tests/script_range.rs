@@ -48,8 +48,11 @@ fn script() -> Value {
 }
 
 fn setup() -> Store {
+    open_script(script())
+}
+
+fn open_script(mut project: Value) -> Store {
     let mut db = Store::open(":memory:").unwrap();
-    let mut project = script();
     let mut clip = call(
         &mut db,
         "putAsset",
@@ -180,6 +183,26 @@ fn move_across_scenes_preserves_ids_and_attachments_and_checks_all_three_edges()
     for field in ["scenes", "outline", "facts", "breakdown", "assets"] {
         assert_eq!(restored[field], before[field]);
     }
+}
+
+#[test]
+fn copied_dialogue_leaves_every_language_recording_with_its_original_line() {
+    let mut project = script();
+    let tracks = json!({"de":{"voice":"recorded","audioId":"voice"},"es":{"voice":"pickup"}});
+    project["scenes"][0]["blocks"][1]["meta"]["voiceTracks"] = tracks.clone();
+    let mut db = open_script(project);
+    let request = edit("duplicate", &["first", "line"], Some("e"), None);
+    let impact = call(&mut db, PREVIEW, request.clone());
+    assert_eq!(impact["impact"]["audio"], 2);
+    let saved = call(&mut db, APPLY, request);
+    assert_eq!(
+        saved["scenes"][0]["blocks"][1]["meta"]["voiceTracks"],
+        tracks
+    );
+    let copy = &saved["scenes"][2]["blocks"][1];
+    assert!(copy["meta"].get("voiceTracks").is_none());
+    assert!(copy["timing"].get("audioId").is_none());
+    assert_eq!(copy["meta"]["translations"]["de"]["status"], "draft");
 }
 
 #[test]

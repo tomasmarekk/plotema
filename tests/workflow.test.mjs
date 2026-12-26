@@ -42,6 +42,59 @@ test("a cue edit reopens an existing take, changing order alone doesn't", () => 
   move.scenes[0].blocks[0].text = "louder"
   assert.equal(trackChanges(p, move).scenes[0].blocks[1].meta.voice, "pickup")
 })
+test("a translated pickup follows just that language and preserves every previous clip", () => {
+  const p = makeProject("Ferry", "Arrival")
+  const [b] = p.scenes[0].blocks
+  b.kind = "dialogue"
+  b.timing = { audioId: "source", offsetMs: 120 }
+  b.meta = {
+    voice: "recorded",
+    translations: { "pt-BR": { text: "Oi", status: "final" }, fr: { text: "Bonjour", status: "final" } },
+    voiceTracks: { "pt-br": { voice: "recorded", audioId: "a" }, fr: { voice: "recorded", audioId: "b" } },
+  }
+  const check = (apply) => {
+    const next = structuredClone(p)
+    apply(next.scenes[0].blocks[0])
+    const after = trackChanges(p, next).scenes[0].blocks[0]
+    assert.deepEqual(after.timing, b.timing)
+    assert.equal(after.meta.voice, "recorded")
+    assert.equal(after.meta.voiceTracks["pt-br"].voice, "pickup")
+    assert.deepEqual(after.meta.voiceTracks.fr, b.meta.voiceTracks.fr)
+    assert.equal(b.meta.voiceTracks["pt-br"].voice, "recorded")
+    return after
+  }
+  assert.equal(check((b) => { b.meta.translations["pt-BR"].text = "Olá" }).meta.voiceTracks["pt-br"].audioId, "a")
+  check((b) => { delete b.meta.translations["pt-BR"] })
+  check((b) => { b.meta.translations["pt-BR"].status = "review" })
+  check((b) => { b.meta.voiceTracks["pt-br"].audioId = "other" })
+  const next = structuredClone(p)
+  next.scenes[0].blocks[0].meta.direction = "whisper"
+  const { meta } = trackChanges(p, next).scenes[0].blocks[0]
+  assert.equal(meta.voice, "pickup")
+  assert.equal(meta.voiceTracks["pt-br"].voice, "pickup")
+  assert.equal(meta.voiceTracks.fr.voice, "pickup")
+})
+
+test("replacing audio under the same id reopens just the affected tracks even with shared blocks", () => {
+  const p = makeProject("Train", "Platform")
+  p.assets = [{ id: "take", hash: "first", mime: "audio/wav" }]
+  const [b] = p.scenes[0].blocks
+  b.kind = "dialogue"
+  b.timing = { audioId: "take" }
+  b.meta = {
+    voice: "recorded",
+    translations: { it: { text: "Ciao", status: "final" }, fr: { text: "Salut", status: "final" } },
+    voiceTracks: { it: { voice: "recorded", audioId: "take" }, fr: { voice: "recorded" } },
+  }
+  const replace = (patch) => trackChanges(p, { ...p, assets: [{ ...p.assets[0], ...patch }] }).scenes[0].blocks[0]
+  assert.equal(replace({ name: "Rename" }), b)
+  const { meta } = replace({ hash: "second" })
+  assert.equal(meta.voice, "pickup")
+  assert.equal(meta.voiceTracks.it.voice, "pickup")
+  assert.equal(meta.voiceTracks.fr.voice, "recorded")
+  assert.equal(b.meta.voiceTracks.it.voice, "recorded")
+})
+
 test("linear linking and negated flag references", () => {
   const p = addScene(makeProject("Test", "First"), makeScene("Last"), true)
   const [a, b] = p.scenes

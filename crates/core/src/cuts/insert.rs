@@ -300,15 +300,34 @@ impl Changes {
         valid: &HashSet<&str>,
         new_speaker: bool,
     ) -> bool {
+        let mut detached = false;
+        if let Some(tracks) = block
+            .meta
+            .as_mut()
+            .and_then(|meta| meta.voice_tracks.as_mut())
+        {
+            for track in tracks.values_mut() {
+                if track
+                    .audio_id
+                    .as_deref()
+                    .is_some_and(|id| new_speaker || !valid.contains(id))
+                {
+                    track.audio_id = None;
+                    self.dropped_audio += 1;
+                    detached = true;
+                    self.script.pickups += usize::from(track.review());
+                }
+            }
+        }
         let Some(timing) = &mut block.timing else {
-            return false;
+            return detached;
         };
         if !timing
             .audio_id
             .as_deref()
             .is_some_and(|id| new_speaker || !valid.contains(id))
         {
-            return false;
+            return detached;
         }
         timing.audio_id = None;
         timing.offset_ms = None;
@@ -376,8 +395,7 @@ pub(super) fn prepare(
         let speaker_changed = map.contains_key(&b.speaker);
         let recast = impact.reconcile(b, &map, &fields);
         if options.mode == Mode::Copy {
-            impact.dropped_audio +=
-                usize::from(b.timing.as_ref().is_some_and(|t| t.audio_id.is_some()));
+            impact.dropped_audio += b.audio_ids().count();
             continue;
         }
         if scene.status.label() != dest.status.label() {

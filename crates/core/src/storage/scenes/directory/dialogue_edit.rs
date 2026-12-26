@@ -45,6 +45,8 @@ struct Preview {
     missing: usize,
     approved: usize,
     placeholders: usize,
+    #[serde(rename = "firstPlaceholderId", skip_serializing_if = "Option::is_none")]
+    first_placeholder_id: Option<String>,
     limited: bool,
     #[serde(skip)]
     added_bytes: usize,
@@ -162,6 +164,10 @@ impl Change {
                     && !crate::localization::placeholders_match(&block.text, &target.text)
                 {
                     preview.placeholders += 1;
+                    // visit_line_scenes and the block loop follow manuscript order.
+                    preview
+                        .first_placeholder_id
+                        .get_or_insert_with(|| block.id.clone());
                     return false;
                 }
                 if target.status == *status {

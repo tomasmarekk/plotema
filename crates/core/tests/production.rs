@@ -900,6 +900,61 @@ fn paged_columns_protect_used_options_in_every_paragraph_and_replay_once() {
 }
 
 #[test]
+fn dialogue_approval_points_to_the_first_selected_placeholder_mismatch_in_script_order() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = legacy();
+    let line = |id: &str, text: &str| {
+        json!({
+            "id":id,"kind":"dialogue","text":"Hello {name}","speaker":"actor",
+            "meta":{"translations":{"pt-BR":{"text":text,"status":"review"}}}
+        })
+    };
+    let bad = |id| line(id, "Private translation");
+    let mut cut = p["scenes"][0].clone();
+    cut["id"] = json!("cut");
+    cut["omitted"] = json!(true);
+    cut["productionNumber"] = json!("1A");
+    cut["blocks"] = json!([bad("omitted")]);
+    let mut first = p["scenes"][0].clone();
+    first["blocks"] = json!([
+        bad("unselected"),
+        line("ok", "Olá {name}"),
+        bad("z"),
+        bad("a")
+    ]);
+    let mut last = p["scenes"][0].clone();
+    last["id"] = json!("last");
+    last["blocks"] = json!([bad("later")]);
+    p["scenes"] = json!([cut, first, last]);
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let mut req = json!({"id":"p","revision":1,"lineIds":["later","a","omitted","ok","z"],
+        "change":{"translation":{"locale":"PT-br","status":"final"}}});
+    let preview = call(&mut db, "previewScriptDialogue", req.clone());
+    assert_eq!(
+        preview,
+        json!({"selected":5,"changed":1,"scenes":1,"omitted":1,
+        "empty":0,"missing":0,"approved":0,"placeholders":3,"limited":false,
+        "firstPlaceholderId":"z"})
+    );
+    req["lineIds"] = json!(["later", "ok"]);
+    assert_eq!(
+        db.call("applyScriptDialogue", req.clone())
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+    let mut review = req.clone();
+    review["change"]["translation"]["status"] = json!("draft");
+    let preview = call(&mut db, "previewScriptDialogue", review);
+    assert_eq!(preview["placeholders"], 0);
+    assert!(preview.get("firstPlaceholderId").is_none());
+    req["lineIds"] = json!(["ok"]);
+    let preview = call(&mut db, "previewScriptDialogue", req);
+    assert_eq!(preview["changed"], 1);
+    assert!(preview.get("firstPlaceholderId").is_none());
+}
+
+#[test]
 fn paged_typed_changes_are_atomic_and_distinguish_zero_false_empty_and_clear() {
     let mut p = field_book();
     let mut db = Store::open(":memory:").unwrap();

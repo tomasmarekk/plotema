@@ -228,27 +228,49 @@ impl Results {
 
 // Two representatives with different wording suffice to give every member
 // a specific counterexample. Avoid enumerating pairs in repeated dialogue.
-struct Group<'a> {
-    id: &'a str,
+struct Group<'a, L> {
+    first: L,
     text: &'a str,
-    different: Option<&'a str>,
+    different: Option<L>,
 }
 
-fn approved<'a>(list: &[Unit<'a>], locale: &str) -> HashMap<[&'a str; 9], Group<'a>> {
-    let mut groups = HashMap::new();
+pub(crate) struct Approved<'a, K, L>(HashMap<K, Group<'a, L>>);
+
+impl<'a, K: Eq + std::hash::Hash, L: Copy> Approved<'a, K, L> {
+    pub fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    pub fn add(&mut self, context: K, location: L, text: &'a str) {
+        let group = self.0.entry(context).or_insert(Group {
+            first: location,
+            text,
+            different: None,
+        });
+        if group.different.is_none() && group.text != text {
+            group.different = Some(location);
+        }
+    }
+
+    pub fn other(&self, context: &K, text: &str) -> Option<L> {
+        let group = self.0.get(context)?;
+        let different = group.different?;
+        Some(if group.text == text {
+            different
+        } else {
+            group.first
+        })
+    }
+}
+
+fn approved<'a>(list: &[Unit<'a>], locale: &str) -> Approved<'a, [&'a str; 9], &'a str> {
+    let mut groups = Approved::new();
     for unit in list {
         if let Some(t) = unit.target(locale)
             && matches!(t.status, Status::Final)
             && !timing::blank(&t.text)
         {
-            let group = groups.entry(unit.context()).or_insert(Group {
-                id: unit.id,
-                text: &t.text,
-                different: None,
-            });
-            if group.text != t.text && group.different.is_none() {
-                group.different = Some(unit.id);
-            }
+            groups.add(unit.context(), unit.id, &t.text);
         }
     }
     groups
@@ -320,14 +342,8 @@ pub(super) fn check(request: Request) -> Result<Value> {
         if let Some(t) = target {
             results.limits(unit, &t.text, &limits);
             if matches!(t.status, Status::Final)
-                && let Some(group) = approved.get(&unit.context())
-                && let Some(different) = group.different
+                && let Some(id) = approved.other(&unit.context(), &t.text)
             {
-                let id = if group.text == t.text {
-                    different
-                } else {
-                    group.id
-                };
                 results.issue(
                     unit,
                     "inconsistent",

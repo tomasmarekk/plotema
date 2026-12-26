@@ -187,8 +187,7 @@ fn glossary_matches_overlaps_once_each_and_checks_approved_forms_in_context() {
     assert!(!raw.contains("PRIVATE") && !raw.contains("North Point"));
 }
 
-#[test]
-fn only_distinct_finals_in_the_same_context_conflict_even_when_scoped() {
+fn inconsistent_project() -> Value {
     let mut p = project();
     let mut draft = unit("draft", "Again", "Ainda");
     draft["meta"]["translations"]["Pt-BR"]["status"] = json!("draft");
@@ -208,6 +207,12 @@ fn only_distinct_finals_in_the_same_context_conflict_even_when_scoped() {
         unit("three", "Again", "Mais")
     ]);
     p["scenes"][0]["choices"] = json!([turn, choice("go", "Again", "De novo")]);
+    p
+}
+
+#[test]
+fn only_distinct_finals_in_the_same_context_conflict_even_when_scoped() {
+    let p = inconsistent_project();
     let result = check(&p, json!({}));
     assert_eq!(result["issues"].as_array().unwrap().len(), 3);
     let detail = issues(&result, "two");
@@ -1241,6 +1246,155 @@ fn paged_translation_limits_validate_ranges_combinations_and_editor_access() {
         let mut bad = request.clone();
         bad["lineFilter"] = filter;
         bad["lineFilter"]["translationLimits"] = request["lineFilter"]["translationLimits"].clone();
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    assert_editor_issue_access(db, request);
+}
+
+fn inconsistent_page() -> Value {
+    json!({"id":"p","revision":1,"text":true,"lineFilter":{"locale":"Pt-Br","inconsistentFinals":true}})
+}
+
+#[test]
+fn paged_inconsistent_finals_match_full_context_and_compare_outside_the_visible_scope() {
+    let mut p = inconsistent_project();
+    let mut heard = unit("heard", "Again", "Ainda");
+    heard["meta"]["listener"] = json!("b");
+    let mut off = unit("off", "Again", "Ainda");
+    off["cueExtension"] = json!("(V.O.)");
+    let mut review = unit("review", "Again", "Ainda");
+    review["meta"]["translations"]["Pt-BR"]["status"] = json!("review");
+    p["scenes"][0]["blocks"].as_array_mut().unwrap().extend([
+        heard,
+        off,
+        review,
+        unit("blank", "Again", "   "),
+        unit("nfc", "Été", "Verão"),
+        unit("nfd", "E\u{301}té", "Calor"),
+        unit("left", "Heat", "Verão"),
+        unit("right", "Heat", "Vera\u{303}o"),
+    ]);
+    p["scenes"][1]["status"] = json!("review");
+    p["scenes"][1]["blocks"][0]["meta"]["voice"] = json!("pickup");
+    p["scenes"][1]["choices"] = json!([choice("return", "Again", "Outra")]);
+    let full = check(&p, json!({}));
+    let mut omitted = project()["scenes"][0].clone();
+    omitted["id"] = json!("cut");
+    omitted["productionNumber"] = json!("3");
+    omitted["omitted"] = json!(true);
+    omitted["blocks"] = json!([unit("cut-line", "Été", "PRIVATE")]);
+    p["scenes"].as_array_mut().unwrap().push(omitted);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let page = db.call("scriptPage", inconsistent_page()).unwrap();
+    assert_eq!(page["consistencyCheck"], json!({"checked":15}));
+    assert_eq!(page["matches"], 7);
+    let rows = page["rows"].as_array().unwrap();
+    let expected = full["issues"].as_array().unwrap();
+    assert_eq!(rows.len(), expected.len());
+    for (row, issue) in rows.iter().zip(expected) {
+        assert_eq!(issue["code"], "inconsistent");
+        assert_eq!(row["line"]["id"], issue["id"]);
+        assert_eq!(
+            row["line"]["inconsistentWith"]["lineId"],
+            issue["other"]["id"]
+        );
+    }
+    assert!(!page.to_string().contains("PRIVATE"));
+    let mut scoped = inconsistent_page();
+    scoped["status"] = json!("review");
+    scoped["lineFilter"]["translation"] = json!("final");
+    scoped["lineFilter"]["voice"] = json!("pickup");
+    scoped["query"] = json!("Outra vez");
+    let page = db.call("scriptPage", scoped).unwrap();
+    assert_eq!(page["consistencyCheck"], json!({"checked":1}));
+    assert_eq!(page["matches"], 1);
+    let line = &page["rows"][0]["line"];
+    assert_eq!(line["id"], "two");
+    assert_eq!(
+        line["inconsistentWith"],
+        json!({
+            "sceneId":"s","lineId":"one","position":0,
+            "excerpt":{"before":"","match":"","after":"Mais","left":false,"right":false}
+        })
+    );
+}
+
+#[test]
+fn paged_inconsistent_finals_rank_only_conflicts_and_refresh_both_sides_after_a_save() {
+    let mut p = project();
+    let mut blocks = vec![unit("solo", "One", "Um")];
+    blocks.extend((1..=41).map(|i| unit(&format!("ink-{i}"), "Ink", "Tinta")));
+    p["scenes"][0]["blocks"] = json!(blocks);
+    let long = format!("{}PRIVATE", "界".repeat(80));
+    p["scenes"][1]["blocks"] = json!([unit("other", "Ink", &long)]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = inconsistent_page();
+    request["matchTarget"] = json!({"sceneId":"end","lineId":"other"});
+    let page = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(page["matches"], 42);
+    assert_eq!(page["matchIndex"], 41);
+    assert_eq!(page["rows"].as_array().unwrap().len(), 40);
+    let other = &page["rows"][0]["line"]["inconsistentWith"];
+    assert_eq!(other["position"], 1);
+    assert_eq!(other["sceneId"], "end");
+    assert_eq!(other["excerpt"]["after"], "界".repeat(76));
+    assert_eq!(other["excerpt"]["right"], true);
+    assert!(!page.to_string().contains("PRIVATE"));
+    request["offset"] = json!(40);
+    let last = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(last["consistencyCheck"], json!({"checked":43}));
+    assert_eq!(last["rows"][0]["line"]["id"], "ink-41");
+    assert_eq!(last["rows"][1]["line"]["id"], "other");
+    assert_eq!(
+        last["rows"][1]["line"]["inconsistentWith"]["lineId"],
+        "ink-1"
+    );
+
+    db.call(
+        "saveScriptTranslations",
+        json!({"id":"p","revision":1,"position":1,
+        "sceneId":"end","locale":"pt-br","changes":[
+            {"lineId":"other","source":"Ink","text":"Tinta","status":"final"}
+        ]}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptPage", request.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    request["offset"] = json!(0);
+    request["revision"] = json!(2);
+    let fixed = db.call("scriptPage", request).unwrap();
+    assert_eq!(fixed["consistencyCheck"], json!({"checked":43}));
+    assert_eq!(fixed["matches"], 0);
+    assert!(fixed.get("matchIndex").is_none());
+}
+
+#[test]
+fn paged_inconsistent_finals_require_editor_access_and_exclude_other_checks() {
+    let mut p = glossary_project();
+    p["scenes"][1]["blocks"] = json!([unit("other", "Ink", "Nanquim")]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = inconsistent_page();
+    request["query"] = json!("Tinta");
+    for filter in [
+        json!({}),
+        json!({"locale":"pt-BR","termId":"ink"}),
+        json!({"locale":"pt-BR","termId":"ink","termIssueOnly":true}),
+        json!({"locale":"pt-BR","glossaryIssues":true}),
+        json!({"locale":"pt-BR","placeholderIssues":true}),
+        json!({"locale":"pt-BR","translationLimits":{"maxDialogue":2}}),
+        json!({"locale":"pt-BR","translation":"draft"}),
+        json!({"locale":"pt-BR","translation":"review"}),
+        json!({"locale":"pt-BR","translation":"missing"}),
+        json!({"locale":"pt-BR","translation":"unfinished"}),
+    ] {
+        let mut bad = request.clone();
+        bad["lineFilter"] = filter;
+        bad["lineFilter"]["inconsistentFinals"] = json!(true);
         assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
     }
     assert_editor_issue_access(db, request);

@@ -930,6 +930,11 @@ impl Store {
             .as_ref()
             .and_then(|f| f.translation_limits.as_ref());
         let mut limit_checked = 0;
+        let mut consistency_checked = req
+            .line_filter
+            .as_ref()
+            .is_some_and(|f| f.inconsistent_finals)
+            .then_some(0);
         let mut placeholder_check = req
             .line_filter
             .as_ref()
@@ -973,7 +978,8 @@ impl Store {
             let check = placeholder_check
                 .as_mut()
                 .map(text::Check::Placeholders)
-                .or(limits.map(|limits| text::Check::Limits(limits, &mut limit_checked)));
+                .or(limits.map(|limits| text::Check::Limits(limits, &mut limit_checked)))
+                .or(consistency_checked.as_mut().map(text::Check::Consistency));
             (matches, rows, match_index) = self.1.text.borrow_mut().search(
                 self,
                 &directory,
@@ -1065,6 +1071,9 @@ impl Store {
         }
         if limits.is_some() {
             result["limitCheck"] = json!({"checked":limit_checked});
+        }
+        if let Some(checked) = consistency_checked {
+            result["consistencyCheck"] = json!({"checked":checked});
         }
         Ok(result)
     }

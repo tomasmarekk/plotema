@@ -16,7 +16,7 @@ use crate::{
     parse, timing,
 };
 pub(crate) use glossary::{GlossaryCheck, SourceTerm, Term};
-pub(crate) use quality::{PlaceholderCheck, TranslationLimits};
+pub(crate) use quality::{Approved, PlaceholderCheck, TranslationLimits};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -65,6 +65,32 @@ struct Unit<'a> {
     destination: &'a str,
 }
 
+// Keep the field order stable for outstanding XLIFF jobs.
+pub(crate) fn block_context<'a>(
+    kind: Option<BlockKind>,
+    source: &'a str,
+    speaker: &'a str,
+    listener: &'a str,
+    direction: &'a str,
+    cue: &'a str,
+    extension: &'a str,
+) -> [&'a str; 9] {
+    let name = match kind {
+        Some(BlockKind::Action) => "action",
+        Some(BlockKind::Dialogue) => "dialogue",
+        Some(BlockKind::Parenthetical) => "parenthetical",
+        Some(BlockKind::Transition) => "transition",
+        None => "block",
+    };
+    [
+        name, source, speaker, listener, direction, cue, "", "", extension,
+    ]
+}
+
+pub(crate) fn choice_context<'a>(label: &'a str, destination: &'a str) -> [&'a str; 9] {
+    ["choice", label, "", "", "", "", destination, "", ""]
+}
+
 impl<'a> Unit<'a> {
     fn key(&self) -> Key {
         Key {
@@ -82,30 +108,32 @@ impl<'a> Unit<'a> {
     // Repeated lines in different scenes can share a delivery context.
     // Identifiers remain part of the interchange digest below.
     fn context(&self) -> [&'a str; 9] {
-        [
-            match self.kind {
-                Kind::Block => match self.block.map(|b| b.kind) {
-                    Some(BlockKind::Action) => "action",
-                    Some(BlockKind::Dialogue) => "dialogue",
-                    Some(BlockKind::Parenthetical) => "parenthetical",
-                    Some(BlockKind::Transition) => "transition",
-                    None => "block",
-                },
-                Kind::Choice => "choice",
-                Kind::Objective => "objective",
-                Kind::Stage => "stage",
-            },
-            self.source,
-            self.speaker,
-            self.listener,
-            self.direction,
-            self.cue,
-            self.destination,
-            self.stage.and(self.objective).map_or("", |o| o.id.as_str()),
-            self.block
-                .and_then(|b| b.cue_extension.as_deref())
-                .unwrap_or_default(),
-        ]
+        match self.kind {
+            Kind::Block => block_context(
+                self.block.map(|b| b.kind),
+                self.source,
+                self.speaker,
+                self.listener,
+                self.direction,
+                self.cue,
+                self.block
+                    .and_then(|b| b.cue_extension.as_deref())
+                    .unwrap_or_default(),
+            ),
+            Kind::Choice => choice_context(self.source, self.destination),
+            Kind::Objective => ["objective", self.source, "", "", "", "", "", "", ""],
+            Kind::Stage => [
+                "stage",
+                self.source,
+                "",
+                "",
+                "",
+                "",
+                "",
+                self.stage.and(self.objective).map_or("", |o| o.id.as_str()),
+                "",
+            ],
+        }
     }
 
     // Length-prefix each value. Changing target text or editorial status

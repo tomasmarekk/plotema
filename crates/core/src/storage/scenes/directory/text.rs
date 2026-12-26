@@ -8,7 +8,7 @@ use super::{Directory, Key, Manifest, PAGE, PageRequest, translations::visible};
 use crate::{
     Error::{Corrupt, Invalid},
     Result, Store,
-    localization::TranslationLimits,
+    localization::{Approved, TranslationLimits, block_context, choice_context},
     model::{
         Kind, MAX_LINES, PAGED_LINES, Project, SceneData, Status, TranslationData, Voice,
         check_locale, valid_id,
@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
+    hash::{Hash, Hasher},
     num::NonZeroU32,
 };
 use unicode_normalization::UnicodeNormalization;
@@ -84,6 +85,8 @@ pub(super) struct Filter {
     pub(super) placeholder_issues: bool,
     #[serde(default, deserialize_with = "translation_limits")]
     pub(super) translation_limits: Option<TranslationLimits>,
+    #[serde(default)]
+    pub(super) inconsistent_finals: bool,
 }
 
 // An explicit null or positional array must not silently broaden the search.
@@ -100,6 +103,7 @@ pub(super) enum Check<'a, 'p> {
     Glossary(&'a mut crate::localization::GlossaryCheck<'p>),
     Placeholders(&'a mut crate::localization::PlaceholderCheck),
     Limits(&'a TranslationLimits, &'a mut usize),
+    Consistency(&'a mut usize),
 }
 
 impl Filter {
@@ -109,9 +113,23 @@ impl Filter {
             || self.glossary_issues
             || self.placeholder_issues
             || self.translation_limits.is_some()
+            || self.inconsistent_finals
     }
 
     pub(super) fn validate(&self) -> Result<()> {
+        if self.inconsistent_finals
+            && (self.locale.is_none()
+                || !matches!(self.translation, None | Some(Progress::Final))
+                || self.term_id.is_some()
+                || self.term_issue_only
+                || self.glossary_issues
+                || self.placeholder_issues
+                || self.translation_limits.is_some())
+        {
+            return Err(Invalid(
+                "Consistency checks require one language and only final translations",
+            ));
+        }
         if let Some(limits) = &self.translation_limits {
             if self.locale.is_none()
                 || self.term_id.is_some()
@@ -282,6 +300,7 @@ fn target<K: AsRef<str>, T: AsRef<str>>(
 
 struct Label {
     id: Box<str>,
+    destination: Box<str>,
     text: Box<str>,
     folded: Box<str>,
     target: Option<Box<Target>>,
@@ -307,6 +326,8 @@ struct Cue {
     voice: Option<Voice>,
     #[serde(skip)]
     localized_voice: Option<Voice>,
+    #[serde(skip)]
+    extension: Option<Box<str>>,
 }
 
 #[derive(Deserialize)]
@@ -328,6 +349,90 @@ fn fold(text: &str) -> String {
     text.chars().flat_map(char::to_lowercase).collect()
 }
 
+// Store a small locator as the key instead of nine string slices for every
+// distinct context. Both hashing and equality use Full's exact context.
+struct Context<'a> {
+    scene: &'a Passage,
+    index: usize,
+    choice: bool,
+}
+
+impl Context<'_> {
+    fn fields(&self) -> [&str; 9] {
+        if self.choice {
+            let label = &self.scene.choices[self.index];
+            return choice_context(&label.text, &label.destination);
+        }
+        let line = &self.scene.blocks[self.index];
+        let meta = line.meta.as_deref();
+        let cue = self.scene.blocks[..self.index]
+            .last()
+            .filter(|b| b.kind == Kind::Parenthetical && line.kind == Kind::Dialogue)
+            .map_or("", |b| b.text.trim());
+        block_context(
+            Some(line.kind),
+            &line.text,
+            &line.speaker,
+            meta.and_then(|m| m.listener.as_deref()).unwrap_or_default(),
+            meta.and_then(|m| m.direction.as_deref())
+                .unwrap_or_default(),
+            cue,
+            meta.and_then(|m| m.extension.as_deref())
+                .unwrap_or_default(),
+        )
+    }
+}
+
+impl Hash for Context<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.fields().hash(state);
+    }
+}
+
+impl PartialEq for Context<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.fields() == other.fields()
+    }
+}
+
+impl Eq for Context<'_> {}
+
+fn approved<'a>(scenes: &[&'a Passage]) -> Approved<'a, Context<'a>, (usize, usize)> {
+    let mut groups = Approved::new();
+    for (position, &scene) in scenes.iter().enumerate() {
+        if scene.omitted {
+            continue;
+        }
+        let blocks = scene
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (i, false, &b.text, b.target.as_deref()));
+        let choices = scene
+            .choices
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (i, true, &c.text, c.target.as_deref()));
+        for (index, choice, source, target) in blocks.chain(choices) {
+            if let Some(t) = target
+                && t.status == Status::Final
+                && visible(source)
+            {
+                groups.add(
+                    Context {
+                        scene,
+                        index,
+                        choice,
+                    },
+                    (position, index),
+                    &t.text,
+                );
+            }
+        }
+    }
+    groups
+}
+
 impl Passage {
     fn project<K: AsRef<str>, T: AsRef<str>>(
         scene: &SceneData<BTreeMap<K, TranslationData<T>>>,
@@ -343,6 +448,7 @@ impl Passage {
                     .iter()
                     .map(|choice| Label {
                         id: choice.id.as_str().into(),
+                        destination: choice.target.as_str().into(),
                         folded: Box::default(),
                         text: choice.label.as_str().into(),
                         target: target(choice.translations.as_ref(), locale, None),
@@ -363,6 +469,7 @@ impl Passage {
                             listener: m.listener.as_deref().map(Into::into),
                             voice: m.voice,
                             localized_voice: locale.and_then(|tag| b.recording_voice(tag)),
+                            extension: b.cue_extension.as_deref().map(Into::into),
                             tags: m.tags.as_deref().map(Into::into),
                             direction: m.direction.as_deref().map(Into::into),
                             assignee: m.assignee.as_deref().map(Into::into),
@@ -700,6 +807,9 @@ impl TextIndex {
         {
             return Err(Corrupt);
         }
+        // The comparison set is the complete active script. Only the result
+        // list and its checked count are narrowed by the user's filters.
+        let finals = matches!(check, Some(Check::Consistency(_))).then(|| approved(&scenes));
         let needle = fold(&req.query.trim().nfc().collect::<String>());
         let mut matches = 0;
         let mut match_index = None;
@@ -751,6 +861,7 @@ impl TextIndex {
                 let mut term_issue = None;
                 let mut placeholder_issue = None;
                 let mut limit_issues = None;
+                let mut inconsistent = None;
                 if let Some(check) = &mut check {
                     let Some(t) = target else {
                         continue;
@@ -779,11 +890,27 @@ impl TextIndex {
                             }
                             false
                         }
+                        Check::Consistency(checked) => {
+                            if t.status != Status::Final {
+                                continue;
+                            }
+                            **checked += 1;
+                            let context = Context {
+                                scene,
+                                index,
+                                choice: block.is_none(),
+                            };
+                            inconsistent = finals.as_ref().ok_or(Corrupt)?.other(&context, &t.text);
+                            false
+                        }
                     };
                     if truncated {
                         break 'scenes;
                     }
-                    if term_issue.is_none() && placeholder_issue.is_none() && limit_issues.is_none()
+                    if term_issue.is_none()
+                        && placeholder_issue.is_none()
+                        && limit_issues.is_none()
+                        && inconsistent.is_none()
                     {
                         continue;
                     }
@@ -828,6 +955,21 @@ impl TextIndex {
                             excerpt(text, at, needle.len())
                         };
                     row["line"] = json!({"id":id, "index":index, "excerpt":snippet});
+                    if let Some((position, index)) = inconsistent {
+                        let other = scenes[position];
+                        let (line_id, target) = if block.is_some() {
+                            let line = &other.blocks[index];
+                            (&line.id, &line.target)
+                        } else {
+                            let label = &other.choices[index];
+                            (&label.id, &label.target)
+                        };
+                        let text = &target.as_deref().ok_or(Corrupt)?.text;
+                        row["line"]["inconsistentWith"] = json!({
+                            "sceneId":other.id, "lineId":line_id, "position":position,
+                            "excerpt": query_excerpt(text, None, 0)
+                        });
+                    }
                     if let Some(issue) = term_issue {
                         row["line"]["termIssue"] = json!(issue);
                     }

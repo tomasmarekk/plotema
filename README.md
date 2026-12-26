@@ -2017,6 +2017,8 @@ Follow the [hosting and backup guide](docs/hosting.md) for a local server, HTTPS
 
 If access changes while you are typing in a **Full** dialogue table, **Download draft** saves the unfinished cell with its project, revision, scene and line IDs. A translation also includes the language. Empty text records a cleared cell. If you also have unsaved project changes, a second download keeps the project separately.
 
+In **Glossary**, closing an edited term asks whether to discard your changes. If you lose editing access, **Download draft** keeps the term, including unfinished alternatives and usage notes, even while you are confirming its removal.
+
 ## Reviewing a revised script
 
 When someone returns a new draft, open the existing project. Choose **File → Compare draft** in the Full editor or **Compare draft** next to **History** in Paged script. You need editing access. The current project retains its existing scenes, line IDs, cast, assets, storylines and timing. Only choices you explicitly reroute change destination.

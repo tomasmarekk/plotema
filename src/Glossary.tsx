@@ -72,8 +72,9 @@ export function ScriptGlossary({
   return (
     <Glossary
       project={{ glossary: data.terms, characters: Object.entries(speakers).map(([id, name]) => ({ id, name })) }}
-      paged={{ scope, total: data.total, unsentEdits, refresh, findTerm, checkTerms }}
-      locale={locale}
+      paged={{ total: data.total, refresh, findTerm, checkTerms }}
+      {...scope}
+      unsentEdits={unsentEdits}
       close={close}
       apply={async (term, remove) => {
         try {
@@ -94,23 +95,21 @@ export function ScriptGlossary({
   )
 }
 
-type Props = {
+type Props = Scope & {
   project: { glossary?: GlossaryTerm[]; characters: { id: string; name: string }[] }
   paged?: {
-    scope: Scope
     total: number
-    unsentEdits?: UnsentEdits
     refresh: () => void
     findTerm: (termId: string) => void
     checkTerms: () => void
   }
-  locale: string
+  unsentEdits?: UnsentEdits
   close: () => void
   apply: (term: GlossaryTerm, remove?: boolean) => Promise<void>
   initial?: GlossaryTerm
   source?: string
 }
-export function Glossary({ project, paged, locale, close, apply, initial, source }: Props) {
+export function Glossary({ project, paged, id, revision, locale, unsentEdits, close, apply, initial, source }: Props) {
   const t = useT()
   const [query, search] = useState("")
   const [remove, ask] = useState(false)
@@ -126,23 +125,24 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
   const [discard, leave] = useState(false)
   const original = terms.find((e) => e.id === item?.id)
   const changed = !!item && (
-    item.source !== (original?.source ?? "") ||
+    item.source !== (original?.source ?? source ?? "") ||
     item.target !== (original?.target ?? "") ||
     item.caseSensitive !== (original?.caseSensitive ?? false) ||
     item.notes !== (original?.notes ?? "") ||
     alternatives !== (original?.alternatives.join("\n") ?? "")
   )
   const draft = useMemo(() => {
-    if (!paged || !item || (!changed && !remove)) return
-    const forms = alternatives ? alternatives.split(/\r?\n/) : []
-    // Opening the delete confirmation must not replace the writer's pending edits with just an ID.
-    const edit = changed ? { term: { ...item, alternatives: forms } } : { removeId: item.id }
-    return () => JSON.stringify({ ...paged.scope, ...edit }, null, 2)
-  }, [paged, changed, item, remove, alternatives])
-  const unsent = paged?.unsentEdits
+    if (!item || (!changed && !remove)) return
+    return () => {
+      const forms = alternatives ? alternatives.split(/\r?\n/) : []
+      // Opening the delete confirmation must not replace the writer's pending edits with just an ID.
+      const edit = changed ? { term: { ...item, alternatives: forms } } : { removeId: item.id }
+      return JSON.stringify({ id, revision, locale, ...edit }, null, 2)
+    }
+  }, [id, revision, locale, changed, item, remove, alternatives])
   useLayoutEffect(() => {
     if (!draft) return
-    if (unsent) unsent.current = draft
+    if (unsentEdits) unsentEdits.current = draft
     const guard = (e: Event) => {
       e.preventDefault()
       if (e.type === "plotema:before-close" && !busy && !remove) leave(true)
@@ -150,11 +150,11 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
     window.addEventListener("beforeunload", guard)
     window.addEventListener("plotema:before-close", guard)
     return () => {
-      if (unsent?.current === draft) unsent.current = undefined
+      if (unsentEdits?.current === draft) unsentEdits.current = undefined
       window.removeEventListener("beforeunload", guard)
       window.removeEventListener("plotema:before-close", guard)
     }
-  }, [draft, unsent, remove, busy])
+  }, [draft, unsentEdits, remove, busy])
   async function save(term: GlossaryTerm) {
     wait(true)
     try {
@@ -298,7 +298,7 @@ export function Glossary({ project, paged, locale, close, apply, initial, source
     <Popup
       key="edit"
       wide
-      close={paged && changed ? () => leave(true) : back}
+      close={changed ? () => leave(true) : back}
       title={t(existing ? "locEditTerm" : "locNew") + " · " + locale}
       disabled={!!issue || stale}
       submit={() => save(value)}

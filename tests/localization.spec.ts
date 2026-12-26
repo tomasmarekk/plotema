@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { wave } from "./wave"
 import { type Asset, type Project, makeChoice, makeProject, makeBlock, makeScene } from "../src/model"
@@ -11,11 +12,13 @@ test.use({
   video: "off",
   viewport: { width: 1510, height: 950 },
 })
-async function request<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+async function request<T = Project>(
+  page: Page, action: string, payload: object, username = users.editor.username,
+): Promise<T> {
   const { origin } = new URL(page.url())
   const res = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
-    data: { username: users.editor.username, action, payload },
+    data: { username, action, payload },
   })
   expect(res.status(), action).toBe(200)
   return res.json()
@@ -1409,6 +1412,77 @@ test("insert a long preferred term at a caret and save only the applied draft", 
   const after = (await read(2)).scene
   expect(after.blocks[0].meta?.translations?.fr).toEqual({ text, status: "draft" })
   expect(after.blocks.slice(1)).toEqual(scene.blocks.slice(1))
+})
+
+test("Full glossary draft survives Escape and guards the window until explicitly discarded", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const { desk, read } = await open(page, sample())
+  const source = modal(page).getByLabel("Source term")
+  const unload = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))
+  await button(desk, "Add term").press("Enter")
+  await expect(source).toHaveValue("Meridian here, {officer}.")
+  expect(await unload()).toBe(true)
+  await source.press("Escape")
+  await expect(modal(page)).toHaveCount(0)
+  await button(desk, "Glossary").press("Enter")
+  await button(modal(page), "Add term").press("Enter")
+  await source.fill("Meridian")
+  await source.press("Escape")
+  const discard = page.getByRole("dialog", { name: "Unsaved changes" })
+  await expect(discard).toBeVisible()
+  await button(discard, "Cancel").press("Enter")
+  await expect(source).toHaveValue("Meridian")
+  expect(await unload()).toBe(false)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event("plotema:before-close", { cancelable: true })))).toBe(false)
+  await button(discard, "Discard").press("Enter")
+  await expect(button(modal(page), "Add term")).toBeVisible()
+  expect(await unload()).toBe(true)
+  expect((await read()).glossary ?? []).toEqual([])
+})
+
+test("Full glossary draft downloads all edits during removal confirmation when access is revoked", async ({
+  page, browser, signIn,
+}) => {
+  const admin = await browser.newPage()
+  try {
+    await signIn(admin, "admin")
+    await page.bringToFront()
+    await signIn(page, "editor")
+    const project = sample()
+    const term = {
+      id: "ship", locale: "fr", source: "Meridian", target: "Méridien",
+      alternatives: ["Le Méridien"], notes: "Ship name", caseSensitive: true,
+    }
+    project.glossary = [term]
+    const { desk, read } = await open(page, project)
+    const before = await read()
+    const { id, revision } = before
+    await button(desk, "Glossary").click()
+    await modal(page).locator(".lz-dictionary button").filter({ hasText: "Meridian" }).click()
+    const alternatives = ["  Le Méridien", "", "Méridien du sud  ", ""]
+    const notes = "Use the call sign on deck."
+    await modal(page).getByLabel("Accepted alternatives").fill(alternatives.join("\n"))
+    await modal(page).getByLabel("Usage notes").fill(notes)
+    await button(page, "Remove term").click()
+    await expect(button(page, "Delete")).toBeVisible()
+    const owner = users.admin.username
+    const { version } = await request<{ version: number }>(admin, "projectAccess", { id }, owner)
+    await request(admin, "updateProjectAccess", { id, version, owner, members: [] }, owner)
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
+    const recover = button(page, "Download draft")
+    await expect(recover).toBeVisible({ timeout: 14000 })
+    const download = page.waitForEvent("download")
+    await recover.click()
+    expect(JSON.parse(await readFile(await (await download).path(), "utf8"))).toEqual({
+      id, revision, locale: "fr", term: { ...term, alternatives, notes },
+    })
+    await expect(recover).toHaveCount(0)
+    expect(await request(admin, "get", { id }, owner)).toEqual(before)
+  } finally {
+    await admin.close()
+  }
 })
 
 test("format errors prevent approval, while speed limits and glossary forms remain open to judgment", async ({

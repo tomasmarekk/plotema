@@ -29,6 +29,7 @@ import {
 import { call, download } from "./api"
 import { languages, failure, useT, type Key } from "./i18n"
 import { type GlossaryTerm, type Project, type Status } from "./model"
+import type { UnsentEdits } from "./sceneDraft"
 import { Icon, Menu, Popup, useReturnFocus } from "./ui"
 import { TranslationVoice } from "./TranslationVoice"
 import { TranslationComparison } from "./TranslationComparison"
@@ -70,6 +71,7 @@ import "./localization.css"
 type Props = {
   project: Project
   persisted: Project
+  unsentEdits?: UnsentEdits
   change: (p: Project, key?: string) => void
   initial: { key?: string; locale?: string }
   remember: (locale: string, key?: string) => void
@@ -89,6 +91,7 @@ const unit = ({ id, kind }: Unit): Unit => ({ id, kind })
 export default function LocalizationDesk({
   project,
   persisted,
+  unsentEdits,
   initial,
   change,
   go,
@@ -714,6 +717,9 @@ export default function LocalizationDesk({
       {typeof dialog === "object" && (
         <Glossary
           project={project}
+          id={persisted.id}
+          revision={persisted.revision}
+          unsentEdits={unsentEdits}
           locale={locale}
           close={close}
           apply={(term, remove) => apply(setTerm(project, term, remove))}

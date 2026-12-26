@@ -2173,6 +2173,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
                     ) : page === "localization" ? (
                       <Localization
                         key={languageView.serial}
+                        unsentEdits={managed && unsentEdits}
                         project={project}
                         persisted={persisted}
                         change={change}

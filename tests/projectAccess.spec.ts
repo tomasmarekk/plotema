@@ -160,6 +160,81 @@ test("the same editor can own a project and review another until its admin chang
   }
 })
 
+for (const delay of ["receipt", "conflict", "recovery read"]) {
+  test("a late " + delay + " cannot restart Full autosave after access returns", async ({
+    signIn, browser, page: admin,
+  }) => {
+    test.setTimeout(45000)
+    await signIn(admin, "admin")
+    await button(admin, "Sample project").click()
+    await expect(admin.locator(".scene-title")).toHaveText("The Night Watch")
+    const [{ id }] = await (await command(admin, "admin", "list", {})).json()
+    const head = async () => (await (await command(admin, "admin", "openProject", { id })).json()).project
+    async function grant(allow: boolean) {
+      const { owner, version } = await (await command(admin, "admin", "projectAccess", { id })).json()
+      const members = allow ? [{ username: users.editor.username, access: "editor" }] : []
+      expect((await command(admin, "admin", "updateProjectAccess", { id, owner, version, members })).ok()).toBe(true)
+    }
+    await grant(true)
+    const editor = await browser.newPage({ viewport: { width: 1440, height: 960 } })
+    let release!: () => void
+    const delayed = new Promise<void>((resolve) => { release = resolve })
+    try {
+      await signIn(editor, "editor")
+      await project(editor).click()
+      const line = editor.locator(".manuscript .paragraph textarea").first()
+      await expect(line).toBeEditable()
+      if (delay === "conflict") {
+        // A change elsewhere allows normal scene reconciliation while the editor is open.
+        const peer = await head()
+        peer.scenes[1].notes = "Check the light."
+        expect((await command(admin, "admin", "save", { project: peer })).ok()).toBe(true)
+      }
+      const writes: string[] = []
+      let held = false
+      await editor.route("**/api/call", async (route) => {
+        const { action } = route.request().postDataJSON()
+        const write = action === "saveScenes" || action === "save"
+        if (write) writes.push(action)
+        if (held || !(write || (delay === "recovery read" && action === "get"))) return route.continue()
+        const response = await route.fetch()
+        if (write && delay === "recovery read") {
+          expect(response.ok()).toBe(true)
+          return route.abort("failed")
+        }
+        expect(response.status()).toBe(delay === "conflict" ? 409 : 200)
+        held = true
+        await delayed
+        await route.fulfill({ response })
+      })
+      await line.fill("The first bell rings.")
+      if (delay === "recovery read") await button(editor, "Try again").click()
+      await expect.poll(() => held).toBe(true)
+      const before = await head()
+      const later = "The second bell is still a private draft."
+      await line.fill(later)
+      await grant(false)
+      await editor.evaluate(() => window.dispatchEvent(new Event("online")))
+      const recover = button(editor, "Download draft")
+      await expect(recover).toBeVisible({ timeout: 14000 })
+      await expect(line).toHaveCount(0)
+      await grant(true)
+      const finished = editor.waitForEvent("requestfinished", (req) =>
+        req.url().endsWith("/api/call") && req.postDataJSON().action === (delay === "recovery read" ? "get" : "saveScenes"))
+      release()
+      await finished
+      const file = editor.waitForEvent("download")
+      await recover.click()
+      expect(await readFile(await (await file).path(), "utf8")).toContain(later)
+      expect(writes).toEqual(["saveScenes"])
+      expect(await head()).toEqual(before)
+    } finally {
+      release()
+      await editor.close()
+    }
+  })
+}
+
 test("owner reconciles an administrator's invitation before transferring ownership", async ({
   signIn,
   browser,

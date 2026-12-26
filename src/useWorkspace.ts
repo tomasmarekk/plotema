@@ -98,6 +98,7 @@ export function useWorkspace(
   )
   const unconfirmed = useRef<{ snapshot: typeof view; reconciling: boolean } | null>(null)
   const pending = useRef<Promise<Project> | null>(null)
+  const mounted = useRef(true)
   const applying = useRef(false)
   const dirty = useRef(false)
   const timer = useRef(0)
@@ -107,6 +108,7 @@ export function useWorkspace(
   const last = useRef({ key: "", time: 0 })
   const flush = useCallback((): Promise<Project> => {
     clearTimeout(timer.current)
+    if (!mounted.current) return Promise.reject({ code: "staleEdit" })
     if (pending.current) return pending.current
     if (!dirty.current) return Promise.resolve(current.current.project)
     setState("saving")
@@ -152,6 +154,7 @@ export function useWorkspace(
           // A transport failure leaves the outcome unknown. Resolve it before
           // submitting another draft. A failed read must remain retryable.
           const head = await call<Project>("get", { id: sent.project.id })
+          if (!mounted.current) throw { code: "staleEdit" }
           unconfirmed.current = null
           const recovered = lost.reconciling
             ? recoverReconciled(persisted.current, sent.project, head)
@@ -163,6 +166,9 @@ export function useWorkspace(
             throw { code: "conflict" }
         }
         while (dirty.current) {
+          // A late receipt must not submit newer wording after access was
+          // withdrawn, even if the same user has since regained access.
+          if (!mounted.current) throw { code: "staleEdit" }
           const snapshot = current.current
           const changes = sceneChanges(persisted.current, snapshot.project)
           if (journal) void journal.commit()
@@ -173,7 +179,7 @@ export function useWorkspace(
               try {
                 saved = await call<SaveReceipt>("saveScenes", changes)
               } catch (error) {
-                if ((error as { code?: string })?.code !== "conflict") throw error
+                if (!mounted.current || (error as { code?: string })?.code !== "conflict") throw error
                 reconciling = true
                 saved = await call<SaveReceipt>("saveScenes", { ...changes, reconcile: true })
               }
@@ -184,6 +190,7 @@ export function useWorkspace(
             if (!desktop && error instanceof Error) unconfirmed.current = { snapshot, reconciling }
             throw error
           }
+          if (!mounted.current) throw { code: "staleEdit" }
           await accept(snapshot, saved)
         }
         setState("saved")
@@ -478,7 +485,6 @@ export function useWorkspace(
     })()
     return pending.current
   }
-  const mounted = useRef(false)
   const closing = useRef(false)
   const quit = useCallback(
     async function requestClose(confirmed = false) {
@@ -502,9 +508,8 @@ export function useWorkspace(
     [flush],
   )
   useLayoutEffect(() => {
-    if (!desktop) return
     mounted.current = true
-    activeClose = quit
+    if (desktop) activeClose = quit
     return () => {
       mounted.current = false
       if (activeClose === quit) activeClose = undefined

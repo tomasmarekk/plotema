@@ -14,6 +14,24 @@ import { Windowed } from "./Windowed"
 import { Lookup } from "./KnowledgeEditor"
 import "./localization.css"
 
+// Both editors replace only the selected text and resume typing after the inserted form.
+export function insertPreferredTerm(
+  input: HTMLTextAreaElement | null,
+  text: string,
+  target: string,
+  change: (next: string) => void,
+) {
+  const start = input?.selectionStart ?? text.length
+  const end = input?.selectionEnd ?? start
+  const next = text.slice(0, start) + target + text.slice(end)
+  change(next)
+  requestAnimationFrame(() => {
+    if (!input?.isConnected || input.value !== next) return
+    input.focus()
+    input.setSelectionRange(start + target.length, start + target.length)
+  })
+}
+
 type Scope = { id: string; revision: number; locale: string }
 type Dictionary = { revision: number; terms: GlossaryTerm[]; total: number }
 

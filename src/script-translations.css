@@ -227,6 +227,12 @@
   font-size: 14px;
   resize: vertical;
 }
+.pg-memory-term {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
 .pg-memory-note {
   display: flex;
   gap: 7px;

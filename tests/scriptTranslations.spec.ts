@@ -605,6 +605,7 @@ test.describe("paged translation memory", () => {
       await entry.fill(fresh)
       await expect(memory.getByRole("alert")).toContainText("A newer revision")
       await expect(memory.getByRole("article")).toHaveCount(0)
+      await expect(memory.getByRole("button", { name: /Insert preferred term/ })).toHaveCount(0)
       await expect(button(memory, "Apply changes")).toBeDisabled()
       await expect(entry).toHaveValue(fresh)
       await expect(entry).toHaveAttribute("readonly", "")

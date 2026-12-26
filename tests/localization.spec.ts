@@ -132,6 +132,112 @@ test("Czech paged glossary edits a term, reverses a removal and keeps the other 
   expect(restored.scenes).toEqual(project.scenes)
 })
 
+test("Czech paged translation memory inserts a preferred term at the selection and restores the draft on cancel", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[0]
+  const line = scene.blocks[0]
+  const original = "À bord du navire, {officer}."
+  line.meta = { translations: { fr: { text: original, status: "draft" } } }
+  const term = {
+    id: "ship", locale: "FR", source: "Meridian", target: "Méridien",
+    alternatives: ["Le Méridien"], notes: "Volací znak lodi", caseSensitive: true,
+  }
+  project.glossary = [term]
+  const { id } = await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, "Přeložit scénu").click()
+  await page.setViewportSize({ width: 390, height: 812 })
+  const draft = page.getByRole("textbox", { name: "Překlad · " + line.id, exact: true })
+  await expect(draft).toHaveValue(original)
+  const pending = "Ici le navire, {officer}."
+  await draft.fill(pending)
+  const launch = button(page, "Překladová paměť · " + line.id)
+  await launch.press("Enter")
+  const memory = page.getByRole("dialog", { name: "Překladová paměť", exact: true })
+  const text = memory.getByRole("textbox", { name: "Překlad", exact: true })
+  const warning = memory.getByRole("status").filter({ hasText: "Očekávaný termín" })
+  await expect(warning).toContainText(term.target)
+  await expect(text).toHaveValue(pending)
+  const start = pending.indexOf("navire")
+  await text.focus()
+  await text.evaluate((field: HTMLTextAreaElement, from) => field.setSelectionRange(from, from + "navire".length), start)
+  await text.press("Tab")
+  const insert = button(memory, "Vložit preferovaný termín · " + term.target)
+  await expect(insert).toBeFocused()
+  await glossaryShot(page, "insert")
+  await page.keyboard.press("Enter")
+  await expect(text).toHaveValue("Ici le Méridien, {officer}.")
+  await expect(text).toBeFocused()
+  const caret = start + term.target.length
+  await expect.poll(() => text.evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]))
+    .toEqual([caret, caret])
+  await expect(button(memory, "Použít změny")).toBeEnabled()
+  await expect(warning).toHaveCount(0)
+  await text.press("Escape")
+  await expect(memory).toHaveCount(0)
+  await expect(launch).toBeFocused()
+  await expect(draft).toHaveValue(pending)
+  await expect(button(page, "Uložit změny · 1")).toBeEnabled()
+  const saved = await request<{ scene: typeof scene }>(page, "scriptScene", { id, revision: 1, sceneId: scene.id, position: 0 })
+  expect(saved.scene).toEqual(scene)
+})
+
+test("insert a long preferred term at a caret and save only the applied draft", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[0]
+  const line = scene.blocks[0]
+  const target = "Meridian-" + "X".repeat(220)
+  project.glossary = [{
+    id: "vessel", locale: "fr", source: "Meridian", target,
+    alternatives: [], notes: "Station identifier", caseSensitive: true,
+  }]
+  const { id } = await request(page, "createPagedScript", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "dark" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, "Translate scene").click()
+  await button(page, "Translation memory · " + line.id).click()
+  const memory = page.getByRole("dialog", { name: "Translation memory", exact: true })
+  const field = memory.getByRole("textbox", { name: "Translation", exact: true })
+  const prefix = "⚓ Ici "
+  const tail = ", {officer}."
+  await page.setViewportSize({ width: 320, height: 720 })
+  await field.fill(prefix + tail)
+  await expect(memory.getByRole("status")).toContainText("Expected term")
+  await field.evaluate((el: HTMLTextAreaElement, n) => el.setSelectionRange(n, n), prefix.length)
+  const insert = button(memory, "Insert preferred term · " + target)
+  await expect(insert).toBeInViewport()
+  expect(await memory.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await field.press("Tab")
+  await expect(insert).toBeFocused()
+  const tooltip = page.getByRole("tooltip").filter({ hasText: "Insert preferred term" })
+  await expect(tooltip).toBeVisible()
+  await glossaryShot(page, "insert-long")
+  expect(await tooltip.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await insert.click()
+  const text = prefix + target + tail
+  await expect(field).toHaveValue(text)
+  await expect(field).toBeFocused()
+  await expect.poll(() => field.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(prefix.length + target.length)
+  await button(memory, "Apply changes").click()
+  await expect(page.getByLabel("Translation · " + line.id, { exact: true })).toHaveValue(text)
+  const read = (revision: number) => request<{ scene: typeof scene }>(page, "scriptScene", {
+    id, revision, sceneId: scene.id, position: 0,
+  })
+  expect((await read(1)).scene).toEqual(scene)
+  await button(page, "Save changes · 1").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  const after = (await read(2)).scene
+  expect(after.blocks[0].meta?.translations?.fr).toEqual({ text, status: "draft" })
+  expect(after.blocks.slice(1)).toEqual(scene.blocks.slice(1))
+})
+
 test("format errors prevent approval, while speed limits and glossary forms remain open to judgment", async ({
   page,
   signIn,
@@ -154,6 +260,13 @@ test("format errors prevent approval, while speed limits and glossary forms rema
   await expect(form).toHaveCount(0)
   await expect(desk.locator(".lz-alerts")).toContainText("Expected term")
   await expect(desk.locator(".lz-terms")).toContainText("Vessel name.")
+  await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 13))
+  await button(desk, "Insert preferred term").click()
+  await expect(field).toHaveValue("Ici le Meridian.")
+  await expect(field).toBeFocused()
+  await expect(desk.locator(".lz-alerts")).toContainText("Missing placeholder")
+  await expect(desk.locator(".lz-alerts")).not.toContainText("Expected term")
+  await field.fill("Ici le navire.")
   await button(desk, "Quality checks").click()
   await form.getByLabel("Characters per second").fill("5")
   await form.getByLabel("Dialogue characters").fill("12")

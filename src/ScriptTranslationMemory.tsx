@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, Label, Spinner, TextArea } from "@heroui/react"
-import { BookOpen, History, Library, TriangleAlert, Undo2 } from "lucide-react"
+import { BookOpen, History, Library, Plus, TriangleAlert, Undo2 } from "lucide-react"
 import type { Failure } from "./api"
+import { insertPreferredTerm } from "./Glossary"
 import { failure, useT } from "./i18n"
 import { checkIndex, formatIssue, type LanguageIssue } from "./localization"
 import { problem } from "./LocalizationDialogs"
@@ -34,7 +35,7 @@ type Matches = {
   matches: { sceneId: string; title: string; lineId: string; text: string; sameContext: boolean }[]
 }
 
-function Findings({ review }: { review: Review }) {
+function Findings({ review, insert }: { review: Review; insert?: (target: string) => void }) {
   const t = useT()
   const index = checkIndex(undefined, review.terms)
   return (
@@ -57,9 +58,18 @@ function Findings({ review }: { review: Review }) {
           <Windowed items={review.terms} size={4} label={t("locTermsHere")}>
             {(term) => (
               <div className="pg-memory-term" key={term.id}>
-                <strong dir="auto">{term.source}</strong> → <bdi>{term.target}</bdi>
-                {!!term.alternatives.length && <small dir="auto">{term.alternatives.join(" · ")}</small>}
-                {term.notes && <small dir="auto">{term.notes}</small>}
+                <div>
+                  <strong dir="auto">{term.source}</strong> → <bdi>{term.target}</bdi>
+                  {!!term.alternatives.length && <small dir="auto">{term.alternatives.join(" · ")}</small>}
+                  {term.notes && <small dir="auto">{term.notes}</small>}
+                </div>
+                <Icon
+                  label={t("locApplyTerm") + " · " + term.target}
+                  disabled={!insert}
+                  run={() => insert?.(term.target)}
+                >
+                  <Plus />
+                </Icon>
               </div>
             )}
           </Windowed>
@@ -149,7 +159,12 @@ export function ScriptTranslationMemory({
           onChange={(e) => edit(e.currentTarget.value)}
         />
         {invalid && <p role="alert">{t(invalid)}</p>}
-        {!invalidated && review.data && <Findings review={review.data} />}
+        {!invalidated && review.data && (
+          <Findings
+            review={review.data}
+            insert={issue ? undefined : (target) => insertPreferredTerm(field.current, text, target, edit)}
+          />
+        )}
         {!!issue && (
           <div role="alert" className="row wrap">
             {(issue as Failure).code === "conflict" ? t("wrStale") : failure(t, issue)}

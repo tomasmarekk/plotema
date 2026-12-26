@@ -39,7 +39,7 @@ import { editRuntimeText, validRuntimeLocale } from "./runtimeText"
 import { translateObjective, type ObjectiveFocus } from "./objectiveModel"
 import { memoryIndex } from "./translationMemory"
 import { LanguageContext } from "./LanguageContext"
-import { Glossary } from "./Glossary"
+import { Glossary, insertPreferredTerm } from "./Glossary"
 import { Xliff } from "./Xliff"
 import { LanguageList } from "./LanguageList"
 import { Batch, Preferences, contextTitle, issuesCsv, problem, type BatchMode } from "./LocalizationDialogs"
@@ -232,14 +232,7 @@ export default function LocalizationDesk({
   }
   function insert(term: GlossaryTerm) {
     if (!active) return
-    const el = input.current,
-      pos = el?.selectionStart ?? active.text.length,
-      end = el?.selectionEnd ?? pos
-    modify(active, active.text.slice(0, pos) + term.target + active.text.slice(end), true)
-    requestAnimationFrame(() => {
-      el?.focus()
-      el?.setSelectionRange(pos + term.target.length, pos + term.target.length)
-    })
+    insertPreferredTerm(input.current, active.text, term.target, (text) => modify(active, text, true))
   }
   const typeOptions = {
     all: "locAll",

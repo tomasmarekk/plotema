@@ -282,7 +282,7 @@ function Selection({
   const { batch, error } = useRecordingQueue(id, revision, {
     speaker: ready ? person.id : undefined,
     sceneId, query, locale, offset, limit,
-    voice: !translated && voice !== "all" ? voice : undefined,
+    voice: voice !== "all" ? voice : undefined,
   })
 
   const selected = batch?.lineIds.filter((id) => !excluded.has(id)) ?? []
@@ -315,19 +315,18 @@ function Selection({
             label={t("language")}
             value={translated ? "target" : "original"}
             options={{ original: t("locOriginal"), target: t("translation") }}
-            change={(v) => change({ translated: v === "target" })}
+            change={(v) => change({ translated: v === "target", voice: "all" })}
           />
         </div>
-        {translated ? (
+        {translated && (
           <TargetLanguage value={language} tags={tags} change={(language) => change({ language })} />
-        ) : (
-          <Picker
-            label={t("pgTake")}
-            value={voice}
-            options={{ all: t("all"), pending: t("pending"), recorded: t("recorded"), pickup: t("pickup") }}
-            change={(voice) => change({ voice })}
-          />
         )}
+        <Picker
+          label={t("pgTake")}
+          value={voice}
+          options={{ all: t("all"), pending: t("pending"), recorded: t("recorded"), pickup: t("pickup") }}
+          change={(voice) => change({ voice })}
+        />
         <SearchField aria-label={search} value={query} onChange={(query) => change({ query })}>
           <SearchField.Group>
             <SearchField.SearchIcon />
@@ -449,7 +448,7 @@ function Selection({
                     <span>
                       {t("dialogue")} · {selected.length} / {batch.lineIds.length}
                     </span>
-                    {!translated && <span>{t("pgTake")}</span>}
+                    <span>{t("pgTake")}</span>
                   </div>
                   <Windowed items={batch.rows} size={25} label={t("wgtLines")}>
                     {(row, i) => {
@@ -470,7 +469,7 @@ function Selection({
                           />
                           <small>{String(row.scene).padStart(2, "0")}</small>
                           <span>{row.text}</span>
-                          {!translated && <RecordingStatus voice={row.voice} />}
+                          <RecordingStatus voice={row.voice} />
                         </div>
                       )
                     }}

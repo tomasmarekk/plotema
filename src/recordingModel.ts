@@ -1,4 +1,4 @@
-import { uid, type Block, type Character, type Project, type Scene, type Voice } from "./model.ts"
+import { uid, type Block, type Character, type Project, type Scene, type Voice, type VoiceTrack } from "./model.ts"
 import { translation } from "./grid.ts"
 
 export const frameRates = [24, 25, 30, 48, 50, 60] as const
@@ -147,6 +147,13 @@ export type RecordingSelection = {
 
 export type QueueLine = { scene: number; text: string; voice: Voice }
 
+// A translation never inherits the source take, even before its first session.
+export function recordingTrack(block: Block, locale: string): VoiceTrack {
+  return locale
+    ? block.meta?.voiceTracks?.[locale.toLowerCase()] ?? {}
+    : { voice: block.meta?.voice, audioId: block.timing?.audioId }
+}
+
 export type RecordingBatch = {
   total: number
   lineIds: string[]
@@ -169,12 +176,14 @@ export function recordingBatch(
   for (const { id, scene, sceneIndex, block } of index.bySpeaker.get(speaker ?? "") ?? []) {
     if (scene.omitted || (sceneId && scene.id !== sceneId) || !/[^\p{White_Space}\p{Cc}]/u.test(block.text))
       continue
-    const status = block.meta?.voice ?? "pending"
+    const status = recordingTrack(block, locale).voice ?? "pending"
     if (voice && voice !== status) continue
-    const target = locale ? translation(block, locale) : undefined
-    if (needle && !fold(block.text).includes(needle) && !(target && fold(target.text).includes(needle)))
-      continue
-    if (locale && (target?.status !== "final" || !target.text.trim())) {
+    if (needle && !fold(block.text).includes(needle)) {
+      const target = locale ? translation(block, locale) : undefined
+      if (!target || !fold(target.text).includes(needle)) continue
+    }
+    const text = locale ? wording(block, locale) : block.text
+    if (!text) {
       batch.unapproved++
       continue
     }
@@ -182,7 +191,6 @@ export function recordingBatch(
     if (position < offset || batch.rows.length >= limit) continue
     batch.first ??= sceneIndex
     batch.last = sceneIndex
-    const text = target?.text ?? block.text
     const prefix = text.match(/^.{0,180}/su)![0]
     batch.lineIds.push(id)
     batch.rows.push({
@@ -284,15 +292,20 @@ export function pickups(session: Session) {
 
 export type VoiceUpdate = {
   line: Source
+  text: string
   before: "pending" | "recorded" | "pickup"
   after: "recorded" | "pickup"
   needsLink: boolean
 }
 
-// Each line has one voice status. A requested pickup supersedes any selected
+// Each language has its own status. A requested pickup supersedes any selected
 // takes, while a changed variant makes the entire line ineligible.
 export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpdate[] {
-  if (session.plan.locale || session.currentRevision !== index.revision) return []
+  const { locale } = session.plan
+  if (
+    session.currentRevision !== index.revision ||
+    (session.packet.locale ?? "").toLowerCase() !== locale.toLowerCase()
+  ) return []
   const groups = new Map<string, { valid: boolean; complete: boolean; pickup: boolean; clips: TakeAudio[] }>()
   for (const [i, read] of session.plan.reads.entries()) {
     const group = groups.get(read.lineId) ?? {
@@ -308,7 +321,8 @@ export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpda
       block?.kind !== "dialogue" ||
       block.speaker !== session.speaker ||
       row?.readId !== read.readId ||
-      block.text !== row.text ||
+      !row.text ||
+      wording(block, locale) !== row.text ||
       session.changes[read.readId]?.length
     )
       group.valid = false
@@ -322,16 +336,17 @@ export function voiceUpdates(session: Session, index: RecordingIndex): VoiceUpda
   for (const [id, group] of groups) {
     if (!group.valid || (!group.pickup && !group.complete)) continue
     const line = index.blocks.get(id)!
-    const before = line.block.meta?.voice ?? "pending"
+    const track = recordingTrack(line.block, locale)
+    const before = track.voice ?? "pending"
     const after = group.pickup ? "pickup" : "recorded"
-    const linked = index.clips.get(line.block.timing?.audioId ?? "")
+    const linked = index.clips.get(track.audioId ?? "")
     // Older takes lack a clean digest. Rust checks the original bytes on apply.
     const needsLink =
       after === "recorded" &&
       !!linked &&
       group.clips.length > 0 &&
       group.clips.every((clip) => !!clip.cleanHash && clip.hash !== linked && clip.cleanHash !== linked)
-    if (before !== after) eligible.push({ line, before, after, needsLink })
+    if (before !== after) eligible.push({ line, text: wording(line.block, locale), before, after, needsLink })
   }
   return eligible
 }

@@ -198,6 +198,16 @@
   color: var(--foreground);
   user-select: text;
 }
+.take-linked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.take-linked :is(button, audio) {
+  max-width: 100%;
+}
 .take-brief,
 .take-copy,
 .take-cue span,

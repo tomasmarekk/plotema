@@ -433,6 +433,7 @@ function RecordingRoom({
           <>
             <span className="rec-session-title ellipsis">
               {session.packet.alias} · {session.packet.role}
+              {session.plan.locale && " · " + session.plan.locale}
             </span>
             <small>
               {t("recIssued")} · {t("revision")} {session.packet.revision}
@@ -457,7 +458,7 @@ function RecordingRoom({
               items={[
                 { id: "sides", label: t("recPreview"), icon: <FileText /> },
                 { id: "copy", label: t("recReissue"), icon: <FilePenLine /> },
-                ...(session.plan.locale || !apply
+                ...(!apply
                   ? []
                   : [
                       {
@@ -567,6 +568,7 @@ function RecordingRoom({
           <TakeDesk
             key={session.summary.sessionId}
             id={id}
+            index={index}
             visible={visible && !preview && !pending}
             project={project}
             link={applyAudio}

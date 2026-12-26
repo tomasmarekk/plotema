@@ -14641,6 +14641,17 @@
       "ja": "原文に変更がなく、全バリエーションでテイクが選択済み、または再収録の依頼がある台詞のみが表示されます。収録状態だけを更新し、台本の文章は保持します。",
       "ko": "변경되지 않은 원문 대사 중 모든 버전의 테이크를 선택했거나 재녹음을 요청한 대사만 표시됩니다. 녹음 상태만 변경되며 대본 내용은 그대로 유지됩니다."
     },
+    "recTranslationHint": {
+      "en": "Update recording status only for this language. Each final translation must be unchanged and have a selected take for every variant or a pickup request.",
+      "cs": "Změní se pouze stav nahrávky pro tento jazyk. Finální překlad musí zůstat beze změny a mít vybraný záběr pro každou variantu nebo požadavek na dotáčku.",
+      "de": "Nur der Aufnahmestatus dieser Sprache wird geändert. Jede finale Übersetzung muss unverändert sein und für jede Variante einen ausgewählten Take oder eine Anforderung zur Nachaufnahme haben.",
+      "es": "Solo se actualiza el estado de grabación de este idioma. Cada traducción final debe permanecer sin cambios y tener una toma elegida por variante o una solicitud de regrabación.",
+      "fr": "Seul le statut d’enregistrement de cette langue change. Chaque traduction finale doit être inchangée et avoir une prise retenue par variante ou une demande de reprise.",
+      "pt-BR": "Só o status de gravação deste idioma será atualizado. Cada tradução final deve estar inalterada e ter uma tomada escolhida por variante ou um pedido de regravação.",
+      "zh-CN": "仅更新此语言的录音状态。最终译文必须保持不变，并且已为每个变体选定录音或已提交补录请求。",
+      "ja": "この言語の収録状態だけを更新します。確定訳が変更されておらず、全バリエーションでテイクが選択済み、または再収録の依頼がある場合に限ります。",
+      "ko": "이 언어의 녹음 상태만 변경합니다. 최종 번역이 그대로이고 모든 버전에 테이크가 선택되어 있거나 재녹음 요청이 있어야 합니다."
+    },
     "recLinkFirst": {
       "en": "A different clip is linked. Link a chosen take before confirming this line.",
       "cs": "K replice je připojen jiný klip. Před potvrzením připojte vybraný záběr.",
@@ -37025,6 +37036,17 @@
       "zh-CN": "所选录音将成为项目素材，并从头替换台词的音频片段。现有素材和录制记录会保留。",
       "ja": "選択した録音をプロジェクト素材に追加し、セリフの音声クリップを先頭から置き換えます。既存の素材とテイク記録は保持されます。",
       "ko": "선택한 녹음을 프로젝트 에셋으로 추가하고 대사의 오디오 클립을 처음부터 교체합니다. 기존 에셋과 테이크 기록은 유지됩니다."
+    },
+    "waToTranslation": {
+      "en": "Add the selected recordings to the project and replace clips only for this language. Line timing and all other language tracks stay unchanged.",
+      "cs": "Vybrané nahrávky se přidají do projektu a nahradí klipy pouze pro tento jazyk. Časování replik a ostatní jazykové stopy zůstanou beze změny.",
+      "de": "Die ausgewählten Aufnahmen werden dem Projekt hinzugefügt und ersetzen Clips nur für diese Sprache. Das Timing der Dialogzeilen und alle anderen Sprachspuren bleiben unverändert.",
+      "es": "Las grabaciones elegidas se añaden al proyecto y sustituyen los clips solo en este idioma. Se conservan los tiempos de las líneas y las demás pistas de idioma.",
+      "fr": "Les enregistrements sélectionnés sont ajoutés au projet et remplacent les extraits de cette langue uniquement. Le minutage des répliques et les autres pistes de langue restent inchangés.",
+      "pt-BR": "As gravações escolhidas são adicionadas ao projeto e substituem os clipes apenas neste idioma. A duração e o início das falas e as outras faixas de idioma permanecem inalterados.",
+      "zh-CN": "将所选录音添加到项目中，仅替换此语言的音频片段。台词时间和其他语言的音轨保持不变。",
+      "ja": "選択した録音をプロジェクトに追加し、この言語のクリップだけを置き換えます。セリフのタイミングと他の言語のトラックは変更されません。",
+      "ko": "선택한 녹음을 프로젝트에 추가하고 이 언어의 클립만 교체합니다. 대사 타이밍과 다른 언어의 트랙은 그대로 유지됩니다."
     },
     "waExcluded": {
       "en": "Ineligible reads",

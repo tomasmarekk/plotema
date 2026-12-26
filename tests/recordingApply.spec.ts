@@ -180,7 +180,7 @@ test("apply selected recording outcomes as a single undoable status edit", async
   expect(current.packet).toEqual(issued.packet)
 })
 
-test("translated sessions omit the source action and stale take decisions cannot edit dialogue", async ({
+test("translated status review leaves the source alone and stale take decisions cannot edit dialogue", async ({
   page,
   signIn,
 }) => {
@@ -191,8 +191,13 @@ test("translated sessions omit the source action and stale take decisions cannot
   await open(page, "Spanish")
   await button(desk(page), "More actions").click()
   await expect(page.getByRole("menuitem", { name: "Take log CSV" })).toBeVisible()
-  await expect(updateMenu(page)).toHaveCount(0)
-  await page.keyboard.press("Escape")
+  await updateMenu(page).click()
+  const translation = page.getByRole("dialog", { name: "Update dialogue status" })
+  await expect(translation).toContainText("Language · es")
+  await expect(translation.getByRole("checkbox", { name: "El último tren salió a las seis." })).toBeChecked()
+  await expect(translation).not.toContainText(lines.ready)
+  await button(translation, "Cancel").click()
+  expect(await call<Project>(page, "get", { id: original.id })).toEqual(original)
   await button(desk(page), "Sessions").click()
   await button(desk(page), "Original · Agent").click()
   const dialog = await review(page)

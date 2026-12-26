@@ -54,7 +54,8 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
         }
       }}
     >
-      <p>{t("recApplyHint")}</p>
+      <strong>{t("language")} · {session.plan.locale || t("locOriginal")}</strong>
+      <p>{t(session.plan.locale ? "recTranslationHint" : "recApplyHint")}</p>
       {rows.length ? (
         <div className="rec-updates" inert={busy || stale}>
           <div className="row spread">
@@ -76,11 +77,11 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
             </small>
           </div>
           <Windowed label={t("recApply")} items={rows} size={12}>
-            {({ line, before, after, needsLink }) => (
+            {({ line, text, before, after, needsLink }) => (
               <Checkbox
                 key={line.id}
                 isDisabled={needsLink}
-                aria-label={line.block.text}
+                aria-label={text}
                 isSelected={picked.has(line.id)}
                 onChange={(v) => {
                   const next = new Set(picked)
@@ -103,7 +104,7 @@ export function VoiceUpdates({ session, index, apply, close }: Props) {
                       <ArrowRight size={13} />
                       <strong data-voice={after}>{t(after)}</strong>
                     </span>
-                    <span dir="auto">{line.block.text}</span>
+                    <span dir="auto">{text}</span>
                     {needsLink && <small>{t("recLinkFirst")}</small>}
                   </Label>
                 </Checkbox.Content>

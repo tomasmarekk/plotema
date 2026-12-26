@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test"
-import { wave } from "./wave"
+import { probeWave, wave } from "./wave"
 import { asRead, blankDraft, type Draft, type DraftSummary, type Session } from "../src/recordingModel"
 import { readFile } from "node:fs/promises"
 import { makeBlock, makeProject, makeScene, uid, type Project, type Scene, type Shot } from "../src/model"
@@ -139,8 +139,12 @@ test("issue final translations, log a take and prepare pickups after the transla
   await btn("More actions").click()
   const preview = page.getByRole("menuitem", { name: "Preview sides" })
   await expect(preview).toBeVisible()
-  await expect(page.getByRole("menuitem", { name: "Update dialogue status" })).toHaveCount(0)
-  await preview.press("Escape")
+  await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
+  const review = page.getByRole("dialog", { name: "Update dialogue status" })
+  await expect(review.getByRole("checkbox", { name: "Mi sentite?" })).toBeChecked()
+  await expect(review).not.toContainText("Is anyone there?")
+  await expect(review).not.toContainText("Rientriamo.")
+  await button(review, "Cancel").click()
   await expect(preview).toHaveCount(0)
   async function sheet() {
     await btn("Export").click()
@@ -477,6 +481,164 @@ async function studioCall<T>(page: Page, action: string, payload: object): Promi
   expect(response.status(), action).toBe(200)
   return response.json()
 }
+
+test("play, replace and deliver a translated take without changing the source clip or cue timing", async ({
+  page, signIn, browserName,
+}) => {
+  test.setTimeout(75000)
+  await signIn(page, "editor")
+  const line = async (revision: number) => (await studioCall<{ scene: Scene }>(page, "scriptScene", {
+    revision, position: 0, sceneId: "scene0",
+  })).scene.blocks[1]
+  // Give each performance a distinct sample and a private WAV chunk.
+  const issue = async (alias: string, locale: string, markers: number[]) => {
+    const plan = blankDraft("lia", locale, ["line0"]).plan
+    plan.alias = alias
+    plan.role = "Keeper"
+    const sessionId = uid()
+    const readId = plan.reads[0].readId
+    let session = await studioCall<Session>(page, "recordingIssue", { plan, revision: 1, sessionId })
+    const files: Buffer[] = []
+    for (const marker of markers) {
+      const clean = Buffer.from(wave(), "base64")
+      clean.writeInt16LE(marker, 128)
+      const input = Buffer.concat([clean.subarray(0, 36), Buffer.from("JUNK\x08\0\0\0INTERNAL"), clean.subarray(36)])
+      input.writeUInt32LE(input.length - 8, 4)
+      files.push(clean)
+      session = await studioCall<Session>(page, "recordingAudioAdd", {
+        sessionId, readId, takeId: uid(), version: session.summary.version,
+        base64: input.toString("base64"), note: "Private studio note", actual: "",
+      })
+    }
+    return { alias, locale, files, filename: session.packet.reads[0].filename, text: session.packet.reads[0].text }
+  }
+  const source = await issue("Source", "", [1501])
+  const italian = await issue("Italian", "IT", [2301, 3152])
+  await open(page)
+  const desk = studio(page)
+  const btn = (name: string) => button(desk, name)
+  const dialog = page.locator(".wa-dialog")
+  const delivery = async (name: string) => {
+    await btn("Audio delivery").click()
+    await page.getByRole("menuitem", { name }).click()
+  }
+  const select = async (n: number) => {
+    await btn("Select take " + n).click()
+    await expect(btn("Unselect take " + n)).toBeVisible()
+  }
+  const link = async (recording: typeof source, revision: number, replace = false) => {
+    await delivery("Link to script")
+    await expect.poll(() => dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const fit = dialog.getByRole("checkbox", { name: "Match line durations to audio" })
+    if (recording.locale) await expect(fit).toHaveCount(0)
+    else await expect(fit).toBeChecked()
+    const choice = dialog.getByRole("checkbox", { name: recording.filename })
+    if (replace) {
+      await expect(choice).not.toBeChecked()
+      await expect(dialog).toContainText("Replaces existing audio · " + recording.filename)
+      await choice.press("Space")
+    } else await expect(choice).toBeChecked()
+    const write = page.waitForRequest((req) =>
+      req.url().endsWith("/api/call") && req.postDataJSON().action === "recordingAudioLink")
+    await button(dialog, "Link to script · 1").click()
+    expect((await write).postDataJSON().payload.fit).toBe(!recording.locale)
+    await expect(dialog).toHaveCount(0)
+    await expect(desk.locator(".wa-notice")).toContainText("Revision " + revision)
+  }
+  const review = async () => {
+    await btn("More actions").click()
+    await page.getByRole("menuitem", { name: "Update dialogue status" }).click()
+    return page.getByRole("dialog", { name: "Update dialogue status" })
+  }
+  const apply = async (recording: typeof source, revision: number) => {
+    const modal = await review()
+    await expect(modal.getByRole("checkbox", { name: recording.text, exact: true })).toBeChecked()
+    await button(modal, "Apply changes").click()
+    await expect(modal).toHaveCount(0)
+    await expect(desk.locator(".wa-notice")).toContainText("Revision " + revision)
+  }
+  const play = async (recording: typeof source, n: number) => {
+    const asset = page.waitForResponse((response) =>
+      response.url().endsWith("/api/call") && response.request().postDataJSON().action === "getAsset")
+    await btn("Preview audio · " + recording.filename).click()
+    const expected = recording.files[n - 1].toString("base64")
+    expect(await (await asset).json()).toEqual({ mime: "audio/wav", base64: expected })
+    if (browserName === "webkit" && await probeWave(page, expected) === 4) {
+      await expect(desk.locator(".take-linked")).toContainText("Media unavailable")
+      return
+    }
+    const player = desk.locator(".take-linked audio")
+    await player.evaluate(async (audio: HTMLAudioElement) => {
+      audio.muted = true
+      await audio.play()
+    })
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0)
+    await btn("Preview audio · " + recording.filename).click()
+    await expect(player).toHaveCount(0)
+  }
+  const zip = async (recording: typeof source, n: number) => {
+    await delivery("Export selected WAVs")
+    const result = page.waitForEvent("download")
+    await button(dialog, "Export selected WAVs · 1").click()
+    const bytes = await readFile(await (await result).path())
+    expect(bytes.includes(recording.filename)).toBe(true)
+    expect(bytes.includes(recording.files[n - 1])).toBe(true)
+    for (const other of [source, italian]) {
+      if (other !== recording) expect(bytes.includes(other.filename)).toBe(false)
+      for (const file of other.files)
+        if (file !== recording.files[n - 1]) expect(bytes.includes(file)).toBe(false)
+    }
+    for (const hidden of ["INTERNAL", "Private studio note", source.text, italian.text])
+      expect(bytes.includes(hidden)).toBe(false)
+  }
+  await btn("Source · Keeper").click()
+  await select(1)
+  await link(source, 2)
+  await apply(source, 3)
+  const original = await line(3)
+  expect(original.meta?.voice).toBe("recorded")
+  expect(original.timing).toMatchObject({ durationMs: 3000, audioId: expect.any(String) })
+  await btn("Sessions").click()
+  await btn("Italian · Keeper").click()
+  await expect(desk.locator(".take-copy")).toHaveText(italian.text)
+  await expect(desk.locator(".take-linked")).toHaveCount(0)
+  await select(1)
+  await link(italian, 4)
+  await apply(italian, 5)
+  const track = (await line(5)).meta!.voiceTracks!.it
+  expect(track).toEqual({ voice: "recorded", audioId: expect.any(String) })
+  expect(track.audioId).not.toBe(original.timing?.audioId)
+  await play(italian, 1)
+  await desk.getByLabel("Pickup reason").fill("Read more slowly")
+  await btn("Request pickup").click()
+  await expect(btn("Clear pickup")).toBeVisible()
+  await apply(italian, 6)
+  expect((await line(6)).meta!.voiceTracks!.it).toEqual({ ...track, voice: "pickup" })
+  await btn("Clear pickup").click()
+  await expect(btn("Request pickup")).toBeVisible()
+  await select(2)
+  const blocked = await review()
+  await expect(blocked).toContainText("A different clip is linked")
+  await expect(button(blocked, "Apply changes")).toBeDisabled()
+  await button(blocked, "Cancel").click()
+  await link(italian, 7, true)
+  await apply(italian, 8)
+  const updated = await line(8)
+  const next = updated.meta!.voiceTracks!.it
+  expect(next.voice).toBe("recorded")
+  expect(next.audioId).toBeTruthy()
+  expect(next.audioId).not.toBe(track.audioId)
+  expect(updated).toEqual({ ...original, meta: { ...original.meta, voiceTracks: { it: next } } })
+  await page.reload()
+  await open(page)
+  await btn("Italian · Keeper").click()
+  await play(italian, 2)
+  await zip(italian, 2)
+  await btn("Sessions").click()
+  await btn("Source · Keeper").click()
+  await play(source, 1)
+  await zip(source, 1)
+})
 
 test("read numbers cross pages and a move keeps the selected variant through both editors", async ({
   page,

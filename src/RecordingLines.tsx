@@ -59,7 +59,7 @@ export function RecordingLines({
     query,
     offset,
     limit: pageSize,
-    voice: !locale && voice !== "all" ? voice : undefined,
+    voice: voice !== "all" ? voice : undefined,
   })
   const index = review
     ? Math.min(start, Math.max(0, Math.ceil(picks.size / pageSize) - 1) * pageSize)
@@ -157,22 +157,20 @@ export function RecordingLines({
                 <ChevronDown size={14} />
               </Button>
             </div>
-            {!locale && (
-              <Picker
-                label={t("pgTake")}
-                value={voice}
-                options={{
-                  all: t("all"),
-                  pending: t("pending"),
-                  recorded: t("recorded"),
-                  pickup: t("pickup"),
-                }}
-                change={(value) => {
-                  status(value)
-                  move(0)
-                }}
-              />
-            )}
+            <Picker
+              label={t("pgTake")}
+              value={voice}
+              options={{
+                all: t("all"),
+                pending: t("pending"),
+                recorded: t("recorded"),
+                pickup: t("pickup"),
+              }}
+              change={(value) => {
+                status(value)
+                move(0)
+              }}
+            />
           </div>
         )}
         {!review && !!batch?.unapproved && (
@@ -242,7 +240,7 @@ export function RecordingLines({
                       </small>
                       <span dir="auto">{row.text}</span>
                     </Label>
-                    {!locale && <RecordingStatus voice={row.voice} />}
+                    <RecordingStatus voice={row.voice} />
                   </Checkbox.Content>
                 </Checkbox>
               )

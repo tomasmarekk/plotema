@@ -13,6 +13,7 @@ import {
   pickups,
   recordingBatch,
   recordingIndex,
+  recordingTrack,
   seedDraft,
   voiceUpdates,
   wording,
@@ -30,6 +31,7 @@ test("browse the open recording source without exposing omissions, other roles o
   })
   const start = "⚓".repeat(179) + "🎙"
   const first = line("first", "ΑΚΤΟΣ", "recorded", "final", start + " Ancora")
+  first.meta.voiceTracks = { it: { voice: "pickup", audioId: "it-recording" } }
   project.scenes = [
     { ...scene, blocks: [first, line("blank", "  \t\n", "pickup", "final", "Ancora")] },
     { ...scene, omitted: true, blocks: [line("omit", "Here", "pickup", "final", "Ancora")] },
@@ -51,13 +53,17 @@ test("browse the open recording source without exposing omissions, other roles o
     lineIds: ["first"],
     first: 0,
     last: 0,
-    rows: [{ scene: 1, text: start + "…", voice: "recorded" }],
+    rows: [{ scene: 1, text: start + "…", voice: "pickup" }],
   })
   assert.equal(first.meta.translations.it.text, start + " Ancora")
   assert.deepEqual(browse({ query: "Σ" }).lineIds, ["first"])
   assert.deepEqual(browse({ offset: 1 }).lineIds, ["last"])
-  assert.deepEqual(browse({ query: "CAFÉ" }).rows, [{ scene: 3, text: "Ancora", voice: "pickup" }])
+  assert.deepEqual(browse({ query: "CAFÉ" }).rows, [{ scene: 3, text: "Ancora", voice: "pending" }])
   assert.equal(browse({ query: "CAFÉ" }).unapproved, 1)
+  assert.deepEqual(browse({ voice: "pickup" }).lineIds, ["first"])
+  assert.deepEqual(browse({ voice: "pending" }).lineIds, ["last"])
+  assert.deepEqual(browse({ voice: "recorded" }).lineIds, [])
+  assert.deepEqual(browse({ locale: "", voice: "recorded", query: "" }).lineIds, ["first"])
   assert.deepEqual(browse({ locale: "", voice: "pickup", query: "" }).lineIds, ["last"])
   assert.deepEqual(browse({ locale: "", voice: "pending", query: "" }).lineIds, ["pending"])
 })
@@ -231,4 +237,42 @@ test("translated, stale, reassigned or missing lines cannot supply source record
   assert.deepEqual(voiceUpdates(session, index), [])
   index.blocks.delete(b.id)
   assert.deepEqual(voiceUpdates(session, index), [])
+})
+
+test("review each translated track against its issued words and its own chosen recording", () => {
+  const { session, index, a, b, reads } = decisions()
+  const original = a.block.text
+  const text = "Você me ouve?"
+  a.block.timing = { audioId: "original", offsetMs: 1200, durationMs: 480 }
+  a.block.meta = {
+    voice: "recorded",
+    translations: { "pt-BR": { text, status: "final" } },
+    voiceTracks: { "pt-br": { voice: "pickup", audioId: "older" } },
+  }
+  b.block.meta = { translations: { "pt-BR": { text: b.block.text, status: "review" } } }
+  session.packet.locale = "PT-br"
+  session.plan.locale = "pt-BR"
+  reads[0].text = reads[1].text = text
+  index.clips.set("original", "picked")
+  index.clips.set("older", "unrelated")
+  session.logs[reads[0].readId].takes = [{ takeId: "take-1", audio: { hash: "raw", cleanHash: "picked" } }]
+  const proposal = () => voiceUpdates(session, index).map(({ line, ...change }) => ({ id: line.id, ...change }))
+  const expected = { id: a.id, text, before: "pickup", after: "recorded", needsLink: true }
+  assert.deepEqual(proposal(), [expected])
+  assert.deepEqual(recordingTrack(a.block, "fr"), {})
+  assert.deepEqual(recordingTrack(a.block, ""), { voice: "recorded", audioId: "original" })
+  index.clips.set("older", "picked")
+  assert.deepEqual(proposal(), [{ ...expected, needsLink: false }])
+  delete a.block.meta.voiceTracks
+  assert.deepEqual(proposal(), [{ ...expected, before: "pending", needsLink: false }])
+  session.logs[reads[1].readId].pickup = "Louder"
+  assert.deepEqual(proposal(), [{ ...expected, before: "pending", after: "pickup", needsLink: false }])
+  a.block.meta.translations["pt-BR"].status = "review"
+  assert.deepEqual(proposal(), [])
+  a.block.meta.translations["pt-BR"].status = "final"
+  reads[1].text = original
+  assert.deepEqual(proposal(), [])
+  reads[1].text = text
+  session.packet.locale = "fr"
+  assert.deepEqual(proposal(), [])
 })

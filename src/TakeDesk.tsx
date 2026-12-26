@@ -27,8 +27,12 @@ import {
 } from "lucide-react"
 import { call, download, type Failure } from "./api"
 import { failure, Language, useT, type Key } from "./i18n"
-import { number, uid } from "./model"
-import type { ChangeReason, Log, RecordingSource, Row, Session, Sync } from "./recordingModel"
+import { number, uid, type Asset } from "./model"
+import {
+  recordingTrack, wording, type ChangeReason, type Log, type RecordingIndex,
+  type RecordingSource, type Row, type Session, type Sync,
+} from "./recordingModel"
+import { AssetMedia } from "./AssetBrowser"
 import { Icon, Menu, Popup } from "./ui"
 import { AudioHandoff } from "./AudioHandoff"
 import { ReadAudio, type AudioPlace } from "./ReadAudio"
@@ -42,6 +46,7 @@ import "./sessionAudio.css"
 interface Props {
   travel?: RecordingTravel & { run: (task: () => Promise<void>) => void }
   id: string
+  index: RecordingIndex
   visible: boolean
   project: RecordingSource
   link?: ApplyAudio
@@ -269,8 +274,30 @@ export function TakeDesk(props: Props) {
   return <Desk key={props.id + "/" + props.session.summary.sessionId} {...props} />
 }
 
+// Load only the requested project clip, independently of private takes.
+function LinkedClip({ asset }: { asset: Asset }) {
+  const t = useT()
+  const [open, show] = useState(false)
+  return (
+    <div className="take-linked">
+      <Button
+        size="sm"
+        variant="secondary"
+        aria-expanded={open}
+        aria-label={t("tmListen") + " · " + asset.name}
+        onPress={() => show(!open)}
+      >
+        <AudioLines size={15} />
+        <span className="ellipsis">{t("tmListen")} · {asset.name}</span>
+      </Button>
+      {open && <AssetMedia asset={asset} />}
+    </div>
+  )
+}
+
 function Desk({
   id,
+  index,
   session,
   update,
   locate,
@@ -447,6 +474,12 @@ function Desk({
     }
   }
   const row = current?.row
+  const block = current && index.blocks.get(plan.reads[current.order].lineId)?.block
+  const track = block && block.speaker === session.speaker && wording(block, plan.locale) === row?.text
+    ? recordingTrack(block, plan.locale)
+    : undefined
+  const audioId = track?.audioId
+  const clip = useMemo(() => audioId && project.assets?.find((a) => a.id === audioId), [project.assets, audioId])
   const log = current?.log ?? unrecorded
   const changes = current?.changes ?? []
   const reason = draft.reason ?? log.pickup
@@ -612,7 +645,7 @@ function Desk({
                 disabled: busy || !downloadable,
                 icon: <Archive />,
               },
-              ...(link && !plan.locale
+              ...(link
                 ? [{ id: "link", label: t("waLink"), disabled: busy || !downloadable, icon: <Link2 /> }]
                 : []),
               { id: "report", label: t("waReport"), icon: <Sheet /> },
@@ -714,6 +747,9 @@ function Desk({
                   <strong>
                     {t("scene")} {row.scene}
                   </strong>
+                  {track && (
+                    <span>{plan.locale || t("locOriginal")} · {t(track.voice ?? "pending")}</span>
+                  )}
                   {row.variant && (
                     <span>
                       {t("recVariant")} · {row.variant}
@@ -739,6 +775,9 @@ function Desk({
                 <p className="take-copy" dir="auto">
                   <Emphasized text={row.text} emphasis={row.emphasis} />
                 </p>
+                {visible && !panel && !modal && !audio && clip && (
+                  <LinkedClip key={active + "/" + clip.id} asset={clip} />
+                )}
                 {(row.listener || row.direction) && (
                   <dl className="take-direction">
                     {row.listener && (

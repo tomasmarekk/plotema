@@ -5,7 +5,7 @@ import { call, download, type Failure } from "./api"
 import { AudioDialog } from "./AudioDialog"
 import { failure, useT } from "./i18n"
 import { number, type Project } from "./model"
-import type { Session } from "./recordingModel"
+import { recordingTrack, type Session } from "./recordingModel"
 import { formatClock } from "./timing"
 import { SelectionMark } from "./ui"
 import { delivery, selections, sizeMiB, type ApplyAudio } from "./wav"
@@ -25,14 +25,18 @@ export function AudioHandoff({ session, project, apply, mode, close }: Props) {
     link = mode === "link"
   // Freeze the set of reviewed choices while the parent can refresh in the background.
   const [initial] = useState(session)
+  const { locale } = initial.plan
   const rows = useMemo(() => selections(initial), [initial])
   const assets = useMemo(() => {
     const names = new Map(project.assets?.map((a) => [a.id, a.name]))
     const clips = new Map<string, string>()
     for (const scene of project.scenes)
-      for (const b of scene.blocks) if (b.timing?.audioId) clips.set(b.id, names.get(b.timing.audioId) ?? "")
+      for (const block of scene.blocks) {
+        const { audioId } = recordingTrack(block, locale)
+        if (audioId) clips.set(block.id, names.get(audioId) ?? "")
+      }
     return clips
-  }, [project])
+  }, [project, locale])
   const { version, sessionId } = initial.summary
   const stale = session.summary.version !== version || project.revision !== initial.currentRevision
   const [query, search] = useState("")
@@ -66,7 +70,7 @@ export function AudioHandoff({ session, project, apply, mode, close }: Props) {
       const revision = initial.currentRevision
       if (link) {
         if (!apply) throw { code: "forbidden" }
-        await apply(sessionId, version, revision, readIds, fit)
+        await apply(sessionId, version, revision, readIds, !locale && fit)
       }
       else {
         const bytes = await call<string>("recordingAudioExport", {
@@ -111,13 +115,14 @@ export function AudioHandoff({ session, project, apply, mode, close }: Props) {
         </>
       }
     >
-      <p>{t(link ? "waToScript" : "waDelivery")}</p>
+      <strong>{t("language")} · {locale || t("locOriginal")}</strong>
+      <p>{t(link ? (locale ? "waToTranslation" : "waToScript") : "waDelivery")}</p>
       <small>
         {t("waExcluded")} · {initial.plan.reads.length - rows.length} · {t("revision")}{" "}
         {initial.currentRevision}
       </small>
       <div className="wa-delivery" inert={busy || stale}>
-        {link && (
+        {link && !locale && (
           <div className="wa-fit">
             <SelectionMark label={t("waFit")} checked={fit} set={match} caption />
             <small>{t("waFitHint")}</small>

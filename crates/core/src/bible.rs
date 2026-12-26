@@ -88,6 +88,26 @@ pub(super) struct Payoff {
     pub(super) required: bool,
 }
 
+// Only change the rule on a private candidate snapshot. A paged header has
+// all beat identities and links even when it contains no manuscript scenes.
+impl Project {
+    pub(crate) fn set_payoff(
+        &mut self,
+        story_id: &str,
+        beat_id: &str,
+        payoff: Option<Payoff>,
+    ) -> Result<()> {
+        let stories = self.storylines.as_deref_mut().unwrap_or_default();
+        let beat = stories
+            .iter_mut()
+            .find(|story| story.id == story_id)
+            .and_then(|story| story.beats.iter_mut().find(|beat| beat.id == beat_id))
+            .ok_or(crate::Error::NotFound)?;
+        beat.payoff = payoff;
+        validate_payoffs(stories)
+    }
+}
+
 // Setup dependencies describe intended continuity. They must be acyclic,
 // but may disagree with the current scene or beat order during editing.
 fn validate_payoffs(stories: &[Storyline]) -> Result<()> {

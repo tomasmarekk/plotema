@@ -6,7 +6,7 @@ use crate::{
     Error::{Corrupt, Invalid},
     Result, Store,
     facts::Fact,
-    graph::{knowledge, world_continuity},
+    graph::{continuity, knowledge, world_continuity},
     model::{Block, Project},
     parse,
     world_tracks::{self, Track},
@@ -187,15 +187,18 @@ impl Store {
             kind,
             query,
         } = parse(payload)?;
-        let resolve = |changes: Changes| {
+        let source = || -> Result<Project> {
             let (head, _, _) = self.read_script_metadata(&id, revision)?;
-            let mut project =
-                paged::verify(&self.0, &id, revision, &head.blob, |_| Ok(()))?.project;
+            Ok(paged::verify(&self.0, &id, revision, &head.blob, |_| Ok(()))?.project)
+        };
+        let resolve = |changes: Changes| {
+            let mut project = source()?;
             changes.apply(&mut project)?;
             project.validate_paged()?;
             Ok(project)
         };
         match kind.as_str() {
+            "continuity" => continuity::preview(parse(query)?, source()?),
             "knowledge" => knowledge::check(parse(query)?, resolve),
             "knowledgeAt" => knowledge::at(parse(query)?, resolve),
             "worldContinuity" => world_continuity::check(parse(query)?, resolve),

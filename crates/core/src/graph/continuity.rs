@@ -25,6 +25,15 @@ pub(crate) struct Request {
     beat_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Preview {
+    storyline_id: String,
+    beat_id: String,
+    payoff: Payoff,
+    mode: Reading,
+}
+
 struct Rule<'a> {
     payoff: &'a Payoff,
     scene: usize,
@@ -266,6 +275,51 @@ pub(crate) fn check(request: Request) -> Result<Value> {
         beat_id,
     } = request;
     project.validate()?;
+    report(&project, mode, beat_id.as_deref())
+}
+
+// The paged reader has verified the source script, including all anchors.
+// Evaluate the private rule draft without publishing a revision.
+pub(crate) fn preview(draft: Preview, mut project: Project) -> Result<Value> {
+    let Preview {
+        storyline_id,
+        beat_id,
+        payoff,
+        mode,
+    } = draft;
+    let setups = payoff.setups.clone();
+    project.set_payoff(&storyline_id, &beat_id, Some(payoff))?;
+    let mut result = report(&project, mode, Some(&beat_id))?;
+    let mut titles = json!({});
+    for story in project.storylines.iter().flatten() {
+        for beat in &story.beats {
+            if beat.id == beat_id || setups.contains(&beat.id) {
+                titles[&beat.id] = if story.id == storyline_id {
+                    json!(beat.title)
+                } else {
+                    json!(format!("{} · {}", beat.title, story.title))
+                };
+            }
+        }
+    }
+    let mut scene_titles = json!({});
+    for issue in result["results"][0]["issues"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if issue["code"] == "skipped"
+            && let Some(scene) = project.scenes.iter().find(|s| issue["sceneId"] == s.id)
+        {
+            scene_titles[&scene.id] = json!(scene.title);
+        }
+    }
+    result["titles"] = titles;
+    result["sceneTitles"] = scene_titles;
+    Ok(result)
+}
+
+fn report(project: &Project, mode: Reading, beat_id: Option<&str>) -> Result<Value> {
     let scenes: HashMap<_, _> = project
         .scenes
         .iter()
@@ -284,7 +338,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
             .as_deref()
             .and_then(|id| scenes.get(id).copied())
     };
-    let positions = line_positions(&project);
+    let positions = line_positions(project);
     let mut paths = Paths::new();
     let mut results = Vec::new();
     let stories = project.storylines.iter().flatten();
@@ -301,7 +355,7 @@ pub(crate) fn check(request: Request) -> Result<Value> {
     for story in stories {
         for (index, beat) in story.beats.iter().enumerate() {
             let Some(payoff) = &beat.payoff else { continue };
-            if beat_id.as_ref().is_some_and(|id| id != &beat.id) {
+            if beat_id.is_some_and(|id| id != beat.id) {
                 continue;
             }
             let mut report = Report {
@@ -355,10 +409,10 @@ pub(crate) fn check(request: Request) -> Result<Value> {
                             .issues
                             .push(json!({"code":"needsPath","sceneId":project.scenes[scene].id}));
                     }
-                    Reading::Outline => outline(&project, &rule, last, &mut report),
+                    Reading::Outline => outline(project, &rule, last, &mut report),
                     Reading::Paths => {
-                        paths.prepare(&project);
-                        paths.check(&project, &rule, &mut report);
+                        paths.prepare(project);
+                        paths.check(project, &rule, &mut report);
                     }
                 }
             } else {

@@ -471,6 +471,224 @@ fn woven() -> Value {
     p
 }
 
+#[test]
+fn paged_setup_picker_pages_across_stories_and_blocks_indirect_cycles() {
+    let mut p = woven();
+    beats(&mut p)[0]["payoff"] = json!({"mode":"any","required":false,
+        "setups":["hint"],"origins":{"hint":"trail"}});
+    beats(&mut p)[1]["payoff"] = rule(&["clue"]);
+    for i in 0..40 {
+        let mut candidate = beat(&format!("seed{i}"), "one");
+        candidate["description"] = json!("Private draft");
+        beats(&mut p).push(candidate);
+    }
+    let mut store = Store::open(":memory:").unwrap();
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let mut query =
+        json!({"id":"p","revision":1,"sceneId":"start","view":"setups","beatId":"reveal"});
+    let first = store.call("scriptStorylines", query.clone()).unwrap();
+    assert_eq!(first["matches"], 42);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(first["payoffCount"], 2);
+    assert_eq!(first["scenes"].as_array().unwrap().len(), 1);
+    assert_eq!(first["scenes"][0]["position"], 1);
+    assert!(!first.to_string().contains("Private draft"));
+    query["offset"] = json!(40);
+    let tail = store.call("scriptStorylines", query.clone()).unwrap();
+    assert_eq!(tail["rows"][0]["id"], "seed39");
+    assert_eq!(tail["rows"][1]["id"], "hint");
+    assert_eq!(tail["rows"][1]["storylineId"], "trail");
+    query["offset"] = json!(0);
+    query["query"] = json!("dRaFt");
+    assert_eq!(
+        store.call("scriptStorylines", query.clone()).unwrap()["matches"],
+        40
+    );
+    query["query"] = json!("");
+    query["beatId"] = json!("hint");
+    query["selected"] = json!(["clue", "reveal", "seed39"]);
+    let filtered = store.call("scriptStorylines", query.clone()).unwrap();
+    assert_eq!(filtered["matches"], 3);
+    assert_eq!(filtered["rows"][0]["cycle"], true);
+    assert_eq!(filtered["rows"][1]["cycle"], true);
+    assert_eq!(filtered["rows"][2]["cycle"], false);
+    query["storylineId"] = json!("trail");
+    assert_eq!(store.call("scriptStorylines", query).unwrap()["matches"], 0);
+
+    let cyclic =
+        json!({"mode":"any","required":true,"setups":["reveal"],"origins":{"reveal":"arc"}});
+    let draft = json!({"id":"p","revision":1,"kind":"continuity",
+        "query":{"storylineId":"trail","beatId":"hint","mode":"paths","payoff":cyclic}});
+    assert!(store.call("scriptContinuityCheck", draft).is_err());
+    for invalid in [
+        cyclic,
+        rule(&["hint"]),
+        rule(&["missing"]),
+        rule(&[]),
+        rule(&["seed0"]),
+        rule(&["seed0", "seed0"]),
+    ] {
+        let request = json!({"id":"p","revision":1,"storylineId":"trail",
+            "change":{"kind":"payoff","beatId":"hint","payoff":invalid}});
+        assert_eq!(
+            store
+                .call("saveScriptStoryline", request)
+                .unwrap_err()
+                .code(),
+            "invalid"
+        );
+    }
+    let full = store
+        .call("compactScript", json!({"id":"p","revision":1}))
+        .unwrap();
+    assert_eq!(full["storylines"], p["storylines"]);
+}
+
+#[test]
+fn paged_payoff_preview_matches_full_and_saves_replay_on_the_same_revision_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("payoffs.db");
+    let mut store = Store::open(&path).unwrap();
+    let mut p = woven();
+    let original = beats(&mut p)[1]["payoff"].take();
+    clear_rule(&mut beats(&mut p)[1]);
+    beats(&mut p)[0]["anchor"] = json!({"kind":"choice","id":"one-two"});
+    store
+        .call("createPagedScript", json!({"project":p}))
+        .unwrap();
+    let save = "saveScriptStoryline";
+    let draft = |rev, mode: &str, rule: &Value| {
+        json!({"id":"p","revision":rev,"kind":"continuity",
+        "query":{"storylineId":"arc","beatId":"reveal","mode":mode,"payoff":rule}})
+    };
+    let write = |rev, change: Value| {
+        json!({"id":"p","revision":rev,"storylineId":"arc",
+        "requestId":uuid::Uuid::new_v4().to_string(),"change":change})
+    };
+    let mut first = None;
+    let mut alternate = original.clone();
+    alternate["mode"] = json!("any");
+    alternate["required"] = json!(false);
+    for (rev, rule) in [(1, &original), (2, &alternate)] {
+        beats(&mut p)[1]["payoff"] = rule.clone();
+        for mode in ["outline", "paths"] {
+            let full = check(&mut store, &p, mode);
+            let preview = store
+                .call("scriptContinuityCheck", draft(rev, mode, rule))
+                .unwrap();
+            assert_eq!(preview["results"], full["results"]);
+            assert_eq!(preview["routes"], full["routes"]);
+            assert_eq!(
+                preview["titles"],
+                json!({"clue":"clue","hint":"hint · Trail","reveal":"reveal"})
+            );
+            if rev == 1 && mode == "paths" {
+                assert_eq!(preview["sceneTitles"]["end"], "end");
+            }
+        }
+        let request = write(
+            rev,
+            json!({"kind":"payoff","beatId":"reveal","payoff":rule}),
+        );
+        let receipt = store.call(save, request.clone()).unwrap();
+        assert_eq!(receipt["beatId"], "reveal");
+        assert_eq!(receipt["revision"], rev + 1);
+        assert_eq!(store.call(save, request.clone()).unwrap(), receipt);
+        first.get_or_insert(request);
+        assert_eq!(
+            store
+                .call("scriptContinuityCheck", draft(rev, "paths", rule))
+                .unwrap_err()
+                .code(),
+            "conflict"
+        );
+    }
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    assert_eq!(
+        store.call(save, first.unwrap()).unwrap_err().code(),
+        "conflict"
+    );
+    let read = |rev| json!({"id":"p","revision":rev,"sceneId":"start","storylineId":"arc"});
+    let before = store.call("scriptStorylines", read(3)).unwrap();
+    assert_eq!(before["beats"][1]["beat"]["payoff"], alternate);
+    let remove = write(3, json!({"kind":"removePayoff","beatId":"reveal"}));
+    let receipt = store.call(save, remove.clone()).unwrap();
+    assert_eq!(store.call(save, remove).unwrap(), receipt);
+    let after = store.call("scriptStorylines", read(4)).unwrap();
+    assert!(after["beats"][1]["beat"].get("payoff").is_none());
+    assert_eq!(after["beats"][0]["used"], false);
+    for (rev, source, expected) in [(4, 3, &before), (5, 4, &after), (6, 3, &before)] {
+        store
+            .call(
+                "restoreScriptRevision",
+                json!({"id":"p","revision":rev,"fromRevision":source}),
+            )
+            .unwrap();
+        assert_eq!(
+            store.call("scriptStorylines", read(rev + 1)).unwrap()["beats"],
+            expected["beats"]
+        );
+    }
+    let full = store
+        .call("compactScript", json!({"id":"p","revision":7}))
+        .unwrap();
+    assert_eq!(full["storylines"], p["storylines"]);
+    assert_eq!(full["scenes"], p["scenes"]);
+}
+
+#[test]
+fn paged_payoff_reads_writes_and_retries_recheck_edit_access() {
+    use plotema_core::{Account, Role};
+    let users = [("admin", Role::Admin), ("writer", Role::Editor)].map(|(name, role)| Account {
+        role,
+        username: name.into(),
+        display_name: name.into(),
+    });
+    let [admin, writer] = &users;
+    let mut store = Store::open(":memory:").unwrap();
+    store.enable_project_access().unwrap();
+    let mut call = |actor: &Account, action: &str, payload: Value| {
+        store.managed_call(actor, &users, action, payload)
+    };
+    call(admin, "createPagedScript", json!({"project":sample()})).unwrap();
+    let grant = |version, access| {
+        json!({"id":"p","version":version,"owner":"admin",
+        "members":[{"username":"writer","access":access}]})
+    };
+    call(admin, "updateProjectAccess", grant(1, "editor")).unwrap();
+    let save = json!({"id":"p","revision":1,"storylineId":"arc",
+        "requestId":uuid::Uuid::new_v4().to_string(),
+        "change":{"kind":"payoff","beatId":"reveal","payoff":rule(&["clue"])}});
+    let receipt = call(writer, "saveScriptStoryline", save.clone()).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    let query = json!({"id":"p","revision":2,"sceneId":"start","view":"setups","beatId":"reveal"});
+    let preview = json!({"id":"p","revision":2,"kind":"continuity",
+        "query":{"storylineId":"arc","beatId":"reveal","mode":"paths","payoff":rule(&["hint"])}});
+    call(writer, "scriptStorylines", query.clone()).unwrap();
+    call(writer, "scriptContinuityCheck", preview.clone()).unwrap();
+    call(admin, "updateProjectAccess", grant(2, "reviewer")).unwrap();
+    let remove = json!({"id":"p","revision":2,"storylineId":"arc",
+        "change":{"kind":"removePayoff","beatId":"reveal"}});
+    for (action, data) in [
+        ("scriptStorylines", query),
+        ("scriptContinuityCheck", preview),
+        ("saveScriptStoryline", save),
+        ("saveScriptStoryline", remove),
+    ] {
+        assert_eq!(call(writer, action, data).unwrap_err().code(), "forbidden");
+    }
+    let latest = call(
+        admin,
+        "scriptStorylines",
+        json!({"id":"p","revision":2,"sceneId":"start"}),
+    )
+    .unwrap();
+    assert_eq!(latest["beats"][2]["beat"]["payoff"], rule(&["clue"]));
+}
+
 fn anchored() -> Value {
     let mut p = sample();
     let mut start = scene("start", &["pay", "skip"]);

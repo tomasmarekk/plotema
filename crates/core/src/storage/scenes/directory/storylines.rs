@@ -1,11 +1,11 @@
 //! Story order belongs to the outline. Reordering beats never changes the
 //! script directory or the order of choices in a scene.
-use super::{PAGE, SceneRequest, fold, metadata::MetadataChange};
+use super::{Directory, PAGE, SceneRequest, fold, metadata::MetadataChange};
 use crate::{
     Caller,
     Error::{Corrupt, Invalid, NotFound},
     Result, Store,
-    bible::{AnchorKind, Beat, BeatAnchor, Storyline},
+    bible::{AnchorKind, Beat, BeatAnchor, Payoff, Storyline},
     model::{Project, Status, check_color, check_name},
     parse,
     storage::{decode, scenes::paged},
@@ -24,6 +24,7 @@ enum View {
     Unplaced,
     Current,
     Scenes,
+    Setups,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +41,8 @@ struct Query {
     #[serde(default)]
     offset: usize,
     locate: Option<String>,
+    beat_id: Option<String>,
+    selected: Option<Vec<String>>,
     #[serde(default)]
     background: bool,
 }
@@ -77,6 +80,100 @@ fn setups(project: &Project) -> HashSet<&str> {
 }
 
 impl Store {
+    fn setup_page(
+        &self,
+        req: &Query,
+        stories: &[Storyline],
+        directory: &Directory,
+        positions: &HashMap<String, usize>,
+    ) -> Result<Value> {
+        let target = req
+            .beat_id
+            .as_deref()
+            .ok_or(Invalid("Expected a payoff beat"))?;
+        let owner = stories
+            .iter()
+            .find(|story| story.beats.iter().any(|b| b.id == target))
+            .ok_or(NotFound)?;
+        if req
+            .storyline_id
+            .as_ref()
+            .is_some_and(|id| !stories.iter().any(|s| &s.id == id))
+        {
+            return Err(NotFound);
+        }
+        if req.selected.as_ref().is_some_and(|ids| ids.len() > 16) {
+            return Err(Invalid("A payoff needs between 1 and 16 setups"));
+        }
+
+        // Walk all dependents before filtering. A cycle can cross pages,
+        // storylines and even "any" rules with other valid alternatives.
+        let mut dependents = HashMap::<&str, Vec<&str>>::new();
+        let mut payoff_count = 0;
+        for beat in stories.iter().flat_map(|story| &story.beats) {
+            if let Some(rule) = &beat.payoff {
+                payoff_count += 1;
+                for id in &rule.setups {
+                    dependents.entry(id).or_default().push(&beat.id);
+                }
+            }
+        }
+        let mut blocked = HashSet::new();
+        let mut pending = vec![target];
+        while let Some(id) = pending.pop() {
+            if blocked.insert(id)
+                && let Some(next) = dependents.get(id)
+            {
+                pending.extend(next);
+            }
+        }
+
+        let term = fold(&req.query);
+        let mut matches = 0;
+        let mut rows = Vec::new();
+        let mut keys = Vec::new();
+        let ordered = std::iter::once(owner).chain(stories.iter().filter(|s| s.id != owner.id));
+        for story in ordered {
+            if req.storyline_id.as_ref().is_some_and(|id| &story.id != id) {
+                continue;
+            }
+            let all = term.is_empty() || fold(&story.title).contains(&term);
+            for (index, beat) in story.beats.iter().enumerate() {
+                if beat.id == target
+                    || req
+                        .selected
+                        .as_ref()
+                        .is_some_and(|ids| !ids.contains(&beat.id))
+                    || (!all
+                        && ![&beat.id, &beat.title, &beat.description]
+                            .iter()
+                            .any(|s| fold(s).contains(&term)))
+                {
+                    continue;
+                }
+                if matches >= req.offset && rows.len() < PAGE {
+                    keys.extend(beat.scene_id.as_deref());
+                    rows.push(json!({"id":beat.id,"title":beat.title,"index":index,
+                        "storylineId":story.id,"sceneId":beat.scene_id,"anchor":beat.anchor,
+                        "cycle":blocked.contains(beat.id.as_str())}));
+                }
+                matches += 1;
+            }
+        }
+        let scenes: Vec<_> = directory
+            .selected(&self.0, &req.id, positions, keys)?
+            .into_iter()
+            .map(|s| {
+                json!({"id":s.id,"title":s.title,"position":positions[&s.id],
+                "number":s.number,"omitted":s.omitted})
+            })
+            .collect();
+        Ok(
+            json!({"revision":req.revision,"offset":req.offset,"pageSize":PAGE,
+            "matches":matches,"payoffCount":payoff_count,"rows":rows,"scenes":scenes}),
+        )
+    }
+
     pub(crate) fn script_storylines(&self, payload: Value) -> Result<Value> {
         let req: Query = parse(payload)?;
         let id = &req.id;
@@ -93,6 +190,9 @@ impl Store {
             return Err(NotFound);
         }
         let stories = project.storylines.as_deref().unwrap_or_default();
+        if req.view == View::Setups {
+            return self.setup_page(&req, stories, &directory, positions);
+        }
         let mut selection = None;
         let mut catalog = Vec::with_capacity(stories.len());
         for story in stories {
@@ -235,6 +335,13 @@ enum Change {
         beat_id: String,
         index: usize,
     },
+    Payoff {
+        beat_id: String,
+        payoff: Payoff,
+    },
+    RemovePayoff {
+        beat_id: String,
+    },
     RemoveBeat {
         beat_id: String,
     },
@@ -363,6 +470,14 @@ fn apply(next: &mut Project, key: &str, new: bool, change: Change) -> Result<Opt
             beats.insert(index, beat);
             Ok(Some(beat_id))
         }
+        Change::Payoff { beat_id, payoff } => {
+            next.set_payoff(key, &beat_id, Some(payoff))?;
+            Ok(Some(beat_id))
+        }
+        Change::RemovePayoff { beat_id } => {
+            next.set_payoff(key, &beat_id, None)?;
+            Ok(Some(beat_id))
+        }
         Change::RemoveBeat { beat_id } => {
             let index = beats.iter().position(|b| b.id == beat_id).ok_or(NotFound)?;
             beats.remove(index);
@@ -398,6 +513,8 @@ pub(super) fn replay(project: &Project, payload: Value) -> Result<Value> {
     };
     let beat_id = match change {
         Change::MoveBeat { beat_id, .. }
+        | Change::Payoff { beat_id, .. }
+        | Change::RemovePayoff { beat_id }
         | Change::Beat {
             beat_id: Some(beat_id),
             ..

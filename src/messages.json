@@ -30140,6 +30140,17 @@
       "ja": "回収",
       "ko": "회수"
     },
+    "peSetup": {
+      "en": "Setup",
+      "cs": "Náznak",
+      "de": "Vorbereitung",
+      "es": "Siembra",
+      "fr": "Amorce",
+      "pt-BR": "Preparação",
+      "zh-CN": "伏笔",
+      "ja": "伏線",
+      "ko": "복선"
+    },
     "peSetups": {
       "en": "Setups",
       "cs": "Náznaky",

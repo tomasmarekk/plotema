@@ -346,7 +346,7 @@ export function ScriptStoryForm({
             {locked && (
               <small>
                 {row
-                  ? t("seSetup")
+                  ? t("peSetup")
                   : t("refPane") + " · " + references + " · " + t("arcBeats") + " " + story?.count}
               </small>
             )}

@@ -22,12 +22,14 @@ import {
   PanelLeft,
   Pencil,
   Plus,
+  Waypoints,
   X,
 } from "lucide-react"
 import { call, commitScriptRevision, type Failure } from "./api"
 import { failure, useT } from "./i18n"
 import { palette, uid, type Beat } from "./model"
 import { fold } from "./navigation"
+import { PayoffEditor } from "./PayoffEditor"
 import type { UnsentEdits } from "./sceneDraft"
 import type { SceneRow } from "./SceneLookup"
 import {
@@ -151,6 +153,7 @@ function Sequence({
   filter,
   current,
   open,
+  setups,
   visit,
   move,
   focus,
@@ -160,8 +163,9 @@ function Sequence({
   filter: Filter
   current: SceneRow
   open: (row: BeatRow, scene?: SceneRow) => void
+  setups: (row: BeatRow, scene?: SceneRow) => void
   move: (row: BeatRow, delta: number) => void
-  focus: { current: number }
+  focus: { current: number | "payoff" }
   visit: (scene: SceneRow, anchor?: Beat["anchor"]) => void
 }) {
   const t = useT()
@@ -173,7 +177,10 @@ function Sequence({
     el.scrollTop = 0
     const selected = el.querySelector("[data-selected=true]")
     selected?.scrollIntoView({ block: "nearest" })
-    if (focus.current) {
+    if (focus.current === "payoff") {
+      selected?.querySelector<HTMLButtonElement>(".psl-payoff")?.focus({ preventScroll: true })
+      focus.current = 0
+    } else if (focus.current) {
       const arrows = selected?.querySelectorAll<HTMLButtonElement>(".psl-sort button")
       const button = arrows?.[focus.current < 0 ? 0 : 1]
       const target = button?.disabled
@@ -223,7 +230,7 @@ function Sequence({
                     <StatusIcon status={beat.status} />
                     {t(beat.status)}
                   </small>
-                  {used && <small>{t("seSetup")}</small>}
+                  {used && <small>{t("peSetup")}</small>}
                   {beat.payoff && (
                     <small>
                       {t("pePayoff")} · {beat.payoff.setups.length}
@@ -262,6 +269,13 @@ function Sequence({
                     </Icon>
                   </div>
                 )}
+                <Icon
+                  className="psl-payoff"
+                  label={t(beat.payoff ? "ctEdit" : "ctNew") + " · " + beat.title}
+                  run={() => setups(row, scene)}
+                >
+                  <Waypoints style={beat.payoff ? { color: "var(--track)" } : undefined} />
+                </Icon>
                 <Icon label={t("arcEditBeat") + " · " + beat.title} run={() => open(row, scene)}>
                   <Pencil />
                 </Icon>
@@ -288,7 +302,10 @@ export default function ScriptStorylines({
   const [revision, pin] = useState(initial)
   const [filter, choose] = useState<Filter>(start)
   const [result, show] = useState<{ sheet: Sheet; filter: Filter }>()
-  const [edit, open] = useState<StoryEdit>()
+  const [edit, open] = useState<
+    | StoryEdit
+    | { kind: "payoff"; story: Track; row: BeatRow; scene?: SceneRow }
+  >()
   const [error, fail] = useState<unknown>()
   const [listOnly, list] = useState(false)
   const [undo, remember] = useState<{ revision: number; filter: Filter }[]>([])
@@ -296,7 +313,7 @@ export default function ScriptStorylines({
   const [busy, wait] = useState(false)
   const writing = useRef(false)
   const request = useRef<{ key: string; requestId: string } | undefined>(undefined)
-  const focus = useRef(0)
+  const focus = useRef<number | "payoff">(0)
   const undoButton = useRef<HTMLButtonElement>(null)
   const redoButton = useRef<HTMLButtonElement>(null)
   const historyFocus = useRef<"undo" | "redo" | undefined>(undefined)
@@ -375,10 +392,11 @@ export default function ScriptStorylines({
       if (receipt.id !== id || (receipt.revision !== revision && receipt.revision !== revision + 1))
         throw { code: "conflict" }
       request.current = undefined
+      if (edit?.kind === "payoff") focus.current = "payoff"
       open(undefined)
       list(false)
       if (receipt.revision !== revision) {
-        const locate = moved ?? (edit?.kind === "beat" ? edit.row?.beat.id : undefined)
+        const locate = moved ?? (edit && "row" in edit ? edit.row?.beat.id : undefined)
         const previous = { ...filter, storylineId: story?.id, locate: locate ?? filter.locate }
         remember([...undo.slice(-39), { revision, filter: previous }])
         forward([])
@@ -615,6 +633,7 @@ export default function ScriptStorylines({
                     move={move}
                     focus={focus}
                     open={(row, scene) => open({ kind: "beat", story, row, scene })}
+                    setups={(row, scene) => open({ kind: "payoff", story, row, scene })}
                     visit={(scene, anchor) => close(true, { scene, anchor })}
                   />
                 ) : (
@@ -663,7 +682,29 @@ export default function ScriptStorylines({
               </section>
             </div>
           )}
-          {edit && sheet && (
+          {edit?.kind === "payoff" && sheet && (
+            <PayoffEditor
+              story={edit.story}
+              beat={edit.row.beat}
+              reading="paths"
+              paged={{
+                id,
+                revision,
+                sceneId,
+                catalog: sheet.catalog,
+                index: edit.row.index,
+                scene: edit.scene,
+                unsentEdits,
+              }}
+              save={(payoff) => {
+                const beatId = edit.row.beat.id
+                const change = payoff ? { kind: "payoff", beatId, payoff } : { kind: "removePayoff", beatId }
+                return save(edit.story.id, change)
+              }}
+              close={(stale) => (stale ? close(true) : open(undefined))}
+            />
+          )}
+          {edit && edit.kind !== "payoff" && sheet && (
             <ScriptStoryForm
               id={id}
               revision={revision}

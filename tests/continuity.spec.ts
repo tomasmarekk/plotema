@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { button, test, users } from "./accountServer"
 import type { Project } from "../src/model"
@@ -11,7 +12,7 @@ test.use({
   viewport: { width: 1510, height: 950 },
 })
 
-async function request(page: Page, action: string, payload: object): Promise<Project> {
+async function request<T = Project>(page: Page, action: string, payload: object): Promise<T> {
   const { origin } = new URL(page.url())
   const res = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
@@ -25,6 +26,241 @@ const gift = "A parting gift · A debt between siblings"
 const fare = "The bus fare · A debt between siblings"
 const panel = (page: Page) => page.locator(".ct-detail")
 const edit = (page: Page) => page.getByRole("dialog", { name: "Setups and payoff", exact: true })
+
+async function paged(page: Page, project = example(), czech = false) {
+  const { id } = await request(page, "createPagedScript", { project })
+  if (czech)
+    await page.evaluate(() =>
+      localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })),
+    )
+  await page.reload()
+  await button(page, project.title).click()
+  await button(page, czech ? "Dějové linky" : "Storylines").click()
+  const planner = page.locator(".psl-dialog")
+  await planner.locator(".psl-track").filter({ hasText: "A debt between siblings" }).click()
+  const read = async (revision: number) => {
+    const sheet = await request<{ beats: { beat: { id: string; payoff?: object } }[] }>(
+      page,
+      "scriptStorylines",
+      {
+        id,
+        revision,
+        storylineId: "fare",
+        sceneId: "watch",
+      },
+    )
+    return sheet.beats.find(({ beat }) => beat.id === "fare-d")!.beat.payoff
+  }
+  return { planner, read, id }
+}
+
+test("paged setups cover both routes to the coins, reject cycles and restore each revision", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const { planner, read } = await paged(page)
+  const original = await read(1)
+  const dialog = edit(page)
+  const check = dialog.locator(".pe-preview")
+  const rule = button(planner, "Edit setups · A parting gift")
+  await rule.press("Enter")
+  await expect(check).toContainText("Missing setups · The bus fare")
+  await expect(check).toContainText("Black Water")
+  await button(check, "Check result").click()
+  await page.getByRole("menuitem", { name: "Script order" }).click()
+  await expect(check).toContainText("The payoff follows its setups in the script.")
+  await button(check, "Check result").click()
+  await page.getByRole("menuitem", { name: "Playable paths" }).click()
+  const search = dialog.getByRole("textbox", { name: "Filter beats" })
+  await search.fill("missing name")
+  await expect(dialog.locator(".pe-row")).toHaveCount(3)
+  await search.press("ArrowDown")
+  const ink = dialog.getByRole("checkbox", { name: "A warning in ink · The missing name" })
+  await expect(ink).toBeFocused()
+  await ink.press("Space")
+  await button(dialog, "Selected").click()
+  await expect(dialog.locator(".pe-row")).toHaveCount(2)
+  await dialog.getByText("Any setup", { exact: true }).click()
+  await dialog.getByText("Require payoff before the ending").click()
+  await expect(check).toContainText("Every path that reaches this payoff has enough setup.")
+  expect(await read(1)).toEqual(original)
+  const writes: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "saveScriptStoryline") {
+      writes.push(payload)
+      if (writes.length === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort()
+      }
+    }
+    await route.continue()
+  })
+  await search.press("Control+Enter")
+  await expect(planner.locator(".psl-revision")).toHaveText("Revision 2")
+  await expect(rule).toBeFocused()
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).toEqual(writes[0])
+  const expected = {
+    mode: "any",
+    required: false,
+    setups: ["fare-b", "manifest-a"],
+    origins: { "manifest-a": "manifest" },
+  }
+  expect(await read(2)).toEqual(expected)
+  await button(planner, "Add setups · The bus fare").click()
+  await expect(dialog.getByRole("checkbox", { name: "A parting gift" })).toBeDisabled()
+  await expect(dialog.locator(".pe-row").filter({ hasText: "A parting gift" })).toContainText(
+    "Depends on this payoff",
+  )
+  await button(dialog, "Cancel").click()
+  await button(planner, "Undo").click()
+  await expect(button(planner, "Redo")).toBeEnabled()
+  expect(await read(3)).toEqual(original)
+  await button(planner, "Redo").click()
+  await expect(rule).toBeEnabled()
+  expect(await read(4)).toEqual(expected)
+  await rule.click()
+  await expect(ink).toBeChecked()
+  await button(dialog, "Remove rule").click()
+  const add = button(planner, "Add setups · A parting gift")
+  await expect(add).toBeVisible()
+  expect(await read(5)).toBeUndefined()
+  await add.click()
+  await dialog.getByText("The bus fare", { exact: true }).click()
+  await button(dialog, "Save").click()
+  await expect(rule).toBeVisible()
+  expect(await read(6)).toEqual(original)
+  await page.reload()
+  await button(page, example().title).click()
+  await button(page, "Storylines").click()
+  await planner.locator(".psl-track").filter({ hasText: "A debt between siblings" }).click()
+  await rule.click()
+  await expect(dialog.getByRole("checkbox", { name: "The bus fare" })).toBeChecked()
+  await expect(check).toContainText("Missing setups · The bus fare")
+})
+
+test("paged setups check only the latest draft after a slow failed preview", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { planner } = await paged(page)
+  const release = Promise.withResolvers<void>()
+  const checks: object[] = []
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action === "scriptContinuityCheck" && payload.kind === "continuity") {
+      checks.push(payload.query.payoff)
+      if (checks.length === 1) {
+        await release.promise
+        return route.fulfill({ status: 409, json: { code: "conflict" } })
+      }
+    }
+    await route.continue()
+  })
+  const dialog = edit(page)
+  const preview = dialog.locator(".pe-preview")
+  const recognition = dialog.getByText("Recognition", { exact: true })
+  try {
+    await button(planner, "Edit setups · A parting gift").click()
+    await expect.poll(() => checks.length).toBe(1)
+    // Let each change outlast the 250 ms debounce while the first check is still pending.
+    await recognition.click()
+    await page.waitForTimeout(320)
+    await recognition.click()
+    await dialog.getByText("The bus fare", { exact: true }).click()
+    await expect(preview).toHaveCount(0)
+    await recognition.click()
+    await page.waitForTimeout(320)
+    await dialog.getByText("Require payoff before the ending").click()
+    await page.waitForTimeout(320)
+    expect(checks).toHaveLength(1)
+  } finally {
+    release.resolve()
+  }
+  await expect(preview).toContainText("Every path that reaches this payoff has enough setup.")
+  await expect(dialog.getByRole("alert")).toHaveCount(0)
+  expect(checks).toEqual([
+    { setups: ["fare-b"], mode: "all", required: true },
+    { setups: ["fare-a"], mode: "all", required: false },
+  ])
+})
+
+test("paged setups keep a keyboard selection across pages and discard it in compact Czech", async ({
+  page,
+  signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = example()
+  const long = "Poslední vzpomínka na starou převozní loď ".repeat(4).trim()
+  project.storylines![1].beats.push(
+    ...Array.from({ length: 60 }, (_, i) => ({
+      id: "hint-" + i,
+      title: i === 59 ? long : "Stopa " + i,
+      description: "",
+      status: "draft" as const,
+    })),
+  )
+  const { planner, read } = await paged(page, project, true)
+  await page.setViewportSize({ width: 390, height: 760 })
+  await button(planner, "Upravit náznaky · A parting gift").press("Enter")
+  const dialog = page.locator(".pe-editor")
+  await button(dialog, "Další stránka výskytů").press("Enter")
+  const last = dialog.getByRole("checkbox", { name: long })
+  await expect(last).toBeEnabled()
+  await expect(dialog.getByRole("textbox")).toBeFocused()
+  await dialog.getByRole("textbox").press("ArrowUp")
+  await expect(last).toBeFocused()
+  await last.press("Space")
+  await button(dialog, "Vybrané").click()
+  await expect(dialog.locator(".pe-row")).toHaveCount(2)
+  await expect(last).toBeChecked()
+  await expect(dialog.getByRole("checkbox", { name: "The bus fare" })).toBeChecked()
+  expect(
+    await dialog.evaluate((el) =>
+      [el, ...el.querySelectorAll(".pe-list,.pe-body,.pe-footer")].every(
+        (x) => x.scrollWidth <= x.clientWidth + 1,
+      ),
+    ),
+  ).toBe(true)
+  await button(dialog, "Zrušit").click()
+  await button(page.getByRole("dialog", { name: "Neuložené změny" }), "Zahodit").click()
+  await expect(dialog).toHaveCount(0)
+  expect(await read(1)).toEqual(project.storylines![2].beats[3].payoff)
+})
+
+test("paged setups export the pending rule after a colleague's revision", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const { planner, read, id } = await paged(page)
+  const original = await read(1)
+  await button(planner, "Edit setups · A parting gift").click()
+  const dialog = edit(page)
+  await dialog.getByText("Recognition", { exact: true }).click()
+  await expect(dialog.locator('.pe-preview [role="status"]')).toHaveAttribute("aria-busy", "false")
+  await request(page, "saveScriptStoryline", {
+    id,
+    revision: 1,
+    storylineId: "fare",
+    change: { kind: "moveBeat", beatId: "fare-c", index: 0 },
+  })
+  await button(dialog, "Save").click()
+  await expect(dialog.getByRole("alert")).toContainText("The script changed")
+  await expect(button(dialog, "Save")).toBeDisabled()
+  await expect(dialog.getByRole("checkbox", { name: "Recognition" })).toBeChecked()
+  const file = page.waitForEvent("download")
+  await button(dialog, "Export").click()
+  const backup = JSON.parse(await readFile(await (await file).path(), "utf8"))
+  expect(backup).toMatchObject({
+    id,
+    revision: 1,
+    storylineId: "fare",
+    change: { kind: "payoff", beatId: "fare-d", payoff: { setups: ["fare-b", "fare-a"] } },
+  })
+  await button(dialog, "Load latest").click()
+  await button(page.getByRole("dialog", { name: "Unsaved changes" }), "Discard").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 2")
+  expect(await read(2)).toEqual(original)
+})
+
 async function enter(page: Page, project = example()) {
   const saved = await request(page, "save", { project })
   await button(page, "Refresh projects").click()

@@ -87,7 +87,8 @@ const lines = [
   "The selectors source header points to MPL 2.0. The objc2 project notice",
   "contains links to license texts and a separate note on Apple SDKs.",
   "The crate declarations below and the upstream notices are preserved separately.",
-  "This inventory does not include separate terms for system SDKs or WebView2Loader.",
+  "The Windows x64 WebView2 loader uses the SDK notices listed under webview2-com-sys.",
+  "Separate system SDKs and the installed WebView2 Runtime are outside this inventory.",
   "",
 ]
 const texts = new Map()
@@ -112,6 +113,22 @@ for (const key of [...dependencies].sort()) {
     const notice = header.split(/^\*{10,}$/m)[0].trimEnd()
     if (!version || !notice.includes("The author disclaims copyright")) throw Error("Check bundled SQLite")
     docs.push(["SQLite " + version + " — sqlite3/sqlite3.h (opening notice)", notice + "\n*/"])
+  }
+  if (pkg.name === "webview2-com-sys") {
+    // The Rust binding's repository license does not describe the static
+    // loader. Match the x64 library to the one shipped in the NuGet SDK.
+    const loader = readFileSync(join(folder, "x64", "WebView2LoaderStatic.lib"))
+    if (sha256(loader) !== "89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8")
+      throw Error("Review the Windows x64 loader and SDK notices for " + key)
+    const sdk = "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47"
+    for (const [kind, hash] of [
+      ["LICENSE", "9995174528dba139ca753d02d8667dbec49f65ab17e65c643a914f2b58cfb4a2"],
+      ["NOTICE", "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90"],
+    ]) {
+      const text = read(join(directory, "webview2-loader-" + kind.toLowerCase() + ".txt"))
+      if (sha256(text) !== hash) throw Error("Changed SDK " + kind + " for " + key)
+      docs.push([sdk + " — " + kind + ".txt", text])
+    }
   }
   lines.push(key + " — " + pkg.license)
   for (const [file, source] of docs) {

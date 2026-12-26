@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { sourceFiles } from "../scripts/source.mjs"
 import { rustEnv } from "../scripts/rust.mjs"
@@ -27,6 +27,8 @@ test("distribution includes build inputs and excludes workspace data", () => {
     "scripts/rust.mjs",
     "scripts/native-notices.mjs",
     "scripts/native-notices/sources.json",
+    "scripts/native-notices/webview2-loader-license.txt",
+    "scripts/native-notices/webview2-loader-notice.txt",
     "public/licenses/native.txt",
     "theme.css",
     "LICENSE",
@@ -50,6 +52,21 @@ test("distribution includes build inputs and excludes workspace data", () => {
       (f) => !/^(\.git|data|dist|internal-docs|target|node_modules)\/|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
     ),
   )
+})
+
+test("native notices carry the SDK texts alongside the WebView2 Rust binding", () => {
+  const read = (file) => readFileSync(file, "utf8").replaceAll("\r\n", "\n").trimEnd()
+  const notices = read("public/licenses/native.txt")
+  const sections = notices.split(/^\[\d+\]\n/m)
+  const entry = sections[0].match(/^webview2-com-sys .+(?:\n  .+)*/m)?.[0]
+  assert.ok(entry)
+  for (const kind of ["LICENSE", "NOTICE"]) {
+    const line = entry.split("\n").find((s) => s.includes("Microsoft.Web.WebView2") && s.includes(kind + ".txt"))
+    const ref = line?.match(/\[(\d+)\]$/)?.[1]
+    assert.ok(ref, kind)
+    const source = read("scripts/native-notices/webview2-loader-" + kind.toLowerCase() + ".txt")
+    assert.equal(sections[Number(ref)].trimEnd(), source)
+  }
 })
 
 test("every tracked implementation and test file is reviewed for distribution", { skip: !existsSync(".git") }, () => {

@@ -507,6 +507,8 @@
 !scripts/native-notices/dlopen2.txt
 !scripts/native-notices/objc2.txt
 !scripts/native-notices/sources.json
+!scripts/native-notices/webview2-loader-license.txt
+!scripts/native-notices/webview2-loader-notice.txt
 !scripts/native-notices/webview2-rs.txt
 !scripts/native.mjs
 !scripts/runtime-notices.mjs

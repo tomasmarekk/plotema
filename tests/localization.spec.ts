@@ -253,6 +253,74 @@ test("keep the term issue filter separate from missing translations and changes 
   await expect(rows).toHaveCount(5)
 })
 
+test("recount term issues after editing an alternative, undo and redo, then remove the active term", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const scene = project.scenes[0]
+  scene.blocks[2].meta = { translations: { fr: { text: "Bis.", status: "draft" } } }
+  project.glossary = [{
+    id: "again", locale: "fr", source: "Again", target: "De nouveau",
+    alternatives: [], notes: "", caseSensitive: true,
+  }]
+  await request(page, "createPagedScript", { project })
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  async function glossary() {
+    await button(page, "Translate scene").click()
+    await button(page, "Glossary").click()
+  }
+  await glossary()
+  await button(page, "Show matching entries · Again").click()
+  await button(page, "Paragraph filters").click()
+  await page.getByText("Only translations without an accepted term", { exact: true }).click()
+  await button(page, "Show results").click()
+  const rows = page.locator(".pg-list [role=option]")
+  const active = page.locator(".pg-active-filter")
+  const term = page.locator(".lz-dictionary button").filter({ hasText: "De nouveau" })
+  const search = page.locator(".pg-directory").getByRole("searchbox")
+  await search.fill("Again")
+  async function issues(...texts: string[]) {
+    await expect(active).toContainText("With issues")
+    await expect(active).toContainText("Again")
+    await expect(search).toHaveValue("Again")
+    await expect(rows).toHaveCount(texts.length)
+    await expect(rows).toContainText(texts)
+  }
+  await issues("Encore.", "Bis.")
+  await glossary()
+  await term.click()
+  await page.getByLabel("Accepted alternatives").fill("Encore")
+  await button(page, "Save").click()
+  await issues("Bis.")
+  await button(page.locator(".pg-wording"), "Undo").click()
+  await issues("Encore.", "Bis.")
+  await button(page.locator(".pg-wording"), "Redo").click()
+  await issues("Bis.")
+  await glossary()
+  await term.click()
+  await button(page, "Remove term").click()
+  await button(page, "Delete").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 5")
+  await expect(active).toHaveCount(0)
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText(scene.title)
+  await expect(rows.locator(".pg-line-no")).toHaveCount(0)
+  await expect(page.locator(".pg-message[role=alert]")).toHaveCount(0)
+
+  await button(page.locator(".pg-wording"), "Undo").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 6")
+  await glossary()
+  await button(page, "Show matching entries · Again").click()
+  await expect(rows).toHaveCount(3)
+  await button(page.locator(".pg-wording"), "Redo").click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 7")
+  await expect(active).toHaveCount(0)
+  await expect(rows).toHaveCount(1)
+  await expect(page.locator(".pg-message[role=alert]")).toHaveCount(0)
+})
+
 test("Czech paged glossary edits a term, reverses a removal and keeps the other language", async ({
   page, signIn,
 }) => {

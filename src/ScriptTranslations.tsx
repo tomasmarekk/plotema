@@ -53,7 +53,7 @@ type Props = {
   focus?: string
   unsentEdits?: UnsentEdits
   close: () => void
-  termSaved: (locale: string, receipt: SavedRevision) => void
+  termSaved: (locale: string, receipt: SavedRevision, addedOrRemovedTerm?: string) => void
   saved: (locale: string, receipt: SavedParagraph) => void
   search: TranslationSearch
 }
@@ -524,7 +524,7 @@ export default function ScriptTranslations({
           {paged && exchange && glossary && (
             <ScriptGlossary
               {...{ id, revision, locale, speakers, unsentEdits }}
-              saved={(receipt) => termSaved(locale, receipt)}
+              saved={(receipt, addedOrRemovedTerm) => termSaved(locale, receipt, addedOrRemovedTerm)}
               findTerm={findTerm}
               refresh={exchange.refresh}
               denied={exchange.denied}

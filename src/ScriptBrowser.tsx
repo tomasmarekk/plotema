@@ -99,7 +99,10 @@ import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel, useReturnFocus } fr
 import "./script-browser.css"
 
 type WordingLabel = "splitScene" | "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "locGlossary" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
-type SplitScenes = { head: string; tail: string }
+type WordingContext = {
+  split?: { head: string; tail: string }
+  addedOrRemovedTerm?: string
+}
 
 type Excerpt = { before: string; match: string; after: string; left: boolean; right: boolean }
 
@@ -261,7 +264,7 @@ export default function ScriptBrowser({
   const [alternates, showAlternates] = useState(false)
   const [wording, markWording] = useState<{
     revision: number; count: number; redo: boolean; requestId: string; label: WordingLabel
-    split?: SplitScenes
+    context?: WordingContext
   }>()
   const alternateAttempt = useRef<{ key: string; requestId: string } | undefined>(undefined)
   const alternateGuard = useRef<((finish: () => void) => boolean) | null>(null)
@@ -788,15 +791,23 @@ export default function ScriptBrowser({
     label: WordingLabel = "altTitle",
     origin = sceneId,
     block?: string,
-    split?: SplitScenes,
+    context?: WordingContext,
   ) {
     if (!mounted.current) return
     if (saved !== base + 1) throw { code: "conflict" }
     revision.current = saved
     committed.current = undefined
-    markWording({ revision: saved, count, redo, requestId: uid(), label, split })
+    markWording({ revision: saved, count, redo, requestId: uid(), label, context })
     rememberUndo(undefined)
     remember(emptySteps)
+    const { query, status, lineFilter, offset } = place
+    // An active term exists in the old revision. Only removing it (including
+    // undoing its creation) makes it impossible to run the same search again.
+    if (label === "locGlossary" && lineFilter?.termId && context?.addedOrRemovedTerm !== lineFilter.termId) {
+      list(matchMedia("(max-width: 760px)").matches)
+      visit({ text: true, query, status, lineFilter, offset, index })
+      return
+    }
     visit({
       ...start, locate: origin, fallbackToStart: true,
       ...(block && origin ? { focus: block, writingPlace: {
@@ -844,10 +855,10 @@ export default function ScriptBrowser({
         id, revision: wording.revision, fromRevision: wording.revision - 1, requestId: wording.requestId,
       })
       // Undoing a split removes the new scene, even when it was on the next page.
-      const { split } = wording
+      const split = wording.context?.split
       const target = split && (wording.redo ? split.tail : split.head)
       publishWording(wording.revision, saved.revision, wording.count, !wording.redo, wording.label,
-        target, undefined, split)
+        target, undefined, wording.context)
     } catch (error) {
       if (mounted.current) fail(error)
     } finally {
@@ -1064,7 +1075,7 @@ export default function ScriptBrowser({
             }
             const split = inserted?.splitFrom ? { head: inserted.splitFrom, tail: inserted.sceneId } : undefined
             publishWording(base, revision, changed, false, split ? "splitScene" : inserted ? "pasteScript" : "replace",
-              inserted?.sceneId ?? visible.id, inserted?.blockId, split)
+              inserted?.sceneId ?? visible.id, inserted?.blockId, { split })
             return
           }
           if (destination.swap) {
@@ -2110,12 +2121,13 @@ export default function ScriptBrowser({
                 unsentEdits={unsentEdits}
                 close={() => translate(false)}
                 search={searchTranslations}
-                termSaved={(locale, receipt) => {
+                termSaved={(locale, receipt, addedOrRemovedTerm) => {
                   translate(false)
                   rememberLocale(locale)
                   list(false)
                   setThreadMode(false)
-                  publishWording(current.revision, receipt.revision, 1, false, "locGlossary", current.scene.id)
+                  publishWording(current.revision, receipt.revision, 1, false, "locGlossary",
+                    current.scene.id, undefined, { addedOrRemovedTerm })
                 }}
                 saved={(locale, receipt) => {
                   translate(false)

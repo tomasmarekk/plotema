@@ -40,7 +40,7 @@ export function ScriptGlossary({
 }: Scope & {
   speakers: Record<string, string>
   unsentEdits?: UnsentEdits
-  saved: (receipt: SavedRevision) => void
+  saved: (receipt: SavedRevision, addedOrRemovedTerm?: string) => void
   findTerm: (termId: string) => void
   denied: () => void
   refresh: () => void
@@ -80,7 +80,10 @@ export function ScriptGlossary({
             ...scope, ...(remove ? { removeId: term.id } : { term }),
           })
           if (receipt.revision === revision) close()
-          else saved(receipt)
+          else {
+            const addedOrRemoved = remove || !data.terms.some((entry) => entry.id === term.id)
+            saved(receipt, addedOrRemoved ? term.id : undefined)
+          }
         } catch (reason) {
           if (unsentEdits && (reason as Failure)?.code === "forbidden") denied()
           else throw reason

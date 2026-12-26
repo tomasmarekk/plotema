@@ -1465,6 +1465,150 @@ test("format errors prevent approval, while speed limits and glossary forms rema
   expect(csv).not.toContain("Vessel name.")
 })
 
+test("count only the new dub pickups selected across a batch of translation status changes", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const file = await request<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "take", name: "Rae-fr.wav", description: "" }]
+  const scene = project.scenes[0]
+  scene.blocks = Array.from({ length: 12 }, (_, i) => {
+    const line = makeBlock("dialogue", "Departure " + (i + 1), "pilot")
+    line.meta = {
+      voice: "recorded",
+      translations: {
+        fr: { text: "Départ " + (i + 1), status: "final" },
+        it: { text: "Partenza " + (i + 1), status: "final" },
+      },
+      voiceTracks: {
+        it: { voice: "recorded" },
+        ...(i === 0 || i === 11 ? { fr: { voice: "recorded" as const, audioId: "take" } } : {}),
+        ...(i === 1 ? { fr: { voice: "pickup" as const, audioId: "take" } } : {}),
+      },
+    }
+    return line
+  })
+  const { desk, read } = await open(page, project)
+  await button(desk, "Change status").click()
+  const form = modal(page)
+  const count = form.locator(".lz-pickups")
+  const rows = form.locator(".lz-compare")
+  const warnings = rows.locator(".translation-voice[data-preview=true]")
+  await expect(rows).toHaveCount(10)
+  await glossaryShot(page, "batch-dubs")
+  await expect(count).toContainText("New pickups · 2")
+  await expect(warnings).toHaveCount(1)
+  await expect(rows.first()).toContainText("Pickup on save")
+  const first = rows.first().getByRole("checkbox")
+  await expect(first).toHaveAccessibleName(/Pickup on save/)
+  const status = form.getByRole("button", { name: /Status/ })
+  await status.click()
+  await page.getByRole("option", { name: "Final", exact: true }).click()
+  await expect(count).toHaveCount(0)
+  await expect(rows).toHaveCount(0)
+  await expect(button(form, "Apply changes · 0")).toBeDisabled()
+  await status.click()
+  await page.getByRole("option", { name: "In review", exact: true }).click()
+  await expect(count).toContainText("New pickups · 2")
+  await first.press("Space")
+  await expect(first).not.toBeChecked()
+  await expect(count).toContainText("New pickups · 1")
+  await expect(warnings).toHaveCount(0)
+  await button(form, "Review changes · 11–12").press("Enter")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.last()).toContainText("Pickup on save")
+  const last = rows.last().getByRole("checkbox")
+  await last.press("Space")
+  await expect(count).toHaveCount(0)
+  await expect(warnings).toHaveCount(0)
+  await last.press("Space")
+  await expect(count).toContainText("New pickups · 1")
+  await glossaryShot(page, "batch-dubs-selection")
+  expect((await read()).revision).toBe(1)
+  await button(form, "Apply changes · 11").click()
+  await expect(form).toHaveCount(0)
+  await expect.poll(async () => (await read()).revision).toBe(2)
+  const expected = structuredClone(scene)
+  for (const line of expected.blocks.slice(1)) line.meta!.translations!.fr.status = "review"
+  expected.blocks[11].meta!.voiceTracks!.fr.voice = "pickup"
+  expect((await read()).scenes).toEqual([expected])
+
+  // Undo the status change. Once saved, a pickup still needs a recording decision.
+  await desk.locator(".lz-nav strong").click()
+  await page.keyboard.press("Control+z")
+  await expect.poll(async () => (await read()).revision).toBe(3)
+  for (const line of expected.blocks) line.meta!.translations!.fr.status = "final"
+  expect((await read()).scenes).toEqual([expected])
+})
+
+test("recount selected dub pickups by keyboard and cancel a Czech batch on a narrow screen", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = sample()
+  const file = await request<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  project.assets = [{ ...file, id: "take", name: "Rae-fr.wav", description: "" }]
+  const scene = project.scenes[0]
+  scene.blocks = [
+    ["Počkej.", "Attends."],
+    ["Už se vrací.", "Il revient."],
+    ["Pojď dál.", "Entre."],
+  ].map(([source, text], i) => {
+    const line = makeBlock("dialogue", source, "pilot")
+    line.meta = {
+      translations: { fr: { text, status: "final" } },
+      voiceTracks: { fr: { voice: i === 2 ? "pickup" : "recorded", audioId: "take" } },
+    }
+    return line
+  })
+  scene.choices = []
+  const saved = await request(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, saved.title).click()
+  await expect(page.locator(".scene-title")).toHaveText(scene.title)
+  await page.keyboard.press("Control+g")
+  await button(modal(page), "Lokalizace").press("Enter")
+  const change = button(page.locator(".lz-actions"), "Změnit stav")
+  await expect(change).toBeEnabled()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await change.press("Enter")
+  const form = page.getByRole("dialog", { name: "Změnit stav", exact: true })
+  const rows = form.locator(".lz-compare")
+  const summary = form.locator(".lz-pickups")
+  const preview = rows.locator(".translation-voice[data-preview=true]")
+  await expect(rows).toHaveCount(3)
+  await expect(summary).toContainText("Nové přetáčky · 2")
+  await expect(preview).toHaveCount(2)
+  await expect(preview.first()).toContainText("Po uložení přetočit")
+  await expect(rows.last().locator("[data-preview=true]")).toHaveCount(0)
+  expect(await form.evaluate((el) =>
+    [el, ...el.querySelectorAll(".fields, .lz-pickups, .lz-compare, .translation-voice")]
+      .every((node) => node.scrollWidth <= node.clientWidth + 1),
+  )).toBe(true)
+  const marks = rows.getByRole("checkbox")
+  await marks.first().focus()
+  await expect(marks.first()).toBeFocused()
+  await glossaryShot(page, "batch-pickups-cs")
+  await page.keyboard.press("Space")
+  await expect(marks.first()).not.toBeChecked()
+  await expect(summary).toContainText("Nové přetáčky · 1")
+  await page.keyboard.press("Tab")
+  await expect(marks.nth(1)).toBeFocused()
+  await page.keyboard.press("Space")
+  await expect(marks.nth(1)).not.toBeChecked()
+  await expect(marks.nth(1)).toBeFocused()
+  await expect(summary).toHaveCount(0)
+  await expect(marks.last()).toBeChecked()
+  await expect(button(form, "Použít změny · 1")).toBeEnabled()
+  await page.keyboard.press("Escape")
+  await expect(form).toHaveCount(0)
+  await expect(change).toBeFocused()
+  await expect(page.locator(".save-state")).toHaveText("Uloženo")
+  expect(await request(page, "get", { id: saved.id })).toEqual(saved)
+})
+
 test("reuse only unambiguous exact-context translations and undo the operation without changing approval", async ({
   page,
   signIn,

@@ -7,6 +7,7 @@ import { sceneLabel, type Project, type Status } from "./model"
 import type { Revision } from "./historyModel"
 import { Picker, Popup, SelectionMark } from "./ui"
 import { TranslationLimitFields, useTranslationLimits } from "./TranslationLimits"
+import { TranslationVoice } from "./TranslationVoice"
 import { Lookup } from "./KnowledgeEditor"
 import { Windowed } from "./Windowed"
 import {
@@ -17,6 +18,7 @@ import {
   type Findings,
   unitKey,
   translationProblem,
+  translationVoice,
   formatIssue,
   placeholderProblem,
 } from "./localization"
@@ -152,7 +154,7 @@ export function Batch({ mode, items, memory, report, selected, canApprove, apply
   const [status, set] = useState<Status>("review")
   const [exclude, skip] = useState(new Set<string>())
   const reuse = mode === "reuse"
-  const proposed = useMemo(() => {
+  const { proposed, pickups } = useMemo(() => {
     const rows: Edit[] = []
     for (const s of items) {
       if (reuse) {
@@ -166,9 +168,15 @@ export function Batch({ mode, items, memory, report, selected, canApprove, apply
         rows.push({ segment: s, text: s.text, status })
       }
     }
-    return rows
+    const pickups = new Map<string, ReturnType<typeof translationVoice>>()
+    for (const { segment, text, status = "draft" } of rows) {
+      const voice = segment.row && translationVoice(segment.row, { text, status })
+      if (voice?.preview) pickups.set(segment.key, voice)
+    }
+    return { proposed: rows, pickups }
   }, [items, reuse, memory, status, report])
   const keep = proposed.filter((e) => !exclude.has(e.segment.key))
+  const pickupCount = keep.reduce((n, e) => n + Number(pickups.has(e.segment.key)), 0)
   const blocked = !reuse && status === "final" && !canApprove
   return (
     <Popup
@@ -192,13 +200,14 @@ export function Batch({ mode, items, memory, report, selected, canApprove, apply
         />
       )}
       <small>{t(reuse ? "locMemoryHelp" : "locBatchHelp")}</small>
-      <div className="lz-row">
+      <div className="lz-row" role="status">
         <strong>
           {t("locPreview")} · {keep.length} / {items.length}
         </strong>
         <small>
           {t("locSkip")} · {items.length - keep.length}
         </small>
+        {pickupCount > 0 && <strong className="lz-pickups lz-warn">{t("findPickups")} · {pickupCount}</strong>}
       </div>
       {blocked && <p role="alert">{t("locWarning")}</p>}
       {!proposed.length && <p className="lz-hint">{t(reuse ? "locNoMatch" : "locNoSelection")}</p>}
@@ -206,7 +215,10 @@ export function Batch({ mode, items, memory, report, selected, canApprove, apply
         {(e) => (
           <div key={e.segment.key} className="lz-compare">
             <SelectionMark
-              label={contextTitle(e.segment, t) + " · " + e.segment.source}
+              label={
+                contextTitle(e.segment, t) + " · " + e.segment.source +
+                (pickups.has(e.segment.key) ? " · " + t("locDubPreview") : "")
+              }
               checked={!exclude.has(e.segment.key)}
               set={(v) => {
                 const left = new Set(exclude)
@@ -221,6 +233,7 @@ export function Batch({ mode, items, memory, report, selected, canApprove, apply
               <p dir="auto">
                 <b>{e.text}</b>
               </p>
+              {!exclude.has(e.segment.key) && <TranslationVoice state={pickups.get(e.segment.key)} />}
               {(report.issues.get(unitKey(e.segment)) ?? []).slice(0, 4).map((issue, i) => (
                 <small key={i} className="lz-warn">
                   {problem(issue, report, t)}

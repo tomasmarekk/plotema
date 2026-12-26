@@ -4,7 +4,7 @@ import type { translationVoice } from "./localization"
 import "./translation-voice.css"
 
 export function TranslationVoice({ id, state }: {
-  id: string
+  id?: string
   state: ReturnType<typeof translationVoice>
 }) {
   const t = useT()

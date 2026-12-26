@@ -404,7 +404,11 @@
   padding: 8px 0;
   overflow-wrap: anywhere;
 }
-.lz-compare > div {
+.lz-compare > .checkbox {
+  flex: none;
+  width: auto;
+}
+.lz-compare > div:not(.checkbox) {
   flex: 1;
   min-width: 0;
 }

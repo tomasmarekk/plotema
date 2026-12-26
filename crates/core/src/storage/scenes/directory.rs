@@ -840,7 +840,9 @@ impl Store {
         let req: PageRequest = parse(payload)?;
         valid_id(&req.id)?;
         if let Some(filter) = &req.line_filter {
-            if reviewer && (filter.term_id.is_some() || filter.term_issue_only) {
+            if reviewer
+                && (filter.term_id.is_some() || filter.term_issue_only || filter.glossary_issues)
+            {
                 return Err(crate::Error::Forbidden);
             }
             if !req.text || req.locate.is_some() {
@@ -889,7 +891,26 @@ impl Store {
         let mut offset = req.offset;
         let mut matches = 0;
         let mut term_source = None;
-        if paragraphs {
+        let mut glossary_check = None;
+        if let Some(filter) = &req.line_filter
+            && filter.glossary_issues
+            && let Some(locale) = &filter.locale
+        {
+            (matches, rows) =
+                self.with_directory_header(&req.id, revision, &directory, |project| {
+                    let mut check = crate::localization::GlossaryCheck::new(project, locale)?;
+                    let page = self.1.text.borrow_mut().search(
+                        self,
+                        &directory,
+                        &req,
+                        revision,
+                        None,
+                        Some(&mut check),
+                    )?;
+                    glossary_check = Some(json!(check));
+                    Ok(page)
+                })?;
+        } else if paragraphs {
             let term = if let Some(filter) = &req.line_filter
                 && let (Some(id), Some(locale)) = (&filter.term_id, &filter.locale)
             {
@@ -906,11 +927,14 @@ impl Store {
             } else {
                 None
             };
-            (matches, rows) =
-                self.1
-                    .text
-                    .borrow_mut()
-                    .search(self, &directory, &req, revision, term.as_ref())?;
+            (matches, rows) = self.1.text.borrow_mut().search(
+                self,
+                &directory,
+                &req,
+                revision,
+                term.as_ref(),
+                None,
+            )?;
             term_source = term.map(|t| t.source);
         } else if query.is_empty() && req.status.is_none() {
             if let Some(target) = req.locate {
@@ -975,6 +999,9 @@ impl Store {
         }
         if let Some(source) = term_source {
             result["termSource"] = Value::String(source);
+        }
+        if let Some(check) = glossary_check {
+            result["glossaryCheck"] = check;
         }
         Ok(result)
     }

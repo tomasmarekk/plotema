@@ -765,6 +765,215 @@ fn paged_term_requires_a_matching_language_and_current_editor_access() {
     }
 }
 
+fn glossary_issues_page() -> Value {
+    json!({"id":"p","revision":1,"text":true,"lineFilter":{"locale":"Pt-Br","glossaryIssues":true}})
+}
+
+#[test]
+fn paged_glossary_issues_group_full_warnings_in_glossary_order_for_one_language() {
+    let mut p = project();
+    let mut north = term("north", "North Point", "Ponta Norte");
+    north["alternatives"] = json!(["Ponto Norte"]);
+    let mut point = term("point", "Point", "Ponto");
+    point["caseSensitive"] = json!(true);
+    let mut french = term("french", "Été", "Été");
+    french["locale"] = json!("fr");
+    p["glossary"] = json!([north, point, term("summer", "Été", "Verão"), french]);
+    let mut wrong = unit("wrong", "ÉTÉ Point, North Point", "Pontos Norte ou verão");
+    wrong["meta"]["translations"]["fr"] = json!({"text":"Hiver","status":"draft"});
+    p["scenes"][0]["blocks"] = json!([
+        wrong,
+        unit("ok", "North Point", "Ponto NORTE!"),
+        unit("partial", "North Pointed", "None"),
+        unit("blank", "North Point", "  "),
+        {"id":"absent","kind":"action","text":"Été","speaker":""}
+    ]);
+    p["scenes"][0]["choices"] = json!([choice("leave", "Été", "Vera\u{303}o")]);
+    let full = check(&p, json!({}));
+    assert_eq!(
+        full["issues"],
+        json!([
+            {"kind":"block","id":"wrong","code":"term","termId":"north"},
+            {"kind":"block","id":"wrong","code":"term","termId":"point"},
+            {"kind":"choice","id":"leave","code":"term","termId":"summer"}
+        ])
+    );
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    p["scenes"][1]["blocks"] = json!([unit("omitted", "Été", "None")]);
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let page = db.call("scriptPage", glossary_issues_page()).unwrap();
+    assert_eq!(
+        page["glossaryCheck"],
+        json!({"terms":3,"checked":4,"truncated":false})
+    );
+    assert_eq!(page["matches"], 2);
+    assert!(page.get("termSource").is_none());
+    assert!(!page.to_string().contains("PRIVATE"));
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let first = &rows[0]["line"];
+    assert_eq!(first["id"], "wrong");
+    assert_eq!(
+        first["termIssue"],
+        json!({"source":"North Point","target":"Ponta Norte","count":2})
+    );
+    let second = &rows[1]["line"];
+    assert_eq!(second["id"], "leave");
+    assert_eq!(second["choice"], true);
+    assert_eq!(
+        second["termIssue"],
+        json!({"source":"Été","target":"Verão","count":1})
+    );
+
+    let mut request = glossary_issues_page();
+    request["lineFilter"]["locale"] = json!("FR");
+    let fr = db.call("scriptPage", request).unwrap();
+    assert_eq!(
+        fr["glossaryCheck"],
+        json!({"terms":1,"checked":1,"truncated":false})
+    );
+    assert_eq!(
+        fr["rows"][0]["line"]["termIssue"],
+        json!({"source":"Été","target":"Été","count":1})
+    );
+    let mut choices = glossary_issues_page();
+    choices["query"] = json!("verão");
+    choices["lineFilter"]["choicesOnly"] = json!(true);
+    let page = db.call("scriptPage", choices).unwrap();
+    assert_eq!(page["glossaryCheck"]["checked"], 1);
+    assert_eq!(page["rows"][0]["line"]["id"], "leave");
+    let page = db.call("scriptPage", term_issues_page("north")).unwrap();
+    assert!(page.get("glossaryCheck").is_none());
+    assert!(page["rows"][0]["line"].get("termIssue").is_none());
+}
+
+#[test]
+fn paged_glossary_issues_paginate_beyond_full_report_cap_and_recheck_after_edits() {
+    let mut p = glossary_project();
+    let blocks = p["scenes"][0]["blocks"].as_array_mut().unwrap();
+    blocks.push(unit("ok", "Ink", "Nanquim"));
+    blocks.extend((1..=5000).map(|i| unit(&format!("ink-{i}"), "Ink", "Tinta")));
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let mut request = glossary_issues_page();
+    request["offset"] = json!(5000);
+    let last = db.call("scriptPage", request.clone()).unwrap();
+    assert_eq!(
+        last["glossaryCheck"],
+        json!({"terms":2,"checked":5002,"truncated":false})
+    );
+    assert_eq!(last["matches"], 5001);
+    assert_eq!(last["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(last["rows"][0]["line"]["id"], "ink-5000");
+    db.call(
+        EDIT_TERM,
+        edit_term(1, json!({"term":term("ink", "Ink", "Tinta")})),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptPage", request).unwrap_err().code(),
+        "conflict"
+    );
+    let mut fresh = glossary_issues_page();
+    fresh["revision"] = json!(2);
+    let page = db.call("scriptPage", fresh).unwrap();
+    assert_eq!(page["matches"], 1);
+    assert_eq!(page["rows"][0]["line"]["id"], "ok");
+    assert_eq!(page["rows"][0]["line"]["termIssue"]["target"], "Tinta");
+}
+
+#[test]
+fn paged_glossary_issues_stop_before_incomplete_units_and_allow_a_narrower_retry() {
+    // Each unit alone fits. Together they exhaust either the million overlapping
+    // source candidates or the 96 MiB of target scans (128 terms × 8 forms × 64 KiB).
+    for (count, repetitions, bytes) in [(16, 32_000, 1), (128, 128, 65_536)] {
+        let mut p = project();
+        p["glossary"] = (1..=count)
+            .map(|i| {
+                let mut item = term(&format!("term-{i}"), &"!".repeat(i), "missing");
+                item["alternatives"] = json!(["a", "b", "c", "d", "e", "f", "g"]);
+                item
+            })
+            .collect();
+        let source = "!".repeat(repetitions);
+        let target = "x".repeat(bytes);
+        p["scenes"][0]["blocks"] = json!([
+            unit("first", &source, &target),
+            unit("second", &format!("Retry {source}"), &target),
+            unit("tail", "!", "wrong")
+        ]);
+        let mut db = Store::open(":memory:").unwrap();
+        db.call("createPagedScript", json!({"project":p})).unwrap();
+        let mut request = glossary_issues_page();
+        let page = db.call("scriptPage", request.clone()).unwrap();
+        assert_eq!(
+            page["glossaryCheck"],
+            json!({"terms":count,"checked":1,"truncated":true})
+        );
+        assert_eq!(page["matches"], 1);
+        assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(page["rows"][0]["line"]["id"], "first");
+        request["query"] = json!("Retry");
+        let retry = db.call("scriptPage", request).unwrap();
+        assert_eq!(
+            retry["glossaryCheck"],
+            json!({"terms":count,"checked":1,"truncated":false})
+        );
+        assert_eq!(retry["rows"][0]["line"]["id"], "second");
+        assert_eq!(retry["rows"][0]["line"]["termIssue"]["count"], count);
+    }
+}
+
+#[test]
+fn paged_glossary_issues_require_a_language_and_current_editor_access_outside_dialogue() {
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":glossary_project()}))
+        .unwrap();
+    let request = glossary_issues_page();
+    for filter in [
+        json!({"glossaryIssues":true}),
+        json!({"locale":"pt-BR","glossaryIssues":true,"termId":"ink"}),
+        json!({"locale":"pt-BR","glossaryIssues":true,"termIssueOnly":true}),
+    ] {
+        let mut bad = request.clone();
+        bad["lineFilter"] = filter;
+        assert_eq!(db.call("scriptPage", bad).unwrap_err().code(), "invalid");
+    }
+    let dialogue =
+        json!({"id":"p","revision":1,"omitted":false,"lineFilter":request["lineFilter"]});
+    assert_eq!(
+        db.call("scriptDialogue", dialogue).unwrap_err().code(),
+        "invalid"
+    );
+    let users = glossary_accounts();
+    assert_eq!(
+        db.workspace_call(Some(&users[2]), "scriptPage", request.clone())
+            .unwrap_err()
+            .code(),
+        "forbidden"
+    );
+    db.enable_project_access().unwrap();
+    let mut call = |actor: usize, action: &str, payload| {
+        db.managed_call(&users[actor], &users, action, payload)
+    };
+    call(0, "updateProjectAccess", grants(0, "editor")).unwrap();
+    assert_eq!(
+        call(1, "scriptPage", request.clone()).unwrap()["matches"],
+        1
+    );
+    call(0, "updateProjectAccess", grants(1, "reviewer")).unwrap();
+    for actor in [1, 2] {
+        assert_eq!(
+            call(actor, "scriptPage", request.clone())
+                .unwrap_err()
+                .code(),
+            "forbidden"
+        );
+    }
+}
+
 #[test]
 fn paged_glossary_edits_recheck_the_line_and_survive_reopen_and_compaction() {
     let dir = tempfile::tempdir().unwrap();

@@ -233,7 +233,7 @@ impl<'a> Glossary<'a> {
 
     // Return None on a resource limit. No partial term check is interpreted
     // as evidence that the translator failed to use an approved form.
-    pub fn check(&mut self, source: &str, target: Option<&str>) -> Option<Vec<(&'a str, bool)>> {
+    pub fn check(&mut self, source: &str, target: Option<&str>) -> Option<Vec<(&'a Term, bool)>> {
         let mut hits = Vec::new();
         let mut seen = HashSet::new();
         for dictionary in &self.dictionaries {
@@ -258,7 +258,7 @@ impl<'a> Glossary<'a> {
         hits.into_iter()
             .map(|(_, term)| {
                 let Some(target) = target else {
-                    return Some((term.id.as_str(), true));
+                    return Some((term, true));
                 };
                 let target = if term.case_sensitive {
                     target
@@ -273,15 +273,60 @@ impl<'a> Glossary<'a> {
                         self.candidates = self.candidates.checked_sub(1)?;
                         offset += found;
                         if whole(target, offset, offset + pattern.len()) {
-                            return Some((term.id.as_str(), true));
+                            return Some((term, true));
                         }
                         // Retry at the next codepoint to include overlapping phrases.
                         self.bytes = self.bytes.checked_sub(pattern.len())?;
                         offset += target[offset..].chars().next()?.len_utf8();
                     }
                 }
-                Some((term.id.as_str(), false))
+                Some((term, false))
             })
             .collect()
+    }
+}
+
+// One shared budget per search. Only completed, translated units contribute
+// to the count, including those with no glossary matches.
+#[derive(Serialize)]
+pub(crate) struct GlossaryCheck<'a> {
+    #[serde(skip)]
+    glossary: Glossary<'a>,
+    terms: usize,
+    checked: usize,
+    pub truncated: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct TermIssue<'a> {
+    source: &'a str,
+    target: &'a str,
+    count: usize,
+}
+
+impl<'a> GlossaryCheck<'a> {
+    pub fn new(project: &'a Project, locale: &str) -> Result<Self> {
+        let glossary = Glossary::new(project, locale)?;
+        Ok(Self {
+            terms: glossary.dictionaries.iter().map(|d| d.terms.len()).sum(),
+            glossary,
+            checked: 0,
+            truncated: false,
+        })
+    }
+
+    pub fn issue(&mut self, source: &str, target: &str) -> Option<TermIssue<'a>> {
+        let Some(hits) = self.glossary.check(source, Some(target)) else {
+            self.truncated = true;
+            return None;
+        };
+        self.checked += 1;
+        let mut missing = hits.into_iter().filter(|(_, used)| !used);
+        let (first, _) = missing.next()?;
+        Some(TermIssue {
+            source: &first.source,
+            target: &first.target,
+            count: 1 + missing.count(),
+        })
     }
 }

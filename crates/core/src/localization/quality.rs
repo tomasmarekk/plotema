@@ -53,6 +53,7 @@ impl Results {
         tokens: &mut usize,
     ) -> Option<()> {
         for (term, used) in glossary.check(unit.source, target)? {
+            let term = term.id.as_str();
             if self.matches.len() < CAP {
                 self.matches
                     .push(json!({"kind":unit.kind,"id":unit.id,"termId":term}));

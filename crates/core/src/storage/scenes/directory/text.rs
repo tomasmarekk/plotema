@@ -76,10 +76,19 @@ pub(super) struct Filter {
     pub(super) term_id: Option<String>,
     #[serde(default)]
     pub(super) term_issue_only: bool,
+    #[serde(default)]
+    pub(super) glossary_issues: bool,
 }
 
 impl Filter {
     pub(super) fn validate(&self) -> Result<()> {
+        if self.glossary_issues
+            && (self.locale.is_none() || self.term_id.is_some() || self.term_issue_only)
+        {
+            return Err(Invalid(
+                "Glossary issues require a language and no selected term",
+            ));
+        }
         if self.term_issue_only && self.term_id.is_none() {
             return Err(Invalid("Term issues require a glossary term"));
         }
@@ -587,6 +596,7 @@ impl TextIndex {
         req: &PageRequest,
         revision: i64,
         term: Option<&crate::localization::SourceTerm>,
+        mut glossary: Option<&mut crate::localization::GlossaryCheck<'_>>,
     ) -> Result<(usize, Vec<Value>)> {
         let locale = req
             .line_filter
@@ -636,7 +646,7 @@ impl TextIndex {
         let mut rows = Vec::new();
         let mut entries = Vec::new();
         let mut page = None;
-        for (position, scene) in scenes.iter().enumerate() {
+        'scenes: for (position, scene) in scenes.iter().enumerate() {
             if scene.omitted
                 || req
                     .status
@@ -673,6 +683,20 @@ impl TextIndex {
                 if at.is_none() && translated.is_none() {
                     continue;
                 }
+                let issue = if let Some(check) = glossary.as_deref_mut() {
+                    let Some(t) = target else {
+                        continue;
+                    };
+                    let Some(issue) = check.issue(text, &t.text) else {
+                        if check.truncated {
+                            break 'scenes;
+                        }
+                        continue;
+                    };
+                    Some(issue)
+                } else {
+                    None
+                };
                 let hit = if let Some(term) = term {
                     let translation = target.map(|t| (t.text.as_ref(), t.folded.as_ref()));
                     let Some(range) = term.first(text, folded, translation) else {
@@ -709,6 +733,9 @@ impl TextIndex {
                             excerpt(text, at, needle.len())
                         };
                     row["line"] = json!({"id":id, "index":index, "excerpt":snippet});
+                    if let Some(issue) = issue {
+                        row["line"]["termIssue"] = json!(issue);
+                    }
                     if let Some(t) = target {
                         row["line"]["translation"] = json!({"status": t.status, "excerpt":query_excerpt(&t.text, translated, needle.len())});
                     }

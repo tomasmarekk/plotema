@@ -41,6 +41,7 @@ import {
 } from "lucide-react"
 import { DialogueHints, DialogueId, TranslationRemoval, useDialogueItems, VoiceIcon } from "./DialogueCells"
 import { call, download } from "./api"
+import { formatIssue, placeholderProblem, type Check } from "./localization"
 import {
   dialogueRows,
   editStatus,
@@ -271,7 +272,17 @@ function DialogueTable({
   const [editing, edit] = useState<string>()
   const [assign, setAssign] = useState<string>()
   const [error, setError] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [approvalError, setApprovalError] = useState("")
+  const [exporting, setExporting] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const busy = exporting || checking
+  const approval = useRef<AbortController | undefined>(undefined)
+  // Never apply a check to a newer draft, a different language or selection.
+  // Desktop commands can still finish after a cancellation.
+  useLayoutEffect(() => {
+    setApprovalError("")
+    return () => approval.current?.abort()
+  }, [project, view, checked, includeOmitted, editing])
   const scope = compact ? sceneId : undefined
   const lines = useMemo(() => dialogueRows(project, scope), [project, scope])
   const hasOmissions = useMemo(() => lines.some((row) => row.scene.omitted), [lines])
@@ -420,6 +431,52 @@ function DialogueTable({
     update(selectedRows, apply)
     check(new Set())
   }
+  async function setStatus(status: Status, row?: DialogueRow) {
+    if (!row && blocked) return
+    if (status !== "final") approval.current?.abort()
+    const batch = row ? [row] : selectedRows
+    if (locale && status === "final") {
+      if (busy || !batch.length) return
+      const visible = /[^\p{White_Space}\p{Cc}]/u
+      for (const { id, scene, block } of batch) {
+        const problem = scene.omitted ? "spOmitted"
+          : !visible.test(block.text) ? "lfEmptyText"
+          : !visible.test(translation(block, locale)?.text ?? "") ? "tmMissing" : undefined
+        if (problem) {
+          setApprovalError([t(problem), id, t("pdBlocked")].join(" · "))
+          return
+        }
+      }
+      const request = new AbortController()
+      approval.current = request
+      setChecking(true)
+      setError("")
+      setApprovalError("")
+      try {
+        const units = batch.map(({ id }) => ({ kind: "block", id }))
+        const result = await call<Check>("localizationCheck", { project, locale, units }, request.signal)
+        if (request.signal.aborted) return
+        const issue = result.issues.find(formatIssue)
+        if (issue) {
+          setApprovalError([t("pdVariables"), issue.id, placeholderProblem(issue, t)].join(" · "))
+          return
+        }
+        if (result.truncated !== false || result.checked !== units.length) {
+          setApprovalError(t("locWarning"))
+          return
+        }
+      } catch (err) {
+        if (!request.signal.aborted) setApprovalError(failure(t, err))
+        return
+      } finally {
+        approval.current = undefined
+        setChecking(false)
+      }
+    }
+    const apply = (block: Block) => editStatus(block, status, locale)
+    if (row) update(batch, apply)
+    else bulk(apply)
+  }
   function begin(row: DialogueRow) {
     select(row.scene.id, row.id)
     edit(row.id)
@@ -458,7 +515,8 @@ function DialogueTable({
   async function exportCsv() {
     if (blocked || !targets.length) return
     const lineIds = targets.map((r) => r.id)
-    setBusy(true)
+    setExporting(true)
+    setApprovalError("")
     setError("")
     try {
       const csv = await call<string>("export", {
@@ -471,7 +529,7 @@ function DialogueTable({
     } catch (err) {
       setError(failure(t, err))
     } finally {
-      setBusy(false)
+      setExporting(false)
     }
   }
 
@@ -507,7 +565,10 @@ function DialogueTable({
     groups.reduce((n, g) => n + g.rules.length, 0) +
     [filter.query, filter.speaker, filter.voice, filter.status, since].filter(Boolean).length
   const data = { settings: filter, defs, close }
-  const { statusItems, voiceItems } = useDialogueItems()
+  const { statusItems: statuses, voiceItems } = useDialogueItems()
+  const statusItems = busy && locale
+    ? statuses.map((item) => ({ ...item, disabled: item.id === "final" }))
+    : statuses
   const all = { id: "*", label: t("all") }
   const speakers = [...defs.get("speaker")!.options!].map(([id, label]) => ({ id, label }))
   function cell(row: DialogueRow, key: LineColumn) {
@@ -578,7 +639,7 @@ function DialogueTable({
             onFocus={keepCellFocus}
             items={statusItems}
             style="pg-state"
-            select={(v) => update([row], (b) => editStatus(b, v as Status, locale))}
+            select={(v) => void setStatus(v as Status, row)}
           >
             <StatusIcon status={status} />
             <span className="pg-clip" title={t(status)}>
@@ -852,7 +913,7 @@ function DialogueTable({
             ]}
             select={(v) => reset({ locale: v === "*" ? "" : v, voice: "", status: "" })}
           >
-            <Languages />
+            {checking ? <Spinner size="sm" aria-label={t("loading")} /> : <Languages />}
             <span className="pg-clip">{languageLabel}</span>
             <ChevronDown />
           </Menu>
@@ -929,7 +990,7 @@ function DialogueTable({
               label={t("status")}
               items={statusItems}
               style="pg-filter"
-              select={(v) => bulk((b) => editStatus(b, v as Status, locale))}
+              select={(v) => void setStatus(v as Status)}
             >
               {t("status")} <ChevronDown />
             </Menu>
@@ -983,10 +1044,10 @@ function DialogueTable({
           )}
         </div>
       )}
-      {error && (
+      {(error || approvalError) && (
         <div className="pg-error" role="alert">
-          {error}
-          <Icon label={t("close")} run={() => setError("")}>
+          {error || approvalError}
+          <Icon label={t("close")} run={() => error ? setError("") : setApprovalError("")}>
             <X />
           </Icon>
         </div>

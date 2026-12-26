@@ -657,6 +657,166 @@ test("editing a checked line out of the results does not widen the CSV to the re
   expect(csv.split("\r\n").filter(Boolean)).toHaveLength(2)
 })
 
+test("block invalid final translations in Full dialogue for a line and a cross-page selection", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 41
+  const first = project.scenes[0].blocks[0]
+  first.text = "Send %1$s to gate %2$d."
+  first.meta!.translations = { fr: { text: "Porte %2$d pour %1$s.", status: "review" } }
+  const last = project.scenes[40].blocks[0]
+  last.text = "Wait for {name}."
+  last.meta!.translations = { FR: { text: "Attends.", status: "draft" } }
+  const saved = await call(page, "save", { project })
+  const read = () => call(page, "get", { id: saved.id })
+  const grid = await enter(page)
+  await button(grid, "Translation · Source").press("Enter")
+  await page.getByRole("menuitem", { name: "Français", exact: true }).press("Enter")
+  const mark = (id: string) => grid.getByRole("checkbox", { name: "Line ID · " + id, exact: true })
+  await mark(first.id).press("Space")
+  await button(grid, "Next page").click()
+  const row = grid.locator('[data-line-id="cue41"]')
+  const status = row.locator(".pg-col-status button")
+  const bulk = button(grid.locator(".pg-bulk"), "Status")
+  const error = grid.locator(".pg-error[role=alert]")
+  async function approve(trigger: Locator) {
+    await trigger.press("Enter")
+    await page.getByRole("menuitem", { name: "Final", exact: true }).press("Enter")
+  }
+  await expect(status).toHaveText("Draft")
+  await approve(status)
+  await expect(status).toHaveText("Draft")
+  await expect(error).toContainText("Placeholder mismatch")
+  await expect(error).toContainText(last.id)
+  await button(error, "Close").click()
+  await mark(last.id).press("Space")
+  await approve(bulk)
+  await expect(button(grid, "Export selection · CSV · 2")).toBeEnabled()
+  await expect(error).toContainText("Placeholder mismatch")
+  await expect(error).toContainText(last.id)
+  await expect(mark(last.id)).toBeChecked()
+  await expect(status).toHaveText("Draft")
+  await capture(page, "blocked-translation")
+  await page.keyboard.press("Control+s")
+  await expect(page.locator(".save-state")).toHaveText("Saved")
+  expect(await read()).toEqual(saved)
+
+  const corrected = "Attends {name}."
+  await row.locator(".pg-text").press("F2")
+  await expect(error).toHaveCount(0)
+  await row.locator("textarea").fill(corrected)
+  await page.keyboard.press("Enter")
+  await expect(row.locator(".pg-text")).toHaveText(corrected)
+  await approve(bulk)
+  await expect(status).toHaveText("Final")
+  await expect(grid.locator(".pg-bulk")).toHaveCount(0)
+  await page.keyboard.press("Control+s")
+  const expected = structuredClone(saved.scenes)
+  expected[0].blocks[0].meta!.translations!.fr.status = "final"
+  expected[40].blocks[0].meta!.translations!.FR = { text: corrected, status: "final" }
+  await expect.poll(async () => (await read()).scenes).toEqual(expected)
+})
+
+test("an omitted dialogue line blocks only the requested translation approvals", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 2
+  project.scenes[1].omitted = true
+  project.scenes[1].productionNumber = "2A"
+  for (const scene of project.scenes)
+    scene.blocks[0].meta!.translations = { fr: { text: "La marée", status: "draft" } }
+  const saved = await call(page, "save", { project })
+  const grid = await enter(page)
+  await button(grid, "Translation · Source").click()
+  await page.getByRole("menuitem", { name: "Français", exact: true }).click()
+  const check = (id: string) => grid.getByRole("checkbox", { name: "Line ID · " + id, exact: true })
+  await check("cue1").press("Space")
+  await check("cue2").press("Space")
+  await button(grid.locator(".pg-bulk"), "Status").click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  const error = grid.locator(".pg-error[role=alert]")
+  const statuses = grid.locator(".pg-col-status button")
+  await expect(error).toContainText("Omitted · cue2")
+  await expect(statuses).toHaveText(["Draft", "Draft"])
+  await expect(check("cue1")).toBeChecked()
+  await expect(check("cue2")).toBeChecked()
+  await statuses.first().click()
+  await page.getByRole("menuitem", { name: "Final", exact: true }).click()
+  await expect(statuses).toHaveText(["Final", "Draft"])
+  await expect(error).toHaveCount(0)
+  await expect(check("cue2")).toBeChecked()
+  await page.keyboard.press("Control+s")
+  const expected = structuredClone(saved.scenes)
+  expected[0].blocks[0].meta!.translations!.fr.status = "final"
+  await expect.poll(async () => (await call(page, "get", { id: saved.id })).scenes).toEqual(expected)
+})
+
+test("a stale or incomplete check cannot approve edited dialogue in Full", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 1
+  const line = project.scenes[0].blocks[0]
+  line.text = "Call %s at %d."
+  line.meta!.translations = { fr: { text: "Appelle %s à %d.", status: "draft" } }
+  const saved = await call(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "dark" })))
+  await page.reload()
+  await button(page, saved.title).click()
+  await tab(page, "Dialog").click()
+  const grid = page.locator(".production-grid:not(.pg-compact)")
+  await button(grid, "Překlad · Originál").press("Enter")
+  await page.getByRole("menuitem", { name: "Français", exact: true }).press("Enter")
+  const row = grid.locator('[data-line-id="cue1"]')
+  const status = row.locator(".pg-col-status button")
+  const error = grid.locator(".pg-error[role=alert]")
+  const approve = async () => {
+    await status.press("Enter")
+    await page.getByRole("menuitem", { name: "Hotovo", exact: true }).press("Enter")
+  }
+  const pending = Promise.withResolvers<void>()
+  let attempt = 0
+  await page.route("**/api/call", async (route) => {
+    if (route.request().postDataJSON().action !== "localizationCheck") return route.continue()
+    const n = ++attempt
+    if (n > 2) return route.continue()
+    const response = await route.fetch()
+    if (n === 1) return route.fulfill({ response, json: { ...await response.json(), truncated: true } })
+    await pending.promise
+    await route.fulfill({ response })
+  })
+  await approve()
+  await expect(error).toContainText("Výsledky nejsou úplné")
+  await expect(status).toHaveText("Koncept")
+  await button(error, "Zavřít").click()
+
+  const edited = "À %d, appelle %s."
+  try {
+    await approve()
+    await expect.poll(() => attempt).toBe(2)
+    await expect(grid.getByLabel("Načítání…")).toBeVisible()
+    await row.locator(".pg-text").press("F2")
+    await row.locator("textarea").fill(edited)
+    await page.keyboard.press("Enter")
+  } finally {
+    pending.resolve()
+  }
+  await expect(grid.getByLabel("Načítání…")).toHaveCount(0)
+  await expect(row.locator(".pg-text")).toHaveText(edited)
+  await expect(status).toHaveText("Koncept")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await approve()
+  await expect(error).toContainText("Neshoda zástupných výrazů")
+  await expect(error).toContainText("Formátovací kódy bez čísla ponechte v původním pořadí.")
+  await expect(status).toHaveText("Koncept")
+  await expect(button(error, "Zavřít")).toBeInViewport()
+  await capture(page, "stale-translation-cs")
+  await page.keyboard.press("Control+s")
+  await expect.poll(async () => (await call(page, "get", { id: saved.id }))
+    .scenes[0].blocks[0].meta!.translations!.fr).toEqual({ text: edited, status: "draft" })
+})
+
 test("dialogue IDs stay selectable when automatic clipboard access is denied", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = example()

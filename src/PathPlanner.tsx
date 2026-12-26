@@ -6,6 +6,7 @@ import {
   Check,
   CircleSlash,
   Flag,
+  FlaskConical,
   GitBranch,
   ListOrdered,
   MapPin,
@@ -15,7 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react"
-import { call } from "./api"
+import { call, type Failure } from "./api"
 import { failure, useT, type Translate } from "./i18n"
 import { number, sceneLabel, type Project } from "./model"
 import type { ScriptPath } from "./scriptPathModel"
@@ -42,6 +43,13 @@ import "./path-planner.css"
 
 type Props = {
   project: Project
+  paged?: {
+    plan?: Plan
+    saved: boolean
+    busy: boolean
+    latest: () => void
+    change: (plan: Plan) => void
+  }
   target?: string
   prefix?: ScriptPath
   replaces?: boolean
@@ -85,7 +93,19 @@ function useAnswer(project: Project, prefix: ScriptPath | undefined, plan: Plan)
     if (!query) return
     let stale = false
     const timer = setTimeout(() => {
-      call<Answer>("planPath", query)
+      const task = project.paged
+        ? call<Answer & { revision: number }>("scriptPlanPath", {
+            id: project.id,
+            revision: project.revision,
+            stops: query.stops,
+            avoid: query.avoid,
+            ending: query.ending,
+          }).then((answer) => {
+            if (answer.revision !== project.revision) throw { code: "conflict" }
+            return answer
+          })
+        : call<Answer>("planPath", query)
+      task
         .then((answer) => {
           if (!stale) receive({ query, answer })
         })
@@ -97,7 +117,7 @@ function useAnswer(project: Project, prefix: ScriptPath | undefined, plan: Plan)
       stale = true
       clearTimeout(timer)
     }
-  }, [query, round])
+  }, [query, project, round])
   const current = result?.query === query ? result : undefined
   return {
     ...current,
@@ -111,11 +131,12 @@ function useAnswer(project: Project, prefix: ScriptPath | undefined, plan: Plan)
 
 function Exclusions({
   project,
+  paged,
   prefix,
   plan,
   byId,
   apply,
-}: Pick<Props, "project" | "prefix"> & {
+}: Pick<Props, "project" | "prefix" | "paged"> & {
   plan: Plan
   byId: ReturnType<typeof options>["byId"]
   apply: (plan: Plan) => void
@@ -134,6 +155,7 @@ function Exclusions({
         : [],
     [project, prefix, answer, plan],
   )
+  const stale = paged && (error as Failure)?.code === "conflict"
   if (!inspect)
     return (
       <Button variant="secondary" size="sm" onPress={() => check(true)}>
@@ -143,9 +165,9 @@ function Exclusions({
   if (error)
     return (
       <div role="alert">
-        {failure(t, error)}{" "}
-        <Button size="sm" variant="secondary" onPress={retry}>
-          {t("retry")}
+        {stale ? t("pgChanged") : failure(t, error)}{" "}
+        <Button size="sm" variant="secondary" onPress={stale ? paged.latest : retry}>
+          {t(stale ? "latest" : "retry")}
         </Button>
       </div>
     )
@@ -177,9 +199,18 @@ function Exclusions({
   )
 }
 
-export default function PathPlanner({ project, target, prefix, replaces, close, preview, write }: Props) {
+export default function PathPlanner({
+  project,
+  target,
+  prefix,
+  replaces,
+  close,
+  preview,
+  write,
+  paged,
+}: Props) {
   const t = useT()
-  const [plan, change] = useState(() => startingPlan(project, target))
+  const [plan, change] = useState(() => paged?.plan ?? startingPlan(project, target))
   const { stops, avoid, ending } = plan
   const { rows, byId } = useMemo(() => options(project, t), [project, t])
   const pool = useMemo(() => {
@@ -189,6 +220,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
     return { stops: include, avoid: include.filter((row) => !used.has(row.id)) }
   }, [rows, avoid, stops])
   const { answer, waiting, error, retry } = useAnswer(project, prefix, plan)
+  const stale = paged && (error as Failure)?.code === "conflict"
   const offset = prefix?.route.path.length ?? 0
   const origin = prefix?.scenes[offset] ?? (project.startSceneId || project.scenes[0].id)
   const name = byId.get(stopKey({ scene: origin }))!.label
@@ -202,6 +234,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
         : undefined,
     [project, prefix, answer, success, partial, t],
   )
+  const limited = !!paged && (path?.route.path.length ?? 0) > 10_000
   const visits = useMemo(
     () => path?.scenes.slice(offset).map((id, index) => ({ id, index })) ?? [],
     [path, offset],
@@ -219,6 +252,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
     go(0)
     show(undefined)
     change(next)
+    paged?.change(next)
   }
   function inputs(kind: "stops" | "avoid") {
     const list = plan[kind]
@@ -234,7 +268,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
         </div>
         {list.map((stop, i) => {
           const id = stopKey(stop)
-          const row = byId.get(id)!
+          const row = byId.get(id) ?? { id, label: t("locMissing"), detail: id }
           const match = ordered ? answer?.steps[i] : undefined
           const title = number(i) + " · " + row.label
           return (
@@ -246,7 +280,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
               <div className="pl-rank">{ordered ? number(i) : <CircleSlash />}</div>
               <div className="pl-text">
                 <strong dir="auto">{row.label}</strong>
-                {"choice" in stop && <small dir="auto">{row.detail}</small>}
+                {("choice" in stop || !byId.has(id)) && <small dir="auto">{row.detail}</small>}
               </div>
               {match !== undefined && (
                 <Button
@@ -306,8 +340,9 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
   return (
     <Modal.Backdrop
       isOpen
+      isKeyboardDismissDisabled={paged?.busy}
       onOpenChange={(v) => {
-        if (!v) close()
+        if (!v && !paged?.busy) close()
       }}
     >
       <Modal.Container size="lg" placement="center" scroll="inside" className="pl-shell">
@@ -317,6 +352,11 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
             <Route />
             <Modal.Heading>{t("plPath")}</Modal.Heading>
             <span className="ellipsis">{project.title}</span>
+            {paged && (
+              <small>
+                {t("revision")} {project.revision}
+              </small>
+            )}
           </Modal.Header>
           <Modal.Body>
             <div className="pl-plan">
@@ -349,9 +389,9 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
                 ) : error ? (
                   <>
                     <TriangleAlert />
-                    <span>{failure(t, error)}</span>
-                    <Button variant="secondary" size="sm" onPress={retry}>
-                      {t("retry")}
+                    <span role="alert">{stale ? t("pgChanged") : failure(t, error)}</span>
+                    <Button variant="secondary" size="sm" onPress={stale ? paged.latest : retry}>
+                      {t(stale ? "latest" : "retry")}
                     </Button>
                   </>
                 ) : answer ? (
@@ -369,6 +409,16 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
                   <span>{t("plEmpty")}</span>
                 )}
               </div>
+              {limited && (
+                <p role="alert" className="pl-warning">
+                  {t("qaLimit")}
+                </p>
+              )}
+              {paged?.saved && (
+                <p role="status" className="pl-good">
+                  {t("qaSaved")}
+                </p>
+              )}
               {answer && !success && (
                 <div className="pl-problem">
                   <small>{t("plPending")}</small>
@@ -380,7 +430,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
                     <small dir="auto">{byId.get(stopKey(stops[next]))!.detail}</small>
                   )}
                   {answer.outcome === "unreachable" && avoid.length > 0 && (
-                    <Exclusions {...{ project, prefix, plan, byId, apply: reset }} />
+                    <Exclusions {...{ project, paged, prefix, plan, byId, apply: reset }} />
                   )}
                 </div>
               )}
@@ -458,6 +508,7 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
                                 label={
                                   t("rpPlay") + " · " + number(at) + " · " + meta.scenes.get(id)!.scene.title
                                 }
+                                disabled={!!paged && at > 10_000}
                                 run={() => preview(throughVisit(path, at))}
                               >
                                 <Play />
@@ -478,13 +529,18 @@ export default function PathPlanner({ project, target, prefix, replaces, close, 
               {t("cancel")}
             </Button>
             <div className="spacer" />
-            <Button size="sm" variant="secondary" isDisabled={!path} onPress={() => path && preview(path)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={!path || limited}
+              onPress={() => path && preview(path)}
+            >
               <Play />
               {t(partial ? "plPlayPart" : "play")}
             </Button>
-            <Button size="sm" isDisabled={!success || !path} onPress={() => path && write(path)}>
-              <Pencil />
-              {t("rpEdit")}
+            <Button size="sm" isDisabled={!success || !path || limited} onPress={() => path && write(path)}>
+              {paged ? <FlaskConical /> : <Pencil />}
+              {t(paged ? "qaCapture" : "rpEdit")}
             </Button>
           </Modal.Footer>
         </Modal.Dialog>

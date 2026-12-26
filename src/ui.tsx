@@ -70,6 +70,20 @@ export function LookupInput({ onInput, ...props }: ComponentProps<typeof Input>)
   )
 }
 
+export function useReturnFocus(view?: { trigger: Element | null }) {
+  const restore = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (view) restore.current = view.trigger
+    else if (restore.current instanceof HTMLElement) {
+      // The parent dialog can still be inert until the nested overlay unmounts.
+      const target = restore.current
+      restore.current = null
+      const frame = requestAnimationFrame(() => target.focus({ preventScroll: true }))
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [view])
+}
+
 export function Icon({
   ref,
   label,

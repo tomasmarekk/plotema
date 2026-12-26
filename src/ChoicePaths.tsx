@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button, ListBox, Modal, Select, Spinner, Table, Tabs } from "@heroui/react"
 import {
   ArrowRight,
@@ -31,7 +31,7 @@ import { sceneStart } from "./outline"
 import { historyIndex, type HistoryIndex } from "./priorChoices"
 import { Playback } from "./Review"
 import { testLabel, valueLabel, variableIndex } from "./stateModel"
-import { SelectionMark } from "./ui"
+import { SelectionMark, useReturnFocus } from "./ui"
 import { Windowed } from "./Windowed"
 import "./choicePaths.css"
 
@@ -462,17 +462,6 @@ function Report({
       )}
     </>
   )
-}
-
-function useReturnFocus(view?: { trigger: Element }) {
-  const restore = useRef<Element | null>(null)
-  useLayoutEffect(() => {
-    if (view) restore.current = view.trigger
-    else if (restore.current instanceof HTMLElement) {
-      restore.current.focus({ preventScroll: true })
-      restore.current = null
-    }
-  }, [view])
 }
 
 export default function ChoicePaths({

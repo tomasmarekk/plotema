@@ -41,6 +41,7 @@ import {
   Table2,
   Replace,
   Radio,
+  Route,
   Search,
   Layers3,
   ListOrdered,
@@ -92,7 +93,7 @@ import {
   lineRequest,
   type LineFilter,
 } from "./ScriptLineFilters"
-import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel } from "./ui"
+import { Icon, Menu, Popup, StatusIcon, renderTab, tabPanel, useReturnFocus } from "./ui"
 import "./script-browser.css"
 
 type WordingLabel = "splitScene" | "storyboard" | "tmTitle" | "bfTitle" | "altTitle" | "replace" | "spSetup" | "locImport" | "pasteScript" | "ipTitle" | "rvTitle" | "cdTitle"
@@ -179,6 +180,7 @@ const ScriptStorylines = lazy(() => import("./ScriptStorylines"))
 const ScriptWorld = lazy(() => import("./ScriptWorld"))
 const ScriptCast = lazy(() => import("./ScriptCast"))
 const ScriptSubtitles = lazy(() => import("./ScriptSubtitles"))
+const ScriptPathPlanner = lazy(() => import("./ScriptPathPlanner"))
 const ScriptPlayback = lazy(() => import("./ScriptPlayback"))
 const ScriptMap = lazy(() => import("./ScriptMap"))
 const LeadIns = lazy(() => import("./LeadIns"))
@@ -307,6 +309,8 @@ export default function ScriptBrowser({
   const [separation, separate] = useState<{ revision: number; sceneId: string; choice: Choice; fork?: ReplyFork }>()
   const [writingPath, writePath] = useState<{ revision: number; set: WritingSet }>()
   const [planning, plan] = useState(false)
+  const [pathPlan, planRoute] = useState<{ revision: number; trigger: Element | null }>()
+  useReturnFocus(pathPlan)
   const [dialogueOpen, showDialogue] = useState(!!initialVisit?.openDialogue && !!entry.paged && !readOnly)
   const [dialogueRevision, setDialogueRevision] = useState<number>()
   const dialogueSession = useRef(initialVisit?.dialogue)
@@ -883,7 +887,7 @@ export default function ScriptBrowser({
   }
 
   const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
-    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || !!leads || !!separation || !!writingPath || !!characters ||
+    !!studio || !!timing || translating || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
@@ -1205,6 +1209,12 @@ export default function ScriptBrowser({
             {!issue && !readOnly && (!desktop || !managed) && (
               <Icon label={t("export") + " · .jsonl"} disabled={locked || !page} run={() => transfer(true)}>
                 <Download />
+              </Icon>
+            )}
+            {!issue && canBranch && (
+              <Icon label={t("plPath")} disabled={busy || !page}
+                run={() => page && planRoute({ revision: page.revision, trigger: document.activeElement })}>
+                <Route />
               </Icon>
             )}
             {!issue && canBranch && (
@@ -2572,6 +2582,31 @@ export default function ScriptBrowser({
                   if (current?.scene.id !== receipt.scene.id && !(row?.line || place.query || place.status))
                     depart()
                   saved(mapping.revision, receipt, receipt.speakers, undefined, receipt.choiceId)
+                }}
+              />
+            </Suspense>
+          )}
+          {pathPlan !== undefined && canBranch && (
+            <Suspense fallback={<Spinner aria-label={t("loading")} />}>
+              <ScriptPathPlanner
+                id={id}
+                revision={pathPlan.revision}
+                close={(reload, scene, focus) => {
+                  planRoute(undefined)
+                  if (reload) {
+                    revision.current = undefined
+                    remember(emptySteps)
+                    if (scene) list(false)
+                    visit({ ...start, locate: scene ?? current?.scene.id, focus, fallbackToStart: true })
+                  } else if (scene) {
+                    list(false)
+                    if (focus || scene !== current?.scene.id) follow(scene, focus)
+                  }
+                }}
+                denied={() => {
+                  planRoute(undefined)
+                  onAccess?.(null)
+                  fail({ code: "forbidden" })
                 }}
               />
             </Suspense>

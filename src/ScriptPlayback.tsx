@@ -66,7 +66,7 @@ type Props = {
   witness?: { project: Project; path: string[]; blockId?: string; knowledge: boolean }
   close: () => void
   denied: () => void
-  locate: (scene: string, latest?: boolean) => void
+  locate: (scene: string, latest?: boolean, block?: string) => void
 }
 
 function toRoute(source: Source): TestRoute {

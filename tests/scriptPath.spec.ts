@@ -12,11 +12,16 @@ test.use({
   viewport: { width: 1540, height: 1010 },
 })
 
-async function invoke<T = Project>(page: Page, action: string, payload: object): Promise<T> {
+async function invoke<T = Project>(
+  page: Page,
+  action: string,
+  payload: object,
+  username = users.editor.username,
+): Promise<T> {
   const { origin } = new URL(page.url())
   const res = await page.request.post(origin + "/api/call", {
     headers: { Origin: origin },
-    data: { username: users.editor.username, action, payload },
+    data: { username, action, payload },
   })
   expect(res.status()).toBe(200)
   return res.json()
@@ -25,7 +30,7 @@ async function invoke<T = Project>(page: Page, action: string, payload: object):
 const desk = (p: Page) => p.getByRole("dialog", { name: "Script path", exact: true })
 const bar = (p: Page) => p.locator(".flow-bar")
 const player = (p: Page) => p.locator(".player")
-async function enter(page: Page, saveTest = false, setup?: (story: Project) => void) {
+function train() {
   const story = makeProject("Overnight service", "Lobby")
   const lobby = story.scenes[0]
   lobby.blocks[0].text = "The station is closed."
@@ -39,6 +44,11 @@ async function enter(page: Page, saveTest = false, setup?: (story: Project) => v
   ]
   ticket.choices = [{ ...makeChoice(lobby.id, "Return"), id: "back" }]
   story.scenes.push(end, ticket)
+  return story
+}
+async function enter(page: Page, saveTest = false, setup?: (story: Project) => void) {
+  const story = train()
+  const ticket = story.scenes[2]
   setup?.(story)
   const saved = await invoke(page, "save", { project: story })
   const ref = { id: saved.id, revision: saved.revision }
@@ -539,4 +549,164 @@ test("planning checks the proposed exceptions without silently discarding other 
   await expect(button(plan, "Allow in this plan")).toHaveCount(0)
   await button(plan, "Cancel").click()
   expect(await current()).toEqual(saved)
+})
+
+test.describe("paged planning", () => {
+  async function open(page: Page) {
+    const project = train()
+    const { id, revision } = await invoke(page, "createPagedScript", { project })
+    await button(page, "Refresh projects").click()
+    await button(page, project.title).click()
+    await button(page.locator(".pg-head"), "Plan a path").click()
+    const plan = planner(page)
+    await expect(plan.getByRole("checkbox")).toBeChecked()
+    await expect(plan.locator(".pl-node")).toHaveCount(2)
+    await stopAt(page, "Board now")
+    await expect(plan.locator(".pl-node strong")).toHaveText([
+      "01 · Lobby",
+      "03 · Ticket office",
+      "01 · Lobby",
+      "02 · Departure",
+    ])
+    return { plan, project, id, revision }
+  }
+
+  test("repairs an exclusion, plays both Lobby visits and saves the original loop as a test", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const { plan, project, id, revision } = await open(page)
+    const nodes = plan.locator(".pl-node")
+    await expect(nodes.first()).toContainText("Sets paid")
+    await expect(nodes.nth(2)).toContainText("Requires paid")
+    await button(plan, "Exclude from path · 01 · Ask the clerk").click()
+    await expect(plan).toContainText("No path meets these requirements")
+    await expect(button(plan, "Play")).toBeDisabled()
+    await expect(button(plan, "Save as test")).toBeDisabled()
+    await button(plan, "Remove · 01 · Ask the clerk").click()
+    await button(plan, "Play").click()
+    const play = page.locator(".script-playback")
+    await expect(play.locator(".read-chapter")).toHaveAccessibleName("Departure")
+    await expect(play.locator(".play-trace .trace-step > span")).toHaveText([
+      "Lobby",
+      "Ticket office",
+      "Lobby",
+      "Departure",
+    ])
+    await button(play, "Undo").click()
+    await expect(button(play, "Board now")).toBeEnabled()
+    await expect(play.locator('.play-blocked[data-choice="ask"]')).toContainText("Once per playthrough")
+    await button(play, "Back").click()
+    await expect(nodes).toHaveCount(4)
+    await expect(button(plan, "Play")).toBeFocused()
+    await button(plan, "Save as test").press("Enter")
+    const form = page.getByRole("dialog", { name: "Save as test", exact: true })
+    await expect(form.getByLabel("Test name")).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(button(plan, "Save as test")).toBeFocused()
+    await page.keyboard.press("Enter")
+    await form.getByLabel("Test name").fill("Fast route")
+    await button(form, "Save test").click()
+    await expect(plan.getByRole("status").filter({ hasText: "Test saved" })).toBeVisible()
+    await expect(button(plan, "Save as test")).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(button(page.locator(".pg-head"), "Plan a path")).toBeFocused()
+    const [lobby, end, ticket] = project.scenes
+    expect(await invoke<StoryTest[]>(page, "storyTestList", { id, revision })).toMatchObject([
+      {
+        name: "Fast route",
+        route: { path: ["ask", "back", "board"] },
+        scenes: [lobby.id, ticket.id, lobby.id, end.id],
+        status: "ending",
+      },
+    ])
+  })
+
+  test("keeps a playable prefix and reports the search limit separately from an impossible route", async ({
+    page,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const project = makeProject("Long wait", "Station")
+    const [station] = project.scenes
+    const end = makeScene("Departure")
+    project.scenes.push(end)
+    project.variables = [
+      { id: "time", kind: "number", name: "Time", description: "", min: 0, max: 60000, initial: 0 },
+    ]
+    station.choices = [
+      {
+        ...makeChoice(station.id, "Another minute"),
+        id: "tick",
+        logic: { mode: "all", tests: [], effects: [{ variable: "time", op: "add", value: 1 }] },
+      },
+      {
+        ...makeChoice(end.id, "Board now"),
+        id: "board",
+        logic: { mode: "all", tests: [{ variable: "time", op: "eq", value: 60000 }], effects: [] },
+      },
+    ]
+    await invoke(page, "createPagedScript", { project })
+    await button(page, "Refresh projects").click()
+    await button(page, project.title).click()
+    await button(page.locator(".pg-head"), "Plan a path").click()
+    const plan = planner(page)
+    await expect(plan).toContainText("Search limit reached. A path may still exist.")
+    await stopAt(page, "Another minute")
+    await expect(plan).toContainText("Search limit reached.")
+    await expect(plan.locator(".pl-node strong")).toHaveText(["01 · Station", "01 · Station"])
+    await expect(button(plan, "Save as test")).toBeDisabled()
+    await expect(button(plan, "Play partial path")).toBeEnabled()
+    await button(plan, "Cancel").press("Enter")
+    await expect(plan).toHaveCount(0)
+  })
+
+  test("reloads changed choice rules and keeps both constraints without saving a stale path", async ({
+    page,
+    browser,
+    signIn,
+  }) => {
+    await signIn(page, "editor")
+    const calls: string[] = []
+    page.on("request", (req) => {
+      if (req.url().endsWith("/api/call")) calls.push(req.postDataJSON().action)
+    })
+    const { plan, project, id, revision } = await open(page)
+    const lobby = project.scenes[0]
+    const { id: choiceId, ...fields } = lobby.choices[1]
+    const other = await browser.newPage()
+    try {
+      await signIn(other, "admin")
+      await invoke(
+        other,
+        "saveScriptChoice",
+        {
+          id,
+          revision,
+          sceneId: lobby.id,
+          position: 0,
+          change: { kind: "update", id: choiceId, index: 1, fields: { ...fields, condition: "" } },
+        },
+        users.admin.username,
+      )
+    } finally {
+      await other.close()
+    }
+    await stopAt(page, "Wait", true)
+    const latest = button(plan, "Load latest")
+    await expect(plan.getByRole("alert")).toContainText("The script changed")
+    await expect(latest).toBeVisible()
+    await expect(button(plan, "Play")).toBeDisabled()
+    await expect(button(plan, "Save as test")).toBeDisabled()
+    await latest.click()
+    await expect(plan.locator(".pl-requirement strong")).toHaveText(["Board now", "Wait"])
+    await expect(plan.locator(".pl-node strong")).toHaveText(["01 · Lobby", "02 · Departure"])
+    await expect(plan.locator(".pl-node").first()).toContainText("Board now")
+    await expect(button(plan, "Save as test")).toBeEnabled()
+    expect(calls).toContain("scriptPlanPath")
+    const forbidden = ["storyTestSave", "planPath", "get", "save", "compactScript"]
+    expect(calls.filter((action) => forbidden.includes(action))).toEqual([])
+    expect(await invoke<StoryTest[]>(page, "storyTestList", { id, revision: revision + 1 })).toEqual([])
+  })
 })

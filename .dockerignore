@@ -818,6 +818,7 @@
 !src/ScriptPacing.tsx
 !src/PacingStrip.tsx
 !src/ScriptPath.tsx
+!src/ScriptPathPlanner.tsx
 !src/ScriptRouteInsert.tsx
 !src/ScriptRows.tsx
 !src/ScriptScreenplay.tsx
@@ -1248,6 +1249,7 @@
 !src/useLargePaste.ts
 !src/useNavigation.ts
 !src/usePassage.ts
+!src/usePathCatalog.tsx
 !src/usePresenceScene.ts
 !src/useScriptSetups.ts
 !src/useStoryPage.ts

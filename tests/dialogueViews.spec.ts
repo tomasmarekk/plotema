@@ -719,6 +719,62 @@ test("block invalid final translations in Full dialogue for a line and a cross-p
   await expect.poll(async () => (await read()).scenes).toEqual(expected)
 })
 
+test("edit the flagged translation on another page without changing the checked lines", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  const project = productionScript()
+  project.scenes.length = 41
+  const bad = project.scenes[39].blocks[0]
+  bad.text = "Follow {leader}"
+  bad.meta!.translations = { fr: { text: "Suivre", status: "draft" } }
+  const last = project.scenes[40].blocks[0]
+  last.meta!.translations = { fr: { text: "Marée", status: "review" } }
+  const saved = await call(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "en", theme: "light" })))
+  await page.reload()
+  await button(page, saved.title).click()
+  await tab(page, "Dialogue").click()
+  const grid = page.locator(".production-grid:not(.pg-compact)")
+  await button(grid, "Translation · Source").press("Enter")
+  await page.getByRole("menuitem", { name: "Français", exact: true }).press("Enter")
+  const check = (id: string) => grid.getByRole("checkbox", { name: "Line ID · " + id, exact: true })
+  await check(bad.id).press("Space")
+  await button(grid, "Next page").click()
+  await check(last.id).press("Space")
+  const approve = async () => {
+    await button(grid.locator(".pg-bulk"), "Status").press("Enter")
+    await page.getByRole("menuitem", { name: "Final", exact: true }).press("Enter")
+  }
+  await approve()
+  const warning = grid.locator(".pg-error[role=alert]")
+  const edit = button(warning, "Edit cell · cue40")
+  await expect(warning).toContainText("{leader}")
+  await expect(check(last.id)).toBeChecked()
+  await expect(edit).toBeVisible()
+  await edit.focus()
+  await capture(page, "approval-jump")
+  await edit.press("Enter")
+  const input = grid.getByRole("textbox", { name: "Edit cell · cue40" })
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  await expect(input).toHaveValue("Suivre")
+  await expect(check(bad.id)).toBeChecked()
+  await input.press("Escape")
+  await expect(input).toHaveCount(0)
+  await expect(button(grid, "Export selection · CSV · 2")).toBeEnabled()
+  expect(await call(page, "get", { id: saved.id })).toEqual(saved)
+  await approve()
+  await edit.press("Enter")
+  await input.fill("Suivre {leader}")
+  await input.press("Enter")
+  await approve()
+  await expect(grid.locator(".pg-bulk")).toHaveCount(0)
+  await page.keyboard.press("Control+s")
+  const expected = structuredClone(saved.scenes)
+  expected[39].blocks[0].meta!.translations!.fr = { text: "Suivre {leader}", status: "final" }
+  expected[40].blocks[0].meta!.translations!.fr.status = "final"
+  await expect.poll(async () => (await call(page, "get", { id: saved.id })).scenes).toEqual(expected)
+})
+
 test("an omitted dialogue line blocks only the requested translation approvals", async ({ page, signIn }) => {
   await signIn(page, "editor")
   const project = productionScript()
@@ -739,6 +795,7 @@ test("an omitted dialogue line blocks only the requested translation approvals",
   const error = grid.locator(".pg-error[role=alert]")
   const statuses = grid.locator(".pg-col-status button")
   await expect(error).toContainText("Omitted · cue2")
+  await expect(button(error, "Edit cell · cue2")).toHaveCount(0)
   await expect(statuses).toHaveText(["Draft", "Draft"])
   await expect(check("cue1")).toBeChecked()
   await expect(check("cue2")).toBeChecked()
@@ -811,7 +868,16 @@ test("a stale or incomplete check cannot approve edited dialogue in Full", async
   await expect(error).toContainText("Formátovací kódy bez čísla ponechte v původním pořadí.")
   await expect(status).toHaveText("Koncept")
   await expect(button(error, "Zavřít")).toBeInViewport()
+  const repair = button(error, "Upravit buňku · cue1")
+  await expect(repair).toBeInViewport()
+  await repair.focus()
   await capture(page, "stale-translation-cs")
+  await repair.press("Enter")
+  const input = row.locator("textarea")
+  await expect(input).toBeFocused()
+  await expect(input).toBeInViewport()
+  await expect(input).toHaveValue(edited)
+  await input.press("Escape")
   await page.keyboard.press("Control+s")
   await expect.poll(async () => (await call(page, "get", { id: saved.id }))
     .scenes[0].blocks[0].meta!.translations!.fr).toEqual({ text: edited, status: "draft" })

@@ -272,7 +272,7 @@ function DialogueTable({
   const [editing, edit] = useState<string>()
   const [assign, setAssign] = useState<string>()
   const [error, setError] = useState("")
-  const [approvalError, setApprovalError] = useState("")
+  const [approvalError, setApprovalError] = useState<{ message: string; lineId?: string }>()
   const [exporting, setExporting] = useState(false)
   const [checking, setChecking] = useState(false)
   const busy = exporting || checking
@@ -280,7 +280,7 @@ function DialogueTable({
   // Never apply a check to a newer draft, a different language or selection.
   // Desktop commands can still finish after a cancellation.
   useLayoutEffect(() => {
-    setApprovalError("")
+    setApprovalError(undefined)
     return () => approval.current?.abort()
   }, [project, view, checked, includeOmitted, editing])
   const scope = compact ? sceneId : undefined
@@ -437,36 +437,39 @@ function DialogueTable({
     const batch = row ? [row] : selectedRows
     if (locale && status === "final") {
       if (busy || !batch.length) return
+      setError("")
       const visible = /[^\p{White_Space}\p{Cc}]/u
       for (const { id, scene, block } of batch) {
         const problem = scene.omitted ? "spOmitted"
           : !visible.test(block.text) ? "lfEmptyText"
           : !visible.test(translation(block, locale)?.text ?? "") ? "tmMissing" : undefined
         if (problem) {
-          setApprovalError([t(problem), id, t("pdBlocked")].join(" · "))
+          setApprovalError({ message: [t(problem), id, t("pdBlocked")].join(" · ") })
           return
         }
       }
       const request = new AbortController()
       approval.current = request
       setChecking(true)
-      setError("")
-      setApprovalError("")
+      setApprovalError(undefined)
       try {
         const units = batch.map(({ id }) => ({ kind: "block", id }))
         const result = await call<Check>("localizationCheck", { project, locale, units }, request.signal)
         if (request.signal.aborted) return
         const issue = result.issues.find(formatIssue)
         if (issue) {
-          setApprovalError([t("pdVariables"), issue.id, placeholderProblem(issue, t)].join(" · "))
+          setApprovalError({
+            message: [t("pdVariables"), issue.id, placeholderProblem(issue, t)].join(" · "),
+            lineId: issue.id,
+          })
           return
         }
         if (result.truncated !== false || result.checked !== units.length) {
-          setApprovalError(t("locWarning"))
+          setApprovalError({ message: t("locWarning") })
           return
         }
       } catch (err) {
-        if (!request.signal.aborted) setApprovalError(failure(t, err))
+        if (!request.signal.aborted) setApprovalError({ message: failure(t, err) })
         return
       } finally {
         approval.current = undefined
@@ -516,7 +519,7 @@ function DialogueTable({
     if (blocked || !targets.length) return
     const lineIds = targets.map((r) => r.id)
     setExporting(true)
-    setApprovalError("")
+    setApprovalError(undefined)
     setError("")
     try {
       const csv = await call<string>("export", {
@@ -538,6 +541,9 @@ function DialogueTable({
   // last column was removed. The stale view stays empty until repaired.
   if (!cols.length) cols.push(defaultColumn("text"))
   const fields = cols.map((c) => c.id)
+  const repairIndex = approvalError?.lineId && fields.includes("translation")
+    ? rows.findIndex((row) => row.id === approvalError.lineId)
+    : -1
   const minWidth = cols.reduce((sum, c) => sum + c.width, (alternates ? 4 : 3) * 33)
   const widths = new Map<LineColumn, number>(cols.map((c) => [c.id, c.width]))
   // Assign spare space to the writing area. Fixed pixel offsets let pinned
@@ -1045,9 +1051,23 @@ function DialogueTable({
         </div>
       )}
       {(error || approvalError) && (
-        <div className="pg-error" role="alert">
-          {error || approvalError}
-          <Icon label={t("close")} run={() => error ? setError("") : setApprovalError("")}>
+        <div className="pg-error pg-alert" role="alert">
+          <span className="spacer">{error || approvalError?.message}</span>
+          {repairIndex >= 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={l("editHint") + " · " + rows[repairIndex].id}
+              onPress={() => {
+                setPage(Math.floor(repairIndex / pageSize))
+                begin(rows[repairIndex])
+              }}
+            >
+              <PencilLine />
+              {l("editHint")}
+            </Button>
+          )}
+          <Icon label={t("close")} run={() => error ? setError("") : setApprovalError(undefined)}>
             <X />
           </Icon>
         </div>

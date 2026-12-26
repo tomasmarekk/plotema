@@ -114,6 +114,10 @@
   color: var(--danger);
   padding-left: 12px;
 }
+.pg-error.pg-alert {
+  padding-block: 4px;
+  color: color-mix(in srgb, var(--danger) 75%, var(--foreground));
+}
 .production-grid .pg-table {
   min-height: 0;
   flex: 1;

@@ -379,7 +379,8 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `responseTestExport` | `id`, `revision`, `tests` | Portable test suite JSON in `content` |
 | `scriptResponses` | `id`, `revision`, optional `linked` or `query` and `offset` | Paged response definitions, linked lines or eligible dialogue |
 | `responseBuild` | `id`, `revision`, `options`, boolean `emit` | Response bank report and optional compiled JSON text |
-| `sceneTiming` | `project`, `sceneId`, optional `locale` | Scene duration and ordered cues |
+| `sceneTiming` | `project`, `sceneId`, optional `locale` or separate `dubLocale` | Scene duration and ordered cues, or dubbing coverage and hashes |
+| `scriptTiming` | `id`, `revision`, `position`, `sceneId`, optional `navigation` and `storyboard` or separate `dubLocale` | Saved scene for playback, or dubbing coverage and hashes |
 | `subtitles` | `project`, `sceneIds`, `format`, `speakers`, optional `locale` | UTF-8 subtitle text |
 | `scriptSubtitles` | `id`, `revision`, `scope`, optional `output` and `cursor` | Subtitle readiness or a page of complete cues |
 | `storyboardReport` | `project`, `sceneIds`, `format`, `notes`, `bySetup`, optional `sceneNumber` | Panel count and CSV or printable HTML |
@@ -1845,6 +1846,10 @@ To commit the draft, pass it as `chronology` to `saveScriptWorld` with the stand
 An optional block `timing` object stores integer milliseconds. Set `durationMs` from 100 to 3,600,000 for a fixed span. Omit it for an estimate based on words and grapheme clusters in the source text. The estimate has a one-second floor and a one-hour ceiling. Set `gapMs` from −3,600,000 to 3,600,000 for a pause or overlap, default zero. An optional `audioId` references an audio asset in this project. The optional clip `offsetMs` can range from zero to 3,600,000 and requires an audio link.
 
 Each cue starts at the preceding end plus its gap, bounded below by the preceding start. Both previous times begin at zero. The scene ends at the greatest end time. The `sceneTiming` response contains `durationMs` and one entry in `cues` per block in script order. Each entry contains `lineId`, `startMs`, `endMs`, `estimated`, `clamped`, `text` and `missing`. A missing translation for nonempty dialogue sets `missing` and displays the source. Times remain the same for all languages.
+
+To audition a language, send a separate `sceneTiming` or `scriptTiming` request with a nonempty language tag in `dubLocale`. Omit `locale`, `navigation` and `storyboard` on this read. The response contains only `spoken` (the number of nonblank source dialogue lines) and `dubs` (a map from eligible line IDs to audio hashes). A line needs a nonblank final translation and a linked recorded take for that exact language, ignoring case. Omitted scenes are rejected. The saved read checks the revision, zero-based position and scene ID. The response limit is 8 MiB.
+
+Use the existing cue boundaries with zero clip offset for each dub. Leave other dialogue silent. Non-dialogue uses the original clip and offset. The read does not alter source timing, subtitle text or the project.
 
 For `subtitles`, send `format` as `srt` or `vtt`. Use a case-insensitive locale tag for translated text. Omit `locale` or pass an empty string for the original language. A localized export requires a nonempty translation for every spoken line. Supply a nonempty `sceneIds` array in playback order. Each ID explicitly includes its scene, even if marked omitted. Repeat IDs to include repeat visits. Each visit advances by the scene's full duration. Limits are 10,000 visits, 100,000 blocks across visits and 16 MiB of UTF-8 output. The command rejects selections without spoken text. SubRip uses sequential cue numbers and CRLF, WebVTT uses a file header and LF. Both use millisecond precision.
 

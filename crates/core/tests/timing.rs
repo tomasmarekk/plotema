@@ -441,7 +441,15 @@ fn only_project_editors_can_prepare_timing_subtitles_and_table_reads() {
             "scriptTiming",
             json!({"id":"p","revision":1,"position":0,"sceneId":"s"}),
         ),
+        (
+            "scriptTiming",
+            json!({"id":"p","revision":1,"position":0,"sceneId":"s","dubLocale":"fr"}),
+        ),
         ("sceneTiming", json!({"project":script,"sceneId":"s"})),
+        (
+            "sceneTiming",
+            json!({"project":script,"sceneId":"s","dubLocale":"fr"}),
+        ),
         ("subtitles", export(&script, json!(["t"]), "srt")),
         ("tableRead", rehearsal(&script, json!(["t"]))),
     ];
@@ -624,6 +632,103 @@ fn removing_or_replacing_audio_conflicts_with_new_clip_use_without_losing_other_
             }
         }
     }
+}
+
+#[test]
+fn timing_dubs_return_only_matching_hashes_and_spoken_count_in_full_and_paged_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut dub = audio(&mut db, "dub", 1);
+    dub["description"] = json!("Private booth");
+    p["assets"] = json!([dub, audio(&mut db, "source", 2), audio(&mut db, "other", 3)]);
+    let blocks = &mut p["scenes"][0]["blocks"];
+    blocks[0]["timing"]["audioId"] = json!("source");
+    blocks[1]["timing"]["audioId"] = json!("source");
+    let linked = json!({"voice":"recorded","audioId":"other"});
+    let meta = &mut blocks[1]["meta"];
+    meta["translations"]["FR"] = json!({"text":"Ouvrez","status":"final"});
+    meta["translations"]["fr-CA"] = json!({"text":"Ouvre","status":"final"});
+    meta["translations"]["it"] = json!({"text":"  ","status":"final"});
+    meta["translations"]["de"] = json!({"text":"Öffnen","status":"final"});
+    meta["translations"]["es"] = json!({"text":"Abrir","status":"final"});
+    meta["voiceTracks"] = json!({
+        "fr":{"voice":"recorded","audioId":"dub"},
+        "fr-ca":linked,"pt-br":linked,"pt":linked,"it":linked,
+        "de":{"voice":"recorded"},"es":{"audioId":"other"}
+    });
+    blocks[2]["meta"]["translations"]["fr"] = json!({"text":"Deux","status":"final"});
+    blocks[2]["meta"]["voiceTracks"] = json!({"fr":{"voice":"pickup","audioId":"other"}});
+    blocks[3]["meta"]["voiceTracks"] = json!({"pt-br":linked});
+    p["scenes"][1]["blocks"][2]["meta"] = json!({
+        "translations":{"fr":{"text":"Encore","status":"final"}},"voiceTracks":{"fr":linked}
+    });
+    let saved = save(&mut db, &p);
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    for (locale, dubs) in [
+        ("Fr", json!({"a1":dub["hash"]})),
+        ("FR-ca", json!({"a1":p["assets"][2]["hash"]})),
+        ("fr-FR", json!({})),
+        ("pt-BR", json!({})),
+        ("pt", json!({})),
+        ("it", json!({})),
+        ("de", json!({})),
+        ("es", json!({})),
+    ] {
+        let expected = json!({"spoken":2,"dubs":dubs});
+        let full = json!({"project":saved,"sceneId":"s","dubLocale":locale});
+        let paged = json!({"id":"p","revision":2,"position":0,"sceneId":"s","dubLocale":locale});
+        assert_eq!(call(&mut db, "sceneTiming", full), expected, "{locale}");
+        assert_eq!(call(&mut db, "scriptTiming", paged), expected, "{locale}");
+    }
+    let restored = call(&mut db, "compactScript", json!({"id":"p","revision":2}));
+    assert_eq!(restored["scenes"], saved["scenes"]);
+}
+
+#[test]
+fn timing_dubs_reject_ambiguous_requests_and_stale_or_omitted_scenes() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    p["scenes"][1]["productionNumber"] = json!("2");
+    p["scenes"][1]["omitted"] = json!(true);
+    let saved = save(&mut db, &p);
+    call(&mut db, "expandScript", json!({"id":"p","revision":1}));
+    let full = json!({"project":saved,"sceneId":"s","dubLocale":"fr"});
+    let mut paged = json!({"id":"p","revision":2,"position":0,"sceneId":"s","dubLocale":"fr"});
+    for locale in ["", "fr_CA", "fr-"] {
+        for (action, mut req) in [
+            ("sceneTiming", full.clone()),
+            ("scriptTiming", paged.clone()),
+        ] {
+            req["dubLocale"] = json!(locale);
+            invalid(&mut db, action, req);
+        }
+    }
+    for locale in ["", "pt-BR"] {
+        let mut mixed = full.clone();
+        mixed["locale"] = json!(locale);
+        invalid(&mut db, "sceneTiming", mixed);
+    }
+    for flag in ["navigation", "storyboard"] {
+        let mut mixed = paged.clone();
+        mixed[flag] = json!(true);
+        invalid(&mut db, "scriptTiming", mixed);
+    }
+    paged["revision"] = json!(1);
+    assert_eq!(
+        db.call("scriptTiming", paged.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    paged["revision"] = json!(2);
+    paged["position"] = json!(1);
+    assert_eq!(
+        db.call("scriptTiming", paged.clone()).unwrap_err().code(),
+        "not_found"
+    );
+    paged["sceneId"] = json!("t");
+    invalid(&mut db, "scriptTiming", paged);
+    let mut omitted = full;
+    omitted["sceneId"] = json!("t");
+    invalid(&mut db, "sceneTiming", omitted);
 }
 
 #[test]

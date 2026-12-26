@@ -117,9 +117,20 @@ impl Store {
             .map(parse::<bool>)
             .transpose()?
             .unwrap_or(false);
+        let dub_locale = payload
+            .as_object_mut()
+            .and_then(|fields| fields.remove("dubLocale"))
+            .map(parse::<String>)
+            .transpose()?;
         let mut request: SceneRequest = parse(payload)?;
         let position = request.position;
         self.inspect_scene(&mut request, false, |scene, project, directory| {
+            if let Some(tag) = dub_locale {
+                if navigation || storyboard {
+                    return Err(Invalid("Request timing and dubbing separately"));
+                }
+                return crate::timing::dubs(project, scene, &tag);
+            }
             if scene.omitted {
                 return Err(Invalid("Cannot time an omitted scene"));
             }

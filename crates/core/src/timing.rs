@@ -64,6 +64,7 @@ pub(super) struct Preview {
     project: Project,
     scene_id: String,
     locale: Option<String>,
+    dub_locale: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -193,7 +194,50 @@ pub(super) fn preview(request: Preview) -> Result<Value> {
         .iter()
         .find(|scene| scene.id == request.scene_id)
         .ok_or(Invalid("Unknown scene for timing"))?;
+    if let Some(tag) = request.dub_locale {
+        if request.locale.is_some() {
+            return Err(Invalid("Request timing and dubbing separately"));
+        }
+        return dubs(&request.project, scene, &tag);
+    }
     Ok(json!(timeline(scene, lang)))
+}
+
+// A separate read keeps the source clock and clip editor independent of
+// the selected language. Only the current scene's playable hashes leave it.
+pub(super) fn dubs(project: &Project, scene: &Scene, tag: &str) -> Result<Value> {
+    check_locale(tag)?;
+    if scene.omitted {
+        return Err(Invalid("Cannot time an omitted scene"));
+    }
+    let sounds: HashMap<_, _> = project
+        .assets
+        .iter()
+        .flatten()
+        .filter(|a| a.mime.starts_with("audio/"))
+        .map(|a| (a.id.as_str(), a.hash.as_str()))
+        .collect();
+    let mut spoken = 0;
+    let mut dubs = serde_json::Map::new();
+    for block in &scene.blocks {
+        if block.kind != Kind::Dialogue || blank(&block.text) {
+            continue;
+        }
+        spoken += 1;
+        if let Some(id) = crate::packet::recorded_dub(block, tag) {
+            let hash = sounds.get(id).ok_or(crate::Error::Corrupt)?;
+            dubs.insert(block.id.clone(), json!(hash));
+        }
+    }
+    let view = json!({"spoken": spoken, "dubs": dubs});
+    if serde_json::to_vec(&view)
+        .map_err(|_| crate::Error::Corrupt)?
+        .len()
+        > crate::model::MAX_BYTES
+    {
+        return Err(Invalid("Timing source exceeds 8 MiB"));
+    }
+    Ok(view)
 }
 
 pub(super) fn timestamp(ms: i64, point: char) -> String {

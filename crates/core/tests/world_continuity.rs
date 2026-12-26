@@ -1175,6 +1175,188 @@ fn audit_cases(db: &mut Store, p: &Value, routes: &[&[&str]]) -> (Value, Value) 
     )
 }
 
+#[test]
+fn paged_comparison_keeps_both_routes_and_original_line_numbers_across_pages() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = visiting()["project"].take();
+    p["variables"] = json!([{"id":"time","kind":"number","name":"Time",
+        "description":"Private variable","min":0,"max":5,"initial":1}]);
+    p["objectives"] = json!([{"id":"postage","published":false,"title":"Send the parcel",
+        "notes":"Private objective","stages":[{"id":"paid","title":"Postage paid",
+        "text":"Private message","notes":"","mode":"all","requires":[],"outcome":"active",
+        "trigger":{"kind":"choice","target":"turn"}}]}]);
+    p["scenes"][0]["choices"][1]["effect"] = json!("ready");
+    p["scenes"][2]["choices"][0]["condition"] = json!("ready");
+    p["scenes"][2]["choices"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id":"again","label":"Again","target":"counter","condition":"","effect":"",
+            "logic":{"mode":"all","tests":[],"effects":[{"variable":"time","op":"add","value":1}]}
+        }));
+    p["scenes"][3]["blocks"].as_array_mut().unwrap().insert(
+        1,
+        json!({"id":"gap","kind":"action","speaker":"","text":"Private words"}),
+    );
+    p["characters"][0]["description"] = json!("Private biography");
+    p["relationships"][0]["turns"][0]["description"] = json!("Private description");
+    p["characterArcs"][0]["points"][1]["motivation"] = json!("Private motivation");
+    p["world"]["entries"][0]["description"] = json!("Private world");
+    p["facts"][0]["events"].as_array_mut().unwrap().insert(
+        0,
+        json!({"id":"planned","kind":"unaware","characterId":"iris","blockId":""}),
+    );
+    p["scenes"].as_array_mut().unwrap().splice(
+        3..3,
+        (0..253).map(|n| scene(&format!("extra{n}"), &[], &[])),
+    );
+    let (saved, q) = audit_cases(&mut db, &p, &[&["turn", "again", "cross"], &["bypass"]]);
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"post","revision":1,"project":saved}),
+    );
+    let page = |offset| json!({"id":"post","revision":2,"comparison":true,"offset":offset});
+    let first = call(&mut db, "scriptCards", page(0));
+    let second = call(&mut db, "scriptCards", page(256));
+    assert_eq!(first["total"], 257);
+    assert_eq!(first["rows"][0]["scene"]["blocks"], json!([]));
+    assert_eq!(
+        first["rows"][2]["scene"]["blocks"],
+        json!([{"id":"lift","lineIndex":0}])
+    );
+    assert_eq!(
+        second["rows"][0]["scene"]["blocks"],
+        json!([
+            {"id":"desk","lineIndex":0},{"id":"wrap","lineIndex":2},{"id":"seal","lineIndex":3}
+        ])
+    );
+    assert!(second.get("catalog").is_none());
+    let catalog = &first["catalog"];
+    assert_eq!(
+        catalog["objectives"][0]["stages"],
+        json!([{"id":"paid","title":"Postage paid"}])
+    );
+    assert_eq!(catalog["characters"][0], json!({"id":"iris","name":"Iris"}));
+    assert_eq!(
+        catalog["world"]["entries"],
+        json!([{"id":"brass","name":"Brass key"}])
+    );
+    assert_eq!(
+        catalog["worldTracks"][0]["states"][0],
+        json!({"id":"rack","label":"Hook behind the clerk"})
+    );
+    assert_eq!(catalog["worldTracks"][0]["events"][2]["next"], "pocket");
+    assert_eq!(catalog["characterArcs"][0]["points"][1]["value"], 4);
+    assert_eq!(catalog["relationships"][0]["turns"][0]["label"], "A friend");
+    assert_eq!(catalog["facts"][0]["events"], p["facts"][0]["events"]);
+    for data in [first, second] {
+        let body = data.to_string();
+        assert!(!body.contains("Private"));
+        assert!(!body.contains("Iris slips"));
+        assert!(!body.contains("Iris drops"));
+    }
+    let cases = call(&mut db, "storyTestList", json!({"id":"post","revision":2}));
+    for side in 0..2 {
+        let case = cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["testId"] == q["tests"][side]["testId"])
+            .unwrap();
+        for visit in 0..case["scenes"].as_array().unwrap().len() {
+            let mut expected = call(
+                &mut db,
+                "scriptPath",
+                json!({"project":p,
+                "route":case["route"],"scenes":case["scenes"],"visit":visit,
+                "details":true,"continuity":true}),
+            );
+            expected["revision"] = json!(2);
+            let result = call(
+                &mut db,
+                "scriptComparePaths",
+                json!({
+                    "id":"post","revision":2,"tests":q["tests"],"side":side,"visit":visit
+                }),
+            );
+            assert_eq!(result, expected);
+            if visit == 3 {
+                assert_eq!(result["menu"]["details"]["flags"]["ready"]["step"], 0);
+                assert_eq!(result["menu"]["details"]["valueSteps"]["time"], 1);
+                assert_eq!(result["menu"]["details"]["journal"][0]["step"], 1);
+                assert_eq!(
+                    result["continuity"]["facts"][0]["iris"]["prior"],
+                    json!([1, 1])
+                );
+                assert_eq!(result["continuity"]["arcs"][0]["prior"], json!([1, 2]));
+            }
+        }
+    }
+}
+
+#[test]
+fn paged_comparison_rechecks_both_test_versions_and_stops_before_a_redirect() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut full = visiting();
+    let (mut saved, q) = audit_cases(
+        &mut db,
+        &full["project"],
+        &[&["turn", "cross"], &["bypass"]],
+    );
+    let mut req = json!({"id":"post","revision":1,"tests":q["tests"],"side":0,"visit":2});
+    reject(&mut db, "scriptComparePaths", req.clone());
+    saved["scenes"][2]["choices"][0]["target"] = json!("hall");
+    full["project"] = saved.clone();
+    call(
+        &mut db,
+        "expandScript",
+        json!({"id":"post","revision":1,"project":saved}),
+    );
+    assert_eq!(
+        db.call("scriptComparePaths", req.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    req["revision"] = json!(2);
+    for visit in [2, 1] {
+        full["visit"] = json!(visit);
+        req["visit"] = json!(visit);
+        let mut expected = call(&mut db, "scriptPath", full.clone());
+        expected["revision"] = json!(2);
+        let result = call(&mut db, "scriptComparePaths", req.clone());
+        assert_eq!(result, expected);
+        assert_eq!(result["stop"], "redirected");
+        assert_eq!(result.get("continuity").is_some(), visit == 1);
+    }
+    for (field, value) in [
+        ("visit", json!(3)),
+        ("side", json!(2)),
+        ("route", full["route"].clone()),
+        ("tests", json!([q["tests"][0]])),
+        ("tests", json!([q["tests"][1], q["tests"][1]])),
+    ] {
+        let mut bad = req.clone();
+        bad[field] = value;
+        reject(&mut db, "scriptComparePaths", bad);
+    }
+    call(
+        &mut db,
+        "storyTestUpdate",
+        json!({"id":"post","revision":2,
+        "testId":q["tests"][1]["testId"],"version":1,"name":"Other","notes":"","recapture":false}),
+    );
+    assert_eq!(
+        db.call("scriptComparePaths", req.clone())
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    req["tests"][1]["version"] = json!(2);
+    assert_eq!(call(&mut db, "scriptComparePaths", req)["through"], 1);
+}
+
 fn check<'a>(report: &'a Value, id: &str) -> &'a Value {
     report["checks"]
         .as_array()
@@ -1509,6 +1691,105 @@ fn clue() -> Value {
 }
 
 #[test]
+fn paged_line_reading_keeps_the_first_real_source_on_repeated_visits_and_undo() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = project();
+    let mut fact = clue();
+    fact["events"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"read","kind":"learn","characterId":"iris","blockId":"seal"}));
+    p["facts"] = json!([fact]);
+    p["scenes"][3]["choices"] = json!([{
+        "id":"wait-again","target":"mail","label":"Stay","condition":"","effect":""
+    }]);
+    call(&mut db, "createPagedScript", json!({"project":p}));
+    let route = json!({"start":"","initial":[],"initialValues":{},
+        "path":["bypass","wait-again","wait-again"]});
+    let test = call(
+        &mut db,
+        "storyTestSave",
+        json!({"id":"post","revision":1,"name":"Stay",
+        "notes":"","route":route}),
+    );
+    let path_check = json!({"id":"post","revision":1,
+        "test":{"testId":test["testId"],"version":test["version"]}});
+    assert_eq!(
+        call(&mut db, "scriptStoryPath", path_check),
+        json!({"revision":1,"through":3,"stop":null})
+    );
+    let paged = |kind, query: &Value, edit: Value| {
+        let mut query = query.clone();
+        query["project"] = edit;
+        json!({"id":"post","revision":1,"kind":kind,"query":query})
+    };
+    for (kind, origin, outline) in [("knowledgeAt", "read", "heard"), (AT, "pack", "collect")] {
+        let mut query = json!({"blockId":"desk","mode":"outline"});
+        if kind == "knowledgeAt" {
+            query["characterId"] = json!("iris");
+        }
+        for visit in 0..=3 {
+            if visit > 0 {
+                query["mode"] = json!("paths");
+                query["path"] = json!(&route["path"].as_array().unwrap()[..visit]);
+            }
+            let mut full = query.clone();
+            full["project"] = p.clone();
+            let expected = call(&mut db, kind, full);
+            let result = call(
+                &mut db,
+                "scriptContinuityCheck",
+                paged(kind, &query, changes()),
+            );
+            assert_eq!(result, expected);
+            let source = &result["rows"][0]["origin"];
+            match visit {
+                0 => assert_eq!(*source, json!({"eventId":outline,"step":2})),
+                1 => assert!(source.is_null()),
+                _ => assert_eq!(*source, json!({"eventId":origin,"step":1})),
+            }
+        }
+        // A draft correction moves the change to this line. Undo restores
+        // its original before and after values without publishing a revision.
+        let mut draft = p.clone();
+        draft["facts"][0]["events"][3]["blockId"] = json!("desk");
+        draft["worldTracks"][0]["events"][0]["blockId"] = json!("desk");
+        let mut edit = changes();
+        edit["facts"] = draft["facts"].clone();
+        edit["tracks"] = draft["worldTracks"].clone();
+        query["path"] = json!(["bypass"]);
+        let previous = call(
+            &mut db,
+            "scriptContinuityCheck",
+            paged(kind, &query, changes()),
+        );
+        let corrected = call(&mut db, "scriptContinuityCheck", paged(kind, &query, edit));
+        let mut full = query.clone();
+        full["project"] = draft;
+        assert_eq!(corrected, call(&mut db, kind, full));
+        assert_ne!(corrected["rows"][0]["after"], previous["rows"][0]["after"]);
+        assert_eq!(corrected["rows"][0]["events"][0]["eventId"], origin);
+        assert_eq!(
+            call(
+                &mut db,
+                "scriptContinuityCheck",
+                paged(kind, &query, changes())
+            ),
+            previous
+        );
+    }
+    let view = call(
+        &mut db,
+        "scriptWorld",
+        json!({"id":"post","revision":1,"continuity":true}),
+    );
+    assert_eq!(view["rows"][3]["blocks"][0]["id"], "wrap");
+    assert_eq!(view["rows"][3]["blocks"][0]["lineIndex"], 1);
+    assert_eq!(view["rows"][3]["blocks"][1]["id"], "seal");
+    assert_eq!(view["rows"][3]["blocks"][1]["lineIndex"], 2);
+}
+
+#[test]
 fn paged_evidence_matches_full_before_and_after_growth_including_unsaved_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("story.sqlite");
@@ -1721,7 +2002,40 @@ fn paged_checks_reject_untrusted_anchors_ambiguous_edits_and_revoked_readers() {
     let grant = |version, access| json!({"id":"post","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
     db.managed_call(admin, &users, "updateProjectAccess", grant(0, "editor"))
         .unwrap();
+    let saved = db
+        .managed_call(
+            writer,
+            &users,
+            "storyTestSave",
+            json!({"id":"post","revision":1,"name":"Bypass","notes":"",
+            "route":{"start":"","initial":[],"initialValues":{},"path":["bypass"]}}),
+        )
+        .unwrap();
+    let second = db
+        .managed_call(
+            writer,
+            &users,
+            "storyTestSave",
+            json!({"id":"post","revision":1,"name":"Counter","notes":"",
+            "route":{"start":"","initial":[],"initialValues":{},"path":["turn","cross"]}}),
+        )
+        .unwrap();
     let queries = [
+        (
+            "scriptComparePaths",
+            json!({"id":"post","revision":1,"tests":[
+                {"testId":saved["testId"],"version":saved["version"]},
+                {"testId":second["testId"],"version":second["version"]}],"side":0,"visit":1}),
+        ),
+        (
+            "scriptCards",
+            json!({"id":"post","revision":1,"comparison":true,"offset":0}),
+        ),
+        (
+            "scriptStoryPath",
+            json!({"id":"post","revision":1,
+            "test":{"testId":saved["testId"],"version":saved["version"]}}),
+        ),
         ("scriptWorld", read),
         ("scriptContinuityCheck", check(&changes())),
         (

@@ -301,7 +301,10 @@ The payload and result are JSON values. See [the Rust model](src/model.rs) for f
 | `recordingAudioLink` | `id`, `sessionId`, current script `revision`, session `version`, nonempty `readIds`, `fit`, optional `requestId` | Saved project or paged recording selection with the chosen clips and optional duration changes |
 | `recordingExport` | `id`, `sessionId`, `format` | Performer `html` or `csv`, or private production CSV with `log` |
 | `planPath` | `project`, `stops`, optional `avoid`, `ending` and `prefix` | Shortest playable continuation through ordered scenes and choices |
+| `scriptPlanPath` | Paged project `id`, `revision`, `stops`, optional `avoid` and `ending` | Shortest playable path from the saved entry, with the checked revision |
 | `scriptPath` | `project`, `route`, `scenes`, `visit`, optional `details` and `continuity` | Last playable visit, first interruption, choice menu and optional narrative state at a visit |
+| `scriptStoryPath` | `id`, `revision`, `test` containing `testId` and `version` | Last verified visit and first interruption of a saved test in a paged script |
+| `scriptComparePaths` | Paged project `id`, `revision`, two versioned `tests`, `side` and `visit` | Detailed arrival state for one visit while comparing two saved paths |
 | `beatCoverage` | `project`, optional `endingIds` and `beatId` | Beat occurrence across completed paths or playable examples for one cell |
 | `scriptBeatCoverage` | `id`, `revision` | [Beat coverage](#beat-coverage) across all reachable endings of the current paged script |
 | `storyPacing` | `project`, optional `path` | Storyline coverage, per-scene measures and verified visit order |
@@ -509,6 +512,10 @@ Start with `scriptCards` at offset zero, then advance by the actual number of ro
 For Structure and the scene table, request `structure: true` on every page. This includes the scene notes and counts words using the same whitespace boundaries as the Full outline. Ordinary card reads omit notes and use production word counts. To save a hierarchy, send a complete `outline` with `saveScriptCards`. Optional top-level fields are `startSceneId`, `notes` (an array of changes with `id`, `before` and `after`) and `continuations` (an array with `source`, a new choice `id` and `target`). A continuation requires a source without choices and a newly inserted target. Existing choices and translated text are preserved.
 
 For Delivery request `delivery: true` on every `scriptCards` read. Each row has a scene locator, choices with their rules and a list of language tags. The first page adds character labels, runtime variables, objective and stage labels, journal excerpts and objective language tags. Fetch a complete scene with `scriptScene` before editing a translation. The empty block lists in this catalog are placeholders.
+
+For path planning set `planning: true` on every `scriptCards` read and leave the other projections off. The first page includes the starting scene and runtime variables. Each row provides a scene ID, title, production number, heading, ordered choices with rules and an empty `blocks` placeholder. This projection omits manuscript excerpts, translations, notes, character data and variable descriptions.
+
+For saved path comparison set only `comparison: true`. This includes the planner fields and adds character names, objective and stage titles, arc points, relationship turns, facts, tracked world entry names and state labels. Record and event arrays preserve their original order for the history indices returned by `scriptComparePaths`. Each scene's `blocks` contains only `{ id, lineIndex }` for paragraphs with knowledge or world events. Use the zero-based `lineIndex` for the paragraph number. The projection omits paragraph text, translations, notes and editorial descriptions.
 
 For Conversations use `conversation: true` on every `scriptCards` read. Each scene includes its menu with rules, the first nonblank excerpt (up to 420 characters), `sourceBlockCount` and `firstSpeaker`. The catalog includes character labels, variables and the outline. Fetch the complete reply with `scriptScene`. To find a speaker or a line beyond the excerpt, use `scriptStructureSearch` with the same project and revision, `conversation: true`, `query` and the usual `on` and `off` labels. Match prompt and scene titles locally.
 
@@ -1524,6 +1531,10 @@ The reply contains `outcome`, the number of discovered `states`, new choice IDs 
 
 For either unsuccessful outcome, the reply includes a shortest example for the most leading stops matched before the search ended. An empty path can be a success at the entry point. Check the outcome before using it.
 
+For a paged script, editors can call `scriptPlanPath` with `id`, `revision` and the same `stops`, `avoid` and `ending` fields. The search uses the verified menus and starting state of the saved script. It rejects caller-supplied `project` and `prefix` fields. The reply adds `revision` to the four result fields above. Read the planner catalog and request the path at the same revision. On `conflict`, reload the catalog and run the search again.
+
+To replay a result through `scriptPlay`, send that same `id` and `revision` with `route` containing `start: ""`, `initial: []`, `initialValues: {}` and the returned `path`. Use the same route with `storyTestSave` to capture a test. Playback with `history: true` and saved tests accept up to 10,000 choices.
+
 ## Checking a script path
 
 `scriptPath` checks a draft against a fixed sequence of visits. It requires project editing access and does not write a revision. Pass `project`, a `route` with the same four fields used by story tests, the expected scene IDs in `scenes` and a zero-based `visit`. Include the starting scene and every repeat. The scene list must have exactly one more entry than `route.path`, with up to 100,000 decisions. An empty start uses the project's current entry.
@@ -1539,6 +1550,14 @@ Set `details: true` to include state on arrival in `menu.details`. Indexes are z
 - `journal` lists triggered stages as `{ id, step, outcome }` in firing order. The step is the arrival visit, including 0 for stages reached at the start. A choice event and the destination it leads to share an arrival step.
 
 For example, after the first decision sets a flag and advances a stage, requesting visit 1 returns flag step 0 and journal step 1. Compare two paths by inspecting one visit on each. Include only decisions strictly before the returned visit when counting previous selections.
+
+For a paged script, editors can call `scriptStoryPath` with the active `id`, `revision` and `test: { testId, version }` from `storyTestList`. This read checks both versions and resolves the recorded route and expected scenes in one transaction. Each saved test allows up to 10,000 decisions. The response contains only `revision`, `through` and `stop` with the same interruption rules as `scriptPath`. A changed test or project returns a conflict. Checking the path leaves both unchanged.
+
+To inspect visit `i` of that test, require `0 <= i <= through` and a paragraph in `scenes[i]`. Send `scriptContinuityCheck` with `kind` set to `knowledgeAt` or `worldContinuityAt`. Use the same revision, continuity edits and paragraph ID in both readings. For character knowledge, select the same `characterId`. For `mode: "paths"`, include the first `i` choice IDs in `path`, preserve `initial` and `initialValues`, and include `start` when nonempty. For `mode: "outline"`, omit the playback fields. Earlier visits run to completion. The last actual change is identified by `origin.eventId` and the zero-based `origin.step`. Resolve its paragraph through the matching event and use the original `lineIndex` from `scriptWorld` for the displayed number.
+
+To compare two saved paths, keep both complete routes and scene lists from `storyTestList`, including repeated visits and any interrupted suffix. Request `scriptComparePaths` with `id`, `revision`, `tests` containing two distinct `{ testId, version }` objects in display order, `side` (0 or 1) and the zero-based `visit` on that side. Each read requires editing access and checks the active script revision and both test versions in one transaction. The core obtains the route and expected scenes from the saved test. On `conflict`, refresh the tests and comparison catalog before comparing again.
+
+The reply adds `revision` to the `scriptPath` result with `details` and `continuity` enabled. When a path stops before the requested visit, `menu` describes the last verified arrival or is null if the start changed. The reply omits `continuity` for that unreachable visit. Resolve history indices using the comparison catalog from the same revision.
 
 ## Beat coverage
 

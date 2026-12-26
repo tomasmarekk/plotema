@@ -1,6 +1,10 @@
 //! Check a writer's path against the working draft. Keep repeated visits
 //! distinct and never substitute a new destination for an earlier decision.
-use super::{Rule, begin, choice_menu, regression::Route};
+use super::{
+    Rule, begin, choice_menu,
+    guarded::{Places, places},
+    regression::Route,
+};
 use crate::{
     Error::Invalid,
     Result,
@@ -34,21 +38,35 @@ pub(crate) fn inspect(request: Request) -> Result<Value> {
     } = request;
     project.validate()?;
     let trace = trace(&project, &route, &scenes, Some(visit), details)?;
-    let mut result =
-        json!({"through":trace.visits.len() as i64 - 1,"stop":trace.stop,"menu":trace.menu});
-    if continuity
-        && let Some(prefix) = trace.visits.get(..=visit)
-        && let Some(state) = super::visit_state::inspect(&project, prefix)
-    {
-        result["continuity"] = state;
-    }
-    Ok(result)
+    trace.report(&project, visit, continuity, |_| Ok(places(&project)))
 }
 
 pub(crate) struct Trace {
     pub(crate) visits: Vec<usize>,
     pub(crate) stop: Option<&'static str>,
     menu: Option<Value>,
+}
+
+impl Trace {
+    // A paged reader only needs to locate events on the verified prefix.
+    // A fallback menu at an interruption is never the requested visit.
+    pub(crate) fn report<'a>(
+        self,
+        project: &'a Project,
+        visit: usize,
+        continuity: bool,
+        locate: impl FnOnce(&[usize]) -> Result<Places<'a>>,
+    ) -> Result<Value> {
+        let mut result =
+            json!({"through":self.visits.len() as i64 - 1,"stop":self.stop,"menu":self.menu});
+        if continuity
+            && let Some(prefix) = self.visits.get(..=visit)
+            && let Some(state) = super::visit_state::inspect(project, prefix, &locate(prefix)?)
+        {
+            result["continuity"] = state;
+        }
+        Ok(result)
+    }
 }
 
 // All readers must stop at exactly the same decision. Reports only need

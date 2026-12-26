@@ -2,7 +2,7 @@
 //! receives only the fields used on the board, never the source document.
 mod conversation;
 use super::super::{INSERT, LOOKUP, encode_manifest, paged, put_group, read_scene};
-use super::{Directory, Entry, TABLE, decode_group, write};
+use super::{Directory, Entry, TABLE, continuity, decode_group, write};
 use crate::{
     Caller,
     Error::{Conflict, Corrupt, Invalid, NotFound},
@@ -31,9 +31,102 @@ struct Read {
     conversation: bool,
     #[serde(default)]
     delivery: bool,
+    #[serde(default)]
+    planning: bool,
+    #[serde(default)]
+    comparison: bool,
 }
 
-fn row(scene: &Scene, structure: bool, conversation: bool, delivery: bool) -> Value {
+// Histories index into the saved arrays, including unplaced events. Keep
+// their order and the labels the comparison needs, without editorial text.
+fn comparison_catalog(project: &Project, catalog: &mut Value) {
+    let characters: Vec<_> = project
+        .characters
+        .iter()
+        .map(|c| json!({"id":c.id,"name":c.name}))
+        .collect();
+    let objectives: Vec<_> = project
+        .objectives
+        .iter()
+        .flatten()
+        .map(|o| {
+            let stages: Vec<_> = o
+                .stages
+                .iter()
+                .map(|s| json!({"id":s.id,"title":s.title}))
+                .collect();
+            json!({"id":o.id,"title":o.title,"stages":stages})
+        })
+        .collect();
+    let mut arcs = Vec::new();
+    for arc in project.character_arcs.iter().flatten() {
+        let points: Vec<_> = arc
+            .points
+            .iter()
+            .map(|p| json!({"id":p.id,"title":p.title,"value":p.value,"expected":p.expected}))
+            .collect();
+        arcs.push(json!({
+            "id":arc.id,"characterId":arc.character_id,"title":arc.title,
+            "initial":arc.initial,"points":points
+        }));
+    }
+    let relationships: Vec<_> = project
+        .relationships
+        .iter()
+        .flatten()
+        .map(|r| {
+            let turns: Vec<_> = r
+                .turns
+                .iter()
+                .flatten()
+                .map(|t| json!({"label":t.label,"tone":t.tone}))
+                .collect();
+            json!({"id":r.id,"from":r.from,"to":r.to,"label":r.label,"tone":r.tone,"turns":turns})
+        })
+        .collect();
+    let facts: Vec<_> = project
+        .facts
+        .iter()
+        .flatten()
+        .map(|f| json!({"id":f.id,"title":f.title,"initial":f.initial,"events":f.events}))
+        .collect();
+    let mut tracks = Vec::new();
+    let mut used = HashSet::new();
+    for track in project.world_tracks.iter().flatten() {
+        used.insert(&track.entry_id);
+        let states: Vec<_> = track
+            .states
+            .iter()
+            .map(|s| json!({"id":s.id,"label":s.label}))
+            .collect();
+        let events: Vec<_> = track
+            .events
+            .iter()
+            .map(|e| json!({"id":e.id,"blockId":e.block_id,"expected":e.expected,"next":e.next}))
+            .collect();
+        tracks.push(json!({
+            "id":track.id,"entryId":track.entry_id,"title":track.title,
+            "initial":track.initial,"states":states,"events":events
+        }));
+    }
+    let entries: Vec<_> = project
+        .world
+        .iter()
+        .flat_map(|w| &w.entries)
+        .filter(|e| used.contains(&e.id))
+        .map(|e| json!({"id":e.id,"name":e.name}))
+        .collect();
+    catalog["characters"] = Value::Array(characters);
+    catalog["objectives"] = Value::Array(objectives);
+    catalog["characterArcs"] = Value::Array(arcs);
+    catalog["relationships"] = Value::Array(relationships);
+    catalog["facts"] = Value::Array(facts);
+    catalog["worldTracks"] = Value::Array(tracks);
+    catalog["world"] = json!({"entries":entries});
+}
+
+fn row(scene: &Scene, read: &Read, anchors: Option<&HashSet<&str>>) -> Value {
+    let structure = read.structure || read.conversation || read.delivery || read.planning;
     let choices: Vec<_> = scene
         .choices
         .iter()
@@ -57,7 +150,24 @@ fn row(scene: &Scene, structure: bool, conversation: bool, delivery: bool) -> Va
             item
         })
         .collect();
-    if delivery {
+    if read.delivery || read.planning {
+        let mut result = json!({"stats":{"id":scene.id},"scene":{
+            "id":scene.id, "title":scene.title,"heading":scene.heading,
+            "productionNumber":scene.production_number,"blocks":[],"choices":choices
+        }});
+        if read.planning {
+            if let Some(anchors) = anchors {
+                let blocks = scene
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, b)| anchors.contains(b.id.as_str()))
+                    .map(|(i, b)| json!({"id":b.id,"lineIndex":i}))
+                    .collect();
+                result["scene"]["blocks"] = Value::Array(blocks);
+            }
+            return result;
+        }
         let locales = scene
             .blocks
             .iter()
@@ -65,13 +175,11 @@ fn row(scene: &Scene, structure: bool, conversation: bool, delivery: bool) -> Va
             .chain(scene.choices.iter().filter_map(|c| c.translations.as_ref()))
             .flat_map(|t| t.keys())
             .collect::<std::collections::BTreeSet<_>>();
-        return json!({"stats":{"id":scene.id},"locales":locales,"scene":{
-            "id":scene.id, "title":scene.title,"heading":scene.heading,
-            "productionNumber":scene.production_number,"omitted":scene.omitted,
-            "blocks":[],"choices":choices
-        }});
+        result["locales"] = json!(locales);
+        result["scene"]["omitted"] = json!(scene.omitted);
+        return result;
     }
-    if conversation {
+    if read.conversation {
         // Only a short sample is needed in the topic list. The inspector
         // reads the chosen destination at the same revision.
         let sample = scene.blocks.iter().find(|b| !b.text.trim().is_empty());
@@ -349,16 +457,21 @@ impl Save {
 
 impl Store {
     pub(crate) fn script_cards(&self, payload: Value) -> Result<Value> {
+        let mut read: Read = parse(payload)?;
         let Read {
-            id,
+            ref id,
             revision,
             offset,
-            structure,
-            conversation,
-            delivery,
-        } = parse(payload)?;
-        let structure = structure || conversation || delivery;
-        let (_, directory, project) = self.read_script_metadata(&id, revision)?;
+            ..
+        } = read;
+        if read.comparison && read.planning {
+            return Err(Invalid("Choose one card projection for comparison"));
+        }
+        read.planning |= read.comparison;
+        if read.planning && (read.structure || read.conversation || read.delivery) {
+            return Err(Invalid("Choose one card projection for planning"));
+        }
+        let (_, directory, project) = self.read_script_metadata(id, revision)?;
         let Directory::Shared { manifest, .. } = directory.as_ref() else {
             return Err(Corrupt);
         };
@@ -368,12 +481,14 @@ impl Store {
         }
         let mut bytes = 0;
         let mut rows = Vec::new();
+        let anchors = read
+            .comparison
+            .then(|| continuity::anchors(&project).collect());
         for at in offset..total.min(offset + 256) {
             let card = row(
-                &self.read_member_at(&id, manifest, at, 0)?,
-                structure,
-                conversation,
-                delivery,
+                &self.read_member_at(id, manifest, at, 0)?,
+                &read,
+                anchors.as_ref(),
             );
             bytes += serde_json::to_vec(&card).map_err(|_| Corrupt)?.len();
             if !rows.is_empty() && bytes > 1024 * 1024 {
@@ -384,12 +499,30 @@ impl Store {
         let mut page =
             json!({"id":id,"revision":revision,"offset":offset,"total":total,"rows":rows});
         if offset == 0 {
+            if read.planning || read.delivery {
+                let variables = project
+                    .variables
+                    .iter()
+                    .flatten()
+                    .map(crate::runtime::Variable::from)
+                    .collect::<Vec<_>>();
+                page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
+                    "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
+                    "variables":variables
+                });
+                if read.planning {
+                    if read.comparison {
+                        comparison_catalog(&project, &mut page["catalog"]);
+                    }
+                    return Ok(page);
+                }
+            }
             let characters: Vec<_> = project
                 .characters
                 .iter()
                 .map(|p| json!({"id":p.id,"name":p.name,"color":p.color}))
                 .collect();
-            if delivery {
+            if read.delivery {
                 let mut tags = std::collections::BTreeSet::new();
                 let objectives = project.objectives.iter().flatten().map(|o| {
                     tags.extend(o.translations.iter().flat_map(|m|m.keys()));
@@ -399,20 +532,12 @@ impl Store {
                     }).collect::<Vec<_>>();
                     json!({"id":o.id,"title":o.title,"stages":stages})
                 }).collect::<Vec<_>>();
-                let variables = project
-                    .variables
-                    .iter()
-                    .flatten()
-                    .map(crate::runtime::Variable::from)
-                    .collect::<Vec<_>>();
                 page["locales"] = json!(tags);
-                page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
-                    "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
-                    "characters":characters,"variables":variables,"objectives":objectives
-                });
+                page["catalog"]["characters"] = json!(characters);
+                page["catalog"]["objectives"] = json!(objectives);
                 return Ok(page);
             }
-            if conversation {
+            if read.conversation {
                 page["catalog"] = json!({"id":id,"revision":revision,"paged":true,"title":project.title,
                     "updatedAt":project.updated_at,"startSceneId":project.start_scene_id,
                     "outline":project.outline,"characters":characters,"variables":project.variables.as_deref().unwrap_or_default()
@@ -430,7 +555,7 @@ impl Store {
                 "outline":project.outline,"characters":characters,"locations":locations,
                 "assets":project.assets.as_deref().unwrap_or_default(),"storylines":project.storylines.as_deref().unwrap_or_default()
             });
-            if structure {
+            if read.structure {
                 let variables: Vec<_> = project
                     .variables
                     .iter()

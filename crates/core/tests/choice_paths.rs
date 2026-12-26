@@ -207,6 +207,16 @@ fn managed_project_access_and_reviewer_restrictions_apply_to_choice_analysis() {
         &p,
         json!({"project":p, "stops":[{"choice":"retry"}]}),
     );
+    check_access(
+        "scriptPlanPath",
+        &p,
+        json!({"id":"story","revision":1,"stops":[{"choice":"retry"}]}),
+    );
+    check_access(
+        "scriptCards",
+        &p,
+        json!({"id":"story","revision":1,"offset":0,"planning":true}),
+    );
     check_access("sceneLeadIns", &p, json!({"project":p,"sceneId":"start"}));
     check_access("choicePaths", &p, json!({"project":p, "choiceId":"retry"}));
     check_access(
@@ -243,7 +253,12 @@ fn check_access(name: &str, p: &Value, req: Value) {
         call(writer, name, req.clone()).unwrap_err().code(),
         "forbidden"
     );
-    call(owner, "save", json!({"project":p})).unwrap();
+    let create = if req.get("project").is_some() {
+        "save"
+    } else {
+        "createPagedScript"
+    };
+    call(owner, create, json!({"project":p})).unwrap();
     let grant = |version, access| json!({"id":"story","version":version,"owner":"owner","members":[{"username":"writer","access":access}]});
     call(owner, "updateProjectAccess", grant(1, "editor")).unwrap();
     call(writer, name, req.clone()).unwrap();
@@ -284,6 +299,150 @@ fn script_path_keeps_repeated_visits_separate_and_matches_playback() {
             assert_eq!(report["menu"][key], play[key]);
         }
     }
+}
+
+#[test]
+fn paged_story_path_stops_at_the_same_visit_as_full_after_script_changes() {
+    let p = project(vec![
+        scene("a", &[("visit", "b")]),
+        scene("b", &[("repeat", "b"), ("leave", "c")]),
+        scene("c", &[]),
+        scene("elsewhere", &[]),
+    ]);
+    let request = request(&p, &["visit", "repeat", "leave"], &["a", "b", "b", "c"], 3);
+    for (reason, through) in [
+        ("start", -1),
+        ("missing", 2),
+        ("moved", 2),
+        ("locked", 2),
+        ("redirected", 2),
+    ] {
+        let mut db = Store::open(":memory:").unwrap();
+        let mut next = db.call("save", json!({"project":p})).unwrap();
+        let test = db
+            .call(
+                "storyTestSave",
+                json!({"id":"story","revision":1,"name":"Loop",
+            "notes":"Private reminder","route":request["route"]}),
+            )
+            .unwrap();
+        match reason {
+            "start" => next["startSceneId"] = json!("elsewhere"),
+            "missing" => {
+                next["scenes"][1]["choices"]
+                    .as_array_mut()
+                    .unwrap()
+                    .remove(1);
+            }
+            "moved" => {
+                let choice = next["scenes"][1]["choices"]
+                    .as_array_mut()
+                    .unwrap()
+                    .remove(1);
+                next["scenes"][3]["choices"] = json!([choice]);
+            }
+            "locked" => next["scenes"][1]["choices"][1]["condition"] = json!("ticket"),
+            _ => next["scenes"][1]["choices"][1]["target"] = json!("a"),
+        }
+        let mut full = request.clone();
+        full["project"] = next.clone();
+        let expected = db.call("scriptPath", full).unwrap();
+        assert_eq!(expected["stop"], reason);
+        assert_eq!(expected["through"], through);
+        db.call(
+            "expandScript",
+            json!({"id":"story","revision":1,"project":next}),
+        )
+        .unwrap();
+        let q = json!({"id":"story","revision":2,
+            "test":{"testId":test["testId"],"version":test["version"]}});
+        let report = db.call("scriptStoryPath", q.clone()).unwrap();
+        assert_eq!(
+            report,
+            json!({"revision":2,"through":through,"stop":reason})
+        );
+        let mut stale = q;
+        stale["revision"] = json!(1);
+        assert_eq!(
+            db.call("scriptStoryPath", stale).unwrap_err().code(),
+            "conflict"
+        );
+    }
+}
+
+#[test]
+fn paged_story_path_checks_the_exact_saved_version_and_initial_conditions() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(4);
+    p["startSceneId"] = json!("end");
+    p["scenes"][0]["choices"][1]["condition"] = json!("paid");
+    p["scenes"][0]["choices"][1]["prior"] =
+        json!({"mode":"all","tests":[{"choice":"tick","taken":true}]});
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let route = json!({"start":"hall","path":["tick","tick","board"],"initial":["paid"],"initialValues":{"time":2}});
+    let test = db
+        .call(
+            "storyTestSave",
+            json!({"id":"story","revision":1,"name":"With a ticket",
+        "notes":"Private reminder","route":route}),
+        )
+        .unwrap();
+    let mut q = json!({"id":"story","revision":1,"test":{"testId":test["testId"],"version":1}});
+    let expected = json!({"revision":1,"through":3,"stop":null});
+    assert_eq!(db.call("scriptStoryPath", q.clone()).unwrap(), expected);
+    for fields in [
+        json!({"route":route}),
+        json!({"scenes":["hall"]}),
+        json!({"visit":2}),
+        json!({"test":null}),
+        json!({"test":[test["testId"],1]}),
+    ] {
+        let mut bad = q.clone();
+        bad.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        assert_eq!(
+            db.call("scriptStoryPath", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    db.call(
+        "storyTestUpdate",
+        json!({"id":"story","revision":1,"testId":test["testId"],
+        "version":1,"name":"Same route","notes":"","recapture":false}),
+    )
+    .unwrap();
+    assert_eq!(
+        db.call("scriptStoryPath", q.clone()).unwrap_err().code(),
+        "conflict"
+    );
+    q["test"]["version"] = json!(2);
+    assert_eq!(db.call("scriptStoryPath", q).unwrap(), expected);
+}
+
+#[test]
+fn paged_story_path_at_the_test_limit_returns_only_the_verified_position() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = project(vec![scene("hall", &[("tick", "hall")])]);
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let capture = |count| {
+        json!({"id":"story","revision":1,"name":"Loop","notes":"",
+        "route":{"start":"","initial":[],"initialValues":{},"path":vec!["tick";count]}})
+    };
+    for count in [0, 10_000] {
+        let test = db.call("storyTestSave", capture(count)).unwrap();
+        let q = json!({"id":"story","revision":1,"test":{"testId":test["testId"],"version":1}});
+        assert_eq!(
+            db.call("scriptStoryPath", q).unwrap(),
+            json!({"revision":1,"through":count,"stop":null})
+        );
+    }
+    assert_eq!(
+        db.call("storyTestSave", capture(10_001))
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
 }
 
 #[test]
@@ -488,6 +647,142 @@ fn plan(db: &mut Store, p: &Value, options: Value) -> Value {
     result
 }
 
+fn compare_plan(db: &mut Store, p: &Value, mut req: Value) -> Value {
+    let mut expected = plan(db, p, req.clone());
+    expected["revision"] = json!(1);
+    req["id"] = p["id"].clone();
+    req["revision"] = json!(1);
+    let result = db.call("scriptPlanPath", req).unwrap();
+    assert_eq!(result, expected);
+    result
+}
+
+#[test]
+fn paged_planner_matches_full_across_pages_and_rechecks_the_entry_after_an_edit() {
+    let mut db = Store::open(":memory:").unwrap();
+    let mut p = loop_project(4);
+    p["startSceneId"] = json!("hall");
+    p["variables"][0]["description"] = json!("Private variable description");
+    let hall = &mut p["scenes"][0];
+    hall["productionNumber"] = json!("7A");
+    hall["heading"] = json!("INT. MAIN HALL");
+    hall["notes"] = json!("Private notes");
+    hall["synopsis"] = json!("Private synopsis");
+    hall["blocks"] = json!([{"id":"line","kind":"action","speaker":"","text":"Private text"}]);
+    hall["choices"][0]["effect"] = json!("paid");
+    hall["choices"][1]["condition"] = json!("paid");
+    hall["choices"][1]["prior"] = json!({"mode":"all","tests":[{"choice":"tick","taken":true}]});
+    hall["choices"][1]["once"] = json!(true);
+    hall["choices"][1]["translations"] =
+        json!({"fr":{"text":"Private translation","status":"final"}});
+    p["scenes"]
+        .as_array_mut()
+        .unwrap()
+        .splice(0..0, (0..255).map(|i| scene(&format!("extra{i}"), &[])));
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let page = |offset| json!({"id":"story","revision":1,"offset":offset,"planning":true});
+    let first = db.call("scriptCards", page(0)).unwrap();
+    assert_eq!(first["total"], 257);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 256);
+    assert_eq!(first["catalog"]["startSceneId"], "hall");
+    assert_eq!(first["catalog"]["variables"][0]["initial"], 0);
+    assert!(first["catalog"].get("characters").is_none());
+    assert!(!first.to_string().contains("Private"));
+    let mut menu = p["scenes"][255]["choices"].clone();
+    menu[1].as_object_mut().unwrap().remove("translations");
+    assert_eq!(
+        first["rows"][255],
+        json!({"stats":{"id":"hall"},"scene":{"id":"hall","title":"hall",
+            "productionNumber":"7A","heading":"INT. MAIN HALL","blocks":[],"choices":menu}})
+    );
+    let tail = db.call("scriptCards", page(256)).unwrap();
+    assert!(tail.get("catalog").is_none());
+    assert_eq!(tail["rows"][0]["scene"]["id"], "end");
+
+    let mut req = json!({"stops":[{"scene":"hall"},{"choice":"tick"},{"scene":"hall"},
+        {"scene":"hall"},{"choice":"board"},{"scene":"end"}],"ending":true});
+    let result = compare_plan(&mut db, &p, req.clone());
+    assert_eq!(result["outcome"], "found");
+    assert_eq!(result["steps"], json!([0, 0, 1, 2, 4, 5]));
+    let route = json!({"start":"","initial":[],"initialValues":{},"path":result["path"]});
+    let replay = db
+        .call(
+            "scriptPlay",
+            json!({"id":"story","revision":1,"route":route}),
+        )
+        .unwrap();
+    assert_eq!(replay["scene"]["id"], "end");
+    let saved = db
+        .call(
+            "storyTestSave",
+            json!({"id":"story","revision":1,"name":"Loop",
+        "notes":"","route":route}),
+        )
+        .unwrap();
+    assert_eq!(
+        saved["scenes"],
+        json!(["hall", "hall", "hall", "hall", "hall", "end"])
+    );
+    req["avoid"] = json!([{"choice":"board"}]);
+    let partial = compare_plan(&mut db, &p, req);
+    assert_eq!(partial["outcome"], "unreachable");
+    assert_eq!(partial["steps"], json!([0, 0, 1, 2]));
+    assert_eq!(partial["path"], json!(["tick", "tick"]));
+    db.call(
+        "saveScriptCards",
+        json!({"id":"story","revision":1,"startSceneId":"end"}),
+    )
+    .unwrap();
+    let mut ending = json!({"id":"story","revision":1,"stops":[],"ending":true});
+    for (name, query) in [
+        ("scriptPlanPath", ending.clone()),
+        ("scriptCards", page(256)),
+    ] {
+        assert_eq!(db.call(name, query).unwrap_err().code(), "conflict");
+    }
+    ending["revision"] = json!(2);
+    assert_eq!(
+        db.call("scriptPlanPath", ending).unwrap(),
+        json!({"outcome":"found","path":[],"steps":[],"states":1,"revision":2})
+    );
+}
+
+#[test]
+fn paged_planning_rejects_foreign_rules_and_mixed_catalogs() {
+    let mut db = Store::open(":memory:").unwrap();
+    let p = loop_project(4);
+    let req = json!({"id":"story","revision":1,"stops":[{"scene":"end"}]});
+    db.call("save", json!({"project":p})).unwrap();
+    assert_eq!(
+        db.call("scriptPlanPath", req.clone()).unwrap_err().code(),
+        "invalid"
+    );
+    let mut db = Store::open(":memory:").unwrap();
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    for (key, value) in [
+        ("project", p),
+        (
+            "prefix",
+            json!({"route":{"start":"","initial":[],"initialValues":{},"path":[]},"scenes":["hall"]}),
+        ),
+        ("stops", json!([{"scene":"missing"}])),
+        ("avoid", json!([{"choice":"missing"}])),
+        ("avoid", json!(vec![json!({"choice":"tick"}); 33])),
+    ] {
+        let mut bad = req.clone();
+        bad[key] = value;
+        assert_eq!(
+            db.call("scriptPlanPath", bad).unwrap_err().code(),
+            "invalid"
+        );
+    }
+    for key in ["structure", "conversation", "delivery"] {
+        let mut bad = json!({"id":"story","revision":1,"offset":0,"planning":true});
+        bad[key] = json!(true);
+        assert_eq!(db.call("scriptCards", bad).unwrap_err().code(), "invalid");
+    }
+}
+
 #[test]
 fn the_shortest_complete_plan_can_need_a_longer_first_leg() {
     let mut db = Store::open(":memory:").unwrap();
@@ -607,7 +902,8 @@ fn a_budget_cutoff_is_not_proof_of_unreachability() {
         .as_array_mut()
         .unwrap()
         .pop();
-    let r = plan(
+    db.call("createPagedScript", json!({"project":p})).unwrap();
+    let r = compare_plan(
         &mut db,
         &p,
         json!({"stops":[{"choice":"tick"},{"scene":"end"}]}),

@@ -26,6 +26,16 @@ pub(crate) struct Request {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct PagedPlan {
+    stops: Vec<Stop>,
+    #[serde(default)]
+    avoid: Vec<Stop>,
+    #[serde(default)]
+    ending: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Prefix {
     route: Route,
     scenes: Vec<String>,
@@ -65,6 +75,23 @@ fn leading_to(incoming: &[Vec<usize>], mut pending: Vec<usize>) -> Vec<bool> {
 }
 
 pub(crate) fn plan(req: Request) -> Result<Value> {
+    req.project.validate()?;
+    search(req)
+}
+
+// The verified menu projection has no script bodies and can exceed the
+// limits for a Full draft. Always start at the stored entry in this mode.
+pub(crate) fn paged(project: Project, plan: PagedPlan) -> Result<Value> {
+    search(Request {
+        project,
+        prefix: None,
+        stops: plan.stops,
+        avoid: plan.avoid,
+        ending: plan.ending,
+    })
+}
+
+fn search(req: Request) -> Result<Value> {
     let Request {
         project,
         prefix,
@@ -72,7 +99,6 @@ pub(crate) fn plan(req: Request) -> Result<Value> {
         avoid,
         ending,
     } = req;
-    project.validate()?;
     if stops.len() > 32 || avoid.len() > 32 || (stops.is_empty() && !ending) {
         return Err(Invalid("Invalid path requirements"));
     }

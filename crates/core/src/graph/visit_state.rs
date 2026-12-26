@@ -1,6 +1,6 @@
 //! A writer can compare two visits without saving a second copy of the draft.
 //! Return indices into that exact draft, never the text of private notes.
-use super::{guarded::places, knowledge, world_continuity};
+use super::{guarded::Places, knowledge, world_continuity};
 use crate::model::Project;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -83,7 +83,7 @@ fn turns<'a>(
     history
 }
 
-pub(super) fn inspect(project: &Project, visits: &[usize]) -> Option<Value> {
+pub(super) fn inspect(project: &Project, visits: &[usize], places: &Places) -> Option<Value> {
     let (&selected, earlier) = visits.split_last()?;
     let scene = &project.scenes[selected].id;
     let previous = earlier
@@ -124,11 +124,10 @@ pub(super) fn inspect(project: &Project, visits: &[usize]) -> Option<Value> {
             )
         })
         .collect();
-    let places = places(project);
-    let Some(facts) = knowledge::histories(project, &places, visits) else {
+    let Some(facts) = knowledge::histories(project, places, visits) else {
         return Some(json!({"limited":true}));
     };
-    let Some(tracks) = world_continuity::histories(project, &places, visits) else {
+    let Some(tracks) = world_continuity::histories(project, places, visits) else {
         return Some(json!({"limited":true}));
     };
     Some(json!({"arcs":arcs, "relationships":relationships,"facts":facts,"tracks":tracks}))

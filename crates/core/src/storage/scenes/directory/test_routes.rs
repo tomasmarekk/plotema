@@ -1,7 +1,7 @@
 //! A story test can only visit its start and the current targets of the
 //! recorded decisions. A changed menu can still redirect the route to an
 //! entirely different scene. Always resolve it against the verified head.
-use super::{Directory, Entry, PAGE};
+use super::{Directory, Entry, PAGE, continuity};
 use crate::{
     Error::{Corrupt, NotFound},
     Result, Store,
@@ -74,6 +74,52 @@ impl Entry {
 }
 
 impl Store {
+    // The test projection keeps sparse scene indices. Resolve paragraph order
+    // only in scenes that both carry a continuity event and were actually
+    // visited. A loop reads the underlying scene once, even on a long route.
+    pub(crate) fn comparison_places<'a>(
+        &self,
+        id: &str,
+        revision: i64,
+        project: &'a Project,
+        visits: &[usize],
+    ) -> Result<HashMap<&'a str, (usize, usize)>> {
+        let wanted: HashSet<_> = continuity::anchors(project).collect();
+        let mut places = HashMap::new();
+        if wanted.is_empty() {
+            return Ok(places);
+        }
+        let head = self
+            .load_head(id, revision, Commit::Save)?
+            .ok_or(NotFound)?;
+        let directory = self.read_directory(id, revision, &head.blob)?;
+        let Directory::Shared { manifest, .. } = directory.as_ref() else {
+            return Err(Corrupt);
+        };
+        let verified = self.verified_paged(id, revision, &head)?;
+        let mut positions = HashSet::new();
+        for key in &wanted {
+            positions.insert(verified.line_position(key).ok_or(Corrupt)?);
+        }
+        for &index in visits {
+            let scene = &project.scenes[index].id;
+            let &position = verified.positions.get(scene).ok_or(Corrupt)?;
+            if !positions.remove(&position) {
+                continue;
+            }
+            let member = self.read_member_at(id, manifest, position, 0)?;
+            if member.id != *scene {
+                return Err(Corrupt);
+            }
+            for (line, block) in member.blocks.iter().enumerate() {
+                if let Some(&key) = wanted.get(block.id.as_str()) {
+                    places.insert(key, (index, line));
+                }
+            }
+        }
+        Ok(places)
+    }
+
     // A suggested path can visit any scene. Resolve every menu in manuscript
     // order, without loading the script bodies into the search graph.
     pub(crate) fn suggestion_rules(&self, id: &str, revision: i64) -> Result<Project> {
@@ -142,6 +188,9 @@ impl Store {
                     break;
                 };
                 if owner != current {
+                    // The choice can survive a scene split. Keep its menu so
+                    // path inspection distinguishes a moved exit from a deletion.
+                    active.insert(owner);
                     break;
                 }
                 current = &choice.target;

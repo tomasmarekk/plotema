@@ -45,6 +45,9 @@ pub(super) fn handles(action: &str) -> bool {
             | "storyTestPlanSave"
             | "castPresence"
             | "scriptBeatCoverage"
+            | "scriptStoryPath"
+            | "scriptComparePaths"
+            | "scriptPlanPath"
             | "scriptStoryPacing"
             | "dialogueEchoes"
     )
@@ -164,6 +167,14 @@ struct Selection {
 struct Presence {
     #[serde(skip_serializing_if = "Option::is_none")]
     test: Option<Key>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Comparison {
+    tests: [Key; 2],
+    side: usize,
+    visit: usize,
 }
 
 #[derive(Deserialize)]
@@ -473,6 +484,71 @@ impl Store {
             }
             "scriptBeatCoverage" if fields.is_empty() => {
                 crate::graph::beat_coverage::paged(self.suggestion_rules(&id, revision)?)
+            }
+            "scriptPlanPath" => {
+                if !paged {
+                    return Err(Invalid("Expected a paged script"));
+                }
+                let plan = parse(payload)?;
+                let mut result =
+                    crate::graph::path_plan::paged(self.suggestion_rules(&id, revision)?, plan)?;
+                result["revision"] = json!(revision);
+                Ok(result)
+            }
+            "scriptComparePaths" => {
+                if !paged {
+                    return Err(Invalid("Expected a paged script"));
+                }
+                let Comparison { tests, side, visit } = named(payload)?;
+                // Pin both sides even when only one visit has changed.
+                let entries = select(
+                    db,
+                    &id,
+                    Selection {
+                        tests: tests.into(),
+                    },
+                )?;
+                let baseline = &entries
+                    .get(side)
+                    .ok_or(Invalid("Unknown path side"))?
+                    .baseline;
+                let route = baseline.route();
+                let project = rules(route)?;
+                let trace = crate::graph::script_path::trace(
+                    &project,
+                    route,
+                    &baseline.scenes(),
+                    Some(visit),
+                    true,
+                )?;
+                let mut result = trace.report(&project, visit, true, |prefix| {
+                    self.comparison_places(&id, revision, &project, prefix)
+                })?;
+                result["revision"] = json!(revision);
+                Ok(result)
+            }
+            "scriptStoryPath" => {
+                if !paged {
+                    return Err(Invalid("Expected a paged script"));
+                }
+                let Presence { test: Some(key) } = named(payload)? else {
+                    return Err(Invalid("Choose a saved story test"));
+                };
+                let case = lookup(db, &id, &key)?;
+                let baseline = &case.entry.baseline;
+                let route = baseline.route();
+                // Match every arrival, including repeats. A playable detour
+                // back to the same scene is not the selected visit.
+                let trace = crate::graph::script_path::trace(
+                    &rules(route)?,
+                    route,
+                    &baseline.scenes(),
+                    None,
+                    false,
+                )?;
+                Ok(
+                    json!({"revision":revision,"through":trace.visits.len() as i64 - 1,"stop":trace.stop}),
+                )
             }
             "scriptStoryPacing" => {
                 if !paged {

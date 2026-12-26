@@ -126,6 +126,22 @@ pub(super) fn fold(value: &str) -> String {
         .collect()
 }
 
+pub(super) fn anchors(project: &Project) -> impl Iterator<Item = &str> {
+    project
+        .facts
+        .iter()
+        .flatten()
+        .flat_map(|f| f.events.iter().filter_map(|e| e.block_id.as_deref()))
+        .filter(|id| !id.is_empty())
+        .chain(
+            project
+                .world_tracks
+                .iter()
+                .flatten()
+                .flat_map(|t| t.events.iter().filter_map(|e| e.block_id.as_deref())),
+        )
+}
+
 impl Store {
     pub(super) fn continuity_rows(
         &self,
@@ -138,20 +154,7 @@ impl Store {
         let Directory::Shared { manifest, .. } = directory else {
             return Err(Corrupt);
         };
-        let wanted: HashSet<_> = project
-            .facts
-            .iter()
-            .flatten()
-            .flat_map(|f| f.events.iter().filter_map(|e| e.block_id.as_deref()))
-            .chain(
-                project
-                    .world_tracks
-                    .iter()
-                    .flatten()
-                    .flat_map(|t| t.events.iter().filter_map(|e| e.block_id.as_deref())),
-            )
-            .chain(focus)
-            .collect();
+        let wanted: HashSet<_> = anchors(project).chain(focus).collect();
         let mut rows = Vec::new();
         let mut bytes = 0;
         for pos in offset..directory.count().min(offset + 256) {

@@ -13,36 +13,6 @@
   --pg-muted: color-mix(in srgb, var(--foreground) 25%, var(--muted));
   --pg-active: color-mix(in srgb, var(--foreground) 7%, var(--surface));
 }
-.pg-commands {
-  position: relative;
-  min-width: 0;
-  flex: none;
-}
-.pg-commands .pg-toolbar {
-  display: flex;
-  scroll-padding-inline: 46px;
-}
-.pg-commands > .tool {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  transform: translateY(-50%);
-  background: var(--surface-secondary);
-  box-shadow: 0 0 0 1px var(--separator);
-  color: var(--foreground);
-}
-.pg-commands > .tool:hover {
-  background: var(--surface-tertiary);
-}
-.pg-commands > .pg-back {
-  left: 3px;
-}
-.pg-commands > .pg-forward {
-  right: 3px;
-}
 .pg-toolbar,
 .pg-query,
 .pg-person,

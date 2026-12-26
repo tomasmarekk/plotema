@@ -1,5 +1,6 @@
 import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
+import { CommandStrip } from "./CommandStrip"
 import { ScriptTransfer } from "./ScriptTransfer"
 import type { Hit, Recent } from "./findModel"
 import { findShortcut } from "./shortcuts"
@@ -28,6 +29,7 @@ import {
   Globe2,
   GitMerge,
   MapPin,
+  File,
   FileDiff,
   FileCheck2,
   FileCog,
@@ -396,16 +398,8 @@ export default function ScriptBrowser({
           return
       }
       bar.dataset.fit = "narrow"
-      // Prefer two rows. If the title would be squeezed, keep navigation
-      // beside it and balance the remaining commands across two rows below.
-      const visible = Array.from(bar.querySelectorAll("button")).filter((b) => b.offsetWidth > 0)
-      bar.style.removeProperty("--pg-columns")
-      bar.style.setProperty("--pg-first-row", String(Math.max(6, visible.length - 11)))
-      if (title && title.clientWidth < Math.min(title.scrollWidth, 108)) {
-        const nav = visible.filter((b) => title.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING)
-        bar.style.setProperty("--pg-first-row", String(nav.length))
-        bar.style.setProperty("--pg-columns", String(Math.max(1, Math.ceil((visible.length - nav.length) / 2))))
-      }
+      const focused = document.activeElement
+      if (focused && bar.contains(focused)) focused.scrollIntoView({ block: "nearest", inline: "nearest" })
     }
     fit()
     // This dialog always fills the window. Observing the toolbar itself
@@ -1083,6 +1077,11 @@ export default function ScriptBrowser({
     />
   )
   const writer = writing && manuscript && manuscriptPosition !== undefined && renderWriter(manuscript, manuscriptPosition)
+  const exportButton = !issue && !readOnly && (!desktop || !managed) && (
+    <Icon label={t("export") + " · .jsonl"} disabled={locked || !page} run={() => transfer(true)}>
+      <Download />
+    </Icon>
+  )
   const reader = canBranch && page && {
     id,
     title: page.title,
@@ -1155,6 +1154,7 @@ export default function ScriptBrowser({
                     showScreenplay(item)
                 }}
               >
+                <File className="pg-file" size={16} />
                 <span>{t("file")}</span>
                 <ChevronDown size={14} />
               </Menu>
@@ -1165,237 +1165,178 @@ export default function ScriptBrowser({
               </Icon>
             )}
             {!issue && canBranch && (
-              <Icon label={t("altTitle")} disabled={busy || !page} run={() => showAlternates(true)}>
-                <TextQuote />
-              </Icon>
+              <CommandStrip className="pg-actions">
+                <Icon label={t("altTitle")} disabled={busy || !page} run={() => showAlternates(true)}>
+                  <TextQuote />
+                </Icon>
+                <Icon label={t("cdTitle")} disabled={locked || !page} run={() => showCompare(true)}>
+                  <FileDiff />
+                </Icon>
+                <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
+                  <Clock />
+                </Icon>
+                <Button size="sm" variant="ghost" className="pg-dialogue" aria-label={t("dialogue")}
+                  isDisabled={busy || !page} onPress={() => showDialogue(true)}>
+                  <Table2 size={15} />
+                  <span>{t("dialogue")}</span>
+                </Button>
+                <Button size="sm" variant="ghost" className="pg-assets" aria-label={t("assets")}
+                  isDisabled={busy || !page} onPress={() => browseAssets(true)}>
+                  <Images size={15} />
+                  <span>{t("assets")}</span>
+                </Button>
+                <Icon label={t("mcCheck")} disabled={busy || !page} run={() => check(true)}>
+                  <FileCheck2 />
+                </Icon>
+                <Icon label={t("pgCompact")} disabled={busy || !current} run={() => compact(true)}>
+                  <FolderOpen />
+                </Icon>
+                <Icon label={t("tmSubtitles")} disabled={busy || !page}
+                  run={() => page && caption({ revision: page.revision, title: page.title, current: row })}>
+                  <Captions />
+                </Icon>
+                {exportButton}
+                <Icon label={t("plPath")} disabled={busy || !page}
+                  run={() => page && planRoute({ revision: page.revision, trigger: document.activeElement })}>
+                  <Route />
+                </Icon>
+                <Icon label={t("liTitle")} disabled={locked || !current || !!row?.omitted}
+                  run={() => current && compareLeads({ id, revision: current.revision, target: current.scene.id })}>
+                  <GitMerge />
+                </Icon>
+                <Icon
+                  label={t("map")}
+                  disabled={busy || !current || !!row?.omitted}
+                  run={() => current && showMap({ start: current.scene.id, revision: current.revision })}
+                >
+                  <Network />
+                </Icon>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="pg-play"
+                  aria-label={t("current")}
+                  isDisabled={busy || !current || !!row?.omitted || listOnly}
+                  onPress={() => play(true)}
+                >
+                  <Play size={15} />
+                  <span>{t("play")}</span>
+                </Button>
+                <Button
+                  className="pg-world"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("world")}
+                  isDisabled={busy || !page}
+                  onPress={() => showWorld({ initial: "world" })}
+                >
+                  <Globe2 size={15} />
+                  <span>{t("world")}</span>
+                </Button>
+                <Button
+                  className="pg-cast"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("characters")}
+                  isDisabled={busy || !current}
+                  onPress={() => showCast(true)}
+                >
+                  <UsersRound size={15} />
+                  <span>{t("characters")}</span>
+                </Button>
+                <Icon label={t("knowledge")} disabled={busy || !page}
+                  run={() => showWorld({ initial: "knowledge", blockId: focus })}>
+                  <Brain />
+                </Icon>
+                <Icon label={t("locations")} disabled={busy || !page} run={() => showWorld({ initial: "locations" })}>
+                  <MapPin />
+                </Icon>
+                <Icon label={t("structure")} disabled={busy || !row || !page} run={() => showCards("structure")}>
+                  <FolderTree />
+                </Icon>
+                <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
+                  <Columns3 />
+                </Icon>
+                <Icon label={t("delivery")} disabled={busy || !row || !page} run={() => showDelivery(true)}>
+                  <Boxes />
+                </Icon>
+                <Icon label={t("conversations")} disabled={busy || !row || !page} run={() => showConversations(true)}>
+                  <MessageSquareText />
+                </Icon>
+                <Icon label={t("rsTitle")} disabled={busy || !page} run={() => showWorld({ initial: "rsTitle" })}>
+                  <Radio />
+                </Icon>
+                <Icon label={t("variables")} disabled={busy || !page} run={() => showWorld({ initial: "variables" })}>
+                  <Variable />
+                </Icon>
+                <Icon label={t("objectives")} disabled={busy || !page} run={() => showWorld({ initial: "objectives" })}>
+                  <Target />
+                </Icon>
+                <Icon label={t("chronology")} disabled={busy || !row || !page} run={() => showWorld({ initial: "chronology" })}>
+                  <CalendarRange />
+                </Icon>
+                <Button
+                  className="pg-plan"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("storylines")}
+                  isDisabled={busy || !current}
+                  onPress={() => plan(true)}
+                >
+                  <Layers3 size={15} />
+                  <span>{t("storylines")}</span>
+                </Button>
+                <Icon label={t("breakdown")} disabled={busy || !row || !page} run={() => showWorld({ initial: "breakdown" })}>
+                  <Tags />
+                </Icon>
+                <Icon
+                  className="pg-recording"
+                  label={t("recordings")}
+                  disabled={busy || !page || (!!row && !current)}
+                  run={() => setStudio(true)}
+                >
+                  <AudioLines />
+                </Icon>
+                <Icon label={t("sroTitle")} disabled={busy || !page} run={() => signOff(true)}>
+                  <ClipboardCheck />
+                </Icon>
+                <Button
+                  className="pg-schedule"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("axTitle")}
+                  isDisabled={busy || !page}
+                  onPress={() => assign(true)}
+                >
+                  <ClipboardList size={15} />
+                  <span>{t("axTitle")}</span>
+                </Button>
+                <Menu
+                  label={t("scriptOrder")}
+                  style="pg-arrange"
+                  items={[
+                    {
+                      id: "insert",
+                      label: t("ipAction"),
+                      icon: <Plus />,
+                      disabled: busy || !current || page?.total === 20000,
+                    },
+                    {
+                      id: "move",
+                      label: t("pgMoveScene"),
+                      icon: <MoveVertical />,
+                      disabled: busy || !current || page?.total === 1,
+                    },
+                  ]}
+                  select={(id) => arrange(id === "move" ? "move" : "insert")}
+                >
+                  <ListOrdered size={16} />
+                  <span>{t("scriptOrder")}</span>
+                  <ChevronDown size={14} />
+                </Menu>
+              </CommandStrip>
             )}
-            {!issue && canBranch && (
-              <Icon label={t("cdTitle")} disabled={locked || !page} run={() => showCompare(true)}>
-                <FileDiff />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("history")} disabled={busy || !page} run={() => showHistory(true)}>
-                <Clock />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Button size="sm" variant="ghost" className="pg-dialogue" aria-label={t("dialogue")}
-                isDisabled={busy || !page} onPress={() => showDialogue(true)}>
-                <Table2 size={15} />
-                <span>{t("dialogue")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Button size="sm" variant="ghost" className="pg-assets" aria-label={t("assets")}
-                isDisabled={busy || !page} onPress={() => browseAssets(true)}>
-                <Images size={15} />
-                <span>{t("assets")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("mcCheck")} disabled={busy || !page} run={() => check(true)}>
-                <FileCheck2 />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("pgCompact")} disabled={busy || !current} run={() => compact(true)}>
-                <FolderOpen />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("tmSubtitles")} disabled={busy || !page}
-                run={() => page && caption({ revision: page.revision, title: page.title, current: row })}>
-                <Captions />
-              </Icon>
-            )}
-            {!issue && !readOnly && (!desktop || !managed) && (
-              <Icon label={t("export") + " · .jsonl"} disabled={locked || !page} run={() => transfer(true)}>
-                <Download />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("plPath")} disabled={busy || !page}
-                run={() => page && planRoute({ revision: page.revision, trigger: document.activeElement })}>
-                <Route />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("liTitle")} disabled={locked || !current || !!row?.omitted}
-                run={() => current && compareLeads({ id, revision: current.revision, target: current.scene.id })}>
-                <GitMerge />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon
-                label={t("map")}
-                disabled={busy || !current || !!row?.omitted}
-                run={() => current && showMap({ start: current.scene.id, revision: current.revision })}
-              >
-                <Network />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="pg-play"
-                aria-label={t("current")}
-                isDisabled={busy || !current || !!row?.omitted || listOnly}
-                onPress={() => play(true)}
-              >
-                <Play size={15} />
-                <span>{t("play")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Button
-                className="pg-world"
-                size="sm"
-                variant="ghost"
-                aria-label={t("world")}
-                isDisabled={busy || !page}
-                onPress={() => showWorld({ initial: "world" })}
-              >
-                <Globe2 size={15} />
-                <span>{t("world")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Button
-                className="pg-cast"
-                size="sm"
-                variant="ghost"
-                aria-label={t("characters")}
-                isDisabled={busy || !current}
-                onPress={() => showCast(true)}
-              >
-                <UsersRound size={15} />
-                <span>{t("characters")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("knowledge")} disabled={busy || !page}
-                run={() => showWorld({ initial: "knowledge", blockId: focus })}>
-                <Brain />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("locations")} disabled={busy || !page} run={() => showWorld({ initial: "locations" })}>
-                <MapPin />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("structure")} disabled={busy || !row || !page} run={() => showCards("structure")}>
-                <FolderTree />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("cards")} disabled={busy || !row || !page} run={() => showCards("cards")}>
-                <Columns3 />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("delivery")} disabled={busy || !row || !page} run={() => showDelivery(true)}>
-                <Boxes />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("conversations")} disabled={busy || !row || !page} run={() => showConversations(true)}>
-                <MessageSquareText />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("rsTitle")} disabled={busy || !page} run={() => showWorld({ initial: "rsTitle" })}>
-                <Radio />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("variables")} disabled={busy || !page} run={() => showWorld({ initial: "variables" })}>
-                <Variable />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("objectives")} disabled={busy || !page} run={() => showWorld({ initial: "objectives" })}>
-                <Target />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("chronology")} disabled={busy || !row || !page} run={() => showWorld({ initial: "chronology" })}>
-                <CalendarRange />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Button
-                className="pg-plan"
-                size="sm"
-                variant="ghost"
-                aria-label={t("storylines")}
-                isDisabled={busy || !current}
-                onPress={() => plan(true)}
-              >
-                <Layers3 size={15} />
-                <span>{t("storylines")}</span>
-              </Button>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("breakdown")} disabled={busy || !row || !page} run={() => showWorld({ initial: "breakdown" })}>
-                <Tags />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon
-                className="pg-recording"
-                label={t("recordings")}
-                disabled={busy || !page || (!!row && !current)}
-                run={() => setStudio(true)}
-              >
-                <AudioLines />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Icon label={t("sroTitle")} disabled={busy || !page} run={() => signOff(true)}>
-                <ClipboardCheck />
-              </Icon>
-            )}
-            {!issue && canBranch && (
-              <Button
-                className="pg-schedule"
-                size="sm"
-                variant="ghost"
-                aria-label={t("axTitle")}
-                isDisabled={busy || !page}
-                onPress={() => assign(true)}
-              >
-                <ClipboardList size={15} />
-                <span>{t("axTitle")}</span>
-              </Button>
-            )}
-            {!issue && entry.paged && !readOnly && (
-              <Menu
-                label={t("scriptOrder")}
-                style="pg-arrange"
-                items={[
-                  {
-                    id: "insert",
-                    label: t("ipAction"),
-                    icon: <Plus />,
-                    disabled: busy || !current || page?.total === 20000,
-                  },
-                  {
-                    id: "move",
-                    label: t("pgMoveScene"),
-                    icon: <MoveVertical />,
-                    disabled: busy || !current || page?.total === 1,
-                  },
-                ]}
-                select={(id) => arrange(id === "move" ? "move" : "insert")}
-              >
-                <ListOrdered size={16} />
-                <span>{t("scriptOrder")}</span>
-                <ChevronDown size={14} />
-              </Menu>
-            )}
+            {!entry.paged && exportButton}
             {!issue && entry.paged && (
               <Button
                 size="sm"

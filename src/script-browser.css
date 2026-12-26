@@ -537,44 +537,51 @@
 }
 
 
+.pg-head[data-fit="full"] .pg-file,
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange) span,
 .pg-head:is([data-fit="less"], [data-fit="compact"]) .pg-arrange svg:last-child,
 .pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-world, .pg-cast, .pg-plan, .pg-play) span,
-.pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button span,
-.pg-head:is([data-fit="icons"], [data-fit="narrow"]) .pg-arrange svg:last-child,
-.pg-head[data-fit="narrow"] small {
+.pg-head:is([data-fit="icons"], [data-fit="narrow"]) button span,
+.pg-head:is([data-fit="icons"], [data-fit="narrow"]) .pg-arrange svg:last-child {
   display: none;
 }
 .pg-head:is([data-fit="less"], [data-fit="compact"]) :is(.pg-schedule, .pg-arrange),
 .pg-head[data-fit="compact"] :is(.pg-assets, .pg-dialogue, .pg-world, .pg-cast, .pg-plan, .pg-play),
-.pg-head:is([data-fit="icons"], [data-fit="narrow"]) > button {
+.pg-head:is([data-fit="icons"], [data-fit="narrow"]) button {
   min-width: 32px;
   padding-inline: 6px;
 }
+/* Keep every command mounted when fitting the header, including the focused button. */
+.pg-head:not([data-fit="narrow"]) :is(.pg-commands, .pg-actions) {
+  display: contents;
+}
+.pg-head:not([data-fit="narrow"]) .pg-commands > .tool,
+.pg-head[data-fit="narrow"] > .spacer,
+.pg-head[data-fit="narrow"] .scene-updates-text {
+  display: none;
+}
+.script-browser .pg-head[data-fit="icons"] {
+  gap: 4px;
+}
 .script-browser .pg-head[data-fit="narrow"] {
-  --pg-action: clamp(27px, (100vw - 44px) / var(--pg-columns, 11), 36px);
-  gap: 6px 3px;
-  padding-inline: 5px;
+  gap: 2px 4px;
+  padding: 5px 6px;
   flex-wrap: wrap;
-  justify-content: space-between;
-}
-@media (max-width: 380px) {
-  /* Leave room for eleven writing actions and ten gaps at 320px. */
-  .script-browser .pg-head[data-fit="narrow"] {
-    column-gap: 1px;
-  }
-}
-.pg-head[data-fit="narrow"] > button {
-  width: var(--pg-action);
-  min-width: var(--pg-action);
 }
 .pg-head[data-fit="narrow"] > strong {
-  /* Reserve the first row for the title, navigation and project tools.
-     Keep the writing commands together below it without changing tab order. */
-  flex: 1 1 calc(100% - var(--pg-first-row, 6) * (var(--pg-action) + 3px));
+  flex: 1 1 0;
+  min-width: 0;
 }
-.pg-head[data-fit="narrow"] > .spacer {
-  display: none;
+.pg-head[data-fit="narrow"] .pg-commands {
+  order: 1;
+  flex: 0 0 100%;
+}
+.pg-head[data-fit="narrow"] .pg-actions {
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px;
+  gap: 4px;
+  overflow: auto hidden;
 }
 
 /* Line filters and the selected take share the reader's existing rail. */

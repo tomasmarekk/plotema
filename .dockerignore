@@ -585,6 +585,7 @@
 !src/ChronologyTools.tsx
 !src/Collections.tsx
 !src/CombineWording.tsx
+!src/CommandStrip.tsx
 !src/ComparePaths.tsx
 !src/Continuity.tsx
 !src/ConversationDesk.tsx
@@ -990,6 +991,7 @@
 !src/collectionModel.ts
 !src/combinedWording.css
 !src/combinedWording.ts
+!src/commandStrip.css
 !src/continuity.css
 !src/continuityModel.ts
 !src/conversations.css

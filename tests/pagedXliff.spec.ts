@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Locator, type Page } from "@playwright/test"
-import { makeBlock, makeChoice, makeProject, makeScene, type Project } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, uid, type Project, type Scene } from "../src/model"
+import { asRead, type Session } from "../src/recordingModel"
 import { button, test, users } from "./accountServer"
 import { growCastProject } from "./castGrowth"
 
@@ -286,4 +287,125 @@ test("cancel the preview and recheck a concurrent translation without keeping ol
   expect(full.scenes[0].choices[0].translations).toEqual({ fr: { status: "review", text: "Version locale" } })
   expect(full.scenes[0].blocks[0].meta!.translations!.FR.text).toBe("La nuit tombe.")
   expect(full.scenes[1].blocks[0].meta!.translations!.FR.text).toBe("Le jour se lève.")
+})
+
+test("return an older Full XLIFF after a rewrite and approve one paged translation without changing the take", async ({
+  page,
+  signIn,
+}) => {
+  test.setTimeout(60000)
+  await signIn(page, "editor")
+  const project = makeProject("Night ferry", "North pier")
+  project.characters = [{ id: "lee", name: "Lee", description: "", color: "#84cebe" }]
+  const dialogue = (id: string, text: string, french?: string) => ({
+    ...makeBlock("dialogue", text, "lee"),
+    id,
+    meta: {
+      status: "final" as const,
+      voice: "recorded" as const,
+      translations: french ? { fr: { text: french, status: "final" as const } } : undefined,
+    },
+  })
+  project.scenes[0].blocks = [
+    dialogue("lead", "We leave at dawn.", "Nous partons à l’aube."),
+    dialogue("steady", "Stay here.", "Reste ici."),
+    dialogue("local", "Wait.", "Attends."),
+    dialogue("reply", "You go first."),
+    dialogue("later", "Not yet."),
+  ]
+  const { id, revision } = await invoke(page, "save", { project })
+  const ref = { id, sessionId: uid() }
+  const reads = [asRead("lead"), asRead("reply")]
+  const plan = { alias: "Pier", role: "Lee", brief: "", locale: "", picture: "", fps: 24, reads }
+  const issued = await invoke<Session>(page, "recordingIssue", { ...ref, revision, plan })
+  const take = { ...ref, readId: reads[0].readId, takeId: uid() }
+  const logged = await invoke<Session>(page, "recordingLog", {
+    ...take, version: issued.summary.version, action: "take", actual: "", note: "",
+  })
+  const recorded = await invoke<Session>(page, "recordingLog", {
+    ...take, version: logged.summary.version, action: "choose",
+  })
+  expect(recorded.logs[take.readId].chosen).toBe(take.takeId)
+
+  await button(page, "Refresh projects").click()
+  await button(page, project.title).click()
+  const lead = page.locator(".script-pane #b-lead")
+  await expect(lead).toHaveValue("We leave at dawn.")
+  await page.keyboard.press("Control+g")
+  const go = page.getByRole("dialog").getByRole("textbox", { name: "Go to" })
+  await go.fill("Localization")
+  await go.press("Enter")
+  await button(page, "Export XLIFF").click()
+  await form(page).getByLabel("Source language").fill("en")
+  const xml = await download(page, form(page))
+  const returned = xml
+    .replaceAll('state="initial"', 'state="final"')
+    .replace("Nous partons à l’aube.", "Départ à l’aube.")
+    .replace("Attends.", "Patiente.")
+    .replace("You go first.</source><target></target>", "You go first.</source><target>Passe devant.</target>")
+    .replace("Not yet.</source><target></target>", "Not yet.</source><target>Pas encore.</target>")
+  await page.getByRole("tab", { name: "Script", exact: true }).click()
+  await lead.fill("We leave at noon.")
+  await page.keyboard.press("Control+s")
+  const read = () => invoke(page, "get", { id })
+  await expect.poll(async () => (await read()).scenes[0].blocks[0].text).toBe("We leave at noon.")
+  const revised = (await read()).scenes[0]
+  expect(revised.blocks[0].meta).toMatchObject({
+    status: "review", voice: "pickup", translations: { fr: { text: "Nous partons à l’aube.", status: "review" } },
+  })
+  expect(revised.blocks.slice(1)).toEqual(project.scenes[0].blocks.slice(1))
+
+  const switchName = "Switch to paged script"
+  await button(page, "File").click()
+  await page.getByRole("menuitem", { name: switchName }).click()
+  await button(page.getByRole("dialog", { name: switchName }), switchName).click()
+  await button(page, "Translate scene").click()
+  await upload(page, returned)
+  const dialog = review(page)
+  const row = (key: string) => dialog.locator(".xlf-item").filter({ has: page.locator('code[title="' + key + '"]') })
+  await expect(row("lead")).toContainText("Source or context changed")
+  await expect(row("lead").getByRole("checkbox")).toHaveCount(0)
+  await expect(row("steady")).toContainText("Unchanged")
+  await expect(row("local")).toContainText("Replace existing")
+  await expect(row("local").getByRole("checkbox")).not.toBeChecked()
+  await expect(row("reply").getByRole("checkbox")).toBeChecked()
+  await row("later").getByRole("checkbox").press("Space")
+  await expect(dialog).toContainText("Translation units · 1 / 5")
+  await button(dialog, "Import drafts").click()
+
+  async function verify(revision: number, status?: "draft" | "final") {
+    const expected = structuredClone(revised)
+    if (status) expected.blocks[3].meta!.translations = { fr: { text: "Passe devant.", status } }
+    const { scene } = await invoke<{ scene: Scene }>(page, "scriptScene", {
+      id, revision, position: 0, sceneId: revised.id,
+    })
+    expect(scene).toEqual(expected)
+    const session = await invoke<Session>(page, "recordingGet", ref)
+    expect(session.packet).toEqual(recorded.packet)
+    expect(session.logs).toEqual(recorded.logs)
+    expect(session.changes).toEqual({ [take.readId]: ["text"], [reads[1].readId]: [] })
+  }
+  await expect(batch(page)).toContainText("Revision 4")
+  await verify(4, "draft")
+  await button(batch(page), "Undo").click()
+  await expect(batch(page)).toContainText("Revision 5")
+  await verify(5)
+  await button(batch(page), "Redo").click()
+  await expect(batch(page)).toContainText("Revision 6")
+  await verify(6, "draft")
+
+  await button(page.locator(".pg-head"), "Delivery").click()
+  const delivery = page.getByRole("dialog", { name: "Delivery", exact: true })
+  await button(delivery, "Approve results").click()
+  const approval = page.getByRole("dialog", { name: "Approve results", exact: true })
+  await approval.getByRole("article").filter({ hasText: "Passe devant." }).getByRole("checkbox").press("Space")
+  await button(approval, "Mark final").click()
+  const preview = page.getByRole("dialog", { name: "Approve as final" })
+  await expect(preview.locator(".pa-count")).toHaveText("fr · 1")
+  await button(preview, "Confirm").click()
+  await expect(delivery.getByText("Revision 7", { exact: true })).toBeVisible()
+  await page.reload()
+  await button(page, project.title).click()
+  await expect(page.locator(".pg-head")).toContainText("Revision 7")
+  await verify(7, "final")
 })

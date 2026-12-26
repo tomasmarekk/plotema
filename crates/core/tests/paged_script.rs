@@ -1204,6 +1204,81 @@ fn scene_text_edits_require_an_existing_formatted_paragraph() {
 }
 
 #[test]
+fn restored_text_edits_use_each_historical_paragraph_and_reject_bad_maps_atomically() {
+    let mut store = Store::open(":memory:").unwrap();
+    let mut rows = story();
+    let blocks = rows[1]["blocks"].as_array_mut().unwrap();
+    blocks[0]["text"] = json!("Go 🚢 now.");
+    blocks[0]["emphasis"] = json!([{"start":3,"end":5,"bold":true,"italic":true}]);
+    blocks.push(
+        json!({"id":"tail","kind":"action","speaker":"","text":"red",
+        "emphasis":[{"start":0,"end":1,"bold":true,"italic":true},
+            {"start":1,"end":2,"bold":true,"italic":true,"underline":true},
+            {"start":2,"end":3,"bold":true,"underline":true}]}),
+    );
+    store.import_paged(stream(&rows)).unwrap();
+    let mut cut = draft();
+    cut["blocks"] = json!([]);
+    cut["removed"] = json!(["one", "tail"]);
+    store.call("saveScriptScene", cut).unwrap();
+    let deleted = export(&store);
+
+    let mut undo = draft();
+    undo["revision"] = json!(2);
+    undo["blocks"] = json!([
+        {"id":"one","kind":"dialogue","speaker":"ren","text":"🌊 Go 🚢 now.!","insert":true,
+            "restore":{"revision":1,"position":0,"textEdits":[[0,0,3],[10,10,1]]}},
+        {"id":"tail","kind":"action","speaker":"","text":"rid","insert":true,
+            "restore":{"revision":1,"position":0,"textEdits":[[1,2,1,"both"]]}}
+    ]);
+    let reject = |db: &mut Store, request| {
+        assert_eq!(
+            db.call("saveScriptScene", request).unwrap_err().code(),
+            "invalid"
+        );
+    };
+    for edits in [
+        Value::Null,
+        json!([]),
+        json!([[0, 0, 1], [10, 10, 1]]),
+        json!([[0, 0, 3]]),
+    ] {
+        let mut bad = undo.clone();
+        bad["blocks"][0]["restore"]["textEdits"] = edits;
+        reject(&mut store, bad);
+    }
+    for (field, value) in [
+        ("textEdits", json!([[1, 2, 1]])),
+        ("emphasis", json!([{"start":0,"end":3,"underline":true}])),
+    ] {
+        let mut bad = undo.clone();
+        bad["blocks"][1][field] = value;
+        reject(&mut store, bad);
+    }
+    let mut bad = undo.clone();
+    bad["blocks"][1]["restore"]["emphasis"] = json!([{"start":0,"end":3,"bold":true}]);
+    reject(&mut store, bad);
+    assert_eq!(store.call("list", json!({})).unwrap()[0]["revision"], 2);
+    assert_eq!(export(&store), deleted);
+
+    let saved = store.call("saveScriptScene", undo).unwrap();
+    assert_eq!(saved["revision"], 3);
+    let blocks = &saved["scene"]["blocks"];
+    assert_eq!(
+        blocks[0]["emphasis"],
+        json!([{"start":6,"end":8,"bold":true,"italic":true}])
+    );
+    assert_eq!(blocks[0]["meta"]["voice"], "pickup");
+    assert_eq!(blocks[0]["meta"]["translations"]["it"]["status"], "review");
+    assert_eq!(
+        blocks[1]["emphasis"][1],
+        json!({"start":1,"end":2,"bold":true})
+    );
+    assert!(!blocks.to_string().contains("textEdits"));
+    assert_eq!(&export(&store)[1]["blocks"], blocks);
+}
+
+#[test]
 fn inserted_dialogue_retains_author_formatting_but_cannot_supply_production_fields() {
     let mut store = Store::open(":memory:").unwrap();
     let mut rows = story();

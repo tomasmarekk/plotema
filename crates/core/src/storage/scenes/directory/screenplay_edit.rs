@@ -99,11 +99,13 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 // Restore production fields only from a prior immutable scene of this
 // project. The ordinary save path still checks the current cast, assets,
 // paragraph identities, story references and write reservation.
-#[derive(Clone, Copy, Deserialize, Eq, Hash, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Origin {
     revision: i64,
     position: usize,
+    #[serde(default, deserialize_with = "present")]
+    text_edits: Option<Vec<emphasis::TextEdit>>,
 }
 
 struct Removed {
@@ -119,14 +121,15 @@ impl Store {
         edits: &[Paragraph],
         mut links: Option<&mut Links>,
     ) -> Result<HashMap<String, Removed>> {
-        let mut sources = HashMap::<Origin, HashSet<&str>>::new();
+        let mut sources = HashMap::<(i64, usize), HashSet<&str>>::new();
         let invalid = || Invalid("Invalid paragraph recovery source");
         for edit in edits {
-            if let Some(origin) = edit.restore {
+            if let Some(origin) = &edit.restore {
                 valid_id(&edit.id)?;
+                let source = (origin.revision, origin.position);
                 if !edit.insert
                     || !(1..req.revision).contains(&origin.revision)
-                    || !sources.entry(origin).or_default().insert(&edit.id)
+                    || !sources.entry(source).or_default().insert(&edit.id)
                 {
                     return Err(invalid());
                 }
@@ -139,31 +142,28 @@ impl Store {
         }
         let mut remaining = paged::SCENE;
         let mut recovered = HashMap::new();
-        for (origin, mut wanted) in sources {
-            let (_, blob) = self.revision_bytes(&req.id, Some(origin.revision), true)?;
+        for ((revision, position), mut wanted) in sources {
+            let (_, blob) = self.revision_bytes(&req.id, Some(revision), true)?;
             let previous = if paged::is_paged(&blob) {
                 let manifest = Manifest::open(&self.0, &req.id, &blob)?.ok_or(Corrupt)?;
-                if origin.position >= manifest.count {
+                if position >= manifest.count {
                     return Err(invalid());
                 }
                 if let Some(links) = &mut links {
                     links.remember(
-                        decode_header(&req.id, origin.revision, &manifest)?,
+                        decode_header(&req.id, revision, &manifest)?,
                         &req.scene_id,
                         &wanted,
                     )?;
                 }
-                self.read_member_at(&req.id, &manifest, origin.position, 0)?
+                self.read_member_at(&req.id, &manifest, position, 0)?
             } else {
-                let mut project = self.snapshot(&req.id, Some(origin.revision), true)?;
+                let mut project = self.snapshot(&req.id, Some(revision), true)?;
                 let scenes = std::mem::take(&mut project.scenes);
                 if let Some(links) = &mut links {
                     links.remember(project, &req.scene_id, &wanted)?;
                 }
-                scenes
-                    .into_iter()
-                    .nth(origin.position)
-                    .ok_or_else(invalid)?
+                scenes.into_iter().nth(position).ok_or_else(invalid)?
             };
             if previous.id != req.scene_id || previous.omitted {
                 return Err(invalid());
@@ -227,7 +227,7 @@ fn rewrite(
         kind,
         speaker,
         text,
-        text_edits,
+        mut text_edits,
         emphasis,
         cue_extension,
     } in edits
@@ -244,8 +244,10 @@ fn rewrite(
         if (!insert || restore.is_some()) && (!emphasis.is_empty() || cue_extension.is_some()) {
             return Err(Invalid("Formatting requires a new paragraph"));
         }
-        let (mut block, changed_direction) = if restore.is_some() {
+        let (mut block, changed_direction) = if let Some(origin) = restore {
             let prior = recovered.remove(&id).ok_or(Corrupt)?;
+            // These offsets refer to this immutable block before the cut.
+            text_edits = origin.text_edits;
             if let Some(partner) = prior.partner {
                 restored_partners.insert(id, partner);
             }

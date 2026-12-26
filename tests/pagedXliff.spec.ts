@@ -274,12 +274,52 @@ test("cancel the preview and recheck a concurrent translation without keeping ol
     sceneId: saved.scenes[0].id,
     changes: [{ lineId: "cross", source: "Call the ferry", text: "Version locale", status: "review" }],
   })
-  await button(dialog, "Import drafts").click()
+  // Leave both bulk actions available before submitting a partial selection.
+  await dialog.getByRole("checkbox", { name: "Line · morning" }).press("Space")
+  await expect(dialog).toContainText("Translation units · 3 / 5")
+  const incoming = dialog.locator(".xlf-incoming")
+  // Inert controls are absent from the accessibility tree.
+  const tool = (hasText: string) => incoming.locator(".xlf-tools button").filter({ hasText })
+  const check = incoming.locator(".xlf-item").filter({ hasText: "La nuit arrive." }).locator('input[type="checkbox"]')
+  async function locked() {
+    await expect(incoming).toHaveAttribute("inert", "")
+    await dialog.focus()
+    for (const control of [check, tool("Clear"), tool("Select all new translations")]) {
+      await control.press("Space")
+      await expect(control).not.toBeFocused()
+      await expect(check).toBeChecked()
+      await expect(dialog).toContainText("Translation units · 3 / 5")
+    }
+  }
+  const release = Promise.withResolvers<void>()
+  await page.route("**/api/call", async (route) => {
+    const { action, payload } = route.request().postDataJSON()
+    if (action !== "applyScriptXliff" || payload.revision !== 2) return route.continue()
+    const response = await route.fetch()
+    await release.promise
+    await route.fulfill({ response })
+  })
+  try {
+    await button(dialog, "Import drafts").click()
+    await expect(button(dialog, "Cancel")).toBeDisabled()
+    await locked()
+  } finally {
+    release.resolve()
+  }
   await expect(dialog).toContainText("A newer revision is available.")
   await expect(button(dialog, "Import drafts")).toBeDisabled()
+  await locked()
   await button(dialog, "Load latest").click()
   await expect(dialog).toContainText("Translation units · 2 / 5")
   await expect(dialog).toContainText("Version locale")
+  await expect(replace).not.toBeChecked()
+  await expect(incoming).not.toHaveAttribute("inert", "")
+  await replace.press("Space")
+  await expect(replace).toBeChecked()
+  await button(dialog, "Clear").press("Space")
+  await expect(dialog).toContainText("Translation units · 0 / 5")
+  await button(dialog, "Select all new translations").press("Space")
+  await expect(dialog).toContainText("Translation units · 2 / 5")
   await expect(replace).not.toBeChecked()
   await button(dialog, "Import drafts").click()
   await expect(batch(page)).toContainText("Revision 4")

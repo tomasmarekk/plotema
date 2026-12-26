@@ -68,8 +68,10 @@ function Incoming({
   preview,
   selected,
   mark,
+  locked,
 }: {
   preview: Preview
+  locked: boolean
   selected: Set<string>
   mark: (next: Set<string>) => void
 }) {
@@ -86,7 +88,7 @@ function Incoming({
   )
   const ready = useMemo(() => preview.rows.filter((r) => r.status === "ready").map(unitKey), [preview])
   return (
-    <section className="xlf-incoming" aria-label={t("xlUnits")}>
+    <section className="xlf-incoming" aria-label={t("xlUnits")} inert={locked}>
       <p>{t("xlReview")}</p>
       <div className="xlf-tools">
         <Menu
@@ -515,7 +517,7 @@ export function Xliff({ mode, project, locale, units, apply, close: dismiss, pag
                     {file}
                   </span>
                 </div>
-                {preview && <Incoming preview={preview} selected={selected} mark={mark} />}
+                {preview && <Incoming preview={preview} selected={selected} mark={mark} locked={busy || stale} />}
               </>
             )}
           </Modal.Body>

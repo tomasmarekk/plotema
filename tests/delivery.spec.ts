@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib"
 import { expect, type Page } from "@playwright/test"
 import { releaseDefaults } from "../src/deliveryModel"
 import { example } from "../src/example"
-import { makeBlock, makeChoice, makeProject, makeScene, uid, type Project } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, uid, type Asset, type Project } from "../src/model"
 import { blankDraft, type Session } from "../src/recordingModel"
 import { wave } from "./wave"
 import { button, test, users } from "./accountServer"
@@ -139,9 +139,14 @@ test("deliver a translated branch, revise the source and replace its studio take
     await page.getByRole("option", { name: label, exact: true }).click()
   }
   const voice = page.locator(".dl-voice")
+  const source = voice.locator(".dl-row strong")
+  const dubs = voice.locator(".dl-dubs")
   await button(page, "Refresh projects").click()
   await build()
-  await expect(voice).toContainText("1 / 1")
+  await expect(source).toHaveText("1 / 1")
+  await expect(dubs.locator("dt")).toHaveText(["fr"])
+  await expect(dubs.locator("dd")).toHaveText(["0 / 1"])
+  await expect(page.locator(".dl-config")).toContainText("All languages use the source audio references")
   await policy("Require every line")
   const release = JSON.parse((await download(page, "Download JSON")).toString())
   expect(release.scenes[0].lines[0].audio.hash).toBe(old)
@@ -154,7 +159,7 @@ test("deliver a translated branch, revise the source and replace its studio take
   await page.keyboard.press("Control+s")
   await expect.poll(async () => (await read()).scenes[0].blocks[0].meta?.voice).toBe("pickup")
   await tab(page, "Delivery").click()
-  await expect(voice).toContainText("0 / 1")
+  await expect(source).toHaveText("0 / 1")
   await expect(page.locator(".dl-issue").filter({ hasText: "Pickup needed" })).toContainText(replacement)
   await expect(page.locator(".dl-issue").filter({ hasText: "Translation needs approval" })).toContainText(
     replacement,
@@ -188,7 +193,8 @@ test("deliver a translated branch, revise the source and replace its studio take
     .locator(".dl-config input[type=file]")
     .setInputFiles({ name: "options.json", mimeType: "application/json", buffer: settings })
   await expect(page.locator(".dl-config .select__trigger")).toContainText("Require every line")
-  await expect(voice).toContainText("1 / 1")
+  await expect(source).toHaveText("1 / 1")
+  await expect(dubs.locator("dd")).toHaveText(["0 / 1"])
   const data = await download(page, "Download JSON")
   const result = JSON.parse(data.toString())
   expect(result.translations.fr[line.id]).toBe("Le ferry part à minuit.")
@@ -205,6 +211,60 @@ test("deliver a translated branch, revise the source and replace its studio take
   await button(page, "Restart test").click()
   await button(page, "Prendre la route").click()
   await expect(page.locator(".dl-transcript")).toContainText("The coast road")
+})
+
+test("update the dub counts by language and scene selection in the Czech delivery report", async ({
+  page, signIn,
+}) => {
+  await signIn(page, "editor")
+  const project = makeProject("Noční vlak", "Nádraží")
+  const file = await invoke<Asset>(page, "putAsset", {
+    base64: wave(), mime: "audio/wav",
+  })
+  project.assets = [{ ...file, id: "take", name: "Signal.wav", description: "" }]
+  project.characters = [{ id: "a", name: "Eva", description: "", color: "#77acbf" }]
+  const extra = makeScene("Příjezd")
+  project.scenes.push(extra)
+  project.scenes.forEach((scene, i) => {
+    const line = makeBlock("dialogue", i ? "Vystupte." : "Nastupte.", "a")
+    line.meta = {
+      translations: {
+        fr: { text: i ? "Descendez." : "Montez.", status: "final" },
+        "pt-BR": { text: i ? "Desçam." : "Entrem.", status: "final" },
+      },
+      voiceTracks: {
+        fr: { voice: i ? "pickup" : "recorded", audioId: "take" },
+        "pt-br": { voice: i ? "recorded" : "pending", audioId: "take" },
+      },
+    }
+    scene.blocks = [line]
+  })
+  await invoke(page, "save", { project })
+  await page.evaluate(() => localStorage.setItem("preferences", JSON.stringify({ language: "cs", theme: "light" })))
+  await page.reload()
+  await button(page, project.title).click()
+  await tab(page, "Předání").click()
+  await page.getByTitle("Zahrnout odkazy na zvuk").click()
+  const tags = page.locator(".dl-tags")
+  await button(tags, "pt-BR").click()
+  await button(tags, "fr").click()
+  const dubs = page.locator(".dl-dubs")
+  await expect(dubs.locator("dt")).toHaveText(["fr", "pt-br"])
+  await expect(dubs.locator("dd")).toHaveText(["1 / 1", "0 / 1"])
+  await expect(page.locator(".dl-voice .dl-row strong")).toHaveText("0 / 1")
+  const all = button(page.locator(".dl-scope"), "Všechny scény")
+  await all.press("Space")
+  await expect(all).toBeFocused()
+  await expect(all).toHaveAttribute("aria-pressed", "true")
+  await expect(dubs.locator("dd")).toHaveText(["1 / 2", "1 / 2"])
+  await shot(page, "dubs-cs")
+  await button(tags, "fr").click()
+  await expect(dubs.locator("dt")).toHaveText(["pt-br"])
+  await page.setViewportSize({ width: 390, height: 812 })
+  await dubs.scrollIntoViewIfNeeded()
+  await expect(dubs).toBeInViewport()
+  expect(await dubs.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  await shot(page, "dubs-small")
 })
 
 test("resolve a delivery issue, verify exported bytes and play a localized route", async ({

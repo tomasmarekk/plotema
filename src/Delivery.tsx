@@ -430,6 +430,7 @@ export function Delivery({
                       change={(id) => patch({ audioPolicy: id as BuildOptions["audioPolicy"] })}
                     />
                     <p>{t("rtAudioHint")}</p>
+                    {!!options.locales.length && <p>{t("rtDubPolicy")}</p>}
                   </>
                 )}
               </section>

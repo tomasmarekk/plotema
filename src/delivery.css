@@ -339,6 +339,15 @@
   order: -1;
   font-weight: 600;
 }
+.dl-dubs {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: var(--dl-border);
+}
+.dl-dubs dd {
+  order: 0;
+}
 .dl-report .dl-coverage {
   margin-top: 12px;
   border: var(--dl-border);

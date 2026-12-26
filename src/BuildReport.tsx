@@ -105,6 +105,8 @@ export function BuildReport({
   })
   const total = report.issues.length
   const voice = report.voice
+  const voiceTitle = t(report.coverage.length ? "rtSourceVoice" : "rtVoiceReady")
+  const dubs = report.coverage.filter((row) => row.dubbed !== undefined)
   return (
     <>
       <section className="dl-report-head">
@@ -135,13 +137,13 @@ export function BuildReport({
       {voice && voice.total > 0 && (
         <section className="dl-voice">
           <div className="dl-row">
-            <h3>{t("rtVoiceReady")}</h3>
+            <h3>{voiceTitle}</h3>
             <span className="spacer" />
             <strong>
               {voice.ready.toLocaleString()} / {voice.total.toLocaleString()}
             </strong>
           </div>
-          <Meter aria-label={t("rtVoiceReady")} value={voice.ready} maxValue={voice.total} size="sm">
+          <Meter aria-label={voiceTitle} value={voice.ready} maxValue={voice.total} size="sm">
             <Meter.Track>
               <Meter.Fill />
             </Meter.Track>
@@ -160,6 +162,22 @@ export function BuildReport({
                 {t(voiceHint[options.audioPolicy ?? "linked"])}
               </p>
             </>
+          )}
+          {!!dubs.length && (
+            <div className="dl-dubs">
+              <h3>{t("rtDubs")}</h3>
+              <dl>
+                {dubs.map((row) => (
+                  <div key={row.locale}>
+                    <dt>{row.locale}</dt>
+                    <dd>
+                      {row.dubbed?.toLocaleString()} / {voice.total.toLocaleString()}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{t("rtDubNote")}</p>
+            </div>
           )}
         </section>
       )}

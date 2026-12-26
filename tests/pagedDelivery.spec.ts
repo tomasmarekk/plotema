@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFile, writeFile } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import { expect, type Page, type Locator } from "@playwright/test"
-import { makeBlock, makeChoice, makeProject, makeScene, type Project, type Scene } from "../src/model"
+import { makeBlock, makeChoice, makeProject, makeScene, type Asset, type Project, type Scene } from "../src/model"
 import { releaseDefaults, type Build } from "../src/deliveryModel"
 import type { Arrival } from "../src/pathComparison"
 import type { Rehearsal } from "../src/responseDeskModel"
@@ -11,6 +11,7 @@ import { versionOf, type Run, type StoryTest } from "../src/storyTests"
 import { blankEntry } from "../src/worldModel"
 import { button, test, users } from "./accountServer"
 import { growCastProject } from "./castGrowth"
+import { wave } from "./wave"
 
 test.use({
   managed: true,
@@ -74,7 +75,12 @@ test("deliver the same reachable story and a playable update across in-place gro
 }) => {
   test.setTimeout(90000)
   await signIn(page, "editor")
-  const project = await invoke(page, "save", { project: sample() })
+  const draft = sample()
+  const clip = await invoke<Asset>(page, "putAsset", { base64: wave(), mime: "audio/wav" })
+  draft.assets = [{ ...clip, id: "dub", name: "PRIVATE studio.wav", description: "" }]
+  draft.scenes[0].blocks[1].meta!.voiceTracks = { fr: { voice: "pickup", audioId: "dub" } }
+  draft.scenes[1].blocks[0].meta!.voiceTracks = { fr: { voice: "recorded", audioId: "dub" } }
+  const project = await invoke(page, "save", { project: draft })
   const { id } = project
   const options = { ...releaseDefaults, locales: ["fr"] }
   const full = await invoke<Build>(page, "runtimeBuild", { project, options, emit: true })
@@ -92,13 +98,24 @@ test("deliver the same reachable story and a playable update across in-place gro
     if (action.startsWith("scriptRuntime")) sizes.push(r.postDataBuffer()!.length)
   })
   const modal = await open(page)
+  const audio = modal.getByTitle("Include audio references")
+  const dubs = modal.locator(".dl-voice .dl-dubs")
+  await audio.click()
+  await expect(modal.locator(".dl-voice")).toBeVisible()
+  await expect(dubs).toHaveCount(0)
   await button(modal.locator(".dl-tags"), "fr").click()
+  // Only the line on the last page is ready. The pickup still has a linked WAV.
+  await expect(dubs.locator("dl > div > dt")).toHaveText(["fr"])
+  await expect(dubs.locator("dl > div > dd")).toHaveText(["1 / 2"])
+  await audio.click()
   const link = button(modal, "Download JSON")
   await expect(modal.locator(".dl-coverage")).toContainText("fr")
+  await expect(dubs).toHaveCount(0)
   const data = await download(page, link)
   const pkg = JSON.parse(data.toString())
   expect(pkg).toEqual({ ...JSON.parse(full.content!), revision: 2 })
   expect(data.toString()).not.toContain("PRIVATE")
+  expect(data.toString()).not.toContain(clip.hash)
   expect(data.toString()).not.toContain("Late station")
   expect(await modal.locator(".dl-hash code").textContent()).toBe(digest(data))
   const out = process.env.PLOTEMA_PAGE_SHOTS

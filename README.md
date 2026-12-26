@@ -2289,6 +2289,10 @@ By default the package includes dialogue, choices and published objectives. Priv
 
 In **Build**, turn on **Include audio references** and choose a **Dialogue audio** policy. The report counts nonblank dialogue lines in the selected scenes. Two lines can share a recording, so the number of ready lines can exceed the number of distinct clips.
 
+When you choose delivery languages, the report shows the original recordings and **Dubbing for final translations** separately. Each language uses the same count of spoken lines in scope. A dub counts when the final translation for that exact language has a linked take marked **Recorded**. Pickups, drafts and missing translations stay out of the count. Check the performances in **Table read** and deliver the translated WAVs separately from the recording room.
+
+Every game language shares the original audio references. The dialogue audio policy checks the original recordings only. An incomplete dub does not block a build.
+
 - **Recorded lines only** is selected when you enable audio. Lines without a linked clip marked **Recorded** keep their text and timing, with the audio reference omitted.
 - **Require every line** blocks playback tests and export until every spoken line has a linked clip and is marked **Recorded**. Follow a finding to the line in the script. For a rewritten line, review the pickup in **Recording**, link the replacement take and check the report again.
 - **All linked clips** includes clips awaiting confirmation or a pickup. Older settings with `"audio": true` and no `audioPolicy` keep this behavior. The settings values for the three modes are `recorded`, `complete` and `linked`, respectively.

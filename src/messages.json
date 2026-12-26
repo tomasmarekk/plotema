@@ -20548,6 +20548,50 @@
       "ja": "未確認や再収録待ちの音声も含め、リンク先の全クリップを使用します。",
       "ko": "확인 또는 재녹음이 필요한 클립까지 모두 포함합니다."
     },
+    "rtSourceVoice": {
+      "en": "Source dialogue · recorded and linked",
+      "cs": "Originál · nahrané a připojené repliky",
+      "de": "Originaldialog · aufgenommen und verknüpft",
+      "es": "Diálogo original grabado y vinculado",
+      "fr": "Répliques originales enregistrées et liées",
+      "pt-BR": "Diálogos originais gravados e vinculados",
+      "zh-CN": "已录制并关联音频的原文台词",
+      "ja": "収録済みで音声リンクのある原文の台詞",
+      "ko": "녹음 및 연결이 완료된 원본 대사"
+    },
+    "rtDubPolicy": {
+      "en": "All languages use the source audio references. The audio policy applies only to the original recordings.",
+      "cs": "Všechny jazyky používají odkazy na původní zvuk. Pravidla pro zvuk platí jen pro nahrávky originálu.",
+      "de": "Alle Sprachen verwenden die Audioverweise des Originals. Die Audioregel gilt nur für die Originalaufnahmen.",
+      "es": "Todos los idiomas usan las referencias de audio del original. La política de audio solo se aplica a las grabaciones originales.",
+      "fr": "Toutes les langues utilisent les références audio de l’original. La règle audio s’applique uniquement aux enregistrements originaux.",
+      "pt-BR": "Todos os idiomas usam as referências de áudio do original. A política de áudio só se aplica às gravações originais.",
+      "zh-CN": "所有语言均引用原始音频。音频策略仅适用于原始录音。",
+      "ja": "すべての言語で原文の音声を参照します。音声の設定は原文の収録音声にのみ適用されます。",
+      "ko": "모든 언어에 원본 오디오 참조를 사용합니다. 오디오 정책은 원본 녹음에만 적용됩니다."
+    },
+    "rtDubs": {
+      "en": "Dubbing for final translations",
+      "cs": "Dabing finálních překladů",
+      "de": "Synchronaufnahmen für finale Übersetzungen",
+      "es": "Doblaje de traducciones finales",
+      "fr": "Doublage des traductions définitives",
+      "pt-BR": "Dublagem das traduções finais",
+      "zh-CN": "定稿译文的配音",
+      "ja": "確定した翻訳の吹き替え",
+      "ko": "최종 번역 더빙"
+    },
+    "rtDubNote": {
+      "en": "Only linked takes marked as recorded count. Deliver dubs separately.",
+      "cs": "Počítají se jen připojené záběry označené jako nahrané. Dabing předejte samostatně.",
+      "de": "Nur verknüpfte und als aufgenommen markierte Takes zählen. Liefern Sie die Synchronaufnahmen separat.",
+      "es": "Solo se cuentan las tomas vinculadas y marcadas como grabadas. Entrega el doblaje por separado.",
+      "fr": "Seules les prises liées et marquées comme enregistrées sont comptabilisées. Livrez les doublages séparément.",
+      "pt-BR": "Só entram na contagem as tomadas vinculadas e marcadas como gravadas. Entregue a dublagem separadamente.",
+      "zh-CN": "仅统计已关联且标记为已录制的片段。请单独交付配音。",
+      "ja": "リンク済みで収録済みとマークされたテイクのみを数えます。吹き替えは別途納品してください。",
+      "ko": "연결된 테이크 중 녹음 완료로 표시된 항목만 집계합니다. 더빙은 별도로 전달하세요."
+    },
     "rtAudioHint": {
       "en": "Audio references use content hashes. Audio files are delivered separately.",
       "cs": "Odkazy na zvuk používají otisky obsahu. Zvukové soubory se předávají samostatně.",

@@ -56,6 +56,7 @@ export type Coverage = {
   translated: number
   final: number
   fallback: number
+  dubbed?: number
 }
 export type BuildIssue = {
   code:

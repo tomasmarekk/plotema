@@ -23,61 +23,16 @@ import {
   Upload,
   X,
 } from "lucide-react"
-import { readRoute, type Payload, type Route } from "./offline"
-import { FeedbackList, FeedbackForm, ConfirmFeedback, type Feedback, type Draft } from "./Feedback"
+import { readRoute, startPlayer, type Payload, type Route, type View, type Row } from "./offline"
+import { FeedbackList, FeedbackForm, ConfirmFeedback, type Draft } from "./Feedback"
 import "./reader.css"
 
-type Row = { id: string; text: string; fallback: boolean }
-type Entry = { title: string; text: string; step: number; outcome: "active" | "completed" | "failed" }
-type View = {
-  title: string
-  depth: number
-  locale: string
-  status: "playing" | "ending" | "blocked"
-  limit: boolean
-  lines: (Row & { kind: string; speaker: string })[]
-  choices: Row[]
-  notes: Feedback[]
-  sceneId: string
-  journal: Entry[]
-}
-type Story = {
-  title: string
-  revision: number
-  sha256: string
-  locales: string[]
-  characters: { id: string; name: string }[]
-  view: View
-}
-type Program = {
-  memory: WebAssembly.Memory
-  plotema_input: (size: number) => number
-  plotema_output: () => number
-  plotema_run: () => number
-}
 function bytes(id: string) {
   const s = atob(document.getElementById(id)!.textContent!)
   return Uint8Array.from(s, (ch) => ch.charCodeAt(0))
 }
 async function start(data: Payload) {
-  const { instance } = await WebAssembly.instantiate(bytes("wasm"))
-  const program = instance.exports as unknown as Program
-  const encoder = new TextEncoder(),
-    decoder = new TextDecoder()
-  function call<T>(request: string): T {
-    const input = encoder.encode(request)
-    const start = program.plotema_input(input.length)
-    if (!start) throw Error("invalid")
-    new Uint8Array(program.memory.buffer, start, input.length).set(input)
-    const size = program.plotema_run()
-    const reply = JSON.parse(
-      decoder.decode(new Uint8Array(program.memory.buffer, program.plotema_output(), size)),
-    )
-    if (reply.error) throw Error(reply.error)
-    return reply
-  }
-  const info = call<Story>(data.story)
-  if (info.sha256 !== data.sha256) throw Error("mismatch")
+  const { info, call } = await startPlayer(data, bytes("wasm"))
   document.title = info.title
   return { info, cast: new Map(info.characters.map((c) => [c.id, c.name])), call }
 }

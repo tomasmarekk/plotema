@@ -161,3 +161,26 @@ test("tab paging preserves the current view and jumps reveal the selected tab be
   await selectedTabFits(page, "Structure")
   expect(await request(page, "get", { id: saved.id })).toEqual(saved)
 })
+
+test("shortcuts return to the script while a dismissed tab set menu animates out", async ({ page, signIn }) => {
+  await signIn(page, "editor")
+  await open(page)
+  // Hold the real popover in its exit animation so this does not depend on
+  // how quickly keyboard input follows the click on a particular machine.
+  await page.addStyleTag({ content: `
+    @keyframes slow-dismiss { from { opacity: 1 } to { opacity: 0 } }
+    .vs-list[data-exiting] { animation: slow-dismiss 60s linear !important }
+  ` })
+  await switcher(page).click()
+  const item = page.getByRole("menuitem", { name: "Writing", exact: true })
+  await expect(item).toBeVisible()
+  const field = dialog(page).getByRole("textbox", { name: "Go to" })
+  await page.keyboard.press("Control+g")
+  await expect(field).toHaveCount(0)
+  await item.click()
+  await expect(bar(page).getByRole("tab")).toHaveText(writing)
+  await page.locator(".manuscript textarea[id^='b-']").nth(2).focus()
+  await expect(page.locator(".vs-list[data-exiting]")).toHaveCount(1)
+  await page.keyboard.press("Control+g")
+  await expect(field).toBeVisible()
+})

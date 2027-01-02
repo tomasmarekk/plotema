@@ -1,5 +1,6 @@
 mod backups;
 mod capture;
+mod control;
 mod media_library;
 mod paged;
 mod recovery;
@@ -370,10 +371,19 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             } else {
                 app.path().app_data_dir()?
             };
-            let local = if std::env::var_os("PLOTEMA_WORKSPACE").is_some() {
-                dir.clone()
-            } else {
+            // The SDK always passes an explicit workspace. On Windows the
+            // standard desktop's media links live in Local, while its database
+            // lives in Roaming. Keep custom workspaces self-contained.
+            let standard = std::env::var_os("PLOTEMA_WORKSPACE").is_none()
+                || (control::sdk_enabled()
+                    && app
+                        .path()
+                        .app_data_dir()
+                        .is_ok_and(|base| control::same_directory(&base, &dir)));
+            let local = if standard {
                 app.path().app_local_data_dir()?
+            } else {
+                dir.clone()
             };
             app.manage(Arc::new(media_library::Libraries::new(local)));
             let backups = Backups::start(dir.clone());
@@ -384,10 +394,12 @@ pub fn build(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App> {
             app.manage(backups);
             app.manage(capture::Monitor::default());
             app.manage(Arc::new(Mutex::new(store)));
+            control::setup(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            control::sdk_enabled,
             download,
             paged::paged_script,
             capture::capture_file,

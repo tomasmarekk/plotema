@@ -121,6 +121,10 @@ Consultez la section [Développement de l’application de bureau](../../docs/gu
 
 </details>
 
+### Piloter Plotema avec le SDK et MCP
+
+Le [SDK Node.js et le serveur MCP](../../sdk/README.md) permettent de modifier les scénarios, de tester des parcours et de piloter l’éditeur de bureau. Une fois les dépendances installées, lancez `npm run sdk:build`. Dans le client MCP, commencez par `plotema_projects` et `plotema_scenes`. Ajoutez `--write` pour autoriser les modifications.
+
 ### Aidez-nous à améliorer Plotema
 
 [Signalez un problème](https://github.com/tomasmarekk/plotema/issues) en précisant votre système d’exploitation, la version de Plotema, les étapes suivies, le résultat attendu et ce qui s’est produit. Un exemple tiré de *The Last Signal* vous évite de partager votre manuscrit.

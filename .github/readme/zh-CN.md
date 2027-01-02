@@ -121,6 +121,10 @@ npm run desktop
 
 </details>
 
+### 通过 SDK 和 MCP 操作 Plotema
+
+使用 [Node.js SDK 和 MCP 服务器](../../sdk/README.md)可以编辑剧本、测试剧情分支并控制桌面编辑器。安装依赖项后，运行 `npm run sdk:build`。在 MCP 客户端中，先用 `plotema_projects` 和 `plotema_scenes` 查看项目和场景。若要允许修改，请添加 `--write`。
+
 ### 帮助改进 Plotema
 
 [提交问题报告](https://github.com/tomasmarekk/plotema/issues)时，请注明操作系统、Plotema 版本、操作步骤、预期结果和实际情况。用 *The Last Signal* 举例，就能在不公开自己剧本的情况下说明问题。

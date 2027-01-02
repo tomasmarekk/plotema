@@ -121,6 +121,10 @@ npm run desktop
 
 </details>
 
+### SDK와 MCP로 Plotema 제어하기
+
+[Node.js SDK와 MCP 서버](../../sdk/README.md)로 시나리오를 편집하고 분기 경로를 테스트하며 데스크톱 편집기를 제어할 수 있습니다. 의존성을 설치한 후 `npm run sdk:build`를 실행하세요. MCP 클라이언트에서는 `plotema_projects`와 `plotema_scenes`로 시작하세요. 변경을 허용하려면 `--write`를 추가하세요.
+
 ### Plotema 개선에 참여하기
 
 [문제를 신고](https://github.com/tomasmarekk/plotema/issues)할 때 운영 체제, Plotema 버전, 재현 절차, 예상한 결과와 실제로 일어난 일을 알려 주세요. *The Last Signal*을 예로 들면 원고를 공개하지 않고도 문제를 설명할 수 있습니다.

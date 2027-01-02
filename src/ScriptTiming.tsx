@@ -24,6 +24,7 @@ type Props = {
   current: SceneContent
   focus?: string
   panel?: string
+  initialBoard?: boolean
   unsentEdits?: UnsentEdits
   close: (sceneId: string, revision: number | undefined, target?: string) => void
   saved: (previous: number, receipt: SavedTiming, label: "tmTitle" | "storyboard") => void
@@ -56,7 +57,7 @@ async function openTiming(id: string, visit: Visit) {
   return { ...data, position }
 }
 
-export default function ScriptTiming({ id, position: start, current, focus, panel, unsentEdits, close, saved, denied }: Props) {
+export default function ScriptTiming({ id, position: start, current, focus, panel, initialBoard, unsentEdits, close, saved, denied }: Props) {
   const t = useT()
   const [base, setBase] = useState<Source & { position: number }>()
   const [visit, move] = useState<Visit | undefined>(() => ({
@@ -73,7 +74,7 @@ export default function ScriptTiming({ id, position: start, current, focus, pane
   const position = base?.position ?? start
   const sceneId = scene.id
   const [project, load] = useState<Project>()
-  const [board, setBoard] = useState(!!panel || !current.scene.blocks.length)
+  const [board, setBoard] = useState(!!initialBoard || !!panel || !current.scene.blocks.length)
   const [initialPanel, targetPanel] = useState(panel)
   const previous = board ? base?.previousBoard : base?.previous
   const next = board ? base?.nextBoard : base?.next

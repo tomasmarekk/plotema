@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { call } from "./api"
+import { activeOverlay } from "./overlays"
 import {
   cueRange,
   fits,
@@ -125,7 +126,7 @@ export function usePassage({
     function escape(e: globalThis.KeyboardEvent) {
       if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
       if (!(e.target instanceof Element) || !e.target.closest(".passage-tools, .passage-line")) return
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (activeOverlay('[role="dialog"], [role="menu"]')) return
       e.preventDefault()
       e.stopPropagation()
       finish()

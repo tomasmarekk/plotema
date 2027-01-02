@@ -121,6 +121,10 @@ Consulta las opciones de compilación en [Desarrollo de la aplicación de escrit
 
 </details>
 
+### Controla Plotema con el SDK y MCP
+
+Con el [SDK de Node.js y el servidor MCP](../../sdk/README.md) puedes editar guiones, probar rutas y controlar el editor de escritorio. Tras instalar las dependencias, ejecuta `npm run sdk:build`. En el cliente MCP, empieza con `plotema_projects` y `plotema_scenes`. Añade `--write` para permitir cambios.
+
 ### Ayuda a mejorar Plotema
 
 Al [informar de un problema](https://github.com/tomasmarekk/plotema/issues), indica tu sistema operativo, la versión de Plotema, los pasos que seguiste, qué esperabas que ocurriera y qué ocurrió. Usar un ejemplo de *The Last Signal* te permite mantener tu manuscrito en privado.

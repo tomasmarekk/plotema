@@ -184,12 +184,18 @@ impl Store {
         }
         // Open the path resolved by the writer, never a path from a request.
         // Do not run initializers or allow creation of a missing database.
+        Self::open_read_only(path).map(Some)
+    }
+
+    /// Open an existing, initialized workspace without migrations or write access.
+    /// The normal authorization checks still run inside each command.
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self> {
         let flags =
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let reader = Connection::open_with_flags(path, flags)?;
         reader.busy_timeout(Duration::from_secs(5))?;
         reader.pragma_update(None, "foreign_keys", true)?;
-        Ok(Some(Self::from_connection(reader)))
+        Ok(Self::from_connection(reader))
     }
 
     pub(super) fn list(&self, archived: bool) -> Result<Value> {

@@ -2,6 +2,12 @@
 
 The Tauri application and the self-hosted server use the same Rust commands. Desktop workspaces use `Store::call(action, payload)`. Shared-password and workspace-wide account servers use `Store::workspace_call(account, action, payload)` with the authenticated account or `None` for a shared password. Servers with project permissions use `Store::managed_call(actor, accounts, action, payload)`. Each workspace owns one SQLite database. The native app and remote workspace keep independent histories. To transfer media with a project, use a `.plotema` bundle for a regular project or a JSONL export with **Include media files** for either storage format.
 
+## SDK and Model Context Protocol
+
+See [SDK usage and MCP configuration](../../sdk/README.md) for executable examples and the [command catalog](../../sdk/commands.json) for input patterns. The TypeScript client calls the ordinary store through `plotema-bridge` or connects to the hosted API. The helper opens an explicitly chosen local directory. Its default connection is read-only and performs no migrations. Managed libraries require authenticated server access.
+
+The SDK owns both ends of a private child-process transport. The helper and the opt-in `--sdk-stdio` desktop window answer one newline-delimited JSON request at a time. Writes never run from unterminated frames. The 64 MiB request limit is separate from chunked JSONL transfers. Start `plotema-mcp` for MCP over stdio. The native helper itself speaks only the internal protocol.
+
 ## Paged scripts
 
 A project summary with `"paged":true` opens via `scriptPage` and `scriptScene`. Use `saveParagraph` with the observed revision, scene position, scene ID and line ID. By default, a stale write returns a conflict. The full-project commands, including `get` and `openProject`, cannot materialize this format. A local scene replacement through `saveScenes` must supply one scene and preserve the dependencies required by incremental validation.

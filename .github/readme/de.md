@@ -121,6 +121,10 @@ Die [Anleitung zur Desktop-Entwicklung](../../docs/guide.md#desktop-development)
 
 </details>
 
+### Plotema mit dem SDK und MCP steuern
+
+Mit dem [Node.js-SDK und dem MCP-Server](../../sdk/README.md) kannst du Drehbücher bearbeiten, Handlungswege testen und den Desktop-Editor steuern. Führe nach der Einrichtung oben `npm run sdk:build` aus. Beginne im MCP-Client mit `plotema_projects` und `plotema_scenes`. Für Änderungen brauchst du `--write`.
+
 ### Hilf mit, Plotema zu verbessern
 
 [Melde einen Fehler](https://github.com/tomasmarekk/plotema/issues) mit Angaben zu deinem Betriebssystem, deiner Plotema-Version, den ausgeführten Schritten sowie dem erwarteten und dem tatsächlichen Ergebnis. Mit einem Beispiel aus *The Last Signal* kannst du dein Manuskript für dich behalten.

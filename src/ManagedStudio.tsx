@@ -30,6 +30,7 @@ import { roleKey, type Access, type Entry, type Opened } from "./projectAccess"
 import { ProjectAccessDialog } from "./ProjectAccessDialog"
 import { Reviewer } from "./Reviewer"
 import { paletteShortcut, type PaletteShortcut } from "./shortcuts"
+import { activeOverlay } from "./overlays"
 import { Icon, Menu, Popup } from "./ui"
 import { Workspace, type AccessDrafts } from "./Workspace"
 import type { ResumedDraft } from "./useWorkspace"
@@ -322,7 +323,7 @@ function Projects({
     const remember = (e: KeyboardEvent) => {
       if (!opening.current || e.repeat || e.defaultPrevented || e.isComposing) return
       if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return
-      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *)')) return
+      if (activeOverlay('[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *)')) return
       if (e.key === "Escape") opening.current.palette = undefined
       const palette = paletteShortcut(e)
       if (!palette) return

@@ -121,6 +121,10 @@ Consulte as opções de compilação em [Desenvolvimento para desktop](../../doc
 
 </details>
 
+### Controle o Plotema com o SDK e o MCP
+
+Com o [SDK para Node.js e o servidor MCP](../../sdk/README.md), você pode editar roteiros, testar caminhos e controlar o editor para desktop. Depois de instalar as dependências, execute `npm run sdk:build`. No cliente MCP, comece com `plotema_projects` e `plotema_scenes`. Para permitir alterações, adicione `--write`.
+
 ### Ajude a melhorar o Plotema
 
 Ao [relatar um problema](https://github.com/tomasmarekk/plotema/issues), informe o sistema operacional, a versão do Plotema, os passos que seguiu, o que esperava e o que aconteceu. Usar um exemplo de *The Last Signal* ajuda a manter seu manuscrito em sigilo.

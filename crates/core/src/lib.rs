@@ -58,6 +58,7 @@ mod script_range;
 mod search;
 mod sides;
 mod spreadsheet;
+pub mod stdio;
 mod storage;
 mod story_tests;
 mod storyboard;
@@ -298,7 +299,14 @@ impl Store {
     // the authorization snapshot, and writes reserve the SQLite lock before
     // even checking the workspace mode. No command handler begins a nested one.
     fn begin(&self, action: &str) -> Result<Transaction<'_>> {
-        let behavior = match action {
+        Ok(Transaction::new_unchecked(
+            &self.0,
+            Self::transaction_behavior(action),
+        )?)
+    }
+
+    fn transaction_behavior(action: &str) -> TransactionBehavior {
+        match action {
             "save"
             | "saveScenes"
             | "restoreScriptRevision"
@@ -417,8 +425,7 @@ impl Store {
             | "recordingDraftDelete"
             | "updateProjectAccess" => TransactionBehavior::Immediate,
             _ => TransactionBehavior::Deferred,
-        };
-        Ok(Transaction::new_unchecked(&self.0, behavior)?)
+        }
     }
 
     pub fn call(&mut self, action: &str, payload: Value) -> Result<Value> {

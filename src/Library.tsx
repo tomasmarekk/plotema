@@ -209,7 +209,7 @@ export function Library({
     )
   return (
     <Popup title={t(archived ? "archived" : "projects")} close={pending ? undefined : close} wide>
-      <div className="row wrap">
+      <div className="row wrap" data-plotema-library={pending ? undefined : "ready"}>
         <Button onPress={() => set("new")}>
           <Plus />
           {t("newProject")}

@@ -1,4 +1,4 @@
-import type { Block } from "./model"
+import type { Block } from "./project.js"
 
 // Keep these boundaries identical to screenplay::runs. A leading unassigned
 // parenthetical belongs to the next speech, never to the preceding character.

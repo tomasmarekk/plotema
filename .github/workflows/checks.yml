@@ -85,6 +85,24 @@ jobs:
           node tests/desktop.macos.mjs
       - name: Build workspace server and transfer tools
         run: cargo build --locked --release -p plotema-server -p plotema-core --bin plotema-server --bin plotema-script --bin plotema-backup
+      - name: Build the SDK, MCP server and native bridge
+        run: npm run sdk:build
+      - name: Verify the SDK and MCP against real workspaces
+        run: npm run sdk:test
+      - name: Install and verify the platform-specific SDK package
+        run: npm run sdk:package
+      - name: Drive the packaged desktop over the SDK and MCP
+        if: runner.os != 'Linux'
+        run: npm run sdk:desktop
+      - name: Drive the desktop over the SDK and MCP on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- npm run sdk:desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plotema-sdk-${{ matrix.os }}
+          path: artifacts/sdk/
+          if-no-files-found: error
+          compression-level: 0
       - name: Install the Playwright browser and Linux dependencies
         if: runner.os == 'Linux'
         run: npm exec --offline -- playwright install --with-deps --only-shell chromium
@@ -96,6 +114,9 @@ jobs:
           tests/pagedScene.spec.ts tests/storyboard.spec.ts
           --forbid-only --reporter=list
           --grep "edit the next scene in place|change an obligation|paged setups cover|preview the cut|paged split crosses|paged split rejects|a lost scene reply|paged storyboard recovers|return to dialogue before the scene dialog"
+      - name: Verify editor shortcuts, startup, backup and draft recovery without an SDK channel
+        if: runner.os == 'Linux'
+        run: npm test -- tests/workspaceBackup.spec.ts tests/viewSetNavigation.spec.ts --forbid-only --reporter=list
       - name: Verify HTTPS, access changes and backup recovery
         if: runner.os == 'Windows' || runner.os == 'Linux'
         run: |

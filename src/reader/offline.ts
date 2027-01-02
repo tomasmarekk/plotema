@@ -139,3 +139,53 @@ export async function readRoute(file: File, sha256: string, locales: string[]): 
   if (data.sha256 !== sha256) throw Error("mismatch")
   return data
 }
+
+export type Row = { id: string; text: string; fallback: boolean }
+type Entry = { title: string; text: string; step: number; outcome: "active" | "completed" | "failed" }
+export type View = {
+  title: string
+  depth: number
+  locale: string
+  status: "playing" | "ending" | "blocked"
+  limit: boolean
+  lines: (Row & { kind: string; speaker: string })[]
+  choices: Row[]
+  notes: (Annotation & { context: Context; locale: string; step: number })[]
+  sceneId: string
+  journal: Entry[]
+}
+export type Story = {
+  title: string
+  revision: number
+  sha256: string
+  locales: string[]
+  characters: { id: string; name: string }[]
+  view: View
+}
+type Program = {
+  memory: WebAssembly.Memory
+  plotema_input: (size: number) => number
+  plotema_output: () => number
+  plotema_run: () => number
+}
+export async function startPlayer(data: Pick<Payload, "story" | "sha256">, wasm: Uint8Array<ArrayBuffer>) {
+  const { instance } = await WebAssembly.instantiate(wasm)
+  const program = instance.exports as unknown as Program
+  const encoder = new TextEncoder(),
+    decoder = new TextDecoder()
+  function call<T>(request: string): T {
+    const input = encoder.encode(request)
+    const start = program.plotema_input(input.length)
+    if (!start) throw Error("invalid")
+    new Uint8Array(program.memory.buffer, start, input.length).set(input)
+    const size = program.plotema_run()
+    const reply = JSON.parse(
+      decoder.decode(new Uint8Array(program.memory.buffer, program.plotema_output(), size)),
+    )
+    if (reply.error) throw Error(reply.error)
+    return reply
+  }
+  const info = call<Story>(data.story)
+  if (info.sha256 !== data.sha256) throw Error("mismatch")
+  return { info, call }
+}

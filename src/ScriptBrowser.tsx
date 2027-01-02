@@ -1,5 +1,6 @@
 import { useId, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Button, ListBox, Modal, Pagination, SearchField, Spinner, Tabs } from "@heroui/react"
+import { useActiveReader } from "./desktopControl"
 import { CommandStrip } from "./CommandStrip"
 import { ScriptTransfer } from "./ScriptTransfer"
 import type { Hit, Recent } from "./findModel"
@@ -338,7 +339,7 @@ export default function ScriptBrowser({
   )
   const handoff = typeof studio === "object" ? studio : undefined
   const [taking, record] = useState(false)
-  const [timing, timeScene] = useState<boolean | { panel: string }>(false)
+  const [timing, timeScene] = useState<boolean | "board" | { panel: string }>(false)
   const [translating, translate] = useState<boolean | { lineId: string; text: string }>(false)
   const [comparison, compareFinals] = useState<{ trigger: Element | null }>()
   useReturnFocus(comparison)
@@ -364,7 +365,7 @@ export default function ScriptBrowser({
     draft?: { content: Content; position: number; route: RouteFocus; blockId?: string; inline?: boolean }
     focus?: { sceneId: string; blockId: string }
   }>()
-  const [playing, play] = useState<boolean | TestRoute>(false)
+  const [playing, play] = useState<boolean | "tests" | TestRoute>(false)
   const [leads, compareLeads] = useState<{ id: string; revision: number; target: string }>()
   const [separation, separate] = useState<{ revision: number; sceneId: string; choice: Choice; fork?: ReplyFork }>()
   const [writingPath, writePath] = useState<{ revision: number; set: WritingSet }>()
@@ -980,6 +981,40 @@ export default function ScriptBrowser({
   const locked = busy || filtering || taking || history || comparing || alternates || !!find || checking || assets || compacting ||
     !!studio || !!timing || !!translating || !!comparison || !!editing || writing || !!placing || !!branch || !!mapping || !!playing || pathPlan !== undefined || !!leads || !!separation || !!writingPath || !!characters ||
     !!screenplay || delivery || conversations || !!cards || !!worldOpen || !!proposals || planning || assigning || editorial || dialogueOpen || exporting || !!subtitles || leaving
+  useActiveReader({
+    loaded: !!current,
+    state: {
+      available: true, id, paged: !!entry.paged, title: page?.title ?? entry.title,
+      revision: page?.revision ?? entry.revision, sceneId: sceneId ?? "",
+      lineId: focus ?? lastWritten?.blockId ?? "",
+      page: dialogueOpen ? "dialogue" : assets ? "assets" : studio ? "recordings" : characters ? "characters" :
+        cards ? cards : planning ? "storylines" : delivery ? "delivery" : conversations ? "conversations" :
+        translating ? "localization" : timing ? (timing === "board" || typeof timing === "object" ? "storyboard" : "timing") :
+        playing === "tests" ? "storyTests" : mapping ? "map" :
+        worldOpen && worldOpen.initial !== "rsTitle" && worldOpen.initial !== "wctTitle" ? worldOpen.initial : "script",
+      busy: !!(locked || issue || !current || threadMode || discussion || notes),
+    },
+    navigate(target) {
+      if (!canBranch || !current || locked || issue || discussion || notes) return false
+      switch (target) {
+        case "script": break
+        case "assets": browseAssets(true); break
+        case "recordings": setStudio(true); break
+        case "dialogue": showDialogue(true); break
+        case "cards": case "structure": showCards(target); break
+        case "storylines": plan(true); break
+        case "characters": showCast(true); break
+        case "conversations": showConversations(true); break
+        case "delivery": showDelivery(true); break
+        case "localization": translate(true); break
+        case "timing": case "storyboard": timeScene(target === "timing" ? true : "board"); break
+        case "map": showMap({ start: current.scene.id, revision: current.revision }); break
+        case "storyTests": play("tests"); break
+        default: showWorld({ initial: target })
+      }
+      return true
+    },
+  })
   function findText(replace: boolean) {
     if (page && canBranch && !issue && !locked && !discussion) {
       showFind({ id, revision: page.revision, title: page.title, replace })
@@ -2201,6 +2236,7 @@ export default function ScriptBrowser({
           {timing && canBranch && current && row && (
             <Suspense>
               <ScriptTiming
+                initialBoard={timing === "board"}
                 panel={typeof timing === "object" ? timing.panel : undefined}
                 key={JSON.stringify([id, current.revision, row.id])}
                 id={id}
@@ -2829,8 +2865,9 @@ export default function ScriptBrowser({
                 id={id}
                 projectTitle={page?.title ?? entry.title}
                 revision={current.revision}
-                start={playing === true ? current.scene.id : playing.start}
-                initialRoute={playing === true ? undefined : playing}
+                start={typeof playing === "object" ? playing.start : current.scene.id}
+                initialRoute={typeof playing === "object" ? playing : undefined}
+                initialTests={playing === "tests"}
                 reader={reader && reader.revision === current.revision ? reader : undefined}
                 close={() => play(false)}
                 locate={(target, latest, focus) => {

@@ -120,6 +120,8 @@ import { SceneActivity } from "./SceneActivity"
 import { CursorScope } from "./SharedCursors"
 import { SceneBrief } from "./SceneBrief"
 import { useWorkspace, type ResumedDraft } from "./useWorkspace"
+import { useActiveEditor } from "./desktopControl"
+import { activeOverlay } from "./overlays"
 import { caretOffset, rememberScene, startWriting, useScriptPlace } from "./scriptPlace"
 import { undoTarget, type ScriptEntry, type WritingVisit } from "./writingHistory"
 import { call, desktop, download } from "./api"
@@ -372,6 +374,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
   }
   const {
     project,
+    canNavigate,
     persisted,
     contentId,
     received,
@@ -1396,6 +1399,22 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
     },
     flush,
   })
+  useActiveEditor({
+    project, sceneId: scene.id, lineId: selected, page,
+    ready: () =>
+      canNavigate() && state === "saved" && !busy && !dialog && !issue && !error && !playing &&
+      !reading && !pathEditor.active && !recordingDirty && !unsentText(reviews, t) &&
+      !activeOverlay('[role="dialog"], [role="alertdialog"]'),
+    navigate(target, mode, lineId) {
+      setScope("")
+      choose(target, lineId)
+      switchPage(mode)
+      if (mode === "script") {
+        focusPassage(lineId ? { kind: "block", sceneId: target, targetId: lineId } :
+          { kind: "scene", sceneId: target, targetId: target }, true)
+      }
+    },
+  })
   function comment() {
     const b = scene.blocks.find((b) => b.id === selected)
     reviews.start(b && page === "script" ? selectedBlock(scene.id, b.id, b.text) : sceneAnchor(scene.id))
@@ -1529,7 +1548,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
         dialog ||
         reading !== undefined ||
         e.isComposing ||
-        document.querySelector(
+        activeOverlay(
           '[role="dialog"], [role="menu"], [role="listbox"]:not([hidden] *, .workspace *)',
         )
       )
@@ -3350,7 +3369,7 @@ export function Workspace({ initial, initialScene, initialVisit, initialReview, 
               // Let the modal release its focus scope and mount the destination scene.
               requestAnimationFrame(() =>
                 requestAnimationFrame(() => {
-                  if (!document.querySelector('[role="dialog"]'))
+                  if (!activeOverlay('[role="dialog"]'))
                     document.getElementById("b-" + blockId)?.focus()
                 }),
               )

@@ -10,7 +10,7 @@ Draft a screenplay, outline a season or write dialogue that changes with a playe
 
 Work offline on Windows, macOS or Linux without an account. [Host a shared workspace](docs/hosting.md) for your writing team.
 
-**[Get Plotema](#get-plotema)** · [Explore the sample](#play-the-last-signal) · [User guide](docs/guide.md)
+**[Get Plotema](#get-plotema)** · [Explore the sample](#play-the-last-signal) · [User guide](docs/guide.md) · [SDK and MCP](#control-plotema-with-the-sdk-and-mcp)
 
 **0.1.0 RC1** is a prerelease. [Back up your workspace](docs/guide.md#workspace-backups) before launching it with existing data.
 
@@ -120,6 +120,52 @@ npm run desktop
 See [desktop development](docs/guide.md#desktop-development) for build options and [architecture and checks](docs/guide.md#architecture-and-checks) for tests.
 
 </details>
+
+### Control Plotema with the SDK and MCP
+
+Use the [Node.js SDK and MCP guide](sdk/README.md) to work with Full and Paged scripts, run story tests, review changes, exchange files or drive a desktop window. The same tools can sign in to a self-hosted team workspace. Each command runs with the connected account's permissions.
+
+The [Main CI artifacts](https://github.com/tomasmarekk/plotema/actions/workflows/checks.yml) include an installable package for each supported platform. To run from a source checkout with Node.js 24.7+, npm and stable Rust, build the SDK and its offline reader.
+
+```sh
+npm ci
+rustup target add wasm32-unknown-unknown
+npm run sdk:build
+```
+
+Save this example as `demo.mjs` at the repository root and run `node demo.mjs`. It creates a separate demo workspace. For your existing library, [find the desktop workspace](sdk/README.md#select-the-workspace) with `desktopWorkspace()` and start with read-only access.
+
+```js
+import { connect, reference } from "./sdk/dist/sdk/index.js"
+
+const plotema = await connect({ workspace: "./data/demo", write: true, create: true })
+try {
+  const draft = await plotema.create({
+    title: "Night train",
+    scenes: [{ id: "station", title: "The station", blocks: [{ id: "train", text: "A train arrives." }] }],
+  })
+  const scene = { ...reference(draft), sceneId: "station" }
+  const saved = await plotema.editLine(scene, "train", "The last train arrives.")
+  console.log(await plotema.export(saved, "fountain"))
+} finally {
+  await plotema.close()
+}
+```
+
+For an MCP client, configure this stdio server with absolute paths. The example opens the same library in read-only mode.
+
+```json
+{
+  "mcpServers": {
+    "plotema": {
+      "command": "node",
+      "args": ["/path/to/plotema/sdk/dist/sdk/mcp.js", "--workspace", "/path/to/plotema/data/demo"]
+    }
+  }
+}
+```
+
+Start with `plotema_projects`, `plotema_scenes` and `plotema_scene`. Add `--write` to allow changes. Use `plotema_commands` and `plotema_help` to discover commands for every area, then `plotema_query` for reads or `plotema_execute` for writes. To control a live editor, add `--desktop /absolute/path/to/plotema` and `--write`. This starts a new window with a private control channel. The [full guide](sdk/README.md) covers installation from CI artifacts, server accounts, file exchange, revisions, playtests and recovery.
 
 ### Help improve Plotema
 

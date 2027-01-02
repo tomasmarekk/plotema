@@ -552,6 +552,8 @@ export function useWorkspace(
   }, [initial.id, flush])
   return {
     project: view.project,
+    canNavigate: () =>
+      mounted.current && current.current === view && !pending.current && !dirty.current && !applying.current,
     persisted: persisted.current,
     contentId: view.identity,
     received,

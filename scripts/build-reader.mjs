@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
@@ -86,14 +87,18 @@ const sources = [
   "crates/reader/README.md",
 ]
 const notices = new Set()
+const checked = new Set()
 for (const id of js.moduleIds) {
   let folder = dirname(id.split("?")[0])
-  while (folder.includes("node_modules")) {
-    const license = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE-MIT"]
-      .map((n) => join(folder, n))
-      .find(existsSync)
+  while (folder.includes("node_modules") && !checked.has(folder)) {
+    checked.add(folder)
+    // Keep the published spelling in the archive on every filesystem.
+    const files = existsSync(folder) ? readdirSync(folder) : []
+    const license = ["license", "license.md", "license.txt", "license-mit"]
+      .map((name) => files.find((file) => file.toLowerCase() === name))
+      .find(Boolean)
     if (license) {
-      notices.add(license)
+      notices.add(join(folder, license))
       break
     }
     folder = dirname(folder)

@@ -40,6 +40,11 @@ test("distribution includes build inputs and excludes workspace data", () => {
     "src-tauri/src/lib.rs",
     "src-tauri/examples/desktop_check.rs",
     "crates/core/src/lib.rs",
+    "crates/core/src/bin/plotema-bridge.rs",
+    "sdk/README.md",
+    "sdk/package-lock.json",
+    "sdk/index.ts",
+    "sdk/mcp.ts",
     "crates/server/src/main.rs",
   ])
     assert.ok(files.includes(path), path)
@@ -49,7 +54,7 @@ test("distribution includes build inputs and excludes workspace data", () => {
   )
   assert.ok(
     files.every(
-      (f) => !/^(\.git|data|dist|internal-docs|target|node_modules)\/|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
+      (f) => !/^(\.git|data|dist|internal-docs|target|node_modules)\/|^sdk\/(dist|generated|node_modules)\/|\.(log|db|phc|sqlite3|key|pem)$/i.test(f),
     ),
   )
 })
@@ -73,7 +78,7 @@ test("every tracked implementation and test file is reviewed for distribution", 
   const files = new Set(sourceFiles(process.cwd()))
   const tracked = execFileSync(
     "git",
-    ["ls-files", "-z", "--", "crates", "integrations", "src", "src-tauri", "scripts", "tests"],
+    ["ls-files", "-z", "--", "crates", "integrations", "src", "src-tauri", "scripts", "sdk", "tests"],
     { encoding: "utf8" },
   )
   const missing = tracked.split("\0").filter((path) => path && !files.has(path))

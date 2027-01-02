@@ -11,6 +11,7 @@ import { BackupAccess, BackupButton } from "./BackupAccess"
 import { Library } from "./Library"
 import { Workspace } from "./Workspace"
 import { initialProject } from "./useWorkspace"
+import { useDesktopControl } from "./desktopControl"
 import { Field, Popup } from "./ui"
 import type { Project } from "./model"
 import type { ScriptEntry, WritingVisit } from "./writingHistory"
@@ -94,6 +95,14 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
     load(p)
     reset((k) => k + 1)
   }
+  useDesktopControl(initial !== undefined || !!error, {
+    library: initial === null && !drafts && !error,
+    open,
+    paged(entry) {
+      open(null)
+      seedPaged(entry)
+    },
+  })
   async function connect(next?: Session) {
     try {
       fail(null)
@@ -202,7 +211,7 @@ function Studio({ prefs, set }: { prefs: Preferences; set: (p: Preferences) => v
       ) : (
         !locked &&
         (initial === null ? (
-          <Library initialPreview={paged} resume={prefs.resume} user={settings.user} shared={!desktop && !settings.user}
+          <Library key={key} initialPreview={paged} resume={prefs.resume} user={settings.user} shared={!desktop && !settings.user}
             open={(p, sceneId, visit) => open(p, sceneId, undefined, undefined, visit)} />
         ) : (
           <div className="loading">

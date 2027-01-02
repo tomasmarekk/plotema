@@ -60,6 +60,7 @@ type Props = {
   revision: number
   start: string
   initialRoute?: TestRoute
+  initialTests?: boolean
   comparison?: { side: "original" | "draft"; insertion?: Parameters<import("./sceneInsert").ApplyInsert>[1] }
   reader?: React.ComponentProps<typeof ScriptReadthrough>
   objective?: { project: Project; path: string[]; stageId?: string }
@@ -111,10 +112,10 @@ function arrived(source: Source, result: Result, previous?: View): View {
   }
 }
 
-export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, comparison, reader, witness, objective, close, locate, denied }: Props) {
+export default function ScriptPlayback({ id, projectTitle, revision, start, initialRoute, initialTests, comparison, reader, witness, objective, close, locate, denied }: Props) {
   const t = useT()
   const [view, present] = useState<View>()
-  const [tests, testing] = useState(false)
+  const [tests, testing] = useState(!!initialTests)
   const [reading, openReader] = useState(false)
   const [subtitles, caption] = useState(false)
   const [ledger, read] = useState<"knowledge" | "world">()

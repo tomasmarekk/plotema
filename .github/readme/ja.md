@@ -121,6 +121,10 @@ npm run desktop
 
 </details>
 
+### SDK と MCP で Plotema を操作する
+
+[Node.js SDK と MCP サーバー](../../sdk/README.md)を使って、脚本の編集、分岐のテスト、デスクトップ版エディターの操作ができます。依存関係をインストールしたら、`npm run sdk:build` を実行します。MCP クライアントでは、まず `plotema_projects` と `plotema_scenes` で内容を確認してください。変更を許可するには `--write` を追加します。
+
 ### Plotema の改善にご協力ください
 
 [不具合を報告](https://github.com/tomasmarekk/plotema/issues)する際は、OS、Plotema のバージョン、操作手順、期待した結果、実際の結果をお知らせください。*The Last Signal* での例を添えれば、ご自身の原稿を公開せずに問題を説明できます。

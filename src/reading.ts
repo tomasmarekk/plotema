@@ -1,6 +1,7 @@
 import type { Block, Project, Scene } from "./model"
 import type { GroupEntry } from "./outline"
-import { dualLayout, speechCues, speechExtensions } from "./dualDialogue.ts"
+import { speechCues, speechExtensions } from "./dualDialogue.ts"
+export { readingCopy } from "./pageProof.ts"
 
 export type SavedVisit = { position: number; sceneId: string }
 export type CustomRange = { kind: "range"; from: string; to: string }
@@ -57,61 +58,6 @@ export function readingScope(
   const last = scenes.findIndex((scene) => scene.id === selection.to)
   if (start < 0 || last < start) return invalid
   return { order: scenes.slice(start, last + 1), start, valid: true }
-}
-
-// Project only the fields needed by the Rust screenplay encoders. Structural
-// IDs belong to this export and must be unique even for visits to the same scene.
-export function readingCopy(project: Project, order: readonly Scene[], visits = false): Project {
-  const speakers = new Set<string>()
-  function copyBlocks(blocks: Block[], visit: number) {
-    const prefix = "b" + visit + "-"
-    const { paired } = dualLayout(blocks)
-    return blocks.map(({ kind, speaker, text, emphasis, pageBreakBefore, cueExtension }, j) => {
-      if (speaker) speakers.add(speaker)
-      const pair = paired[j]
-      return {
-        id: prefix + j,
-        kind,
-        speaker,
-        text,
-        ...(cueExtension ? { cueExtension } : {}),
-        ...(emphasis?.length ? { emphasis } : {}),
-        ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
-        ...(pair?.right === j ? { dualWith: prefix + pair.left } : {}),
-      }
-    })
-  }
-  const scenes = order.map(
-    ({ title, heading, blocks, productionNumber, omitted, pageBreakBefore }, i): Scene => ({
-      id: "s" + i,
-      title: omitted ? "OMITTED" : title,
-      heading: omitted ? "OMITTED" : heading,
-      // A replay can visit the same scene twice. Only a script range carries
-      // production numbers. A route uses its own visit order throughout.
-      ...(!visits && productionNumber ? { productionNumber, ...(omitted ? { omitted: true } : {}) } : {}),
-      ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
-      status: "draft",
-      notes: "",
-      synopsis: "",
-      choices: [],
-      blocks: omitted
-        ? [{ id: "b" + i + "-0", kind: "action", speaker: "", text: "" }]
-        : copyBlocks(blocks, i),
-    }),
-  )
-  const characters = project.characters
-    .filter((c) => speakers.has(c.id))
-    .map(({ id, name, color }) => ({ id, name, color, description: "" }))
-  const { contact: _contact, ...titlePage } = project.titlePage ?? {}
-  return {
-    id: project.id,
-    title: project.title,
-    revision: 0,
-    updatedAt: 0,
-    scenes,
-    characters,
-    ...(Object.keys(titlePage).length ? { titlePage } : {}),
-  }
 }
 
 // Keep the same cue grouping and implicit parenthetical speaker as the Rust

@@ -38,6 +38,7 @@ import { useT } from "./i18n"
 import { Icon, Popup, Menu, WritingArea } from "./ui"
 import { AssetPicker } from "./Assets"
 import { NameDialog } from "./dialogs"
+import { activeOverlay } from "./overlays"
 import { useVisibleRecord } from "./useNavigation"
 import { WorldReferences, useWorldRecords } from "./WorldLinks"
 import { worldTargets, worldKindKeys } from "./worldModel"
@@ -170,7 +171,7 @@ function Board({
       }
       if (
         e.key !== "Escape" ||
-        document.querySelector(
+        activeOverlay(
           '[role="dialog"]:not(.script-browser, .script-world), [role="menu"], [role="listbox"]:not([hidden] *, .workspace *, .script-browser *)',
         )
       )

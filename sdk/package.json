@@ -1,0 +1,24 @@
+{
+  "name": "plotema-sdk",
+  "version": "0.1.0",
+  "description": "Control Plotema screenwriting workspaces from Node.js or MCP",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": { "node": ">=24.7" },
+  "exports": { ".": { "types": "./dist/sdk/index.d.ts", "import": "./dist/sdk/index.js" } },
+  "bin": { "plotema-mcp": "./dist/sdk/mcp.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "node catalog.mjs && tsc -p tsconfig.json && node build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

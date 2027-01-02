@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react"
 import { call, download, type Failure } from "./api"
+import { activeOverlay } from "./overlays"
 import { failure, Language, useT, type Key } from "./i18n"
 import { number, uid, type Asset } from "./model"
 import type { UnsentEdits } from "./sceneDraft"
@@ -534,7 +535,7 @@ function Desk({
         e.key.toLowerCase() !== "z"
       )
         return
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return
+      if (activeOverlay('[role="dialog"], [role="menu"]')) return
       if (
         e.target instanceof HTMLElement &&
         (e.target.isContentEditable || e.target.closest("input,textarea,.reference-pane,.review-panel"))

@@ -1,5 +1,5 @@
-import type { Emphasis, Project, Scene } from "./model"
-import { readingCopy } from "./reading.ts"
+import type { Block, Emphasis, Project, Scene } from "./project.js"
+import { dualLayout } from "./dualDialogue.ts"
 
 export type Paper = "letter" | "a4"
 export type ProofLine = {
@@ -17,6 +17,61 @@ export type ProofLine = {
 export type ProofPage = { label?: string; number: number; lines: ProofLine[] }
 export type Layout = { width: number; height: number; pages: ProofPage[] }
 export type ProofOptions = { paper: Paper; includeTitle: boolean; contact: boolean; showNumbers: boolean }
+// Project only the fields needed by the Rust screenplay encoders. Structural
+// IDs belong to this export and must be unique even for visits to the same scene.
+export function readingCopy(project: Project, order: readonly Scene[], visits = false): Project {
+  const speakers = new Set<string>()
+  function copyBlocks(blocks: Block[], visit: number) {
+    const prefix = "b" + visit + "-"
+    const { paired } = dualLayout(blocks)
+    return blocks.map(({ kind, speaker, text, emphasis, pageBreakBefore, cueExtension }, j) => {
+      if (speaker) speakers.add(speaker)
+      const pair = paired[j]
+      return {
+        id: prefix + j,
+        kind,
+        speaker,
+        text,
+        ...(cueExtension ? { cueExtension } : {}),
+        ...(emphasis?.length ? { emphasis } : {}),
+        ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+        ...(pair?.right === j ? { dualWith: prefix + pair.left } : {}),
+      }
+    })
+  }
+  const scenes = order.map(
+    ({ title, heading, blocks, productionNumber, omitted, pageBreakBefore }, i): Scene => ({
+      id: "s" + i,
+      title: omitted ? "OMITTED" : title,
+      heading: omitted ? "OMITTED" : heading,
+      // A replay can visit the same scene twice. Only a script range carries
+      // production numbers. A route uses its own visit order throughout.
+      ...(!visits && productionNumber ? { productionNumber, ...(omitted ? { omitted: true } : {}) } : {}),
+      ...(pageBreakBefore ? { pageBreakBefore: true } : {}),
+      status: "draft",
+      notes: "",
+      synopsis: "",
+      choices: [],
+      blocks: omitted
+        ? [{ id: "b" + i + "-0", kind: "action", speaker: "", text: "" }]
+        : copyBlocks(blocks, i),
+    }),
+  )
+  const characters = project.characters
+    .filter((c) => speakers.has(c.id))
+    .map(({ id, name, color }) => ({ id, name, color, description: "" }))
+  const { contact: _contact, ...titlePage } = project.titlePage ?? {}
+  return {
+    id: project.id,
+    title: project.title,
+    revision: 0,
+    updatedAt: 0,
+    scenes,
+    characters,
+    ...(Object.keys(titlePage).length ? { titlePage } : {}),
+  }
+}
+
 export function screenplaySource(project: Project, includeTitle: boolean, contact: boolean) {
   if (!project.titlePage) return project
   const { contact: _contact, ...publicFields } = project.titlePage
